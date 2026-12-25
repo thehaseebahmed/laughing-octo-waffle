@@ -225,13 +225,13 @@ Ended "Quit in the tray menu"
 # It remembers a favorite after a restart. In a folder of its own, so nothing of the person's is touched.
 $env:APPDATA = "$Out\appdata"; $env:LOCALAPPDATA = "$Out\appdata\local"
 Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
-Open-Panel
+Open-To-Type
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero); Press 0x46
 [Win]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero); [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
 & $Bin quit; Ended "quit"
 if (-not (Select-String -Quiet "notepad" "$env:APPDATA\Orlok\memory.json")) { Fail "the favorite was not written down" }
-Open-Panel
+Open-To-Type
 $null = Shot "13-remembered"
 $count = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x31; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
