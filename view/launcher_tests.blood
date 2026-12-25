@@ -115,7 +115,7 @@ test "the shortcut opens the actions, typing there searches them, and Return run
     let d = Desk.open(view.sample_palette())
     d.key(.Char { ch: 'k' }, MAIN)
     assert d.palette.menu is .Some
-    d.type("fav")
+    d.type("remove")
     assert d.palette.query == ""
     d.key(.Enter, ui.Mods {})
     assert d.palette.menu is .None
@@ -197,4 +197,18 @@ test "a long title stops before the label beside it, selected or not" {
         assert title.x + title.w + view.ROW_GAP / 2.0 <= label.x
         assert label.x + label.w <= core.PANEL_W - view.LIST_INSET - view.ROW_PAD_X + 0.5
     }
+}
+
+test "the main key and a digit open a favorite, and with the option key the arrows move one" {
+    let d = Desk.open(view.sample_palette())
+    d.key(.Down, ui.Mods { cmd: true, opt: true })
+    assert d.palette.favorites[1] == "app.Ghostty"
+    assert d.palette.selected == 1
+    d.key(.Up, ui.Mods { cmd: true, opt: true })
+    assert d.palette.favorites[0] == "app.Ghostty"
+    let before = d.palette.changes
+    d.key(.Char { ch: '9' }, MAIN)
+    assert d.palette.changes == before
+    d.key(.Char { ch: '3' }, MAIN)
+    assert d.palette.visits[d.palette.visits.len() - 1].id == "app.Visual Studio Code"
 }

@@ -12,7 +12,11 @@ priv fn sample() -> core.Palette {
     entries.push(entry("Lock Screen", .SystemAction))
     entries.push(entry("Sleep", .SystemAction))
     entries.push(entry("Search Emoji", .Command))
-    Palette.new(move entries, ["Ghostty", "Firefox"], ["Search Emoji", "Ghostty", "gone"])
+    let p = Palette.new(move entries, ["Ghostty", "Firefox"])
+    // Opened before, and one of them is gone since.
+    for id in ["gone", "Ghostty", "Search Emoji"] { core.visit(mut p.visits, id, "", p.now) }
+    p.reset()
+    p
 }
 
 priv fn section_titles(p: core.Palette) -> Vec<str> { [s.title.clone() for s in p.sections] }
@@ -162,7 +166,7 @@ test "an open menu takes the arrows, Return and typing" {
     let _ = p.on(.ToggleActions)
     typed(mut p, "typed underneath")
     assert p.query == ""
-    times(mut p, 5, true)
+    times(mut p, 1, true)
     assert p.selected == 0
     assert open_menu(p).selected == 1
     assert p.on(.Activate) == .None
@@ -201,15 +205,133 @@ test "searching a menu highlights its best row, and no match runs nothing" {
     assert p.menu is .Some
 }
 
-test "adding a favorite keeps the highlight on the entry" {
+test "after adding a favorite the first one is highlighted, after removing one its neighbour above" {
     let p = sample()
     times(mut p, 4, true)
     let name = shown(p)
-    let _ = p.on(.ToggleActions)
-    let _ = p.on(.PickMenuItem { item: 1 })
+    let _ = p.on(.ToggleFavorite)
+    assert p.favorites == ["Ghostty", "Firefox", name.clone()]
+    assert shown(p) == "Ghostty"
+    assert p.row_count() == p.entries.len()
+    times(mut p, 2, true)
+    assert shown(p) == name
+    let _ = p.on(.ToggleFavorite)
+    assert p.favorites == ["Ghostty", "Firefox"]
+    assert shown(p) == "Firefox"
+}
+
+test "a search keeps its list and highlight when a favorite changes" {
+    let p = sample()
+    typed(mut p, "m")
+    times(mut p, 1, true)
+    let name = shown(p)
+    let before = p.sections.clone()
+    let _ = p.on(.ToggleFavorite)
     assert p.is_favorite(name)
     assert shown(p) == name
+    assert p.sections == before
+}
+
+test "a favorite moves with its highlight, and stops at both ends" {
+    let p = sample()
+    p.favorites = ["Ghostty", "not here", "Firefox", "Mail"]
+    p.reset()
+    let _ = p.on(.MoveFavorite { down: false })
+    assert p.favorites == ["Ghostty", "not here", "Firefox", "Mail"]
+    let _ = p.on(.MoveFavorite { down: true })
+    assert p.favorites == ["Firefox", "not here", "Ghostty", "Mail"]
+    assert shown(p) == "Ghostty"
+    for _ in 0..3 { let _ = p.on(.MoveFavorite { down: true }) }
+    assert p.favorites == ["Firefox", "not here", "Mail", "Ghostty"]
     assert p.selected == 2
+}
+
+test "only a favorite in the list on top can move" {
+    let p = sample()
+    times(mut p, 5, true)
+    let before = p.favorites.clone()
+    let _ = p.on(.MoveFavorite { down: false })
+    assert p.favorites == before
+    typed(mut p, "Firefox")
+    let _ = p.on(.MoveFavorite { down: false })
+    assert p.favorites == before
+}
+
+test "the menu offers only the moves there are" {
+    let p = sample()
+    let _ = p.on(.ToggleActions)
+    assert [i.title.clone() for i in menu_rows(p).items] == ["Open Application", "Remove from Favorites", "Move Favorite Down", "Reset Ranking"]
+    let _ = p.on(.CloseMenu)
+    times(mut p, 1, true)
+    let _ = p.on(.ToggleActions)
+    assert [i.title.clone() for i in menu_rows(p).items] == ["Open Application", "Remove from Favorites", "Move Favorite Up"]
+}
+
+test "a digit opens that favorite, only while nothing is typed and only when there is one" {
+    let p = sample()
+    assert p.on(.OpenFavorite { slot: 1 }) == .Launch { id: "Firefox" }
+    assert p.on(.OpenFavorite { slot: 2 }) == .None
+    typed(mut p, "m")
+    assert p.on(.OpenFavorite { slot: 0 }) == .None
+}
+
+test "what is opened is suggested the next time, and what was typed for it finds it first" {
+    let p = sample()
+    typed(mut p, "m")
+    assert shown(p) == "Mail"
+    times(mut p, 2, true)
+    assert shown(p) == "Music"
+    let before = p.changes
+    assert p.on(.Activate) == .Launch { id: "Music" }
+    assert p.changes > before
+    p.reset()
+    assert p.sections[1].title == "Suggestions"
+    assert [p.entries[e].title.clone() for e in p.sections[1].entries] == ["Music", "Search Emoji"]
+    typed(mut p, "m")
+    assert shown(p) == "Music"
+    // Reset Ranking forgets both.
+    let _ = p.on(.ToggleActions)
+    let _ = p.on(.MenuQuery { text: "reset" })
+    let _ = p.on(.Activate)
+    assert shown(p) == "Music"
+    typed(mut p, "")
+    typed(mut p, "m")
+    assert shown(p) == "Mail"
+}
+
+test "an app that turns up while it runs is suggested for five minutes" {
+    let p = sample()
+    p.now = 1000.0
+    let more = [e.clone() for e in p.entries]
+    more.push(entry("Zither", .Application))
+    p.set_entries(move more)
+    p.reset()
+    assert [p.entries[e].title.clone() for e in p.sections[1].entries] == ["Zither", "Search Emoji"]
+    p.now = 1301.0
+    p.reset()
+    assert [p.entries[e].title.clone() for e in p.sections[1].entries] == ["Search Emoji"]
+}
+
+test "the launcher never suggests itself" {
+    let p = Palette.new([entry(core.NAME, .Application), entry("Mail", .Application)], [])
+    for id in [core.NAME.clone(), "Mail"] { core.visit(mut p.visits, id, "", p.now) }
+    p.reset()
+    assert section_titles(p) == ["Suggestions", "Applications"]
+    assert title_at(p, 0) == "Mail"
+}
+
+test "what is remembered comes back the same" {
+    let p = sample()
+    let _ = p.on(.ToggleAppMenu)
+    let _ = p.on(.Activate)
+    assert !p.dark
+    let saved = p.saved()
+    let q = Palette.new([e.clone() for e in p.entries], [])
+    q.restore(saved.clone(), p.now)
+    p.reset()
+    assert q.sections == p.sections
+    assert !q.dark
+    assert q.saved() == saved
 }
 
 test "a right click selects the row and opens its actions" {
@@ -265,13 +387,13 @@ test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
 }
 
 test "the favorites shortcut works with no menu open" {
-    let p = core.Palette.new(core.own_commands(), [], [])
+    let p = core.Palette.new(core.own_commands(), [])
     let _ = p.on(.ToggleFavorite)
-    assert p.favorites == [core.SWITCH_THEME.clone()]
+    assert p.favorites == [core.QUIT.clone()]
 }
 
 test "the launcher's own commands can be found and run" {
-    let p = core.Palette.new(core.own_commands(), [], [])
+    let p = core.Palette.new(core.own_commands(), [])
     let _ = p.on(.Query { text: "quit" })
     assert p.on(.Activate) == .Launch { id: core.QUIT.clone() }
 }

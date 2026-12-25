@@ -1,0 +1,51 @@
+// Ports the suggestion cases of Tinycast's FuzzTests.swift.
+namespace core
+
+const NOW: f64 = 2000000000.0
+
+priv struct Offer { title: str, frecency: f64 = 1.0, alias: str = "", offer: i64 = 0, minutes: f64 = -1.0 }
+
+priv fn suggested(offers: [Offer]) -> Vec<str> {
+    let all: Vec<core.Candidate> = []
+    for i in 0..offers.len() {
+        let o = offers[i].clone()
+        let alias: Option<core.SearchText> = if o.alias.is_empty() { .None } else { .Some(SearchText.of(o.alias)) }
+        let since: Option<f64> = if o.minutes < 0.0 { .None } else { .Some(NOW - o.minutes * 60.0) }
+        all.push(core.Candidate { at: i, signals: core.Signals { frecency: o.frecency, alias }, name: core.fold_letters(o.title), since, offer: o.offer })
+    }
+    [offers[i].title.clone() for i in core.suggest(all, NOW)]
+}
+
+priv fn commands() -> Vec<Offer> {
+    [Offer { title: "Search Files", offer: 70 }, Offer { title: "Clipboard History", offer: 80 }, Offer { title: "My Schedule", offer: 60 }, Offer { title: "Search Emoji & Symbols", offer: 50 }, Offer { title: "Create Snippet", offer: 30 }]
+}
+
+test "commands worth knowing fill what use leaves empty" {
+    assert suggested(commands()) == ["Clipboard History", "Search Files", "My Schedule", "Search Emoji & Symbols", "Create Snippet"]
+    let some: Vec<Offer> = [Offer { title: "Safari", frecency: 40.0 }, Offer { title: "Slack", frecency: 300.0 }]
+    for c in commands() { some.push(c.clone()) }
+    assert suggested(some) == ["Slack", "Safari", "Clipboard History", "Search Files", "My Schedule"]
+}
+
+test "there are never more than five, and a command with an alias is known already" {
+    assert suggested([Offer { title: "App $i", frecency: 100.0 + i.to_f64() } for i in 1u64..9]).len() == 5
+    assert suggested([Offer { title: "Clipboard History", alias: "cb", offer: 80 }]) == []
+}
+
+test "at most two new apps come before what is used, and only while they are new" {
+    let some = [
+        Offer { title: "New One", minutes: 1.0 }, Offer { title: "New Two", minutes: 2.0 }, Offer { title: "New Three", minutes: 3.0 }
+        Offer { title: "Old", minutes: 30.0 }, Offer { title: "Safari", frecency: 40.0 }, Offer { title: "Slack", frecency: 300.0 }
+    ]
+    assert suggested(some) == ["New One", "New Three", "Slack", "Safari"]
+}
+
+priv fn listed(title: str, move signals: core.Signals, at: u64) -> core.Candidate { core.Candidate { at, signals, name: core.fold_letters(title) } }
+
+test "an empty list goes by use, then alias, then kind, then name" {
+    let all: Vec<core.Candidate> = [
+        listed("Zed", core.Signals { priority: 3 }, 0), listed("Arc", core.Signals { priority: 3, alias: .Some(SearchText.of("a")) }, 1)
+        listed("Maps", core.Signals { priority: 3, frecency: 300.0 }, 2), listed("Mail", core.Signals { priority: 4 }, 3)
+    ]
+    assert core.by_use(all, [0, 1, 2, 3]) == [2, 1, 3, 0]
+}

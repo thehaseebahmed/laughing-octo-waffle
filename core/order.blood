@@ -202,6 +202,12 @@ priv fn tiebreak(a: core.Hit, b: core.Hit) -> std.Ordering {
     used_more(a, b).then(yes_first(a.aliased, b.aliased)).then(more(a.priority, b.priority)).then(core.by_name(a.name, b.name))
 }
 
+/// The same, for entries nobody searched for: the order of an empty list.
+pub fn used_before(a: core.Signals, a_name: [u32], b: core.Signals, b_name: [u32]) -> std.Ordering {
+    let used: std.Ordering = if a.frecency == b.frecency { .Equal } else if a.frecency > b.frecency { .Less } else { .Greater }
+    used.then(yes_first(a.alias is .Some, b.alias is .Some)).then(more(a.priority, b.priority)).then(core.by_name(a_name, b_name))
+}
+
 /// The first rule that separates two entries decides. Tinycast's guide numbers these same rules.
 priv fn compare(a: core.Hit, b: core.Hit, len: u64) -> std.Ordering {
     if a.alias != b.alias && (a.alias == .Exact || b.alias == .Exact) { return yes_first(a.alias == .Exact, b.alias == .Exact) }

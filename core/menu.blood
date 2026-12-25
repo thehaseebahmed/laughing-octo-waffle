@@ -3,7 +3,7 @@ namespace core
 
 /// What a menu row does. The app carries it out; the palette only picks it.
 @derive(Copy, Eq, Show)
-pub enum Action { Run, ToggleFavorite, ToggleTheme, Quit }
+pub enum Action { Run, ToggleFavorite, FavoriteUp, FavoriteDown, ResetRanking, ToggleTheme, Quit }
 
 @derive(Eq, Show)
 pub struct MenuItem {

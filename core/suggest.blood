@@ -1,0 +1,44 @@
+// Follows Tinycast's LauncherSuggestions.swift.
+/// What to offer while nothing is typed.
+namespace core
+
+const SUGGESTIONS: u64 = 5
+/// An app that was just installed is offered before it was ever opened.
+const NEW_ONES: u64 = 2
+const NEW_FOR: f64 = 300.0
+
+pub struct Candidate {
+    pub at: u64
+    pub signals: core.Signals
+    pub name: Vec<u32>
+    /// When it was first seen, if that was while the launcher was running.
+    pub since: Option<f64> = .None
+    /// How much a command is worth offering to somebody who has not used anything yet. 0 is not at all.
+    pub offer: i64 = 0
+}
+
+/// The places of at most five, best first: new apps, then what is used most, then commands worth knowing.
+pub fn suggest(all: [core.Candidate], now: f64) -> Vec<u64> {
+    let fresh: Vec<u64> = []
+    let used: Vec<u64> = []
+    let offers: Vec<u64> = []
+    for i in 0..all.len() {
+        let c = all[i].clone()
+        if c.signals.frecency > 1.0 { used.push(i) } else if is_new(c, now) { fresh.push(i) } else if c.offer > 0 && c.signals.alias is .None { offers.push(i) }
+    }
+    let first = by_use(all, fresh)
+    let picked = [i for i in first[0..std.num.min<u64>(NEW_ONES, first.len())]]
+    for i in by_use(all, used) { picked.push(i) }
+    offers.sort_by({ a, b => all[b].offer.cmp(all[a].offer).then(a.cmp(b)) })
+    for i in offers { picked.push(i) }
+    [all[i].at for i in picked[0..std.num.min<u64>(SUGGESTIONS, picked.len())]]
+}
+
+priv fn is_new(c: core.Candidate, now: f64) -> bool { if c.since is .Some(since) { now - since < NEW_FOR } else { false } }
+
+/// Most used first, then by alias, kind and name: the order of an empty list.
+pub fn by_use(all: [core.Candidate], some: [u64]) -> Vec<u64> {
+    let out = [i for i in some]
+    out.sort_by({ a, b => core.used_before(all[a].signals, all[a].name, all[b].signals, all[b].name).then(a.cmp(b)) })
+    out
+}

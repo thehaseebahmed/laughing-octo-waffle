@@ -18,6 +18,10 @@ orlok toggle                   # open or hide the copy that is running
 orlok quit
 ```
 
+It learns what you open: often used apps come first, and so does whatever you opened after typing the same
+letters. The actions menu keeps favorites on top, in your order, and a digit with the main key opens one. All of
+that stays in one file on your machine.
+
 Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
 
 On Linux, many desktops use Alt+Space themselves. Orlok then says so, and `--shortcut` picks other keys. On

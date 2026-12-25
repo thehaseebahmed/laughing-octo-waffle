@@ -39,7 +39,14 @@ pub struct Palette {
     priv names: Vec<core.Names>
     /// Ids, in the person's own order.
     pub favorites: Vec<str>
-    pub suggestions: Vec<str>
+    /// What was opened before.
+    pub visits: Vec<core.Visit> = []
+    /// Entries that turned up while the launcher was running, and when.
+    priv new_since: Vec<(str, f64)> = []
+    /// The time, in seconds since 1970. Whoever runs the palette keeps it up to date.
+    pub now: f64 = 0.0
+    /// Goes up whenever something changes that has to be remembered.
+    pub changes: u64 = 0
     pub query: str = ""
     pub sections: Vec<core.Section> = []
     /// Counts selectable rows only, in the order they are shown.
@@ -63,6 +70,9 @@ pub enum Event {
     ToggleActions
     ToggleAppMenu
     ToggleFavorite
+    MoveFavorite { down: bool }
+    /// The first ten favorites open with a digit.
+    OpenFavorite { slot: u64 }
     CloseMenu
     PickRow { row: u64 }
     /// A right click selects the row and opens its actions.
@@ -82,9 +92,9 @@ pub enum Outcome {
     Quit
 }
 
-pub fn Palette.new(move entries: Vec<core.Entry>, move favorites: Vec<str>, move suggestions: Vec<str>) -> core.Palette {
+pub fn Palette.new(move entries: Vec<core.Entry>, move favorites: Vec<str>) -> core.Palette {
     let names = [e.names() for e in entries]
-    let p = core.Palette { entries: move entries, names, favorites: move favorites, suggestions: move suggestions }
+    let p = core.Palette { entries: move entries, names, favorites: move favorites }
     p.arrange()
     p
 }
@@ -92,6 +102,7 @@ pub fn Palette.new(move entries: Vec<core.Entry>, move favorites: Vec<str>, move
 /// Takes a new list of entries. The search and the selected entry stay where they can.
 pub fn Palette.set_entries(mut p: core.Palette, move entries: Vec<core.Entry>) {
     let selected = p.entry_at(p.selected)
+    for e in entries { if !p.entries.is_empty() && p.place_of(e.id) is .None { p.new_since.push((e.id.clone(), p.now)) } }
     p.names = [e.names() for e in entries]
     p.entries = move entries
     p.arrange()
@@ -183,10 +194,15 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
         .Actions => {
             let e = p.entry_at(p.selected) ?? return .None
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
-            .Some(core.Menu { header: e.title.clone(), items: [
+            let items: Vec<core.MenuItem> = [
                 core.MenuItem { title: e.kind.verb(), action: .Run, chord: .Some(Chord.enter()) }
                 core.MenuItem { title: favorite, action: .ToggleFavorite, chord: .Some(core.Chord { key: "F", main: true, shift: true }), starts_section: true }
-            ] })
+            ]
+            let at = p.favorite_row()
+            if at is .Some(i) && i > 0 { items.push(core.MenuItem { title: "Move Favorite Up", action: .FavoriteUp, chord: .Some(core.Chord { key: "↑", main: true, option: true }) }) }
+            if at is .Some(i) && i + 1 < p.pinned() { items.push(core.MenuItem { title: "Move Favorite Down", action: .FavoriteDown, chord: .Some(core.Chord { key: "↓", main: true, option: true }) }) }
+            for v in p.visits { if v.id == e.id { items.push(core.MenuItem { title: "Reset Ranking", action: .ResetRanking, starts_section: true }) } }
+            .Some(core.Menu { header: e.title.clone(), items })
         }
         .App => .Some(core.Menu { header: "${core.NAME} v${core.VERSION}", items: [
             core.MenuItem { title: if p.dark { "Use Light Theme" } else { "Use Dark Theme" }, action: .ToggleTheme }
@@ -202,26 +218,55 @@ priv fn Palette.arrange(mut p: core.Palette) {
     let query = SearchText.of(p.query.trim())
     if query.is_empty() {
         let used: Vec<u64> = []
-        for (title, ids) in [("Favorites", p.favorites.clone()), ("Suggestions", p.suggestions.clone())] {
-            let found: Vec<u64> = []
-            for id in ids {
-                let at = p.place_of(id) ?? continue
-                if !used.contains(at) { found.push(at); used.push(at) }
-            }
-            if !found.is_empty() { sections.push(core.Section { title: title.clone(), entries: move found }) }
+        for id in p.favorites {
+            let at = p.place_of(id) ?? continue
+            if !used.contains(at) { used.push(at) }
         }
+        if !used.is_empty() { sections.push(core.Section { title: "Favorites", entries: used.clone() }) }
+        let all = p.candidates()
+        // Not the launcher itself, which is open already.
+        let offers = [c.clone() for c in all if !used.contains(c.at) && !(p.entries[c.at].kind == .Application && p.entries[c.at].title == core.NAME)]
+        let suggested = core.suggest(offers, p.now)
+        for at in suggested { used.push(at) }
+        if !suggested.is_empty() { sections.push(core.Section { title: "Suggestions", entries: suggested }) }
         for kind in core.KINDS {
-            let found: Vec<u64> = []
-            for i in 0..p.entries.len() { if p.entries[i].kind == kind && !used.contains(i) { found.push(i) } }
-            if !found.is_empty() { sections.push(core.Section { title: kind.section(), entries: move found }) }
+            let found = core.by_use(all, [c.at for c in all if p.entries[c.at].kind == kind && !used.contains(c.at)])
+            if !found.is_empty() { sections.push(core.Section { title: kind.section(), entries: found }) }
         }
     } else {
-        let signals = [core.Signals { priority: e.kind.priority() } for e in p.entries]
+        let signals = [c.signals.clone() for c in p.candidates()]
         let found = core.rank(p.names, signals, query, .Medium)
         if !found.is_empty() { sections.push(core.Section { title: "Results", entries: move found }) }
     }
     p.sections = move sections
 }
+
+/// Every entry with what is known about it, in the palette's own order.
+priv fn Palette.candidates(p: core.Palette) -> Vec<core.Candidate> {
+    let out: Vec<core.Candidate> = []
+    for i in 0..p.entries.len() {
+        let e = p.entries[i].clone()
+        let signals = core.Signals { priority: e.kind.priority() }
+        for v in p.visits {
+            if v.id == e.id {
+                signals.frecency = core.frecency(v.anchor, p.now)
+                signals.terms = [core.fold_letters(t) for t in v.terms_now(p.now)]
+            }
+        }
+        let since: Option<f64> = .None
+        for (id, at) in p.new_since { if id == e.id { since = .Some(at) } }
+        out.push(core.Candidate { at: i, signals, name: p.names[i].title.letters.clone(), since, offer: e.offer })
+    }
+    out
+}
+
+/// How many favorites the list shows on top: none while something is typed.
+priv fn Palette.pinned(p: core.Palette) -> u64 {
+    if !p.sections.is_empty() && p.sections[0].title == "Favorites" { p.sections[0].entries.len() } else { 0 }
+}
+
+/// The selected row's place among the favorites on top.
+priv fn Palette.favorite_row(p: core.Palette) -> Option<u64> { if p.selected < p.pinned() { .Some(p.selected) } else { .None } }
 
 priv fn Palette.place_of(p: core.Palette, id: str) -> Option<u64> {
     for i in 0..p.entries.len() { if p.entries[i].id == id { return .Some(i) } }
@@ -257,15 +302,52 @@ priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
 }
 
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
-    if p.entry_at(p.selected) is .Some(e) { .Launch { id: e.id } } else { .None }
+    let e = p.entry_at(p.selected) ?? return .None
+    core.visit(mut p.visits, e.id, p.query, p.now)
+    p.changes += 1
+    .Launch { id: e.id }
 }
 
 priv fn Palette.toggle_favorite(mut p: core.Palette) {
     let e = p.entry_at(p.selected) ?? return
+    let row = p.favorite_row()
     if p.is_favorite(e.id) { p.favorites = [id.clone() for id in p.favorites if id != e.id] } else { p.favorites.push(e.id.clone()) }
+    p.changes += 1
+    // A search keeps its list and its highlight.
+    if !p.query.trim().is_empty() { return }
     p.arrange()
-    // The highlight stays on the entry, wherever it went.
+    // The highlight stays with the favorites: on the first after adding one, above the gap after removing one.
+    let above = (row ?? 0).saturating_sub(1)
+    p.selected = std.num.min<u64>(above, p.pinned().saturating_sub(1))
+    p.follow()
+}
+
+/// Swaps the selected favorite with its neighbour in the list. Favorites that are not on this machine now
+/// keep their places.
+priv fn Palette.move_favorite(mut p: core.Palette, down: bool) {
+    let from = p.favorite_row() ?? return
+    if if down { from + 1 >= p.pinned() } else { from == 0 } { return }
+    let to = if down { from + 1 } else { from - 1 }
+    let ids = [p.entries[p.sections[0].entries[from]].id.clone(), p.entries[p.sections[0].entries[to]].id.clone()]
+    p.favorites = [if id == ids[0] { ids[1].clone() } else if id == ids[1] { ids[0].clone() } else { id.clone() } for id in p.favorites]
+    p.changes += 1
+    p.arrange()
+    p.selected = to
+    p.follow()
+}
+
+/// Forgets how often the selected entry was opened.
+priv fn Palette.forget(mut p: core.Palette) {
+    let e = p.entry_at(p.selected) ?? return
+    p.visits = [v.clone() for v in p.visits if v.id != e.id]
+    p.changes += 1
+    p.arrange()
     p.select(e.id)
+}
+
+pub fn Palette.switch_theme(mut p: core.Palette) {
+    p.dark = !p.dark
+    p.changes += 1
 }
 
 priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
@@ -273,7 +355,10 @@ priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outc
     match action {
         .Run => return p.run()
         .ToggleFavorite => p.toggle_favorite()
-        .ToggleTheme => p.dark = !p.dark
+        .FavoriteUp => p.move_favorite(false)
+        .FavoriteDown => p.move_favorite(true)
+        .ResetRanking => p.forget()
+        .ToggleTheme => p.switch_theme()
         .Quit => return .Quit
     }
     .None
@@ -318,6 +403,13 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .ToggleActions => p.toggle_menu(.Actions)
         .ToggleAppMenu => p.toggle_menu(.App)
         .ToggleFavorite => return p.do_action(.ToggleFavorite)
+        .MoveFavorite { down } => return p.do_action(if down { .FavoriteDown } else { .FavoriteUp })
+        .OpenFavorite { slot } => {
+            if slot >= p.pinned() { return .None }
+            p.menu = .None
+            p.selected = slot
+            return p.run()
+        }
         .CloseMenu => p.menu = .None
         .PickRow { row } => {
             if row >= p.row_count() { return .None }

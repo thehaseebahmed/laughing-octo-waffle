@@ -32,6 +32,8 @@ const LONG: [str; 2] = [
     "Annual Łódź Überblick: Годовой отчёт для региональных отделений и бухгалтерии, издание второе"
 ]
 
+const SAMPLE_NOW: f64 = 2000000000.0
+
 /// A palette as someone who has used it for a while sees it.
 pub fn sample_palette() -> core.Palette {
     let entries: Vec<core.Entry> = [core.Entry { id: "app.$name", title: name.clone(), kind: .Application } for name in APPS]
@@ -40,11 +42,16 @@ pub fn sample_palette() -> core.Palette {
         ("Toggle Microphone Mute", core.Kind.SystemAction), ("Lock Screen", core.Kind.SystemAction), ("Toggle Hidden Files", core.Kind.SystemAction)
         ("Display", core.Kind.SystemSetting), ("Sound", core.Kind.SystemSetting)
     ] { entries.push(core.Entry { id: "sample.$title", title: title.clone(), kind }) }
-    core.Palette.new(
-        move entries,
-        ["app.Ghostty", "app.Firefox", "app.Visual Studio Code", "app.Files"],
-        ["sample.Search Snippets", "sample.Search Quicklinks", "sample.Toggle Microphone Mute", "sample.Display", "sample.Toggle Hidden Files"],
-    )
+    let p = core.Palette.new(move entries, [])
+    // Opened before, the first one last.
+    let visits: Vec<core.Visit> = []
+    let now = SAMPLE_NOW
+    for name in ["Toggle Hidden Files", "Display", "Toggle Microphone Mute", "Search Quicklinks", "Search Snippets"] {
+        now += 60.0
+        core.visit(mut visits, "sample.$name", "", now)
+    }
+    p.restore(core.Saved { favorites: ["app.Ghostty", "app.Firefox", "app.Visual Studio Code", "app.Files"], visits }, now)
+    p
 }
 
 pub fn Sample.palette(s: view.Sample) -> core.Palette {

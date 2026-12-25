@@ -151,6 +151,21 @@ xdotool type --delay 30 zither
 shot 10-new-app
 "$bin" quit || fail "quit found no running copy"
 ended 0 quit
+
+# It remembers the favorite, the theme and what was opened, also after a restart.
+open
+xdotool type --delay 30 zither; xdotool key ctrl+shift+f; sleep 0.2; xdotool key Escape Escape
+until_true 30 gone || fail "Escape did not hide it after a favorite"
+grep -q '"favorites":\["new.desktop"\]' "$XDG_DATA_HOME/orlok/memory.json" || { cat "$XDG_DATA_HOME/orlok/memory.json"; fail "the favorite was not written down"; }
+grep -q '"id":"proof.desktop"' "$XDG_DATA_HOME/orlok/memory.json" || fail "opening an app was not written down"
+"$bin" quit; ended 0 quit
+rm "$out/opened.txt"
+open
+shot 13-remembered
+xdotool key ctrl+1
+until_true 30 grep -q "still here" "$out/opened.txt" || fail "the digit did not open the favorite after a restart"
+until_true 30 gone || fail "opening a favorite did not hide it"
+"$bin" quit; ended 0 quit
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.

@@ -49,4 +49,6 @@ pub struct Entry {
     pub others: Vec<str> = []
     /// Words that find it but never move it up.
     pub keywords: Vec<str> = []
+    /// How much a command is worth offering to somebody who has not used anything yet. 0 is not at all.
+    pub offer: i64 = 0
 }

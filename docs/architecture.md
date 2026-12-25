@@ -44,6 +44,18 @@ One long-lived process owns one hidden panel. Summoning shows it, hiding keeps i
 - Placement is Tinycast's: centred, its top 18% of the way down the display that has the pointer,
   resolved once per summon.
 
+## What it remembers
+
+`core.Saved` is everything that outlives the program: the theme, the favorites, and what was opened when and
+after typing what. It is one JSON file, written the moment something changes, beside the old one and then in its
+place. A file that cannot be read is kept as `memory.json.broken`.
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/Orlok` |
+| Windows | `%APPDATA%\Orlok` |
+| Linux | `$XDG_DATA_HOME/orlok`, or `~/.local/share/orlok` |
+
 ## Native code
 
 | Need | macOS | Windows | Linux |

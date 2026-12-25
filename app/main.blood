@@ -31,6 +31,9 @@ struct State {
     field_due: bool = false
     /// From showing the panel until it has looked for new apps.
     scan_due: bool = false
+    /// Where it remembers things, and how much of it is written.
+    folder: str = ""
+    written: u64 = 0
     at: Option<core.Spot> = .None
     picked: Option<str> = .None
 }
@@ -61,7 +64,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
                 s.picked = .Some(move id)
                 s.turn = .Quit
             } else if id == core.SWITCH_THEME {
-                s.palette.dark = !s.palette.dark
+                s.palette.switch_theme()
             } else if id == core.QUIT {
                 s.turn = .Quit
             } else {
@@ -102,8 +105,28 @@ priv fn home(sh: ui.Window) -> Option<core.Spot> needs { ui.WindowHost } {
     .Some(core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }.home(core.PANEL_W, core.PANEL_H))
 }
 
+priv fn now() -> f64 needs { std.sys.Clock } { std.time.wall_ns().to_f64() / 1.0e9 }
+
+/// Writes down what changed. A demo has nothing to remember.
+priv fn State.remember(mut s: State) needs { std.sys.Fs, std.sys.Stdio } {
+    if s.demo || s.written == s.palette.changes { return }
+    s.written = s.palette.changes
+    if !platform.remember(s.folder, s.palette.saved()) { say("${core.SLUG}: cannot write in ${s.folder}, so it will forget this") }
+}
+
+priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    s.folder = platform.memory_folder()
+    s.palette.now = now()
+    match platform.recall(s.folder) {
+        .Found { saved } => s.palette.restore(saved, now())
+        .Broken { kept } => say("${core.SLUG}: could not read what it remembered. That is in $kept now")
+        .Nothing => {}
+    }
+}
+
 /// Shows the panel as if for the first time, where the pointer is.
-priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Chrome } {
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome } {
+    if !s.demo { s.palette.now = now() }
     s.palette.reset()
     s.before = platform.Chrome.app_in_front()
     let _ = platform.Chrome.prepare_panel()
@@ -175,7 +198,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -183,7 +206,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Process
     defer r.close()
     r.set_fonts(move fonts)
     let icons = Icons.for_entries(entries.len())
-    let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, [], []) }, apps: move apps, icons, demo }
+    let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, []) }, apps: move apps, icons, demo }
+    if !demo { s.recall() }
     if way is .Resident { hidden: true, .. } { s.turn = .Stay }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let presses: i32 = -1
@@ -232,6 +256,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Process
                 if !platform.show_tray(app.folder_with(folders, file) ?? "", core.tray_menu()) { say("${core.SLUG}: there is no tray here for its icon") }
             }
         }
+        s.remember()
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show { s.load_icons(mut r) }
@@ -256,7 +281,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Process
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -280,7 +305,7 @@ priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
