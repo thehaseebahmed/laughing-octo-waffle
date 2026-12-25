@@ -1,0 +1,154 @@
+// Follows Tinycast's ClipboardScreen.swift and ClipboardCoordinator.swift.
+/// The clipboard history as a screen of the launcher.
+namespace core
+
+/// The rows that match: pinned ones on top, and the others under the days they are from. They count in `Palette.clips`.
+fn Palette.clip_sections(p: core.Palette) -> Vec<core.Section> {
+    let out: Vec<core.Section> = []
+    let place = calc.Place { now: p.now, ..p.place.clone() }
+    let (pins, rest) = p.clips.search(p.query, p.clip_filter)
+    if !pins.is_empty() { out.push(core.Section { title: core.PINNED, entries: pins }) }
+    for i in rest {
+        let title = core.day_group(p.clips.all[i].at, place)
+        if out.is_empty() || out[out.len() - 1].title != title { out.push(core.Section { title, entries: [] }) }
+        let last = out.len() - 1
+        out[last].entries.push(i)
+    }
+    out
+}
+
+const PINNED: str = "Pinned"
+
+/// Where a new list begins: at the newest copy under the pins, so that Return is about that one. With something typed,
+/// the first match, pinned or not.
+fn Palette.first_row(p: core.Palette) -> u64 {
+    if p.mode != .Clipboard || !p.query.trim().is_empty() || p.sections.len() < 2 || p.sections[0].title != PINNED { return 0 }
+    p.sections[0].entries.len()
+}
+
+/// The copy that is selected.
+pub fn Palette.chosen_clip(p: core.Palette) -> Option<core.Clip> { if p.mode == .Clipboard { .Some(p.clips.all[p.index_at(p.selected)?].clone()) } else { .None } }
+
+/// "Paste to Firefox".
+pub fn Palette.paste_words(p: core.Palette) -> str { if p.in_front.is_empty() { "Paste" } else { "Paste to ${core.short(p.in_front, 24)}" } }
+
+/// At most so many letters, with a mark where the rest was.
+pub fn short(text: str, most: u64) -> str {
+    let letters = [c for c in text.chars()]
+    if letters.len() <= most { return text.clone() }
+    let out = ""
+    for i in 0..most - 1 { std.text.push_char(mut out, letters[i]) }
+    out.push("…")
+    out
+}
+
+fn Palette.clip_menu(p: core.Palette, c: core.Clip) -> core.Menu {
+    let paste = core.MenuItem { title: p.paste_words(), action: .PasteClip }
+    let copy = core.MenuItem { title: "Copy to Clipboard", action: .CopyClip }
+    let (first, second) = if p.settings.clipboard_copies { (copy, paste) } else { (paste, copy) }
+    core.Menu { header: core.short(c.line(), 34), items: [
+        core.MenuItem { chord: .Some(Chord.enter()), ..first }
+        core.MenuItem { chord: .Some(Chord.main("⏎")), ..second }
+        core.MenuItem { title: "Paste and Keep Window Open", action: .PasteKeep, chord: .Some(core.Chord { key: "⏎", option: true }) }
+        core.MenuItem { title: if c.pinned == 0.0 { "Pin Entry" } else { "Unpin Entry" }, action: .TogglePin, chord: .Some(Chord.main(".")), starts_section: true }
+        core.MenuItem { title: "Delete Entry", action: .DropRow, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
+        core.MenuItem { title: "Delete All Entries…", action: .DropAll, chord: .Some(core.Chord { key: "X", control: true, shift: true }), danger: true }
+    ] }
+}
+
+fn Palette.filter_menu(p: core.Palette) -> core.Menu {
+    core.Menu { header: "Show", items: [core.MenuItem { title: f.title(), action: .ShowOnly { filter: f } } for f in core.CLIP_FILTERS] }
+}
+
+/// Puts the selected copy into the app in front, or on the clipboard. It is the newest again, unless the launcher stays:
+/// then the rows hold still, so that one after the other can be pasted.
+fn Palette.use_clip(mut p: core.Palette, action: core.Action) -> core.Outcome {
+    let c = p.chosen_clip() ?? return .None
+    if action != .PasteKeep { p.clips.promote(c.id, p.now) }
+    match action {
+        .CopyClip => .Copy { text: c.text.clone() }
+        _ => .Paste { text: c.text.clone(), stay: action == .PasteKeep }
+    }
+}
+
+/// Pins the selected copy or lets it go, and goes along with it to its new place.
+fn Palette.toggle_pin(mut p: core.Palette) {
+    let c = p.chosen_clip() ?? return
+    p.clips.toggle_pin(c.id, p.now)
+    p.arrange()
+    p.select_clip(c.id)
+}
+
+priv fn Palette.select_clip(mut p: core.Palette, id: u64) {
+    for row in 0..p.row_count() { if p.clips.all[p.index_at(row) ?? continue].id == id { p.selected = row } }
+    p.follow()
+}
+
+fn Palette.show_only(mut p: core.Palette, filter: core.ClipFilter) {
+    p.clip_filter = filter
+    p.arrange()
+    p.land()
+}
+
+/// Something was copied. The search and the selected row stay where they are.
+pub fn Palette.copied(mut p: core.Palette, text: str, app: str) {
+    if !p.settings.clipboard || p.settings.clipboard_ignores.contains(app) { return }
+    let chosen = p.chosen_clip()
+    if !p.clips.add(text, app, p.now) || p.mode != .Clipboard { return }
+    p.arrange()
+    if chosen is .Some(c) { p.select_clip(c.id) } else { p.land() }
+}
+
+/// Forgets everything but what is pinned.
+pub fn Palette.clear_clips(mut p: core.Palette) {
+    p.clips.clear(false)
+    if p.mode == .Clipboard { p.arrange(); p.land() }
+}
+
+/// Forgets what is older than the settings allow.
+pub fn Palette.prune_clips(mut p: core.Palette) {
+    let before = p.clips.all.len()
+    p.clips.prune(p.settings.clipboard_days, p.now)
+    if p.clips.all.len() != before && p.mode == .Clipboard { p.arrange() }
+}
+
+/// Tab goes between the launcher and the clipboard and takes along what was typed.
+fn Palette.switch_screen(mut p: core.Palette) {
+    if p.menu is .Some || !p.settings.clipboard { return }
+    let typed = p.query.clone()
+    if p.mode == .Clipboard {
+        if !p.pop() { p.summon(.Launcher) }
+    } else if p.mode == .Launcher {
+        p.push(.Clipboard)
+    } else {
+        return
+    }
+    p.set_query(move typed)
+}
+
+/// What is known about the selected copy, for the pane beside the list.
+pub fn Palette.clip_facts(p: core.Palette, c: core.Clip) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if !c.app.is_empty() { out.push(("Source", c.app.clone())) }
+    out.push(("Type", match Form.of(c.text) { .Prose => "Text", .Link => "Link", .Email => "Email address" }))
+    out.push(("Characters", p.place.numbers.write(core.grouped(core.letters_in(c.text)))))
+    out.push(("Words", p.place.numbers.write(core.grouped(c.text.split_whitespace().len()))))
+    let place = calc.Place { now: p.now, ..p.place.clone() }
+    let (day, today) = (place.day(c.at), place.today())
+    let named = if day == today { "Today" } else if day == today - 1 { "Yesterday" } else { place.date(day) }
+    out.push(("Copied", "$named at ${place.wall(c.at)}"))
+    out
+}
+
+priv fn letters_in(text: str) -> u64 { let n: u64 = 0; for _ in text.chars() { n += 1 }; n }
+
+/// 12,345
+fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}

@@ -3,13 +3,14 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Launcher, CalculatorHistory }
+pub enum Mode { Launcher, CalculatorHistory, Clipboard }
 
 /// What the empty search field says.
 pub fn Mode.prompt(m: core.Mode) -> str {
     match m {
         .Launcher => "Search for apps and commands…"
         .CalculatorHistory => "Search calculations…"
+        .Clipboard => "Search clipboard history…"
     }
 }
 
@@ -18,11 +19,20 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
     match m {
         .Launcher => "No apps found"
         .CalculatorHistory => if searching { "No matching calculations" } else { "No calculations yet" }
+        .Clipboard => "Nothing copied yet"
     }
 }
 
+/// The same for what is on the screen now. A filter that hides everything explains itself.
+pub fn Palette.nothing(p: core.Palette) -> str {
+    let searching = !p.query.trim().is_empty()
+    if p.mode == .Clipboard { if p.blind && p.clips.all.is_empty() { "Copies cannot be seen on this desktop" } else if searching { "No matching entries" } else { p.clip_filter.nothing() } } else { p.mode.nothing(searching) }
+}
+
 /// The screen that a command opens inside the launcher, when it opens one.
-pub fn Mode.of(command: str) -> Option<core.Mode> { if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else { .None } }
+pub fn Mode.of(command: str) -> Option<core.Mode> {
+    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else { .None }
+}
 
 /// A screen that waits under the one that is open.
 @derive(Eq, Show)

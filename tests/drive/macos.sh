@@ -266,6 +266,28 @@ else
     [ "$(pbpaste)" = 48 ] || fail "nothing was pasted ('$got'), and the clipboard has '$(pbpaste)' and not 48"
     echo "NOT CHECKED: this Mac does not let Orlok paste, so TextEdit has '$got'. The answer is on the clipboard"
 fi
+# The clipboard history: what other programs copied, newest first, and never a secret.
+clips="$home/Library/Application Support/Orlok/clipboard.jsonl"
+kept() { n=0; until grep -q "$1" "$clips"; do n=$((n + 1)); [ $n -lt 40 ] || { cat "$clips"; fail "“$1” is not in the clipboard history"; }; sleep 0.1; done; }
+kept '"text":"48"'
+[ "$(stat -f %Lp "$clips")" = 600 ] || fail "others can read what was copied"
+printf 'first from outside' | pbcopy; kept 'first from outside'
+printf 'https://example.com/second' | pbcopy; kept 'com/second'
+osascript -l JavaScript -e 'ObjC.import("AppKit"); const b = $.NSPasteboard.generalPasteboard; b.clearContents; b.setStringForType("hunter2", $.NSPasteboardTypeString); b.setStringForType("", "org.nspasteboard.ConcealedType")' > /dev/null
+[ "$(pbpaste)" = hunter2 ] || fail "nothing was copied as a password manager does it"
+sleep 1.2; grep -q hunter2 "$clips" && fail "a password was kept"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the clipboard history"
+press 'keystroke "clipboard histo"'; press 'key code 36'; sleep 0.5; shot 33-clipboard
+press 'key code 125'; press 'key code 36'; sleep 1.5; shot 34-clipboard-pasted
+if [ "$got" = 48 ]; then
+    got=$(osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"' 2>&1) || true
+    [ "$got" = "48first from outside" ] || fail "TextEdit has '$got' and not the second newest copy too"
+fi
+# Tab opens it too, with what is typed. A pin outlives the program.
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open again"
+press 'keystroke "second"'; press 'key code 48'; press 'keystroke "." using command down'; sleep 0.5; shot 35-clipboard-pin
+grep 'com/second' "$clips" | tail -1 | grep -q '"pinned":0' && fail "it was not pinned"
+press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 pkill -x TextEdit || true
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

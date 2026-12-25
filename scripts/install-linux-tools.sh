@@ -4,5 +4,5 @@ set -eu
 sudo apt-get update -q
 sudo apt-get install -yq clang-19 lld-19 mesa-vulkan-drivers xvfb xdotool xclip x11-utils openbox picom feh imagemagick desktop-file-utils dbus libglib2.0-bin \
     xfce4-panel librsvg2-common patchelf \
-    libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-xtest0-dev xterm
+    libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libxcb-xtest0-dev libxcb-xfixes0-dev xterm
 "$(dirname "$0")/install-wgpu.sh"

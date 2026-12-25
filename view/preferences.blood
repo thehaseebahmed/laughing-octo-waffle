@@ -55,6 +55,7 @@ priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Col
     match tab {
         .General => view.kind_sign(mut v, key, .SystemSetting, ink)
         .Commands => view.kind_sign(mut v, key, .Command, ink)
+        .Clipboard => view.form_sign(mut v, key, .Prose, ink)
         .Applications => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
             let line = ui.canvas.StrokeStyle { width: 1.5, ink }
             for (x, y) in [(1.5f32, 1.5f32), (8.5, 1.5), (1.5, 8.5), (8.5, 8.5)] {
@@ -82,14 +83,14 @@ priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pale
     v.scroll("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let pad = ui.Insets { left: view.PANE_PAD, top: 0.0, right: view.PANE_PAD, bottom: view.PANE_PAD, specified: true }
         v.col("all", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
-            let groups = launcher.settings.groups(p, !launcher.visits.is_empty(), on)
+            let groups = launcher.settings.groups(p, !launcher.visits.is_empty(), launcher.clips.unpinned(), on)
             for g in 0..groups.len() {
                 v.col("group-$g", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     group_head(mut v, groups[g].title, g == 0, c)
                     sheet(mut v, "card", c) { mut v => for i in 0..groups[g].rows.len() { setting(mut v, i, groups[g].rows[i], p, look) } }
                 }
             }
-            if p.tab != .General { listed(mut v, p, launcher, icons, look) }
+            if p.tab.lists() { listed(mut v, p, launcher, icons, look) }
         }
     }
 }
@@ -120,7 +121,7 @@ priv fn setting(mut v: ui.View<core.Wish>, i: u64, r: core.Row, p: core.Preferen
             .Switch { on } => switch(mut v, on, .Flip { setting: r.setting }, c)
             .Pick { options, at } => pick(mut v, r.setting, options, at, c)
             .Keys { caps } => keys_of(mut v, caps, p.recording, look)
-            .Press { label, able } => press(mut v, label, able, p.sure && r.setting == .Ranking, .Press { setting: r.setting }, c)
+            .Press { label, able } => press(mut v, label, able, p.sure && (r.setting == .Ranking || r.setting == .ClearClips), .Press { setting: r.setting }, c)
         }
     }
 }

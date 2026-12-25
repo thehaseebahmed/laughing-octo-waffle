@@ -55,3 +55,19 @@ test "a download is read once" {
         assert platform.take_incoming(path) == "[]" && platform.take_incoming(path) == ""
     }
 }
+
+test "the clipboard's file grows line by line, and is written anew once most of it is old" {
+    provide { std.sys.MemFs } {
+        let folder = "/home/sam/data/orlok"
+        let clips = core.Clips.new()
+        let _ = clips.add("one", "Editor", 1.0)
+        let _ = clips.add("two\nlines", "", 2.0)
+        assert platform.keep_clips(folder, mut clips) && clips.news.is_empty()
+        for i in 0..150 { clips.toggle_pin(clips.all[i % 2].id, 3.0 + i.to_f64()) }
+        assert clips.is_worn() && platform.keep_clips(folder, mut clips) && clips.lines == 2
+        let _ = clips.add("three", "Editor", 500.0)
+        assert platform.keep_clips(folder, mut clips)
+        let back = platform.recall_clips(folder)
+        assert back.all == clips.all && back.lines == 3
+    }
+}

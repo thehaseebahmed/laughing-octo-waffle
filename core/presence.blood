@@ -5,9 +5,9 @@ namespace core
 /// What the shortcut, or a second copy of the program, asks of the running one. A copy passes it on as
 /// its number.
 @derive(Copy, Eq, Show)
-pub enum Call { Toggle, Show, Quit, Reload }
+pub enum Call { Toggle, Show, Quit, Reload, Copied }
 
-pub const CALLS: [core.Call; 4] = [.Toggle, .Show, .Quit, .Reload]
+pub const CALLS: [core.Call; 5] = [.Toggle, .Show, .Quit, .Reload, .Copied]
 
 pub fn Call.number(c: core.Call) -> u32 {
     match c {
@@ -16,6 +16,8 @@ pub fn Call.number(c: core.Call) -> u32 {
         .Quit => 3
         // The settings file changed.
         .Reload => 4
+        // Something was copied in another app.
+        .Copied => 5
     }
 }
 
@@ -48,7 +50,7 @@ pub fn Presence.on_call(p: core.Presence, call: core.Call) -> core.Turn {
         .Toggle => if p.shown { .Hide { give_back: true } } else { .Show }
         .Show => if p.shown { .Stay } else { .Show }
         .Quit => .Quit
-        .Reload => .Stay
+        .Reload | .Copied => .Stay
     }
 }
 

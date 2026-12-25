@@ -50,10 +50,15 @@ priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         v.on_key(ui.KeyIn.Tab, ui.Mods { shift: true }, .OtherAnswer)
         return
     }
+    if p.menu is .None { v.on_key(ui.KeyIn.Tab, ui.Mods {}, .SwitchScreen) }
+    if p.mode == .Clipboard {
+        v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
+        v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
+    }
     if p.mode != .Launcher {
         let control = if look.mac { ui.Mods { ctrl: true } } else { main }
-        v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropPast)
-        v.on_key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { shift: true, ..control }, .DropAllPast)
+        v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropRow)
+        v.on_key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { shift: true, ..control }, .DropAll)
         // Only in an empty field, where there is nothing to take away.
         if p.menu is .None && p.query.is_empty() { v.on_key(ui.KeyIn.Backspace, ui.Mods {}, .Back) }
     }
@@ -92,6 +97,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         }
         v.field("search", p.mode.prompt(), p.query, ui.FieldSpec { h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
         keys(mut v, p, look)
+        if p.mode == .Clipboard { view.filter_button(mut v, p, c) }
     }
 }
 
@@ -99,6 +105,20 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
     let c = look.colors()
     let lines = p.lines()
     if p.row_count() == 0 { empty(mut v, p, look); return }
+    if p.mode == .Clipboard {
+        let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
+        v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, lines, look) }
+            v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
+            view.clip_pane(mut v, p, look)
+        }
+        return
+    }
+    rows(mut v, p, icons, lines, look)
+}
+
+priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], lines: [core.Placed], look: view.Look) {
+    let c = look.colors()
     // Only lines that touch the panel are drawn.
     let first: u64 = 0
     while first < lines.len() && core.HEADER_H + lines[first].top + lines[first].height - p.scroll < 0.0 { first += 1 }
@@ -110,6 +130,7 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
             match lines[i].line {
                 .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
+                .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
                 .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
             }
@@ -119,7 +140,7 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
 
 priv fn empty(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(look.colors().ink_dim)) })
-    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("words", p.mode.nothing(!p.query.trim().is_empty()), ink) }
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("words", p.nothing(), ink) }
 }
 
 priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: view.Colors) {
@@ -159,7 +180,7 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
 }
 
 /// A click runs a row, a right click opens its actions, and the wheel goes on to the list.
-priv fn row_input(mut v: ui.View<core.Event>, row: u64) {
+fn row_input(mut v: ui.View<core.Event>, row: u64) {
     v.on_input() { move ev =>
         match ev.kind {
             .Down { button: .Left, .. } => .Take
@@ -194,7 +215,7 @@ priv fn past_row(mut v: ui.View<core.Event>, i: u64, e: core.Past, row: u64, p: 
 }
 
 /// A row's title, cut with an ellipsis when it needs more than `most` points.
-priv fn title_text(mut v: ui.View<core.Event>, words: str, most: f32, style: ui.StyleId) {
+fn title_text(mut v: ui.View<core.Event>, words: str, most: f32, style: ui.StyleId) {
     v.row("title", ui.Box { w: .Hug, max_w: most }) { mut v => v.text("words", words, style) }
 }
 
@@ -336,7 +357,7 @@ priv fn fades(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let ground = look.colors().ground
     let above = 1.0 - as_seen(core.fade_alpha(p.scroll, view.FADE_TOP, view.FADE_TOP_LEAST), look.theme)
     let below = 1.0 - as_seen(core.fade_alpha(limit - p.scroll, view.FADE_BOTTOM, view.FADE_BOTTOM_LEAST), look.theme)
-    v.col("fades", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.col("fades", ui.Box { w: if p.mode == .Clipboard { .Fixed { pt: view.CLIPS_W } } else { .Fill }, h: .Fill }) { mut v =>
         fade(mut v, "top", view.FADE_TOP / 2.0, ground, 1.0, above)
         fade(mut v, "top-end", view.FADE_TOP / 2.0, ground, above, 0.0)
         v.space()
@@ -388,7 +409,7 @@ priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, c
     let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
     v.rect("behind", ui.Box { w: .Fill, h: .Fill })
     v.on_click(.CloseMenu)
-    v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(view.MENU_PAD), justify: .End, align: if open.kind == .App { .Start } else { .End } }) { mut v =>
+    v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: if open.kind == .Filter { core.HEADER_H + 4.0 } else { view.MENU_PAD }, ..ui.Insets.all(view.MENU_PAD) }, justify: if open.kind == .Filter { .Start } else { .End }, align: if open.kind == .App { .Start } else { .End } }) { mut v =>
         v.col("menu", ui.Box { w: .Fixed { pt: view.MENU_W }, style: plate }) { mut v =>
             v.col("rows", ui.Box { pad: ui.Insets.all(view.MENU_PAD) }) { mut v =>
                 v.row("head", ui.Box { h: .Fixed { pt: 22.0 }, pad: ui.Insets.xy(10.0, 0.0), align: .Center }) { mut v => v.text("title", content.header.upper(), head) }
@@ -401,7 +422,7 @@ priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, c
             }
             v.rect("rule", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
             let ink = field_style(mut v, if open.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(18.0, 0.0), c)
-            v.field("search", view.MENU_PLACEHOLDER, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
+            v.field("search", if open.kind == .Filter { "Search types…" } else { view.MENU_PLACEHOLDER }, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
             keys(mut v, p, look)
         }
         // A click on the menu's own padding must not reach what is behind it.

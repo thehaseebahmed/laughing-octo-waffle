@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty }
 
-pub const SAMPLES: [view.Sample; 29] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question]
+pub const SAMPLES: [view.Sample; 34] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -37,6 +37,11 @@ pub fn Sample.name(s: view.Sample) -> str {
         .BadSettings => "bad-settings"
         .History => "history"
         .HistoryActions => "history-actions"
+        .Clips => "clipboard"
+        .ClipsSearch => "clipboard-search"
+        .ClipsActions => "clipboard-actions"
+        .ClipsFilter => "clipboard-filter"
+        .ClipsEmpty => "clipboard-empty"
         .HistoryEmpty => "history-empty"
         .Question => "question"
     }
@@ -122,7 +127,7 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
         }
         .BadSettings => {
             p = palette_with(core.own_commands())
-            let read = core.Settings {}.read("{ \"appearance\": { \"theme\": \"blue\" }, \"clipboard\": {} }")
+            let read = core.Settings {}.read("{ \"appearance\": { \"theme\": \"blue\" }, \"clipbord\": {} }")
             p.apply(read.settings, read.problems, true)
             for _ in 0..4 { let _ = p.on(.Move { down: true }) }
         }
@@ -135,7 +140,22 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             }
             p.push(.CalculatorHistory)
             if s == .HistoryActions { let _ = p.on(.Move { down: true }); let _ = p.on(.ToggleActions) }
-            if s == .Question { let _ = p.on(.DropAllPast) }
+            if s == .Question { let _ = p.on(.DropAll) }
+        }
+        .Clips | .ClipsSearch | .ClipsActions | .ClipsFilter | .ClipsEmpty => {
+            if s != .ClipsEmpty {
+                for (text, from, ago) in SAMPLE_CLIPS { let _ = p.clips.add(text, from, p.now - ago) }
+                for at in [6u64, 4] { p.clips.toggle_pin(p.clips.all[at].id, p.now - 100000.0) }
+            }
+            p.in_front = "Firefox"
+            p.push(.Clipboard)
+            match s {
+                .ClipsSearch => { let _ = p.on(.Query { text: "station" }) }
+                .ClipsActions => { let _ = p.on(.ToggleActions) }
+                .ClipsFilter => { let _ = p.on(.ToggleFilter); let _ = p.on(.Move { down: true }); let _ = p.on(.Move { down: true }) }
+                .ClipsEmpty => { let _ = p.on(.ToggleFilter); let _ = p.on(.PickMenuItem { item: 2 }) }
+                _ => {}
+            }
         }
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }
@@ -182,9 +202,9 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Commands }
+pub enum SettingsSample { General, Recording, Applications, Searched, Commands, Clipboard }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 5] = [.General, .Recording, .Applications, .Searched, .Commands]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 6] = [.General, .Recording, .Applications, .Searched, .Commands, .Clipboard]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -193,11 +213,13 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Applications => "settings-apps"
         .Searched => "settings-search"
         .Commands => "settings-commands"
+        .Clipboard => "settings-clipboard"
     }
 }
 
 pub fn settings_palette() -> core.Palette {
     let p = palette_with(core.own_commands())
+    for (text, from, ago) in SAMPLE_CLIPS { let _ = p.clips.add(text, from, p.now - ago) }
     p.apply(core.Settings { suggestions: false, keeps_search: 15, choices: [core.Choice { id: "app.Calendar", alias: "cal" }, core.Choice { id: "app.GIMP", shown: false }] }, [], true)
     p
 }
@@ -210,9 +232,23 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Applications => { p.tab = .Applications; p.naming = .Some(("app.Files", "")) }
         .Searched => { p.tab = .Applications; p.filter = "ca" }
         .Commands => p.tab = .Commands
+        .Clipboard => p.tab = .Clipboard
     }
     p
 }
 
 /// Notices to draw, with the names of their pictures.
 pub fn sample_notices() -> Vec<(str, core.Notice)> { [("notice", core.Notice.new("Copied", .Done, 0.0)), ("notice-neutral", core.Notice.new("Nothing to paste into, so it was copied", .Neutral, 0.0)), ("notice-failed", core.Notice.new("Firefox could not be opened", .Failed, 0.0))] }
+
+/// What somebody copied, where, and how many seconds ago. The oldest comes first.
+const SAMPLE_CLIPS: [(str, str, f64); 9] = [
+    ("Kalverstraat 12, 1012 PH Amsterdam", "Maps", 1900000.0)
+    ("rsync -avh --delete ./site/ backup:/srv/site/", "Ghostty", 260000.0)
+    ("anna@example.com", "Mail", 175000.0)
+    ("Thanks for the update! I will look at it this afternoon and get back to you tomorrow at the latest.", "Mail", 170000.0)
+    ("https://example.com/trains/timetable?from=amsterdam&to=berlin", "Firefox", 90000.0)
+    ("Locker 214, second row", "Notes", 82000.0)
+    ("fn greet(name: str) -> str {\n    \"Good evening, $$name\"\n}", "Visual Studio Code", 9000.0)
+    ("example.com/recipes/tomato-soup", "Firefox", 4000.0)
+    ("The night train leaves at 19:34 from platform 15 and arrives in Berlin at 6:58.\n\nBring:\n  - passports\n  - the blue bag\n  - something to read\n\nMeet at the flower shop in the station hall, ten minutes before.", "Notes", 240.0)
+]

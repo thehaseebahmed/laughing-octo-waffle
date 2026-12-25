@@ -295,13 +295,38 @@ summon; kill $paper; xdotool type --delay 30 '6 * 5'; sleep 0.2; xdotool key alt
 until_true 30 notice || fail "it did not say that nothing was pasted"
 until_true 10 copied 30 || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not 30"
 shot 33-not-pasted
+# The clipboard history: what other programs copied, newest first, and never a secret.
+clips="$XDG_DATA_HOME/orlok/clipboard.jsonl"
+[ "$(stat -c %a "$clips")" = 600 ] || fail "others can read what was copied: $(stat -c %a "$clips")"
+grep -q '"text":"30"' "$clips" || { cat "$clips"; fail "an answer that was copied is not in the history"; }
+printf 'first from outside' | xclip -i -selection clipboard; until_true 30 grep -q 'first from outside' "$clips" || fail "a copy was not noticed"
+printf 'https://example.com/second' | xclip -i -selection clipboard; until_true 30 grep -q 'com/second' "$clips" || fail "the second copy was not noticed"
+"${BLOOD_CC:-clang-19}" -std=c23 "$(dirname "$0")/copy.c" -lxcb -o "$out/copy"
+"$out/copy" secret 'hunter2 is a secret' & kids="$kids $!"; sleep 0.6
+grep -q hunter2 "$clips" && fail "a password was kept"
+"$out/copy" parts 'a long text that comes in parts' & kids="$kids $!"; until_true 30 grep -q 'a long text that comes in parts' "$clips" || fail "a copy in parts was not noticed"
+paper Editor 'Ctrl <Key>v'
+summon; xdotool type --delay 30 'clipboard history'; sleep 0.2; xdotool key Return; sleep 0.3; shot 34-clipboard
+xdotool key Down Down Return
+until_true 30 pasted 'first from outside' || { shot failed; fail "the app got '$(cat "$out/paper.txt")' and not the third copy"; }
+# Pinning, and pasting while the launcher stays.
+summon; xdotool key Tab; sleep 0.2; xdotool type --delay 30 second; sleep 0.2; xdotool key ctrl+period; sleep 0.3
+grep 'com/second' "$clips" | tail -1 | grep -q '"pinned":0' && fail "it was not pinned"
+xdotool key alt+Return; until_true 30 pasted 'first from outsidehttps://example.com/second' || { shot failed; fail "the app got '$(cat "$out/paper.txt")'"; }
+until_true 30 front Orlok || fail "the launcher did not come back after pasting"
+sleep 0.3; shot 35-clipboard-stays
+kill $paper; xdotool key Escape Escape Escape; until_true 30 gone || fail "it did not hide after the clipboard history"
+"$bin" quit; ended 0 quit; "$bin" > "$out/log.txt" 2>&1 & app=$!
+until_true 100 on_screen; until_true 20 front Orlok; sleep 0.5
+xdotool key Tab; sleep 0.3; shot 36-clipboard-next-run
+xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "it did not hide in the next run"
 "$bin" quit; ended 0 quit
 
 # The settings file: written at the first start, and followed from then on while the program runs.
 set="$XDG_CONFIG_HOME/orlok/settings.json"
 [ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 13 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 17 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -315,6 +340,12 @@ until_true 20 front Orlok; sleep 0.3; xdotool type --delay 30 zz
 shot 22-alias
 rm "$out/opened.txt"; xdotool key Return
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the alias did not open its app"
+# Switched off, nothing that is copied is kept, and switched on again it is.
+edit 's["clipboard"]["enabled"] = False'; sleep 0.6
+printf 'copied while it is off' | xclip -i -selection clipboard; sleep 0.5
+grep -q 'while it is off' "$clips" && fail "a copy was kept although the history is off"
+edit 's["clipboard"]["enabled"] = True'; sleep 0.6
+printf 'copied after that' | xclip -i -selection clipboard; until_true 30 grep -q 'copied after that' "$clips" || fail "switched on again, it does not notice copies"
 # Hidden from inside, it is gone from the search and noted in the file.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 zither; xdotool key ctrl+shift+h; sleep 0.4

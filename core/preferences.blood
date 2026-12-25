@@ -3,22 +3,26 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, Commands }
+pub enum Tab { General, Applications, Commands, Clipboard }
 
-pub const TABS: [core.Tab; 3] = [.General, .Applications, .Commands]
+pub const TABS: [core.Tab; 4] = [.General, .Applications, .Commands, .Clipboard]
+
+/// Whether a list of rows from the launcher is under the settings.
+pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .Commands }
 
 pub fn Tab.title(t: core.Tab) -> str {
     match t {
         .General => "General"
         .Applications => "Applications"
         .Commands => "Commands"
+        .Clipboard => "Clipboard"
     }
 }
 
 /// Whether an entry is in a tab's list.
 pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
-        .General => false
+        .General | .Clipboard => false
         .Applications => e.kind == .Application
         .Commands => e.kind == .Command
     }
@@ -26,7 +30,7 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands }
+pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Clipboard, Keeps, ClipReturn, ClearClips }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -91,12 +95,14 @@ pub enum Wish {
 
 /// What the app has to do after a wish.
 @derive(Copy, Eq, Show)
-pub enum Then { Nothing, Changed, OpenFile, ResetRanking }
+pub enum Then { Nothing, Changed, OpenFile, ResetRanking, ClearClips }
 
+const KEEP_NAMES: [str; 7] = ["1 day", "7", "30", "90", "180", "365", "Forever"]
 const WAIT_NAMES: [str; 6] = ["At once", "5 s", "15 s", "30 s", "60 s", "90 s"]
 
-/// The rows of the tab that is open. `learned` says whether there is any ranking to reset.
-pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, on: core.System) -> Vec<core.Group> {
+/// The rows of the tab that is open. `learned` says whether there is any ranking to reset, and `copies` how many
+/// copies there are to forget.
+pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, copies: u64, on: core.System) -> Vec<core.Group> {
     let bar: str = if on == .Mac { "Show in menu bar" } else { "Show in tray" }
     match p.tab {
         .General => [
@@ -126,7 +132,22 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, on:
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
         .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }] }]
+        .Clipboard => [
+            core.Group { title: "Clipboard history", rows: [
+                core.Row { setting: .Clipboard, title: "Keep what is copied", note: "On this machine only. Passwords that a password manager marks are never kept.", control: .Switch { on: s.clipboard } }
+                core.Row { setting: .Keeps, title: "Keep it for", note: "In days. What you pin stays.", control: .Pick { options: KEEP_NAMES.to_vec(), at: keep_at(s.clipboard_days) } }
+                core.Row { setting: .ClipReturn, title: "Return", note: "The main key with Return does the other one.", control: .Pick { options: ["Pastes", "Copies"], at: if s.clipboard_copies { 1 } else { 0 } } }
+            ] }
+            core.Group { title: "Clear", rows: [
+                core.Row { setting: .ClearClips, title: "Clear the history", note: if copies == 0 { "There is nothing in it but what you pinned." } else if copies == 1 { "One entry. What you pinned stays." } else { "$copies entries. What you pinned stays." }, control: .Press { label: if p.sure { "Really clear?" } else { "Clear…" }, able: copies > 0 } }
+            ] }
+        ]
     }
+}
+
+priv fn keep_at(days: i64) -> u64 {
+    for i in 0..core.KEEPS.len() { if core.KEEPS[i] == days { return i } }
+    0
 }
 
 priv fn wait_at(seconds: i64) -> u64 {
@@ -147,6 +168,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
         .Pick { setting, at } => s.pick(setting, at)
         .Press { setting } => match setting {
             .Ranking => if sure { return .ResetRanking } else { p.sure = true }
+            .ClearClips => if sure { return .ClearClips } else { p.sure = true }
             .File => return .OpenFile
             _ => {}
         }
@@ -175,6 +197,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Suggestions => s.suggestions = !s.suggestions
         .Apps => s.apps = !s.apps
         .Commands => s.commands = !s.commands
+        .Clipboard => s.clipboard = !s.clipboard
         _ => {}
     }
 }
@@ -185,6 +208,8 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .Escape => s.escape_forgets = at == 1
         .Theme => s.theme = match at { 0 => .System, 1 => .Light, _ => .Dark }
         .Numbers => s.english_numbers = at == 1
+        .Keeps => if at < core.KEEPS.len() { s.clipboard_days = core.KEEPS[at] }
+        .ClipReturn => s.clipboard_copies = at == 1
         .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
         _ => {}
     }

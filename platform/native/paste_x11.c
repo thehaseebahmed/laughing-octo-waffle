@@ -118,3 +118,23 @@ uint32_t orlok_press_paste(uint64_t target) {
     xcb_flush(conn);
     return able;
 }
+
+// The second part of a window's class is what the app calls itself, such as "firefox".
+size_t orlok_x11_app_name(xcb_connection_t *on, xcb_window_t w, char *out, size_t room) {
+    xcb_get_property_reply_t *r = xcb_get_property_reply(on, xcb_get_property(on, 0, w, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 0, 64), NULL);
+    size_t length = r ? (size_t)xcb_get_property_value_length(r) : 0, used = 0;
+    const char *both = length ? xcb_get_property_value(r) : NULL, *second = both ? memchr(both, 0, length) : NULL;
+    if (second) {
+        second++;
+        used = strnlen(second, length - (size_t)(second - both));
+        if (used >= room) used = room - 1;
+        memcpy(out, second, used);
+        out[used] = 0;
+    }
+    free(r);
+    return used;
+}
+
+uint64_t orlok_app_name(uint64_t target, uint8_t *out, uint64_t room) {
+    return target && connected() ? orlok_x11_app_name(conn, (xcb_window_t)target, (char *)out, room) : 0;
+}

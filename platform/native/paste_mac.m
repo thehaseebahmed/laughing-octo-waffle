@@ -43,3 +43,10 @@ uint32_t orlok_press_paste(uint64_t target) {
     if (from) CFRelease(from);
     return sent == 2;
 }
+
+uint64_t orlok_app_name(uint64_t target, uint8_t *out, uint64_t room) {
+    @autoreleasepool {
+        const char *name = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)target].localizedName.UTF8String;
+        return name && strlcpy((char *)out, name, room) < room ? strlen(name) : 0;
+    }
+}

@@ -42,5 +42,5 @@ test "having had the keyboard is forgotten when it comes back, and does not coun
 
 test "every call survives being sent as a number, and other numbers are ignored" {
     for c in core.CALLS { assert Call.numbered(c.number()) == .Some(c) }
-    for n in [0u32, 5, 255] { assert Call.numbered(n) is .None }
+    for n in [0u32, 6, 255] { assert Call.numbered(n) is .None }
 }

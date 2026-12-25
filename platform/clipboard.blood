@@ -1,0 +1,71 @@
+/// Notices what is copied in other apps, and keeps the history in its file.
+namespace platform
+
+pub extern service Clipboard {
+    /// Starts to watch with 1 and stops with 0. Answers 0 where nobody can watch, as on Wayland.
+    fn watch(on: u32) -> u32 = "orlok_clip_watch"
+    /// The next text that was copied: the name of its app, a zero and the text. Answers how many bytes that is, and
+    /// writes and forgets it only when it all fits. 0 when there is none.
+    fn next(mut out: [u8]) -> u64 = "orlok_next_clip"
+    /// The name of an app, by the number that `platform.Paste` has for it.
+    fn app_name(target: u64, mut out: [u8]) -> u64 = "orlok_app_name"
+}
+
+/// The next copy that nobody has seen yet: the app's name and the text.
+pub fn next_clip() -> Option<(str, str)> needs { platform.Clipboard } {
+    let nothing: [u8; 0] = []
+    let size = platform.Clipboard.next(mut nothing)
+    if size == 0 { return .None }
+    let out: Vec<u8> = Vec.filled(size, 0)
+    if platform.Clipboard.next(mut out) != size { return .None }
+    let cut: u64 = 0
+    while cut < size && out[cut] != 0 { cut += 1 }
+    .Some((std.text.from_utf8_lossy(out[0..cut]), std.text.from_utf8_lossy(out[cut + 1..size])))
+}
+
+/// What the app in front is called. On Linux a window only has a short name, so the app that goes by it is looked up.
+pub fn app_name(target: u64, apps: [core.App]) -> str needs { platform.Clipboard } {
+    let out: Vec<u8> = Vec.filled(256, 0)
+    let size = std.num.min<u64>(platform.Clipboard.app_name(target, mut out), 255)
+    platform.title_of(std.text.from_utf8_lossy(out[0..size]), apps)
+}
+
+/// "firefox" is Firefox and "org.gnome.TextEditor" is Text Editor, when those are here.
+pub fn title_of(name: str, apps: [core.App]) -> str {
+    let wanted = name.lower()
+    for a in apps { if a.entry.id.lower() == "$wanted.desktop" { return a.entry.title.clone() } }
+    for a in apps { if a.entry.id.lower().ends_with(".$wanted.desktop") { return a.entry.title.clone() } }
+    name.clone()
+}
+
+const CLIPS_FILE: str = "clipboard.jsonl"
+
+/// Only for the person themselves to read.
+const PRIVATE: u32 = 0o600
+
+pub fn recall_clips(folder: str) -> core.Clips needs { std.sys.Fs } { core.Clips.read(std.sys.Fs.read_text(in_folder(folder, CLIPS_FILE)) ?? "") }
+
+/// Adds what is new to the file, or writes all of it once most of it is out of date.
+pub fn keep_clips(folder: str, mut clips: core.Clips) -> bool needs { std.sys.Fs } {
+    if clips.news.is_empty() { return true }
+    let path = in_folder(folder, CLIPS_FILE)
+    let worn = clips.is_worn()
+    let text = ""
+    if worn { text = clips.written() } else { for line in clips.news { text.push("$line\n") } }
+    if (try write_private(folder, path, text, worn)).is_err() { return false }
+    clips.news = []
+    if worn { clips.lines = clips.all.len() }
+    true
+}
+
+priv fn write_private(folder: str, path: str, text: str, whole: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    let to = if whole { "$path.new" } else { path.clone() }
+    // What a crash left there.
+    if whole { let _ = try std.sys.Fs.remove(to) }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(to), if whole { .CreateNew } else { .Append }, PRIVATE)?
+    let written = try std.sys.Fs.write_all(fd, std.bytes.of_str(text))
+    std.sys.Fs.close(move fd)?
+    written?
+    if whole { std.sys.Fs.rename(to, path)? }
+}

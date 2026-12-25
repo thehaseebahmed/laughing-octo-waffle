@@ -31,16 +31,24 @@ pub struct Settings {
     pub sensitivity: core.Sensitivity = .Medium
     pub apps: bool = true
     pub commands: bool = true
+    /// Whether what is copied is kept, for how many days (0 is forever), and whether Return only copies it again.
+    pub clipboard: bool = true
+    pub clipboard_days: i64 = 90
+    pub clipboard_copies: bool = false
+    /// Apps whose copies are not kept, by the names the history shows.
+    pub clipboard_ignores: Vec<str> = []
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 13] = [
+const KEYS: [(str, str); 17] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn")
+    ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
 ]
 
+const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
 const WAITS: [i64; 6] = [0, 5, 15, 30, 60, 90]
 
 /// What a file said, and what in it could not be used.
@@ -121,6 +129,21 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "search.sensitivity" => s.sensitivity = match v.as_str() ?? "" { "low" => .Low, "medium" => .Medium, "high" => .High, _ => return .Useless }
         "applications.enabled" => s.apps = v.as_bool() ?? return .Useless
         "commands.builtInEnabled" => s.commands = v.as_bool() ?? return .Useless
+        "clipboard.enabled" => s.clipboard = v.as_bool() ?? return .Useless
+        "clipboard.retentionDays" => {
+            let days = if v.as_str() is .Some("forever") { 0 } else { v.as_i64() ?? return .Useless }
+            // Nobody who writes a 0 means forever.
+            if v.as_str() is .None && days == 0 { return .Useless }
+            for keep in KEEPS { if keep == days { s.clipboard_days = days; return .Taken } }
+            return .Useless
+        }
+        "clipboard.defaultAction" => s.clipboard_copies = match v.as_str() ?? "" { "paste" => false, "copy" => true, _ => return .Useless }
+        "clipboard.disabledApps" => {
+            let .List { items } = v else { return .Useless }
+            let apps: Vec<str> = []
+            for i in 0..items.len() { apps.push(items[i].as_str() ?? return .Useless) }
+            s.clipboard_ignores = apps
+        }
         _ => return .Unknown
     }
     .Taken
@@ -183,6 +206,10 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "search.sensitivity" => match s.sensitivity { .Low => "\"low\"", .Medium => "\"medium\"", .High => "\"high\"" }
         "applications.enabled" => "${s.apps}"
         "commands.builtInEnabled" => "${s.commands}"
+        "clipboard.enabled" => "${s.clipboard}"
+        "clipboard.retentionDays" => if s.clipboard_days == 0 { "\"forever\"" } else { "${s.clipboard_days}" }
+        "clipboard.defaultAction" => if s.clipboard_copies { "\"copy\"" } else { "\"paste\"" }
+        "clipboard.disabledApps" => std.json.encode(s.clipboard_ignores)
         _ => {
             let out = "{"
             for c in s.choices {
@@ -203,7 +230,7 @@ pub fn Settings.choice(s: core.Settings, id: str) -> core.Choice {
 
 /// Whether an entry is to be found at all.
 pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, _ => true }) && s.choice(e.id).shown
+    (match e.kind { .Application => s.apps, .Command => s.commands, _ => true }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }

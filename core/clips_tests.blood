@@ -1,0 +1,147 @@
+namespace core
+
+const COPY_TIME: f64 = 1000000.0
+
+priv fn with_clips(texts: [str]) -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.now = COPY_TIME
+    for i in 0..texts.len() { p.copied(texts[i], "Editor") ; p.now += 1.0 }
+    p.push(.Clipboard)
+    p
+}
+
+priv fn copies_shown(p: core.Palette) -> Vec<str> { [p.clips.all[i].text.clone() for i in [p.index_at(row) ?? 99 for row in 0..p.row_count()]] }
+
+test "return pastes the newest copy, and the main key with it copies" {
+    let p = with_clips(["one", "two"])
+    p.in_front = "Firefox"
+    assert p.verb() == .Some("Paste to Firefox")
+    assert p.on(.Activate) == .Paste { text: "two", stay: false }
+    assert p.on(.UseAnswer) == .Copy { text: "two" }
+    p.settings.clipboard_copies = true
+    assert p.verb() == .Some("Copy to Clipboard")
+    assert p.on(.Activate) == .Copy { text: "two" }
+    assert p.on(.UseAnswer) == .Paste { text: "two", stay: false }
+}
+
+test "using an old copy brings it to the top, unless the launcher stays" {
+    let p = with_clips(["one", "two", "three"])
+    let _ = p.on(.Move { down: true })
+    assert p.on(.PasteAnswer) == .Paste { text: "two", stay: true }
+    assert copies_shown(p) == ["three", "two", "one"]
+    let _ = p.on(.Move { down: true })
+    assert p.on(.PasteAnswer) == .Paste { text: "one", stay: true }
+    let _ = p.on(.Activate)
+    assert p.clips.all[0].text == "one"
+}
+
+test "the list begins under the pins, and with something typed at the first match" {
+    let p = with_clips(["pin me", "two", "three"])
+    let _ = p.on(.Move { down: true })
+    let _ = p.on(.Move { down: true })
+    let _ = p.on(.TogglePin)
+    // The highlight goes along to the pin's new place.
+    assert p.selected == 0 && copies_shown(p) == ["pin me", "three", "two"] && p.sections[0].title == "Pinned"
+    let _ = p.on(.Query { text: "t" })
+    assert p.selected == 0
+    let _ = p.on(.Query { text: "" })
+    assert p.selected == 1 && p.verb() == .Some("Paste")
+    // With pins only, the first pin.
+    p.clear_clips()
+    assert copies_shown(p) == ["pin me"] && p.selected == 0
+}
+
+test "a filter says so when it hides everything" {
+    let p = with_clips(["just words"])
+    let _ = p.on(.ToggleFilter)
+    assert (p.menu ?? return).selected == 0
+    let _ = p.on(.PickMenuItem { item: 2 })
+    assert p.clip_filter == .Links && p.row_count() == 0 && p.nothing() == "No links in the clipboard history"
+    assert p.verb() == .None && p.on(.Activate) == .None
+    // The way out is still there, and it opens on what is chosen.
+    let _ = p.on(.ToggleFilter)
+    assert (p.menu ?? return).selected == 2
+    let _ = p.on(.PickMenuItem { item: 0 })
+    assert p.row_count() == 1
+    let _ = p.on(.Query { text: "zzz" })
+    assert p.nothing() == "No matching entries"
+}
+
+test "deleting takes one out, and everything only after a yes" {
+    let p = with_clips(["one", "two", "three"])
+    let _ = p.on(.DropRow)
+    assert copies_shown(p) == ["two", "one"] && p.selected == 0
+    let _ = p.on(.TogglePin)
+    let _ = p.on(.DropAll)
+    let _ = p.on(.Activate)
+    assert p.row_count() == 2
+    let _ = p.on(.DropAll)
+    let _ = p.on(.Answer { yes: true })
+    assert p.row_count() == 0 && p.clips.all.is_empty() && p.nothing() == "Nothing copied yet"
+}
+
+test "tab goes to the clipboard and back, with what is typed" {
+    let p = with_clips(["one", "two"])
+    p.reset()
+    let _ = p.on(.Query { text: "on" })
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Clipboard && p.query == "on" && copies_shown(p) == ["one"]
+    let _ = p.on(.Query { text: "sett" })
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Launcher && p.query == "sett" && p.below.is_empty()
+    // From a clipboard with nothing under it too.
+    p.summon(.Clipboard)
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Launcher
+    p.settings.clipboard = false
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Launcher
+}
+
+test "a copy that arrives meanwhile leaves the selected one selected" {
+    let p = with_clips(["one", "two"])
+    let _ = p.on(.Move { down: true })
+    p.copied("three", "Editor")
+    assert (p.chosen_clip() ?? return).text == "one" && p.selected == 2
+}
+
+test "switched off, or from an app that is left out, nothing is kept" {
+    let p = with_clips([])
+    p.settings.clipboard_ignores = ["Secrets"]
+    p.copied("hidden", "Secrets")
+    assert p.clips.all.is_empty()
+    p.settings.clipboard = false
+    p.copied("hidden", "Editor")
+    assert p.clips.all.is_empty()
+    p.settings.clipboard = true
+    p.copied("seen", "Editor")
+    assert p.clips.all.len() == 1
+}
+
+test "without a history its command is gone" {
+    let p = core.Palette.new(core.own_commands(), [])
+    let _ = p.on(.Query { text: "clipboard history" })
+    assert (p.entry_at(0) ?? return).id == core.CLIPBOARD
+    p.apply(core.Settings { clipboard: false }, [], true)
+    assert p.row_count() == 0
+}
+
+test "what is known about a copy" {
+    let p = with_clips(["some words\nhere"])
+    let facts = p.clip_facts(p.chosen_clip() ?? return)
+    assert [f.0.clone() for f in facts] == ["Source", "Type", "Characters", "Words", "Copied"]
+    assert facts[2].1 == "15" && facts[3].1 == "3" && facts[4].1.starts_with("Today at ")
+    assert core.grouped(1234567) == "1,234,567" && core.grouped(999) == "999" && core.grouped(0) == "0"
+    assert core.short("abcdef", 4) == "abc…" && core.short("abcd", 4) == "abcd"
+}
+
+test "the settings of the clipboard in the file" {
+    let read = core.Settings {}.read("{ \"clipboard\": { \"enabled\": false, \"retentionDays\": \"forever\", \"defaultAction\": \"copy\", \"disabledApps\": [\"Secrets\"] } }")
+    assert read.problems.is_empty()
+    let s = read.settings
+    assert !s.clipboard && s.clipboard_days == 0 && s.clipboard_copies && s.clipboard_ignores == ["Secrets"]
+    assert core.Settings {}.read(s.written()).settings == s
+    for wrong in ["{ \"clipboard\": { \"retentionDays\": 0 } }", "{ \"clipboard\": { \"retentionDays\": 8 } }", "{ \"clipboard\": { \"disabledApps\": [1] } }", "{ \"clipboard\": { \"disabledApps\": \"x\" } }"] {
+        assert core.Settings {}.read(wrong).problems.len() == 1
+    }
+}

@@ -357,6 +357,28 @@ Open-To-Type
 for ($i = 0; $i -lt 30 -and -not (Test-Path "$Out\paper.txt"); $i++) { Start-Sleep -Milliseconds 100 }
 $null = Shot "32-pasted"
 if (-not (Test-Path "$Out\paper.txt") -or (Get-Content "$Out\paper.txt") -ne "48") { Fail "nothing was pasted, or something else: $(Get-Content "$Out\paper.txt" -ErrorAction SilentlyContinue). The clipboard has '$(Get-Clipboard)'" }
+# The clipboard history: what other programs copied, newest first, and never a secret.
+$clips = "$env:APPDATA\Orlok\clipboard.jsonl"
+function Kept($what) {
+    for ($i = 0; $i -lt 40; $i++) { if (Select-String -Quiet -SimpleMatch $what $clips -ErrorAction SilentlyContinue) { return }; Start-Sleep -Milliseconds 100 }
+    Get-Content $clips; Fail "'$what' is not in the clipboard history"
+}
+function Reopen { Summon; for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }; if (-not (On-Screen)) { $null = Shot "failed"; Fail "it did not open again" } }
+Kept '"text":"48"'
+Set-Clipboard "first from outside"; Kept "first from outside"
+Set-Clipboard "https://example.com/second"; Kept "com/second"
+$data = New-Object System.Windows.Forms.DataObject
+$data.SetText("hunter2"); $data.SetData("ExcludeClipboardContentFromMonitorProcessing", (New-Object System.IO.MemoryStream (, [byte[]](0, 0, 0, 0))))
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
+if ((Get-Clipboard) -ne "hunter2") { Fail "nothing was copied as a password manager does it" }
+Start-Sleep -Milliseconds 800
+if (Select-String -Quiet "hunter2" $clips) { Fail "a password was kept" }
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("clipboard history"); Start-Sleep -Milliseconds 300; Press 0x0D; $null = Shot "33-clipboard"
+Press 0x28; Press 0x0D; Start-Sleep 1; $null = Shot "34-clipboard-pasted"
+if ((Get-Content "$Out\paper.txt") -ne "48first from outside") { Fail "the app has '$(Get-Content "$Out\paper.txt")' and not the second newest copy too" }
+# Tab opens it too, with what is typed.
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("second"); Start-Sleep -Milliseconds 300; Press 0x09; Chord 0x11 0xBE; $null = Shot "35-clipboard-pin"
+if ((Select-String "com/second" $clips | Select-Object -Last 1).Line -match '"pinned":0') { Fail "it was not pinned" }
 $paper.Kill()
 & $Bin quit; Ended "quit"
 

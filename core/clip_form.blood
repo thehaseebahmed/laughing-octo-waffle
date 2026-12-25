@@ -1,0 +1,93 @@
+// Follows classify in Tinycast's ClipboardFilter.swift.
+/// What a copied text is. It is worked out each time and never kept, so a better rule needs no new file.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Form { Prose, Link, Email }
+
+@derive(Copy, Eq, Show)
+pub enum ClipFilter { All, Text, Links, Emails }
+
+pub const CLIP_FILTERS: [core.ClipFilter; 4] = [.All, .Text, .Links, .Emails]
+
+pub fn ClipFilter.title(f: core.ClipFilter) -> str {
+    match f {
+        .All => "All Types"
+        .Text => "Text Only"
+        .Links => "Links Only"
+        .Emails => "Emails Only"
+    }
+}
+
+/// What an empty list says, so that a filter that hides everything explains itself.
+pub fn ClipFilter.nothing(f: core.ClipFilter) -> str {
+    match f {
+        .All => "Nothing copied yet"
+        .Text => "No text in the clipboard history"
+        .Links => "No links in the clipboard history"
+        .Emails => "No email addresses in the clipboard history"
+    }
+}
+
+fn ClipFilter.lets(f: core.ClipFilter, text: str) -> bool {
+    match f {
+        .All => true
+        .Text => Form.of(text) == .Prose
+        .Links => Form.of(text) == .Link
+        .Emails => Form.of(text) == .Email
+    }
+}
+
+/// A link or an address is one short word, so anything longer is prose.
+const LONGEST: u64 = 2048
+
+/// The endings people copy. Without them every `report.pdf` would be a link.
+const ENDINGS: str = " com org net edu gov io co ai app dev me info biz xyz tv ly gg to uk us eu de fr es it nl se no fi dk ch at be ie cz ru ua tr cn jp kr hk sg au nz ca mx br ar za "
+
+pub fn Form.of(text: str) -> core.Form {
+    if text.len() > LONGEST { return .Prose }
+    let word = text.trim()
+    if word.is_empty() { return .Prose }
+    for b in std.bytes.of_str(word) { if b <= 0x20 { return .Prose } }
+    if word.split_whitespace().len() != 1 { return .Prose }
+    if word.lower().starts_with("mailto:") { return .Email }
+    let colon: Option<u64> = try word.find("://")
+    if colon is .Some(at) { return if at > 0 && is_scheme(word[0..at]) { .Link } else { .Prose } }
+    let parts = word.split("@")
+    if parts.len() == 2 && !parts[0].is_empty() && ending(parts[1]) is .Some { return .Email }
+    if is_domain(word) { .Link } else { .Prose }
+}
+
+priv fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+priv fn is_scheme(s: str) -> bool {
+    for b in std.bytes.of_str(s) { if !is_letter(b) && b != '+' && b != '-' && b != '.' { return false } }
+    true
+}
+
+/// A guess, and its worst case puts a row under the wrong type.
+priv fn is_domain(word: str) -> bool {
+    let end: u64 = 0
+    let bytes = std.bytes.of_str(word)
+    while end < bytes.len() && bytes[end] != '/' && bytes[end] != '?' && bytes[end] != '#' && bytes[end] != ':' { end += 1 }
+    let host = word[0..end].clone()
+    if host.lower().starts_with("www.") { return true }
+    // Domains are written small, which keeps `Safari.app` out.
+    for b in std.bytes.of_str(host) { if b >= 'A' && b <= 'Z' { return false } }
+    if ending(host) is .Some(e) { ENDINGS.contains(" $e ") } else { false }
+}
+
+/// The last part of something like `mail.example.com`. None unless every part could be one.
+priv fn ending(host: str) -> Option<str> {
+    let parts = host.split(".")
+    if parts.len() < 2 { return .None }
+    for p in parts {
+        let bytes = std.bytes.of_str(p)
+        if bytes.is_empty() || bytes[0] == '-' || bytes[bytes.len() - 1] == '-' { return .None }
+        for b in bytes { if !is_letter(b) && !(b >= '0' && b <= '9') && b != '-' { return .None } }
+    }
+    let last = parts[parts.len() - 1]
+    if last.len() < 2 { return .None }
+    for b in std.bytes.of_str(last) { if !is_letter(b) { return .None } }
+    .Some(last.clone())
+}

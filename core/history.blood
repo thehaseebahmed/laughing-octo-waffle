@@ -54,12 +54,16 @@ fn Palette.past_sections(p: core.Palette) -> Vec<core.Section> {
 /// The earlier calculation that is selected.
 pub fn Palette.chosen_past(p: core.Palette) -> Option<core.Past> { .Some(p.history[p.past_at(p.selected)?].clone()) }
 
-/// Takes the selected calculation out. The highlight goes to what takes its place.
-fn Palette.drop_past(mut p: core.Palette) {
-    let at = p.past_at(p.selected) ?? return
+/// Takes the selected calculation or copy out. The highlight goes to what takes its place.
+fn Palette.drop_row(mut p: core.Palette) {
     let row = p.selected
-    p.history = [p.history[i].clone() for i in 0..p.history.len() if i != at]
-    p.changes += 1
+    if p.chosen_clip() is .Some(c) {
+        p.clips.remove(c.id)
+    } else {
+        let at = p.past_at(p.selected) ?? return
+        p.history = [p.history[i].clone() for i in 0..p.history.len() if i != at]
+        p.changes += 1
+    }
     p.arrange()
     p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
     p.follow()
