@@ -1,0 +1,38 @@
+Accessibility	setting:gnome:universal-access
+Appearance	setting:gnome:background
+Apps	setting:gnome:applications
+Bluetooth	setting:gnome:bluetooth
+Byobu Terminal	byobu.desktop
+CMake	cmake-gui.desktop
+Color	setting:gnome:color
+Custom Panel	setting:custom-panel.desktop
+Date & Time	setting:gnome:datetime
+Displays	setting:gnome:display
+Firefox Web Browser	firefox.desktop
+Google Chrome	google-chrome.desktop
+Htop	htop.desktop
+ImageMagick (color depth=q16)	display-im6.q16.desktop
+Keyboard	setting:gnome:keyboard
+Microsoft Edge	microsoft-edge.desktop
+Mouse & Touchpad	setting:gnome:mouse
+Multitasking	setting:gnome:multitasking
+Network	setting:gnome:network
+Notifications	setting:gnome:notifications
+Online Accounts	setting:gnome:online-accounts
+Openbox Configuration Manager	obconf.desktop
+Orlok	orlok.desktop
+picom	picom.desktop
+Power	setting:gnome:power
+Printers	setting:gnome:printers
+Privacy & Security	setting:gnome:privacy
+Quite Unlikely Notes	proof.desktop
+Region & Language	setting:gnome:region
+Search	setting:gnome:search
+Sharing	setting:gnome:sharing
+Sound	setting:gnome:sound
+System	setting:gnome:system
+TeXInfo	info.desktop
+UXTerm	debian-uxterm.desktop
+Vim	vim.desktop
+Wi-Fi	setting:gnome:wifi
+XTerm	debian-xterm.desktop
