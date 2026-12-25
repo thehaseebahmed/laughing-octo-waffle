@@ -331,7 +331,8 @@ set="$XDG_CONFIG_HOME/orlok/settings.json"
 rm "$set"; "$bin" > "$out/log.txt" 2>&1 & app=$!
 until_true 100 xdotool search --name '^Orlok Settings$' || { cat "$out/log.txt"; fail "the first start did not say welcome"; }
 sleep 1; on_screen && fail "the launcher is in front of the welcome"; shot 49-welcome
-xdotool search --name '^Orlok Settings$' windowactivate --sync; xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come after the welcome"
+until_true 10 xdotool search --name '^Orlok Settings$' windowactivate --sync || fail "the welcome cannot be activated"
+xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come after the welcome"
 xdotool key Escape; until_true 30 gone; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
 [ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 25 ] || fail "some settings are not in the file"
@@ -465,7 +466,7 @@ shot 24-settings-recording
 xdotool key alt+space; until_true 30 said "ready, press alt+space"; sleep 0.3; gone || fail "recording a shortcut opened the launcher"
 press 800 97; xdotool key ctrl+shift+k
 until_true 30 said "ready, press ctrl+shift+k" || { cat "$out/log.txt"; fail "the recorded shortcut does not work"; }
-press 800 387
+press 800 444
 grep -q '"theme": "light"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
 shot 25-settings-general
 press 60 120

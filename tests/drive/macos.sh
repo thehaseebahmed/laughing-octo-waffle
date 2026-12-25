@@ -245,7 +245,7 @@ shot 22-settings-general
 click 800 97; shot 23-settings-recording
 press 'key code 38 using {control down, option down}'
 said "ready, press ctrl+option+j" "the recorded shortcut does not work"
-click 857 387
+click 857 444
 grep -q '"theme": "dark"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
 click 60 148; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
 click 740 195; press 'keystroke "a" using command down'; press 'keystroke "qq"'; press 'key code 36'
