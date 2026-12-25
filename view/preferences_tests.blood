@@ -148,3 +148,13 @@ test "nothing in the window is wider than its card, at its least size too" {
     }
     assert controls > 20 && inside == controls
 }
+
+test "on a Mac the sidebar's title stands below the window's buttons" {
+    let look = view.Look { mac: true, ..view.LOOK }
+    let scene = ui.Scene.open<core.Wish>(1024, view.SETTINGS_W, view.SETTINGS_H)
+    let sh = ui.FakeShell {}
+    let p = view.settings_palette()
+    let _ = scene.step_with(core.Preferences { open: true }, mut sh, ui.OutlineText {}, { state, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(state, p, [], look, .Mac, mut v) }) })
+    let title = scene.rect_of(ui.key(view.SETTINGS_ROOT).child("window").child("tabs").child("head").child("title")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert title.y >= view.MAC_BUTTONS_H
+}

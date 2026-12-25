@@ -16,7 +16,9 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr w, ref Spot p);
     public struct Rect { public int Left, Top, Right, Bottom; }
+    public struct Spot { public int X, Y; }
 }
 '@
 function Fail($why) { Write-Output "FAILED: $why"; Get-Content "$Out\log.txt" -ErrorAction SilentlyContinue; if (!$app.HasExited) { $app.Kill() }; exit 1 }
@@ -341,8 +343,12 @@ if ($window -eq [IntPtr]::Zero -or [Win]::GetForegroundWindow() -ne $window) { $
 if (On-Screen) { Fail "the launcher stayed open over the settings" }
 Start-Sleep -Milliseconds 500
 $null = Shot "22-settings-general"
-# Places are counted from the lower left corner of what is drawn, because the title bar is above it.
-function Click-Setting($x, $y) { $r = New-Object Win+Rect; $null = [Win]::GetWindowRect($window, [ref]$r); $edge = [int](($r.Right - $r.Left - 900) / 2); Click-In $window ($edge + $x) ($y - 700 - $edge) }
+# Places are counted from under the title bar.
+function Click-Setting($x, $y) {
+    $r = New-Object Win+Rect; $null = [Win]::GetWindowRect($window, [ref]$r)
+    $p = New-Object Win+Spot; $null = [Win]::ClientToScreen($window, [ref]$p)
+    Click-In $window ($p.X - $r.Left + $x) ($p.Y - $r.Top + $y)
+}
 Click-Setting 800 97
 $null = Shot "23-settings-recording"
 Chord 0x11, 0x10 0x4B
@@ -360,14 +366,15 @@ Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }
 # The settings file opens in whatever this machine has for such files.
-$known = @(Get-Process | Where-Object MainWindowHandle -ne 0).Id
 [System.Windows.Forms.SendKeys]::SendWait("settings file"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep 3
 if (On-Screen) { Fail "opening the settings file did not hide it" }
 $null = Shot "25-settings-file"
-$opened = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -notin $known })
+# A large program can take a minute to show a window, so look for one that was started with the file.
+$opened = @()
+for ($i = 0; $i -lt 20 -and -not $opened; $i++) { $opened = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*settings.json*' }); Start-Sleep -Milliseconds 500 }
 if (-not $opened) { Fail "the settings did not open in anything" }
-Write-Output "the settings opened in $($opened.ProcessName -join ', ')"
-$opened | Stop-Process
+Write-Output "the settings opened in $($opened.Name -join ', ')"
+$opened | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 & $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.

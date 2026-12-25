@@ -197,13 +197,13 @@ again "it did not open after a mistake in the file"
 shot 21-bad-settings
 # The settings window: the same things, with the mouse.
 cat > "$out/click.js" <<'END'
-// Clicks at a place in the settings window, counted from under its title.
+// Clicks at a place in the settings window, counted from its top left corner: it draws under its title bar.
 ObjC.import("CoreGraphics")
 function run(argv) {
     const seen = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
     const w = seen.find(w => w.kCGWindowOwnerPID == argv[0] && w.kCGWindowBounds.Width == 900)
     if (!w) throw "no settings window"
-    const at = { x: w.kCGWindowBounds.X + Number(argv[1]), y: w.kCGWindowBounds.Y + w.kCGWindowBounds.Height - 700 + Number(argv[2]) }
+    const at = { x: w.kCGWindowBounds.X + Number(argv[1]), y: w.kCGWindowBounds.Y + Number(argv[2]) }
     for (const kind of [5, 1, 2]) { $.CGEventPost(0, $.CGEventCreateMouseEvent(null, kind, at, 0)); delay(0.1) }
 }
 END
@@ -216,7 +216,7 @@ press 'key code 38 using {control down, option down}'
 said "ready, press ctrl+option+j" "the recorded shortcut does not work"
 click 857 387
 grep -q '"theme": "dark"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
-click 60 120; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
+click 60 148; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
 click 740 195; press 'keystroke "a" using command down'; press 'keystroke "qq"'; press 'key code 36'
 grep -q '"alias": "qq"' "$set" || { cat "$set"; fail "the name given in the window is not in the file"; }
 press 'key code 53'; press 'key code 53'; sleep 0.5

@@ -19,7 +19,7 @@ pub fn preferences(p: core.Preferences, launcher: core.Palette, icons: [ui.Image
     let c = look.colors()
     let ground = v.style(ui.Style { bg: .Some(view.solid(c.ground)) })
     v.row("window", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
-        sidebar(mut v, p, c)
+        sidebar(mut v, p, look)
         v.rect("edge", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, style: v.style(ui.Style { bg: .Some(view.solid(c.line)) }) })
         v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => pane(mut v, p, launcher, icons, look, on) }
         v.key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
@@ -29,13 +29,15 @@ pub fn preferences(p: core.Preferences, launcher: core.Palette, icons: [ui.Image
 
 priv fn words(mut v: ui.View<core.Wish>, face: view.Face, size: f32, ink: u32) -> ui.StyleId { v.style(ui.Style { font: face.font(size), color: .Some(view.solid(ink)) }) }
 
-priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, c: view.Colors) {
+priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look) {
+    let c = look.colors()
+    let above = if look.mac { view.MAC_BUTTONS_H } else { 0.0 }
     let name = words(mut v, Face.Bold, 20.0, c.ink)
     let still = words(mut v, Face.Regular, 13.0, c.ink)
     let plain = v.style(ui.Style { radius: view.ROW_RADIUS, hover_bg: .Some(view.solid(c.slab_hover)) })
     let picked = v.style(ui.Style { radius: view.ROW_RADIUS, bg: .Some(view.solid(c.slab)) })
     v.col("tabs", ui.Box { w: .Fixed { pt: view.SIDEBAR_W }, h: .Fill, pad: ui.Insets.xy(10.0, view.PANE_PAD), gap: 2.0 }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: 44.0 }, pad: ui.Insets.xy(view.ROW_PAD_X, 0.0) }) { mut v => v.text("title", "Settings", name) }
+        v.row("head", ui.Box { h: .Fixed { pt: 44.0 + above }, pad: ui.Insets { top: above, ..ui.Insets.xy(view.ROW_PAD_X, 0.0) } }) { mut v => v.text("title", "Settings", name) }
         for i in 0..core.TABS.len() {
             let tab = core.TABS[i]
             let here = tab == p.tab

@@ -101,7 +101,7 @@ the kind label, never the other way round.
 | Part | Value |
 |---|---|
 | Window | 900 × 700, at least 760 × 440, with the system's own frame |
-| Sidebar | 232 wide, tabs 34 high with corner 10, a hairline to the pane |
+| Sidebar | 232 wide, tabs 34 high with corner 10, a hairline to the pane; 28 lower on a Mac, under the window buttons |
 | Card | corner 10, inset 20, `slab_hover` with a `line` border and hairlines between rows |
 | Row | 44 high, 56 with a note, 40 in a list of apps |
 | Switch | 36 × 20, red and right when on, hollow and left when off |

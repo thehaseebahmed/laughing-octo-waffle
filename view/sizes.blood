@@ -59,6 +59,8 @@ pub const SETTINGS_H: f32 = 700.0
 pub const SETTINGS_LEAST_W: f32 = 760.0
 pub const SETTINGS_LEAST_H: f32 = 440.0
 pub const SIDEBAR_W: f32 = 232.0
+/// A Mac draws its three window buttons over the top of the sidebar.
+pub const MAC_BUTTONS_H: f32 = 28.0
 pub const PANE_PAD: f32 = 20.0
 pub const SETTING_H: f32 = 44.0
 pub const SETTING_NOTED_H: f32 = 56.0
