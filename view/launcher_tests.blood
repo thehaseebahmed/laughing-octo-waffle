@@ -1,0 +1,200 @@
+namespace view
+
+/// The launcher drawn with no screen, driven with the same inputs a window sends.
+struct Desk { scene: ui.Scene<core.Event>, palette: core.Palette, last: core.Outcome = core.Outcome.None }
+
+const LOOK: view.Look = view.Look {}
+
+priv fn Desk.open(move palette: core.Palette) -> Desk {
+    let d = Desk { scene: ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H), palette: move palette }
+    d.scene.prefer(.Instant)
+    d.draw()
+    d.focus()
+    d
+}
+
+priv fn Desk.draw(mut d: Desk) {
+    let sh = ui.FakeShell {}
+    let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, view.LOOK, mut v) }) })
+}
+
+priv fn Desk.send(mut d: Desk, input: ui.Input) {
+    let state = (d.palette.clone(), core.Outcome.None)
+    d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, view.LOOK, mut v) }) }, { mut s, move event, move cmds =>
+        let outcome = s.0.on(move event)
+        if outcome != .None { s.1 = outcome }
+        cmds
+    })
+    d.palette = state.0.clone()
+    d.last = state.1.clone()
+    d.draw()
+    d.focus()
+}
+
+/// What the app does after every event.
+priv fn Desk.focus(mut d: Desk) {
+    let state = d.palette.clone()
+    d.scene.input_with(mut state, .Focus { id: view.focus_target(state) }, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, view.LOOK, mut v) }) }, { mut _s, move _event, move cmds => cmds })
+    d.draw()
+}
+
+/// Where something was drawn. Nowhere is off every screen, so a test that asks for the wrong thing fails.
+priv fn Desk.place(d: Desk, id: ui.Id) -> ui.Rect { d.scene.rect_of(id) ?? ui.Rect.new(-1.0e6, -1.0e6, 0.0, 0.0) }
+
+priv fn Desk.key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { d.send(.Key { key, mods }) }
+
+priv fn Desk.type(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
+
+priv fn Desk.click(mut d: Desk, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+}
+
+/// Command on a Mac, Control elsewhere.
+const MAIN: ui.Mods = ui.Mods { cmd: true }
+
+/// The middle of a row that is `n` rows down in the first section.
+priv fn row_y(n: u64) -> f32 { core.HEADER_H + core.LIST_TOP + core.FIRST_HEAD_H + (n.to_f32() + 0.5) * core.ROW_H }
+
+test "typing searches, and Escape clears before it hides" {
+    let d = Desk.open(view.sample_palette())
+    d.type("cal")
+    assert d.palette.query == "cal"
+    d.key(.Escape, ui.Mods {})
+    assert d.palette.query == ""
+    assert d.last == .None
+    d.key(.Escape, ui.Mods {})
+    assert d.last == .Hide
+}
+
+test "the arrows move the selection while the search field has the keyboard, and Return opens" {
+    let d = Desk.open(view.sample_palette())
+    d.key(.Down, ui.Mods {})
+    d.key(.Down, ui.Mods {})
+    d.key(.Up, ui.Mods {})
+    assert d.palette.selected == 1
+    d.key(.Enter, ui.Mods {})
+    assert d.last == .Launch { id: "app.Firefox" }
+}
+
+test "a click opens the row under it, and only that row" {
+    for n in 0..4 {
+        let d = Desk.open(view.sample_palette())
+        let .Some(e) = d.palette.entry_at(n) else { assert false; return }
+        d.click(300.0, row_y(n))
+        assert d.last == .Launch { id: e.id }
+    }
+}
+
+test "pressing on a row and letting go elsewhere opens nothing" {
+    let d = Desk.open(view.sample_palette())
+    d.send(.Down { x: 300.0, y: row_y(1) })
+    d.send(.Up { x: 300.0, y: row_y(3) })
+    assert d.last == .None
+}
+
+test "the wheel scrolls the list and never past its ends" {
+    let d = Desk.open(view.sample_palette())
+    d.send(.Wheel { x: 300.0, y: 200.0, dy: 120.0 })
+    assert d.palette.scroll == 120.0
+    d.send(.Wheel { x: 300.0, y: 200.0, dy: 99999.0 })
+    assert d.palette.scroll == d.palette.scroll_limit()
+    d.send(.Wheel { x: 300.0, y: 200.0, dy: -99999.0 })
+    assert d.palette.scroll == 0.0
+}
+
+test "after scrolling, a click opens the row that is now there" {
+    let d = Desk.open(view.sample_palette())
+    d.send(.Wheel { x: 300.0, y: 200.0, dy: core.ROW_H })
+    d.click(300.0, row_y(1))
+    assert d.last == .Launch { id: "app.Visual Studio Code" }
+}
+
+test "the shortcut opens the actions, typing there searches them, and Return runs one" {
+    let d = Desk.open(view.sample_palette())
+    d.key(.Char { ch: 'k' }, MAIN)
+    assert d.palette.menu is .Some
+    d.type("fav")
+    assert d.palette.query == ""
+    d.key(.Enter, ui.Mods {})
+    assert d.palette.menu is .None
+    assert !d.palette.is_favorite("app.Ghostty")
+    d.type("z")
+    assert d.palette.query == "z"
+}
+
+test "the shortcut the actions menu shows for favorites works without the menu" {
+    let d = Desk.open(view.sample_palette())
+    d.key(.Char { ch: 'f' }, ui.Mods { cmd: true, shift: true })
+    assert !d.palette.is_favorite("app.Ghostty")
+}
+
+test "a click beside an open menu closes it and touches nothing else" {
+    let d = Desk.open(view.sample_palette())
+    d.key(.Char { ch: 'k' }, MAIN)
+    d.click(300.0, row_y(2))
+    assert d.palette.menu is .None
+    assert d.last == .None
+    assert d.palette.selected == 0
+}
+
+test "both footer buttons work" {
+    let d = Desk.open(view.sample_palette())
+    let y = core.PANEL_H - core.FOOTER_H / 2.0
+    d.click(view.LIST_INSET + view.MENU_BUTTON / 2.0, y)
+    assert d.palette.menu.clone() is .Some(m) && m.kind == .App
+    d.click(300.0, row_y(0))
+    let actions = d.place(ui.key(view.ROOT).child("panel").child("bars").child("footer").child("actions").child("more"))
+    d.click(actions.x + actions.w / 2.0, y)
+    assert d.palette.menu.clone() is .Some(m) && m.kind == .Actions
+}
+
+test "a click on a menu's row does that" {
+    let d = Desk.open(view.sample_palette())
+    d.key(.Char { ch: 'k' }, MAIN)
+    let menu = d.place(ui.key(view.ROOT).child("panel").child("over").child("menu"))
+    assert menu.x + menu.w == core.PANEL_W - view.MENU_PAD
+    assert menu.y + menu.h == core.PANEL_H - view.MENU_PAD
+    d.click(menu.x + 100.0, menu.y + view.MENU_PAD + 22.0 + view.MENU_ROW_GAP + view.MENU_ROW_H / 2.0)
+    assert d.last == .Launch { id: "app.Ghostty" }
+}
+
+test "a scrolled row fades to the same look in both themes" {
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        assert view.as_seen(0.0, theme) == 0.0
+        assert view.as_seen(1.0, theme) == 1.0
+    }
+    assert view.as_seen(0.5, .Dark) < 0.5
+    assert view.as_seen(0.5, .Light) > 0.5
+}
+
+test "every row in view is drawn where the rules put it, however far the list has scrolled" {
+    let list = ui.key(view.ROOT).child("panel").child("list")
+    let limit = view.sample_palette().scroll_limit()
+    for step in 0..12 {
+        let p = view.sample_palette()
+        let _ = p.on(.Scroll { by: limit * step.to_f32() / 11.0 })
+        let d = Desk.open(move p)
+        let lines = d.palette.lines()
+        for i in 0..lines.len() {
+            let top = core.HEADER_H + lines[i].top - d.palette.scroll
+            if top + lines[i].height < 0.0 || top >= core.PANEL_H { continue }
+            let at = d.place(list.index(i))
+            assert std.f32.abs(at.y - top) < 0.01
+            assert at.h == lines[i].height
+        }
+    }
+}
+
+test "a long title stops before the label beside it, selected or not" {
+    let d = Desk.open(Sample.Long.palette())
+    let list = ui.key(view.ROOT).child("panel").child("list")
+    for (line, name) in [(1u64, "marker"), (2u64, "title")] {
+        let title = d.place(list.index(line).child(name))
+        let label = d.place(list.index(line).child("kind"))
+        assert title.w > 400.0
+        assert title.x + title.w + view.ROW_GAP / 2.0 <= label.x
+        assert label.x + label.w <= core.PANEL_W - view.LIST_INSET - view.ROW_PAD_X + 0.5
+    }
+}

@@ -1,10 +1,45 @@
 namespace app
 
 @derive(Copy, Eq) enum Win { Launcher }
-@derive(Copy, Eq) enum Msg { Quit, Tick }
+enum Msg { Tick, Palette { event: core.Event } }
 
-/// `focus_due` lasts from showing the panel until the system has been asked to give it the keyboard.
-@derive(Copy) struct State { shown: bool = false, focus_due: bool = false, at: Option<core.Spot> = .None }
+struct State {
+    palette: core.Palette
+    /// Made-up entries: picking one prints it.
+    demo: bool
+    shown: bool = false
+    /// From showing the panel until the system has been asked to give it the keyboard.
+    focus_due: bool = false
+    /// From showing the panel until its search field has the keyboard.
+    field_due: bool = false
+    at: Option<core.Spot> = .None
+    picked: Option<str> = .None
+}
+
+const TARGET_MAC: u8 = 1
+
+priv fn State.look(s: State) -> view.Look {
+    view.Look { theme: if s.palette.dark { .Dark } else { .Light }, mac: std.os.target_os() == TARGET_MAC }
+}
+
+/// Carries out what the palette asked for, then keeps the keyboard in whichever search field is open.
+priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>) {
+    match s.palette.on(move event) {
+        .None => {}
+        .Hide | .Quit => cmds.quit()
+        .Launch { id } => {
+            if s.demo {
+                s.picked = .Some(move id)
+                cmds.quit()
+            } else if id == core.SWITCH_THEME {
+                s.palette.dark = !s.palette.dark
+            } else if id == core.QUIT {
+                cmds.quit()
+            }
+        }
+    }
+    cmds.focus(view.focus_target(s.palette))
+}
 
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
 
@@ -21,35 +56,44 @@ priv fn origin(at: Option<core.Spot>) -> Option<ui.app.Point> {
 priv fn home(sh: ui.Window) -> Option<core.Spot> needs { ui.WindowHost } {
     let d = sh.display_at_pointer() ?? return .None
     let r = d.visible_rect()
-    .Some(core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }.home(view.PANEL_W, view.PANEL_H))
+    .Some(core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }.home(core.PANEL_W, core.PANEL_H))
 }
 
 /// Opens the panel and runs until it is closed.
-priv fn open(move fonts: ui.app.FontSet) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.Stdio } {
+priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.Stdio } {
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_fonts(move fonts)
-    let s = State {}
+    let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(core.own_commands(), [], []) }, demo }
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
-            kind: .FloatingPanel { size: ui.app.Size.new(view.PANEL_W, view.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.shown }
+            kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.shown }
+            theme: s.look().theme
         })
-        if s.focus_due { shell.every("focus", std.time.millis(10), .Tick) }
-    }, { _, _, mut v =>
-        v.key(ui.KeyIn.Escape, ui.Mods {}, .Quit)
-        view.blank(mut v, .Dark)
-    }, { mut _s, move msg, mut cmds => match msg { .Quit => cmds.quit(), .Tick => {} } }) {
+        if s.focus_due || s.field_due { shell.every("focus", std.time.millis(10), .Tick) }
+    }, { _, s, mut v =>
+        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.look(), mut v) })
+    }, { mut s, move msg, mut cmds =>
+        match move msg {
+            .Tick => if s.field_due {
+                s.field_due = false
+                cmds.focus(view.focus_target(s.palette))
+            }
+            .Palette { event } => s.take(move event, mut cmds)
+        }
+    }) {
         if !s.shown && r.is_open(.Launcher) {
             let _ = platform.Chrome.prepare_panel()
             r.with_window(.Launcher) { mut sh => s.at = home(sh) }
             s.shown = true
             s.focus_due = true
+            s.field_due = true
             r.invalidate(.Launcher)
         }
         if s.focus_due && platform.Chrome.focus_panel() > 0 { s.focus_due = false }
         if r.open_error_count() > 0 { say("${core.SLUG}: no window could be opened"); return 2 }
     }
-    0
+    if s.picked is .Some(id) { answer(id) } else { 0 }
 }
 
 priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
@@ -58,14 +102,14 @@ priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.S
         .Version => return answer("${core.SLUG} ${core.VERSION}")
         .Help => return answer(core.USAGE)
         .Refused { why } => { say("${core.SLUG}: $why\n${core.USAGE}"); return 1 }
-        .Open | .Pictures => {}
+        .Open | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
         say("${core.SLUG}: its fonts folder is missing, so the install is not complete")
         return 2
     }
     let fonts = app.font_set(folder)
-    let .Pictures { dir } = command else { return open(move fonts) }
+    let .Pictures { dir } = command else { return open(move fonts, command is .Demo) }
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { say("${core.SLUG}: cannot write to $dir"); return 2 }
     match app.draw_pictures(dir, fonts) {
         .Some(n) => { say("wrote $n pictures to $dir"); 0 }

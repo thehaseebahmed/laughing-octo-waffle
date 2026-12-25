@@ -1,7 +1,46 @@
-/// Tinycast's measurements, in points. `docs/visual-spec.md` lists them; the layout tests hold them.
+/// Tinycast's measurements that only drawing needs, in points. The rest are in `core/sizes.blood`,
+/// and `docs/visual-spec.md` lists them all.
 namespace view
 
-pub const PANEL_W: f32 = 750.0
-pub const PANEL_H: f32 = 475.0
 pub const PANEL_RADIUS: f32 = 26.0
 pub const HAIRLINE: f32 = 1.0
+
+/// Free space between the list and the panel's sides, and between a row's fill and what is in it.
+pub const LIST_INSET: f32 = 8.0
+pub const ROW_PAD_X: f32 = 8.0
+pub const ROW_PAD_Y: f32 = 6.0
+pub const ROW_GAP: f32 = 10.0
+pub const ROW_RADIUS: f32 = 10.0
+pub const ROW_ICON: f32 = 26.0
+pub const ICON_RADIUS: f32 = 6.0
+
+/// The search icon's slot and the gap after it, which starts the query near where row titles do.
+pub const HEADER_ICON: f32 = 22.0
+pub const HEADER_GAP: f32 = 12.0
+pub const HEADER_TOP: f32 = 10.0
+
+pub const MENU_BUTTON: f32 = 36.0
+pub const BAR_BUTTON_H: f32 = 28.0
+pub const KEYCAP: f32 = 18.0
+pub const KEYCAP_RADIUS: f32 = 6.0
+
+pub const MENU_W: f32 = 320.0
+pub const MENU_RADIUS: f32 = 16.0
+pub const MENU_PAD: f32 = 8.0
+pub const MENU_ROW_H: f32 = 36.0
+pub const MENU_ROW_GAP: f32 = 1.0
+pub const MENU_SEARCH_H: f32 = 38.0
+
+/// Rows fade out under both bars, over a little more than the bar's own height.
+pub const FADE_TOP: f32 = core.HEADER_H + 32.0
+pub const FADE_BOTTOM: f32 = core.FOOTER_H + 28.0
+pub const FADE_TOP_LEAST: f32 = 0.15
+pub const FADE_BOTTOM_LEAST: f32 = 0.25
+
+/// How a screen turns numbers into light, near enough.
+pub const GAMMA: f32 = 2.2
+
+/// The red block sticks out this far around the words on it, its torn ends included.
+pub const MARKER_PAD_X: f32 = 5.0
+pub const MARKER_PAD_Y: f32 = 2.0
+pub const TORN_W: f32 = 3.0
