@@ -179,7 +179,7 @@ Start-Sleep -Milliseconds 500; Press 0x0D; Start-Sleep 1
 $null = Shot "11-tray"
 Press 0x1B; Start-Sleep -Milliseconds 300
 # What the taskbar tells it about a click, and about a right click, which opens the menu.
-$tray = [Win]::FindWindowW("OrlokTray", $null)
+$tray = [Win]::FindWindowW("OrlokTray", [NullString]::Value)
 if ($tray -eq [IntPtr]::Zero) { Fail "it has no tray icon" }
 $null = [Win]::PostMessageW($tray, 0x8001, [IntPtr]::Zero, [IntPtr]0x400)
 for ($i = 0; $i -lt 30 -and -not (On-Screen); $i++) { Start-Sleep -Milliseconds 100 }
