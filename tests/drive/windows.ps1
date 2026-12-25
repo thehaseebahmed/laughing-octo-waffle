@@ -200,7 +200,7 @@ Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime 
 # System settings pages: type display, take a picture, press Return, and check Settings is in front.
 Summon; Sees $true "the shortcut did not open it before settings page"
 [System.Windows.Forms.SendKeys]::SendWait("display"); Start-Sleep -Milliseconds 500
-$null = Shot "60-settings-page"
+$null = Shot "70-settings-page"
 Press 0x0D
 $settingsWin = [IntPtr]::Zero
 for ($i = 0; $i -lt 150; $i++) {
@@ -210,7 +210,7 @@ for ($i = 0; $i -lt 150; $i++) {
 }
 if ((On-Screen) -or $settingsWin -eq [IntPtr]::Zero -or [Win]::GetForegroundWindow() -ne $settingsWin) { $null = Shot "failed"; Fail "Settings did not open in front (shown $(On-Screen), front $([Win]::GetForegroundWindow()), settings $settingsWin)" }
 Start-Sleep 1
-$null = Shot "61-settings-opened"
+$null = Shot "71-settings-opened"
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 
 # The tray icon. Windows 11 keeps new ones behind the arrow, so open that and click the icon there.

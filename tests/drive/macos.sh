@@ -109,10 +109,10 @@ pkill -x Calculator || true
 # System settings pages: type display, take a picture, press Return, and check System Settings is in front.
 summon; sees "shown Orlok" "the shortcut did not open it before settings page"
 press 'keystroke "display"'; sleep 0.5
-shot 60-settings-page
+shot 70-settings-page
 press 'key code 36'
 n=0; until see | grep -qx "hidden System Settings"; do n=$((n + 1)); [ $n -lt 120 ] || { see; shot failed; fail "System Settings did not open in front"; }; sleep 0.1; done
-sleep 1; shot 61-settings-opened
+sleep 1; shot 71-settings-opened
 osascript -e 'tell application "System Settings" to quit' >/dev/null 2>&1 || pkill -x "System Settings" || true
 sleep 0.5
 osascript -e 'tell application "Finder" to activate'
