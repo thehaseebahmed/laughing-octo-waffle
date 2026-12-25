@@ -299,6 +299,26 @@ $null = Shot "19-loan"
 Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the payment" }
 & $Bin quit; Ended "quit"
+# The history of answers is a screen of its own, with a way back.
+function Open-History { Open-To-Type; [System.Windows.Forms.SendKeys]::SendWait("calculator history"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; if (-not (On-Screen)) { Fail "the history did not open inside the launcher" } }
+Open-To-Type
+[System.Windows.Forms.SendKeys]::SendWait("6 * 7"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "42") { Fail "the clipboard has '$(Get-Clipboard)' and not 42" }
+& $Bin quit; Ended "quit"
+Open-History
+$null = Shot "26-history"
+Press 0x28; Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the earlier answer" }
+& $Bin quit; Ended "quit"
+Open-History
+[System.Windows.Forms.SendKeys]::SendWait("zzzz"); $null = Shot "27-history-nothing"
+Press 0x1B; if (-not (On-Screen)) { Fail "Escape hid the history instead of clearing its search" }
+Press 0x1B; if (-not (On-Screen)) { Fail "Escape hid the history instead of going back" }
+$null = Shot "28-history-back"
+# The launcher still has its own search, which goes first.
+Press 0x1B; if (-not (On-Screen)) { Fail "going back lost what was typed in the launcher" }
+Press 0x1B; Start-Sleep -Milliseconds 300; if (On-Screen) { Fail "Escape did not hide the launcher after the history" }
+& $Bin quit; Ended "quit"
 
 # The settings file: written at the first start, and followed from then on while the program runs.
 $set = & $Bin settings

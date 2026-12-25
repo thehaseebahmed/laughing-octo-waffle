@@ -45,10 +45,19 @@ One long-lived process owns one hidden panel. Summoning shows it, hiding keeps i
 - Placement is Tinycast's: centred, its top 18% of the way down the display that has the pointer,
   resolved once per summon.
 
+## Screens
+
+The launcher and every list that a command opens share one panel and one search field. `core/screen.blood` has them:
+`Mode` is the screen that is open, and `Palette.below` the ones under it, each with what was typed and selected there.
+A command pushes its screen when the panel is open, and Escape or Backspace in an empty field goes back. What differs
+per screen is asked in one place each: its rows, its prompt, what an empty list says, its actions, what Return does.
+
+The first one is the calculator's history. Closing the panel keeps the screen for as long as it keeps the search.
+
 ## What it remembers
 
-`core.Saved` is everything that outlives the program without being a setting: the favorites, and what was opened when and
-after typing what. It is one JSON file, written the moment something changes, beside the old one and then in its
+`core.Saved` is everything that outlives the program without being a setting: the favorites, the answers that
+were copied, and what was opened when and after typing what. It is one JSON file, written the moment something changes, beside the old one and then in its
 place. A file that cannot be read is kept as `memory.json.broken`.
 
 What a person sets is in a file of its own, `settings.json`, which is theirs to edit, link to or keep with their

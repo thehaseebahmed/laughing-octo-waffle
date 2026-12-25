@@ -173,6 +173,21 @@ for part in "monthly payment on " "200000 over 30 " "years at 4%"; do press "key
 shot 19-loan
 press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = "954.8305909" ] || fail "the clipboard has '$(pbpaste)' and not the payment"
+# The history of answers is a screen of its own, with a way back.
+history() { summon; sees "shown Orlok" "it did not open for the history"; for part in "calculator h" istory; do press "keystroke \"$part\""; done; press 'key code 36'; sleep 0.5; sees "shown Orlok" "the history did not open inside the launcher"; }
+summon; sees "shown Orlok" "it did not open for a sum"
+press 'keystroke "6 * 7"'; press 'key code 36'; sleep 0.5
+[ "$(pbpaste)" = 42 ] || fail "the clipboard has '$(pbpaste)' and not 42"
+history; shot 26-history
+press 'key code 125'; press 'key code 36'; sleep 0.5
+[ "$(pbpaste)" = "954.8305909" ] || fail "the clipboard has '$(pbpaste)' and not the earlier answer"
+history; press 'keystroke "zzzz"'; shot 27-history-nothing
+press 'key code 53'; sees "shown Orlok" "Escape hid the history instead of clearing its search"
+press 'key code 53'; sees "shown Orlok" "Escape hid the history instead of going back"
+shot 28-history-back
+# The launcher still has its own search, which goes first.
+press 'key code 53'; sees "shown Orlok" "going back lost what was typed in the launcher"
+press 'key code 53'; sleep 0.5; see | grep -q "^hidden" || { see; fail "Escape did not hide the launcher after the history"; }
 # The settings file: written at the first start, and followed from then on while the program runs.
 set="$home/.config/orlok/settings.json"
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
