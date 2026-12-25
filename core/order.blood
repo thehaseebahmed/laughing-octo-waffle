@@ -1,0 +1,260 @@
+// Follows Tinycast's EntryNaming.swift and LauncherOrder.swift.
+/// Which entries a search shows, and in what order.
+namespace core
+
+/// Everything an entry can be found by. Which of these matched decides the order, so they stay apart.
+@derive(Eq, Show)
+pub struct Names {
+    pub title: core.SearchText
+    /// Ranked like the title: a translation, an old name, a renamed file.
+    pub others: Vec<core.SearchText>
+    pub subtitle: Option<core.SearchText>
+    /// These only make an entry show up. They never move it.
+    pub keywords: Vec<core.SearchText>
+}
+
+pub fn Entry.names(e: core.Entry) -> core.Names {
+    let title = SearchText.of(e.title)
+    let subtitle: Option<core.SearchText> = .None
+    if !e.subtitle.is_empty() {
+        let text = SearchText.of(e.subtitle)
+        if text.letters != title.letters { subtitle = .Some(text) }
+    }
+    let seen: Vec<str> = [core.fold(e.title)]
+    let others = usable(e.others, mut seen)
+    let keywords = usable(e.keywords, mut seen)
+    if subtitle.clone() is .Some(s) {
+        keywords.push(title.joined(s))
+        keywords.push(s.joined(title))
+    }
+    core.Names { title, others, subtitle, keywords }
+}
+
+/// Drops blanks, names already there, and placeholders such as ALTERNATE_NAME_1, which real apps ship.
+priv fn usable(raw: [str], mut seen: Vec<str>) -> Vec<core.SearchText> {
+    let out: Vec<core.SearchText> = []
+    for name in raw {
+        let trimmed = name.trim()
+        let key = core.fold(trimmed)
+        if key.is_empty() || seen.contains(key) || is_placeholder(trimmed) { continue }
+        out.push(SearchText.of(trimmed))
+        seen.push(key)
+    }
+    out
+}
+
+priv fn is_placeholder(name: str) -> bool { name.contains("_") && !name.contains(" ") && name.upper() == name }
+
+/// What is known about an entry besides its names.
+@derive(Eq, Show)
+pub struct Signals {
+    /// The person's own short name for it.
+    pub alias: Option<core.SearchText> = .None
+    /// How often and how recently it was opened. 1 is never.
+    pub frecency: f64 = 1.0
+    /// What was typed when it was opened before, oldest first.
+    pub terms: Vec<Vec<u32>> = []
+    /// Searches it wins until something else is used more.
+    pub boosts: Vec<str> = []
+    /// Which kind wins a full tie.
+    pub priority: i64 = 0
+}
+
+@derive(Copy, Eq) enum AliasHit { None, Prefix, Exact }
+
+/// How an earlier search compares with this one. `len` is the earlier one's length.
+@derive(Copy, Eq) enum TermHit { None, Beyond { len: u64 }, Prefix, Exact }
+
+priv fn TermHit.strength(t: core.TermHit) -> i64 {
+    match t {
+        .None => 0
+        .Beyond => 1
+        .Prefix => 2
+        .Exact => 3
+    }
+}
+
+/// How far a search may run past an earlier one and still count as it.
+const REACH: u64 = 3
+/// An earlier search this long is specific enough to reorder a longer one.
+const LONG_TERM: u64 = 3
+
+priv fn TermHit.is_long(t: core.TermHit) -> bool { if t is .Beyond { len } { len >= LONG_TERM } else { false } }
+
+/// One entry's match, ready to compare.
+struct Hit {
+    at: u64
+    alias: core.AliasHit
+    boosted: bool
+    title_exact: bool
+    /// The best of the title and the other names.
+    title: i64
+    title_prefix: bool
+    subtitle_exact: bool
+    subtitle: i64
+    term: core.TermHit
+    aliased: bool
+    frecency: f64
+    priority: i64
+    name: Vec<u32>
+}
+
+priv fn value(found: Option<core.Found>) -> i64 { if found is .Some(f) { f.value() } else { MISS } }
+
+priv fn begins(text: [u32], start: [u32]) -> bool {
+    if start.len() > text.len() { return false }
+    for i in 0..start.len() { if text[i] != start[i] { return false } }
+    true
+}
+
+priv fn alias_hit(alias: core.SearchText, query: core.SearchText) -> core.AliasHit {
+    if alias.letters == query.letters { return .Exact }
+    if begins(alias.letters, query.letters) { .Prefix } else { .None }
+}
+
+/// The newest earlier search counts first. An exact one wins outright.
+priv fn term_hit(terms: [Vec<u32>], query: [u32]) -> core.TermHit {
+    let best: core.TermHit = .None
+    for i in 0..terms.len() {
+        let term = terms[terms.len() - 1 - i]
+        if term.is_empty() { continue }
+        if term == query { return .Exact }
+        if begins(term, query) {
+            best = .Prefix
+        } else if begins(query, term) && query.len() - term.len() <= REACH {
+            let longer = match best {
+                .None => true
+                .Beyond { len } => term.len() > len
+                _ => false
+            }
+            if longer { best = .Beyond { len: term.len() } }
+        }
+    }
+    best
+}
+
+priv fn shows(found: Option<core.Found>, query: core.SearchText, s: core.Sensitivity) -> bool {
+    if found is .Some(f) { s.accepts(f, query.letters.len()) } else { false }
+}
+
+/// None when the entry does not match at all.
+priv fn Hit.of(at: u64, names: core.Names, s: core.Signals, query: core.SearchText, sensitivity: core.Sensitivity) -> Option<core.Hit> {
+    let title = names.title.find(query)
+    let subtitle: Option<core.Found> = if names.subtitle.clone() is .Some(sub) { sub.find(query) } else { .None }
+    let alias: core.AliasHit = if s.alias.clone() is .Some(a) { alias_hit(a, query) } else { .None }
+    let others = names.others.clone()
+    // An alias that is neither typed nor begun counts as one more name.
+    if s.alias.clone() is .Some(a) && alias == .None { others.push(a) }
+
+    let seen = alias != .None || shows(title, query, sensitivity) || shows(subtitle, query, sensitivity)
+    let best = value(title)
+    let exact = title == .Some(.Exact)
+    let prefix = begins(names.title.letters, query.letters)
+    for other in others {
+        let found = other.find(query)
+        if shows(found, query, sensitivity) { seen = true }
+        if found == .Some(.Exact) { exact = true }
+        if begins(other.letters, query.letters) { prefix = true }
+        best = std.num.max<i64>(best, value(found))
+    }
+    for keyword in names.keywords { if !seen && shows(keyword.find(query), query, sensitivity) { seen = true } }
+    if !seen { return .None }
+    let boosted = false
+    for word in s.boosts { if core.fold_letters(word) == query.letters { boosted = true } }
+    .Some(core.Hit {
+        at
+        alias
+        boosted
+        title_exact: exact
+        title: best
+        title_prefix: prefix
+        subtitle_exact: subtitle == .Some(.Exact)
+        subtitle: value(subtitle)
+        term: term_hit(s.terms, query.letters)
+        aliased: s.alias is .Some
+        frecency: s.frecency
+        priority: s.priority
+        name: names.title.letters.clone()
+    })
+}
+
+/// The entries that match, best first, by their place in `names`.
+pub fn rank(names: [core.Names], signals: [core.Signals], query: core.SearchText, sensitivity: core.Sensitivity) -> Vec<u64> {
+    if query.is_empty() { return [] }
+    let hits: Vec<core.Hit> = []
+    for i in 0..names.len() { if Hit.of(i, names[i], signals[i], query, sensitivity) is .Some(hit) { hits.push(hit) } }
+    let len = query.letters.len()
+    hits.sort_by({ a, b => compare(a, b, len).then(a.at.cmp(b.at)) })
+    [hit.at for hit in hits]
+}
+
+/// Bigger first.
+priv fn more<T: std.Ord>(a: T, b: T) -> std.Ordering { b.cmp(a) }
+
+priv fn yes_first(a: bool, b: bool) -> std.Ordering { if a == b { .Equal } else if a { .Less } else { .Greater } }
+
+priv fn used_more(a: core.Hit, b: core.Hit) -> std.Ordering {
+    if a.frecency == b.frecency { .Equal } else if a.frecency > b.frecency { .Less } else { .Greater }
+}
+
+/// What decides between two entries the query cannot tell apart.
+priv fn tiebreak(a: core.Hit, b: core.Hit) -> std.Ordering {
+    used_more(a, b).then(yes_first(a.aliased, b.aliased)).then(more(a.priority, b.priority)).then(core.by_name(a.name, b.name))
+}
+
+/// The first rule that separates two entries decides. Tinycast's guide numbers these same rules.
+priv fn compare(a: core.Hit, b: core.Hit, len: u64) -> std.Ordering {
+    if a.alias != b.alias && (a.alias == .Exact || b.alias == .Exact) { return yes_first(a.alias == .Exact, b.alias == .Exact) }
+    if a.boosted != b.boosted {
+        let (own, other) = if a.boosted { (a.frecency, b.frecency) } else { (b.frecency, a.frecency) }
+        if !(other > 1.0 && other > own) { return yes_first(a.boosted, b.boosted) }
+    }
+    if len > 3 && (a.title_exact || b.title_exact) {
+        return yes_first(a.title_exact, b.title_exact).then(term_strength(a.term, b.term)).then(tiebreak(a, b))
+    }
+    if a.term == .Exact || b.term == .Exact { return yes_first(a.term == .Exact, b.term == .Exact).then(tiebreak(a, b)) }
+    if a.subtitle_exact || b.subtitle_exact {
+        return yes_first(a.subtitle_exact, b.subtitle_exact).then(used_more(a, b)).then(more(a.title, b.title)).then(tiebreak(a, b))
+    }
+    let learned = yes_first(a.alias == .Prefix, b.alias == .Prefix).then(yes_first(a.term == .Prefix, b.term == .Prefix))
+        .then(if a.term == .Prefix { used_more(a, b) } else { .Equal })
+        .then(yes_first(a.term.is_long(), b.term.is_long())).then(if a.term.is_long() { term_strength(a.term, b.term) } else { .Equal })
+    let best = more(std.num.max<i64>(a.title, a.subtitle), std.num.max<i64>(b.title, b.subtitle))
+    learned.then(best).then(used_more(a, b)).then(more(a.title, b.title)).then(yes_first(a.title_prefix, b.title_prefix))
+        .then(more(a.priority, b.priority)).then(core.by_name(a.name, b.name))
+}
+
+priv fn term_strength(a: core.TermHit, b: core.TermHit) -> std.Ordering {
+    if a is .Beyond { len: x } && b is .Beyond { len: y } { return more(x, y) }
+    more(a.strength(), b.strength())
+}
+
+/// Folded names in reading order, with numbers by size: "Item 2" before "Item 10".
+pub fn by_name(a: [u32], b: [u32]) -> std.Ordering {
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() && j < b.len() {
+        let order = if is_number(a[i]) && is_number(b[j]) {
+            let x = number_from(a, mut i)
+            x.cmp(number_from(b, mut j))
+        } else {
+            i += 1
+            j += 1
+            a[i - 1].cmp(b[j - 1])
+        }
+        if order != .Equal { return order }
+    }
+    (a.len() - i).cmp(b.len() - j)
+}
+
+priv fn is_number(c: u32) -> bool { c >= 0x30 && c <= 0x39 }
+
+/// The number that starts at `at`, which moves past it. A longer one than fits stays at the largest.
+priv fn number_from(text: [u32], mut at: u64) -> u64 {
+    let n: u64 = 0
+    while at < text.len() && is_number(text[at]) {
+        if n < 100_000_000_000_000_000 { n = n * 10 + (text[at] - 0x30).to_u64() }
+        at += 1
+    }
+    n
+}
