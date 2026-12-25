@@ -14,7 +14,9 @@ export DISPLAY=:97; unset WAYLAND_DISPLAY || true
 Xvfb :97 -screen 0 1280x800x24 >/dev/null 2>&1 & kids="$kids $!"
 until_true 100 xdpyinfo || fail "no X server"
 convert -size 1280x800 gradient:'#d08040'-'#3060c0' "$out/wall.png"
-openbox >/dev/null 2>&1 & kids="$kids $!"
+# Its own settings, so that it leaves the launcher's shortcut alone.
+mkdir -p "$out/openbox"; grep -v 'xbel' /etc/xdg/openbox/rc.xml | sed 's/key="A-space"/key="A-F20"/' > "$out/openbox/rc.xml"
+openbox --config-file "$out/openbox/rc.xml" >/dev/null 2>&1 & kids="$kids $!"
 picom --backend xrender --config /dev/null >/dev/null 2>&1 & kids="$kids $!"
 sleep 0.5
 # Another program, full screen, that the panel has to appear over and give focus back to.
@@ -85,23 +87,82 @@ desktop-file-validate "$XDG_DATA_HOME/applications/orlok.desktop" || fail "the d
 "$bin" apps > "$out/apps.txt"
 grep -q '^Orlok.orlok.desktop$' "$out/apps.txt" || fail "it did not find itself"
 grep -q '^Quite Unlikely Notes.proof.desktop$' "$out/apps.txt" || fail "it did not find the app"
-# Our own icon, read from where a package puts it.
+
+# From here on it is the resident copy, with a folder of its own to be found in.
+export XDG_RUNTIME_DIR="$out/run"; rm -rf "$XDG_RUNTIME_DIR"; mkdir -m 700 "$XDG_RUNTIME_DIR"
+on_screen() { xdotool search --onlyvisible --name '^Orlok$'; }
+gone() { ! on_screen; }
+front() { [ "$(xdotool getactivewindow getwindowname)" = "$1" ]; }
+wall() { xdotool getactivewindow getwindowname | grep -q wall.png; }
+
+# Our own icon, read from where a package puts it. Escape clears the search, then hides, and it stays.
 open
 xdotool type --delay 30 orlok
 shot 8-icon
 xdotool key Escape Escape
-ended 0 Escape
+until_true 30 gone || fail "Escape did not hide it"
+until_true 20 wall || fail "focus did not go back to the other window"
+kill -0 $app || fail "it did not stay for the shortcut"
 
-open
+# The shortcut opens it empty and ready to type in, and pressed again hides it. Many times over.
+for i in 1 2 3 4 5 6; do
+    xdotool key alt+space
+    until_true 30 on_screen || fail "the shortcut did not open it, time $i"
+    until_true 20 front Orlok || fail "it has no keyboard, time $i"
+    [ $i -lt 6 ] || break
+    xdotool type --delay 30 "x$i"
+    xdotool key alt+space
+    until_true 30 gone || fail "the shortcut did not hide it, time $i"
+    until_true 20 wall || fail "focus did not go back, time $i"
+done
+shot 9-summoned
+# Held down, a key repeats. That must not make it flicker.
+xdotool key Escape; until_true 30 gone || fail "Escape did not hide it"
+xdotool keydown alt keydown space; sleep 1; xdotool keyup space keyup alt
+on_screen >/dev/null || fail "holding the shortcut down hid it again"
+until_true 20 front Orlok; sleep 0.3
+
+# Open an app from there. It hides, the app outlives it, and it is still ready.
 xdotool type --delay 30 qun
 shot 6-apps
 xdotool key Return
-ended 0 "Opening an app"
-until_true 30 grep -q "still here" "$out/opened.txt" || fail "the app did not open, or ended with the launcher"
+until_true 30 gone || fail "opening an app did not hide it"
+until_true 30 grep -q "still here" "$out/opened.txt" || fail "the app did not open"
 grep -qx /usr "$out/opened.txt" || fail "the app did not start in its own folder"
 
+# Another copy hands over what it was asked and ends.
+"$bin" toggle || fail "toggle found no running copy"
+until_true 30 on_screen || fail "toggle did not open it"
+"$bin" || fail "a second copy did not hand over"
+sleep 0.5; on_screen >/dev/null || fail "opening it again hid it"
+"$bin" toggle; until_true 30 gone || fail "toggle did not hide it"
+[ "$(pgrep -fc "^$bin")" = 1 ] || fail "more than one copy is running"
+
+# A click elsewhere hides it, and the clicked window keeps the keyboard.
+"$bin" toggle; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool mousemove 40 700 click 1
+until_true 30 gone || fail "a click elsewhere did not hide it"
+until_true 20 wall || fail "the clicked window lost the keyboard"
+
+# An app installed meanwhile is there the next time.
+sed 's/Quite Unlikely Notes/Brand New Zither/' "$XDG_DATA_HOME/applications/proof.desktop" > "$XDG_DATA_HOME/applications/new.desktop"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.5
+xdotool type --delay 30 zither
+shot 10-new-app
+"$bin" quit || fail "quit found no running copy"
+ended 0 quit
+"$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
+
+# Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
+"$bin" start --shortcut ctrl+f9 > "$out/log.txt" 2>&1 & app=$!
+until_true 50 grep -q "ready, press ctrl+f9" "$out/log.txt" || { cat "$out/log.txt"; fail "it did not get ready"; }
+sleep 0.3; gone || fail "start showed the panel"
+XDG_RUNTIME_DIR="$out" "$bin" start --shortcut ctrl+f9 > "$out/second.txt" 2>&1 & kids="$kids $!"
+until_true 50 grep -q "another program has ctrl+f9" "$out/second.txt" || { cat "$out/second.txt"; fail "it did not say that the shortcut is taken"; }
+kill $!
+xdotool key ctrl+F9; until_true 30 on_screen || fail "the other shortcut did not open it"
+kill -9 $app; wait $app 2>/dev/null || true; app=
+# After a crash the next one starts as if nothing happened.
 open
-xdotool key Escape
-ended 0 Escape
-xdotool getactivewindow getwindowname | grep -q wall.png || fail "focus did not go back to the other window"
-echo "drove the real window: opens over other apps, hovers, scrolls, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"
+"$bin" quit; ended 0 quit
+echo "drove the real window: opens over other apps, hovers, scrolls, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, finds and opens apps"

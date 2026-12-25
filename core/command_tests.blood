@@ -1,6 +1,20 @@
 namespace core
 
-test "no arguments open the launcher" { assert Command.parse([]) == .Open }
+test "no arguments open the launcher" { assert Command.parse([]) == .Open { shortcut: "option+space" } }
+
+test "start gets ready without opening" { assert Command.parse(["start"]) == .Start { shortcut: "option+space" } }
+
+test "another shortcut can be asked for" {
+    assert Command.parse(["--shortcut", "Ctrl+Alt+K"]) == .Open { shortcut: "ctrl+option+k" }
+    assert Command.parse(["start", "--shortcut", "f13"]) == .Start { shortcut: "f13" }
+    for wrong in [["--shortcut", "k"], ["start", "--shortcut"], ["start", "now"], ["toggle", "--shortcut"]] { assert Command.parse(wrong) is .Refused }
+    assert Command.parse(["--shortcut", "f13", "x"]) is .Refused
+}
+
+test "toggle and quit are for the running copy" {
+    assert Command.parse(["toggle"]) == .Ask { call: .Toggle }
+    assert Command.parse(["quit"]) == .Ask { call: .Quit }
+}
 
 test "flags are recognised" {
     assert Command.parse(["--version"]) == .Version

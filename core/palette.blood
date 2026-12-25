@@ -98,6 +98,16 @@ pub fn Palette.set_entries(mut p: core.Palette, move entries: Vec<core.Entry>) {
     p.select(if selected is .Some(e) { e.id } else { "" })
 }
 
+/// Back to how it opens: nothing typed, no menu, the first row, and no row lit until the pointer moves.
+pub fn Palette.reset(mut p: core.Palette) {
+    p.query = ""
+    p.menu = .None
+    p.hover = false
+    p.scroll = 0.0
+    p.arrange()
+    p.selected = 0
+}
+
 /// Selects an entry by its id, or the first row when it is not in the list.
 priv fn Palette.select(mut p: core.Palette, id: str) {
     p.selected = 0

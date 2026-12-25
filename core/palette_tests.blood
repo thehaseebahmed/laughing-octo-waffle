@@ -301,3 +301,23 @@ test "only entries on the panel are in view, and scrolling changes which" {
     assert last[last.len() - 1] != first[first.len() - 1]
     assert !last.contains(first[0])
 }
+
+test "reset opens it as the first time: no search, no menu, the first row" {
+    let p = sample()
+    typed(mut p, "g")
+    times(mut p, 1, true)
+    let _ = p.on(.Pointer { x: 1.0, y: 1.0 })
+    let _ = p.on(.Pointer { x: 90.0, y: 90.0 })
+    assert p.hover
+    let _ = p.on(.ToggleActions)
+    assert p.query == "g"
+    assert p.menu is .Some
+    p.reset()
+    let first = sample()
+    assert p.query == ""
+    assert p.menu is .None
+    assert !p.hover
+    assert p.selected == 0
+    assert p.scroll == 0.0
+    assert p.sections == first.sections
+}

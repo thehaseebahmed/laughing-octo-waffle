@@ -1,0 +1,59 @@
+// Follows Tinycast's PaletteCoordinator.swift and PaletteWindowController.swift.
+/// Whether the launcher is on the screen, and what makes it come and go.
+namespace core
+
+/// What the shortcut, or a second copy of the program, asks of the running one. A copy passes it on as
+/// its number.
+@derive(Copy, Eq, Show)
+pub enum Call { Toggle, Show, Quit }
+
+pub const CALLS: [core.Call; 3] = [.Toggle, .Show, .Quit]
+
+pub fn Call.number(c: core.Call) -> u32 {
+    match c {
+        .Toggle => 1
+        .Show => 2
+        .Quit => 3
+    }
+}
+
+pub fn Call.numbered(n: u32) -> Option<core.Call> {
+    for c in CALLS { if c.number() == n { return .Some(c) } }
+    .None
+}
+
+/// What the window has to do next.
+@derive(Copy, Eq, Show)
+pub enum Turn {
+    Stay
+    Show
+    /// `give_back` returns the keyboard to the app that had it before.
+    Hide { give_back: bool }
+    Quit
+}
+
+@derive(Copy, Eq, Show)
+pub struct Presence {
+    pub shown: bool = false
+    /// Whether it had the keyboard since it was shown. Before that, being without it means nothing.
+    priv had_keyboard: bool = false
+}
+
+pub fn Presence.new() -> core.Presence { core.Presence {} }
+
+pub fn Presence.on_call(p: core.Presence, call: core.Call) -> core.Turn {
+    match call {
+        .Toggle => if p.shown { .Hide { give_back: true } } else { .Show }
+        .Show => if p.shown { .Stay } else { .Show }
+        .Quit => .Quit
+    }
+}
+
+pub fn Presence.got_keyboard(mut p: core.Presence) { if p.shown { p.had_keyboard = true } }
+
+/// Clicking elsewhere hides it, and the keyboard stays where the person clicked. An open menu keeps it.
+pub fn Presence.lost_keyboard(p: core.Presence, menu_open: bool) -> core.Turn {
+    if p.shown && p.had_keyboard && !menu_open { .Hide { give_back: false } } else { .Stay }
+}
+
+pub fn Presence.set(mut p: core.Presence, shown: bool) { p = core.Presence { shown } }

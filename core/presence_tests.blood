@@ -1,0 +1,46 @@
+namespace core
+
+fn on_screen() -> Presence { let p = Presence {}; p.set(true); p }
+
+test "the shortcut opens it, and pressed again closes it and gives the keyboard back" {
+    let p = Presence {}
+    assert p.on_call(.Toggle) == .Show
+    p.set(true)
+    assert p.on_call(.Toggle) == .Hide { give_back: true }
+    p.set(false)
+    assert p.on_call(.Toggle) == .Show
+}
+
+test "opening the program again never closes it" {
+    assert Presence {}.on_call(.Show) == .Show
+    assert on_screen().on_call(.Show) == .Stay
+}
+
+test "clicking elsewhere hides it and leaves the keyboard there" {
+    let p = on_screen()
+    p.got_keyboard()
+    assert p.lost_keyboard(false) == .Hide { give_back: false }
+}
+
+test "it does not hide before it ever had the keyboard, nor with a menu open, nor when it is away" {
+    let p = on_screen()
+    assert p.lost_keyboard(false) == .Stay
+    p.got_keyboard()
+    assert p.lost_keyboard(true) == .Stay
+    p.set(false)
+    assert p.lost_keyboard(false) == .Stay
+}
+
+test "having had the keyboard is forgotten when it comes back, and does not count while it is away" {
+    let p = on_screen()
+    p.got_keyboard()
+    p.set(false)
+    p.got_keyboard()
+    p.set(true)
+    assert p.lost_keyboard(false) == .Stay
+}
+
+test "every call survives being sent as a number, and other numbers are ignored" {
+    for c in core.CALLS { assert Call.numbered(c.number()) == .Some(c) }
+    for n in [0u32, 4, 255] { assert Call.numbered(n) is .None }
+}
