@@ -1,0 +1,200 @@
+// Follows CalcNumberFormat.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// How a place writes its numbers. The calculator itself reads and writes 1,234.5 only, so a query is put that
+/// way before, and its answer the other way after.
+@derive(Copy, Eq, Show)
+pub struct Numbers {
+    pub decimal: u32 = 0x2E
+    /// What stands between thousands, or 0 for nothing.
+    pub group: u32 = 0x2C
+    /// The digits of the last group, and of the groups before it: 3 and 2 write 1,00,000.
+    pub last: u64 = 3
+    pub others: u64 = 3
+}
+
+const POINT: u32 = 0x2E
+const COMMA: u32 = 0x2C
+const SEMICOLON: u32 = 0x3B
+
+/// None for a decimal mark that the calculator cannot read back, such as the Arabic one. A mark between
+/// thousands that could be read as something else is left out.
+pub fn numbers_of(decimal: str, group: str, last: u64, others: u64) -> Option<calc.Numbers> {
+    let d = calc.letters(decimal)
+    let g = calc.letters(group)
+    if d.len() != 1 || (d[0] != POINT && d[0] != COMMA) { return .None }
+    let known = g.len() == 1 && g[0] != d[0] && match g[0] { '.' | ',' | '\'' | '’' | 0xA0 | 0x202F | 0x2009 => true, _ => false }
+    let out = calc.Numbers { decimal: d[0], group: if known { g[0] } else { 0 } }
+    // Only 1,00,000 is read back with groups of any size.
+    if out.decimal == POINT && out.group == COMMA {
+        if last >= 1 && last <= 3 { out.last = last }
+        out.others = if others >= 1 && others <= 3 { others } else { out.last }
+    }
+    .Some(out)
+}
+
+pub fn Numbers.is_plain(n: calc.Numbers) -> bool { n == calc.Numbers {} }
+
+/// A comma cannot be in a number and part two values as well, so then a semicolon does, as in a spreadsheet.
+priv fn Numbers.with_comma(n: calc.Numbers) -> bool { n.decimal == COMMA }
+
+/// The query as the calculator reads it. None when a number in it can be read in two ways.
+pub fn Numbers.read(n: calc.Numbers, query: str) -> Option<str> {
+    if n.decimal == POINT && n.group == COMMA { return .Some(query.clone()) }
+    let q = calc.letters(query)
+    let out: Vec<std.text.Char> = []
+    let at: u64 = 0
+    while at < q.len() {
+        if n.with_comma() && q[at] == SEMICOLON {
+            // With a space, or the comma would part thousands.
+            out.push(std.text.Char(COMMA))
+            out.push(std.text.Char(0x20))
+            at += 1
+            continue
+        }
+        if !calc.starts_number(q, at, n.decimal) { out.push(q[at]); at += 1; continue }
+        let end = calc.number_end(q, at, n.decimal, n.group)
+        let run = q[at..end].to_vec()
+        for c in if calc.is_of_clock(q, at, end) || calc.is_day_and_month(q, at, end) { run } else { n.plain_number(run)? } { out.push(c) }
+        at = end
+    }
+    .Some(calc.spell(out))
+}
+
+/// The numbers of an answer in this form. Its other words, commas included, stay.
+pub fn Numbers.write(n: calc.Numbers, text: str) -> str { n.rewritten(text, false) }
+
+/// The same for a question, whose values are parted by commas too.
+pub fn Numbers.write_question(n: calc.Numbers, text: str) -> str { n.rewritten(text, true) }
+
+priv fn split_at(run: [std.text.Char], mark: u32) -> Vec<Vec<std.text.Char>> {
+    let out: Vec<Vec<std.text.Char>> = [[]]
+    for c in run { if mark != 0 && c == mark { out.push([]) } else { out[out.len() - 1].push(c) } }
+    out
+}
+
+priv fn has(run: [std.text.Char], mark: u32) -> bool {
+    for c in run { if c == mark { return true } }
+    false
+}
+
+/// One to three digits, and then three each time.
+priv fn are_thousands(groups: [Vec<std.text.Char>]) -> bool {
+    if groups[0].is_empty() || groups[0].len() > 3 { return false }
+    for g in groups[1..groups.len()] { if g.len() != 3 { return false } }
+    true
+}
+
+priv fn Numbers.plain_number(n: calc.Numbers, run: [std.text.Char]) -> Option<Vec<std.text.Char>> {
+    let parts = calc.split_at(run, n.decimal)
+    let grouped = n.group != 0 && has(run, n.group)
+    // With a decimal point, 19.2.27 is a date as it stands.
+    if parts.len() > 2 { return if !n.with_comma() && !grouped { .Some(run.to_vec()) } else { .None } }
+    if parts.len() == 2 && n.group != 0 && has(parts[1], n.group) { return .None }
+    let groups = calc.split_at(parts[0], n.group)
+    if groups.len() > 1 && !calc.are_thousands(groups) {
+        // The points of 25.8.27 can only be those of a date.
+        return if n.group == POINT && parts.len() == 1 && groups.len() > 2 { .Some(run.to_vec()) } else { .None }
+    }
+    let out: Vec<std.text.Char> = []
+    for g in groups { for c in g { out.push(c) } }
+    if parts.len() == 2 { out.push(std.text.Char(POINT)); for c in parts[1] { out.push(c) } }
+    .Some(out)
+}
+
+priv fn Numbers.rewritten(n: calc.Numbers, text: str, values: bool) -> str {
+    if n.is_plain() { return text.clone() }
+    let q = calc.letters(text)
+    let out: Vec<std.text.Char> = []
+    let depth: i64 = 0
+    // Inside a call every comma parts two values, exactly as `tokens` reads it.
+    let call: Option<i64> = .None
+    let at: u64 = 0
+    while at < q.len() {
+        let c = q[at]
+        if !calc.starts_number(q, at, POINT) {
+            if c == '(' {
+                if call is .None && calc.is_after_function(q, at) { call = .Some(depth) }
+                depth += 1
+            } else if c == ')' {
+                depth -= 1
+                if call == .Some(depth) { call = .None }
+            }
+            out.push(if values && n.with_comma() && c == ',' { std.text.Char(SEMICOLON) } else { c })
+            at += 1
+            continue
+        }
+        let end = calc.number_end(q, at, POINT, if call is .None { COMMA } else { 0 })
+        let run = q[at..end].to_vec()
+        for x in if calc.is_of_clock(q, at, end) || calc.is_day_and_month(q, at, end) { run } else { n.own_number(run) ?? run } { out.push(x) }
+        at = end
+    }
+    calc.spell(out)
+}
+
+/// None for what is not one number, so that a date with points stays.
+priv fn Numbers.own_number(n: calc.Numbers, run: [std.text.Char]) -> Option<Vec<std.text.Char>> {
+    let parts = calc.split_at(run, POINT)
+    if parts.len() > 2 || (parts.len() == 2 && has(parts[1], COMMA)) { return .None }
+    let groups = calc.split_at(parts[0], COMMA)
+    if groups.len() > 1 && !calc.are_thousands(groups) { return .None }
+    let digits: Vec<std.text.Char> = []
+    for g in groups { for c in g { digits.push(c) } }
+    let out: Vec<std.text.Char> = []
+    for i in 0..digits.len() {
+        let left = digits.len() - i
+        if groups.len() > 1 && n.group != 0 && i > 0 && left >= n.last && (left - n.last) % n.others == 0 { out.push(std.text.Char(n.group)) }
+        out.push(digits[i])
+    }
+    if parts.len() == 2 { out.push(std.text.Char(n.decimal)); for c in parts[1] { out.push(c) } }
+    .Some(out)
+}
+
+/// A digit, or a decimal mark before one that no digit stands before: ",5".
+priv fn starts_number(q: [std.text.Char], at: u64, decimal: u32) -> bool {
+    if calc.is_digit(q[at]) { return true }
+    q[at] == decimal && calc.is_digit(calc.letter_at(q, at + 1)) && (at == 0 || !calc.is_digit(q[at - 1]))
+}
+
+/// The place after the digits and the marks between them. A decimal mark at the very end belongs to it, so "2," answers.
+priv fn number_end(q: [std.text.Char], from: u64, decimal: u32, group: u32) -> u64 {
+    let end = from
+    while end < q.len() {
+        if calc.is_digit(q[end]) { end += 1; continue }
+        if q[end] != decimal && (group == 0 || q[end] != group) { break }
+        if calc.is_digit(calc.letter_at(q, end + 1)) { end += 1; continue }
+        if q[end] == decimal && end + 1 == q.len() && end > from { end += 1 }
+        break
+    }
+    end
+}
+
+/// 00:18:00.123 is a time, and always has a point.
+priv fn is_of_clock(q: [std.text.Char], from: u64, end: u64) -> bool { (from > 0 && q[from - 1] == ':') || calc.letter_at(q, end) == ':' }
+
+/// "until 29.10" and "since 20.7.": a day there, and not thousands.
+priv fn is_day_and_month(q: [std.text.Char], from: u64, end: u64) -> bool {
+    let parts = calc.split_at(q[from..end], POINT)
+    if parts.len() == 3 && parts[2].is_empty() { parts.truncate(2) }
+    if parts.len() != 2 { return false }
+    for p in parts { if p.is_empty() || p.len() > 2 { return false } }
+    match calc.word_before(q, from) { "until" | "till" | "til" | "since" => true, _ => false }
+}
+
+priv fn word_before(q: [std.text.Char], at: u64) -> str {
+    let end = at
+    while end > 0 && calc.is_space(q[end - 1]) { end -= 1 }
+    let start = end
+    while start > 0 && calc.is_letter(q[start - 1]) { start -= 1 }
+    calc.spell(q[start..end]).lower()
+}
+
+/// Whether a bracket here opens the values of a function. "2max(" is two times one.
+priv fn is_after_function(q: [std.text.Char], at: u64) -> bool {
+    let end = at
+    while end > 0 && calc.is_space(q[end - 1]) { end -= 1 }
+    let start = end
+    while start > 0 && (calc.is_letter(q[start - 1]) || calc.is_digit(q[start - 1])) { start -= 1 }
+    while start < end && calc.is_digit(q[start]) { start += 1 }
+    start < end && calc.is_function(calc.spell(q[start..end]).lower())
+}

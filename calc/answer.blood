@@ -66,6 +66,11 @@ pub fn answer(query: str, p: calc.Place) -> Option<calc.Answer> {
     if text.ends_with("?") { text = text[0..text.len() - 1].trim() }
     if text.is_empty() || std.text.char_count(text) > LONGEST { return .None }
     if calc.text_phrase(text) is .Some(a) { return .Some(a) }
+    let n = p.numbers
+    if !n.is_plain() {
+        let a = calc.answer(n.read(text)?, calc.Place { numbers: calc.Numbers {}, ..p.clone() })?
+        return .Some(calc.Answer { question: n.write_question(a.question), shown: n.write(a.shown), copied: n.write(a.copied), ..a })
+    }
     if calc.solve(text, p) is .Some(a) { return .Some(a) }
     if text.contains("(") { calc.solve_brackets(text, p) } else { .None }
 }
