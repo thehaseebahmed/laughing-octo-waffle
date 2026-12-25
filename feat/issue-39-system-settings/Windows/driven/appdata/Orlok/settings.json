@@ -1,0 +1,51 @@
+{
+  "general": {
+    "launcherShortcut": "ctrl+shift+k",
+    "showInTray": true,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "dark",
+    "followCursorAcrossDisplays": true
+  },
+  "calculator": {
+    "numberStyle": "system"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {
+      "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe": {
+        "alias": "qq",
+        "showInLauncher": true
+      }
+    }
+  },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {}
+  },
+  "clipboard": {
+    "enabled": true,
+    "retentionDays": 90,
+    "defaultAction": "paste",
+    "disabledApps": []
+  },
+  "fileSearch": {
+    "enabled": true,
+    "scopes": [
+      "D:\\a\\laughing-octo-waffle\\laughing-octo-waffle\\out\\driven\\docs"
+    ],
+    "ignorePatterns": [],
+    "removedDefaultPatterns": [],
+    "includesHiddenFiles": false
+  }
+}
