@@ -1,2 +1,4 @@
 orlok: ready, press alt+space
-orlok: The volume could not be changed
+orlok: ready, press ctrl+f8
+orlok: settings: “appearance.theme” has a value Orlok can't use
+orlok: ready, press ctrl+shift+k

@@ -38,9 +38,9 @@
     "disabledApps": []
   },
   "fileSearch": {
-    "enabled": true,
+    "enabled": false,
     "scopes": [
-      "D:\\a\\laughing-octo-waffle\\laughing-octo-waffle\\out\\driven\\docs"
+      "~"
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
