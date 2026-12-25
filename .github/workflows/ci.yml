@@ -45,12 +45,14 @@ jobs:
       # The app itself, to try by hand. In a tar file, which keeps programs runnable.
       - name: Pack the app
         if: always()
-        run: if [ -d out/package ]; then tar -C out/package -czf "orlok-$RUNNER_OS.tar.gz" .; fi
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then otool -l out/package/Orlok.app/Contents/MacOS/orlok | grep -A2 minos; fi
+          if [ "$RUNNER_OS" != Windows ] && [ -d out/package ]; then tar -C out/package -czf "orlok-$RUNNER_OS.tar.gz" .; fi
       - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: orlok-${{ matrix.os }}
-          path: orlok-*.tar.gz
+          path: ${{ runner.os == 'Windows' && 'out/package' || 'orlok-*.tar.gz' }}
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v5
         if: always()
