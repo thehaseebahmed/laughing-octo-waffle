@@ -27,13 +27,24 @@ static bool ends_in(HWND hwnd, const wchar_t *end) {
     return length > tail && lstrcmpW(title + length - tail, end) == 0;
 }
 
+// Windows lets a program take the keyboard when the last input was meant for it, and now and then it forgets that
+// the shortcut was. An empty mouse event, which moves nothing, counts as input.
+static bool take_front(HWND hwnd) {
+    if (GetForegroundWindow() == hwnd) return true;
+    if (!SetForegroundWindow(hwnd)) {
+        SendInput(1, &(INPUT){ .type = INPUT_MOUSE }, sizeof(INPUT));
+        SetForegroundWindow(hwnd);
+    }
+    return GetForegroundWindow() == hwnd;
+}
+
 typedef struct { bool settings; uint32_t count; } Wanted;
 
 static BOOL CALLBACK take_keyboard(HWND hwnd, LPARAM to) {
     Wanted *wanted = (Wanted *)to;
     wchar_t name[64];
     if (!GetClassNameW(hwnd, name, 64) || lstrcmpW(name, L"BloodUiWindowClass") != 0 || !IsWindowVisible(hwnd) || ends_in(hwnd, L" Settings") != wanted->settings || ends_in(hwnd, L" Notice")) return TRUE;
-    if (GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd)) wanted->count++;
+    if (take_front(hwnd)) wanted->count++;
     return TRUE;
 }
 
