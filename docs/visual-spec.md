@@ -33,7 +33,7 @@ page (`slabHover` is its code block); `slab` is one step lighter so a selected r
 
 | Token | Value | Used for | Tinycast's |
 |---|---|---|---|
-| `ground` | `#0D0D0D` at 94% | the panel | black 40% over blur |
+| `ground` | `#0D0D0D` at 94%, 98% without blur | the panel | black 40% over blur |
 | `slab` | `#211E1B` | selected row, footer pill, menus | white 10% |
 | `slabHover` | `#161513` | hovered row | white 5% |
 | `line` | `#343230` | keycap borders, preview hairline | white 20%, 10% |
@@ -53,7 +53,7 @@ The site has no light version, so this one is ours: the same roles on warm paper
 
 | Token | Value |
 |---|---|
-| `ground` | `#EDECE7` at 96% |
+| `ground` | `#EDECE7` at 96%, 98% without blur |
 | `slab` | `#DAD8D1` |
 | `slabHover` | `#E4E2DC` |
 | `line` | `#B9B6AE` |
@@ -73,7 +73,7 @@ monospace instead: JetBrains Mono (SIL Open Font License), unless the spike turn
 |---|---|---|
 | Query | 20 | regular |
 | Row title | 13 | regular; bold when selected |
-| Section header | 11 | capitals, spaced |
+| Section header | 11 | capitals |
 | Kind label | 11 | capitals |
 | Keycap, footer | 12 | medium |
 

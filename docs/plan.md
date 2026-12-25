@@ -55,7 +55,7 @@ Nothing is called verified on a system where nobody saw it run.
 
 ## What decides whether this works
 
-These come from reading Blood's source. The spike has to confirm each one by running it.
+These come from reading Blood's source. [The spike](feasibility.md) then ran them on Linux and Windows.
 
 | A launcher needs | macOS | Windows | Linux, X11 | Linux, Wayland |
 |---|---|---|---|---|
