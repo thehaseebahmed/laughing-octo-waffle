@@ -1,8 +1,18 @@
 namespace view
 
-/// Opens the launcher's surface. Everything drawn until `v.end` is inside it.
-pub fn open_panel<Msg>(mut v: ui.View<Msg>, theme: ui.tokens.Theme) -> ui.Group {
-    let c = Colors.of(theme)
+/// How the person's system and settings change what is drawn.
+@derive(Copy)
+pub struct Look {
+    pub theme: ui.tokens.Theme = ui.tokens.Theme.Dark
+    /// Whether to write shortcuts as a Mac does.
+    pub mac: bool = false
+}
+
+pub fn Look.colors(l: view.Look) -> view.Colors { Colors.of(l.theme) }
+
+/// Opens the launcher's surface. Everything drawn until `v.end` is inside it, each child on top of the last.
+pub fn open_panel<Msg>(mut v: ui.View<Msg>, look: view.Look) -> ui.Group {
+    let c = look.colors()
     let surface = v.style(ui.Style {
         bg: .Some(ui.Color.from_rgb(c.ground, view.GROUND_ALPHA))
         radius: view.PANEL_RADIUS
@@ -10,5 +20,5 @@ pub fn open_panel<Msg>(mut v: ui.View<Msg>, theme: ui.tokens.Theme) -> ui.Group 
         border: .Some(view.solid(c.line))
         clip_children: true
     })
-    v.open_col("panel", ui.Box { w: .Fill, h: .Fill, style: surface })
+    v.open_stack("panel", ui.Box { w: .Fill, h: .Fill, style: surface })
 }

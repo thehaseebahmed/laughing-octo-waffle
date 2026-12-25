@@ -8,6 +8,8 @@ test "flags are recognised" {
     assert Command.parse(["-h"]) == .Help
 }
 
+test "demo is its own command" { assert Command.parse(["demo"]) == .Demo }
+
 test "pictures takes exactly one folder" {
     assert Command.parse(["pictures", "out"]) == .Pictures { dir: "out" }
     assert Command.parse(["pictures"]) is .Refused

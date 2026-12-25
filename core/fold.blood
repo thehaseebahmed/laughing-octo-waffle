@@ -1,0 +1,74 @@
+// Follows Tinycast's SearchNormalization.swift.
+namespace core
+
+const HANGUL: u32 = 0xAC00
+const LEADS: u32 = 0x1100
+const VOWELS: u32 = 0x1161
+const TAILS: u32 = 0x11A7
+
+/// Text as it is searched: lower case, no accents, plain widths, no invisible marks. It never depends
+/// on the system's language, because a Turkish fold would turn "I" into a letter nobody typed.
+pub fn fold(text: str) -> str {
+    let out = std.text.with_capacity(text.len())
+    for c in core.fold_letters(text) { out.push_scalar(c) }
+    out
+}
+
+/// The same, one number per letter, for matching by position.
+pub fn fold_letters(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in text.chars() {
+        let letter: u32 = c
+        let low: u32 = std.text.fold_char(c)
+        if letter < 0x80 { out.push(low); continue }
+        if core.is_ignored(letter) { continue }
+        if core.joins_syllable(mut out, letter) { continue }
+        if core.spelled(letter) is .Some(word) {
+            for w in word.chars() { let each: u32 = w; out.push(each) }
+            continue
+        }
+        out.push(core.folded(letter) ?? low)
+    }
+    out
+}
+
+/// Some Korean keyboards send a syllable in parts. Adds `c` to the syllable `out` ends with, if it fits.
+priv fn joins_syllable(mut out: Vec<u32>, c: u32) -> bool {
+    if out.is_empty() { return false }
+    let last = out[out.len() - 1]
+    if last >= LEADS && last < LEADS + 19 && c >= VOWELS && c < VOWELS + 21 {
+        out[out.len() - 1] = HANGUL + ((last - LEADS) * 21 + (c - VOWELS)) * 28
+        return true
+    }
+    if last >= HANGUL && last <= 0xD7A3 && (last - HANGUL) % 28 == 0 && c > TAILS && c < TAILS + 28 {
+        out[out.len() - 1] = last + (c - TAILS)
+        return true
+    }
+    false
+}
+
+/// The place of the last entry at or below `c` in a table of ordered pairs.
+priv fn at_or_below(table: [u32], c: u32) -> Option<u64> {
+    let low: u64 = 0
+    let high = table.len() / 2
+    while low < high {
+        let middle = (low + high) / 2
+        if table[middle * 2] <= c { low = middle + 1 } else { high = middle }
+    }
+    if low == 0 { .None } else { .Some((low - 1) * 2) }
+}
+
+priv fn folded(c: u32) -> Option<u32> {
+    let at = core.at_or_below(FOLDS, c) ?? return .None
+    if FOLDS[at] == c { .Some(FOLDS[at + 1]) } else { .None }
+}
+
+priv fn is_ignored(c: u32) -> bool {
+    let at = core.at_or_below(IGNORED, c) ?? return false
+    c <= IGNORED[at + 1]
+}
+
+priv fn spelled(c: u32) -> Option<str> {
+    for (letter, word) in SPELLED { if letter == c { return .Some(word.clone()) } }
+    .None
+}

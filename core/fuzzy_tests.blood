@@ -1,0 +1,41 @@
+// Ports the FuzzyMatch cases of Tinycast's MenuSearchTests.swift and ActionMenuSearchTests.swift.
+namespace core
+
+priv fn find(query: str, name: str) -> Option<core.Fuzzy> { core.Fuzzy.find(core.fold_letters(query), core.fold_letters(name)) }
+
+priv fn tier(query: str, name: str) -> Option<core.Tier> { if find(query, name) is .Some(m) { .Some(m.tier) } else { .None } }
+
+priv fn score(query: str, name: str) -> i64 { if find(query, name) is .Some(m) { m.score() } else { 0 } }
+
+test "each kind of match lands in its own tier" {
+    assert tier("Copy", "copy") == .Some(.Exact)
+    assert tier("cop", "Copy") == .Some(.Prefix)
+    assert tier("text", "Paste as Plain Text") == .Some(.WordStart)
+    assert tier("ain", "Paste as Plain Text") == .Some(.Substring)
+    assert tier("ptxt", "Paste as Plain Text") == .Some(.Subsequence)
+    assert tier("ptxt", "Copy to Clipboard") == .None
+    assert tier("", "Anything") == .Some(.Exact)
+    assert tier("longer than the name", "name") == .None
+}
+
+test "a better tier always outscores a worse one" {
+    let names = ["Paste", "Paste as Plain Text", "Quick Paste", "Unpasted", "Pick a Simple Type"]
+    let last: i64 = 1_000_000
+    for name in names {
+        let m = find("paste", name) ?? continue
+        assert m.score() < last
+        last = m.score()
+    }
+    assert find("paste", "Unpasted") is .Some
+}
+
+test "inside a tier the shorter name wins" {
+    assert score("paste", "Paste Now") > score("paste", "Paste as Plain Text")
+}
+
+test "case and accents do not matter" { assert find("resume", "Résumé") is .Some }
+
+test "letters in a row and at word starts score higher" {
+    assert score("gc", "Google Chrome") > score("gc", "Magic Cup")
+    assert score("chr", "Google Chrome") > score("cre", "Google Chrome")
+}

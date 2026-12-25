@@ -1,0 +1,12 @@
+/// The launcher's own commands, there before any app is found.
+namespace core
+
+pub const SWITCH_THEME: str = "waffle.theme"
+pub const QUIT: str = "waffle.quit"
+
+pub fn own_commands() -> Vec<core.Entry> {
+    [
+        core.Entry { id: core.SWITCH_THEME.clone(), title: "Switch Theme", kind: .Command }
+        core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
+    ]
+}

@@ -1,0 +1,332 @@
+// Follows Tinycast's PaletteState.swift, LauncherScreen.swift and LauncherList.swift.
+namespace core
+
+/// A titled run of rows. `entries` are places in the palette's own list of entries.
+@derive(Eq, Show)
+pub struct Section {
+    pub title: str
+    pub entries: Vec<u64>
+}
+
+/// Something the list shows, from the top. Section titles are never selectable and take no row number.
+@derive(Copy, Eq, Show)
+pub enum Line {
+    Head { section: u64 }
+    Row { row: u64, entry: u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Placed {
+    pub line: core.Line
+    pub top: f32
+    pub height: f32
+}
+
+@derive(Copy, Eq, Show)
+pub enum MenuKind { Actions, App }
+
+@derive(Eq, Show)
+pub struct OpenMenu {
+    pub kind: core.MenuKind
+    pub query: str = ""
+    pub selected: u64 = 0
+}
+
+/// Everything the palette shows, and nothing about how.
+pub struct Palette {
+    pub entries: Vec<core.Entry>
+    /// Ids, in the person's own order.
+    pub favorites: Vec<str>
+    pub suggestions: Vec<str>
+    pub query: str = ""
+    pub sections: Vec<core.Section> = []
+    /// Counts selectable rows only, in the order they are shown.
+    pub selected: u64 = 0
+    pub scroll: f32 = 0.0
+    pub menu: Option<core.OpenMenu> = .None
+    /// Rows light up under the pointer only once the person has moved it. A row that slid under a
+    /// resting pointer must not.
+    pub hover: bool = false
+    priv pointer: core.Spot = core.Spot { x: 0.0, y: 0.0 }
+    pub dark: bool = true
+}
+
+pub enum Event {
+    Query { text: str }
+    MenuQuery { text: str }
+    Move { down: bool }
+    Activate
+    Escape
+    /// The Actions shortcut and the footer's Actions button.
+    ToggleActions
+    ToggleAppMenu
+    ToggleFavorite
+    CloseMenu
+    PickRow { row: u64 }
+    /// A right click selects the row and opens its actions.
+    RowActions { row: u64 }
+    PickMenuItem { item: u64 }
+    HoverMenuItem { item: u64 }
+    Pointer { x: f32, y: f32 }
+    Scroll { by: f32 }
+}
+
+/// What the app has to do about an event. Everything else is already done.
+@derive(Eq, Show)
+pub enum Outcome {
+    None
+    Hide
+    Launch { id: str }
+    Quit
+}
+
+pub fn Palette.new(move entries: Vec<core.Entry>, move favorites: Vec<str>, move suggestions: Vec<str>) -> core.Palette {
+    let p = core.Palette { entries: move entries, favorites: move favorites, suggestions: move suggestions }
+    p.arrange()
+    p
+}
+
+pub fn Palette.row_count(p: core.Palette) -> u64 {
+    let n: u64 = 0
+    for s in p.sections { n += s.entries.len() }
+    n
+}
+
+/// The entry a row shows.
+pub fn Palette.entry_at(p: core.Palette, row: u64) -> Option<core.Entry> {
+    let left = row
+    for s in p.sections {
+        if left < s.entries.len() { return .Some(p.entries[s.entries[left]].clone()) }
+        left -= s.entries.len()
+    }
+    .None
+}
+
+pub fn Palette.is_favorite(p: core.Palette, id: str) -> bool { p.favorites.contains(id) }
+
+/// Every line of the list with its place, counted from the top of the content.
+pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
+    let out: Vec<core.Placed> = []
+    let top = core.LIST_TOP
+    let row: u64 = 0
+    for i in 0..p.sections.len() {
+        let height = if i == 0 { core.FIRST_HEAD_H } else { core.HEAD_H }
+        out.push(core.Placed { line: .Head { section: i }, top, height })
+        top += height
+        for e in p.sections[i].entries {
+            out.push(core.Placed { line: .Row { row, entry: e }, top, height: core.ROW_H })
+            top += core.ROW_H
+            row += 1
+        }
+    }
+    out
+}
+
+pub fn Palette.content_height(p: core.Palette) -> f32 {
+    let heads = p.sections.len().to_f32()
+    let titles = if heads > 0.0 { core.FIRST_HEAD_H + (heads - 1.0) * core.HEAD_H } else { 0.0 }
+    core.LIST_TOP + titles + p.row_count().to_f32() * core.ROW_H + core.LIST_BOTTOM
+}
+
+pub fn Palette.scroll_limit(p: core.Palette) -> f32 { core.scroll_limit(p.content_height(), core.BAND_H) }
+
+/// The open menu's rows after its own search, or none while no menu is open.
+pub fn Palette.menu_content(p: core.Palette) -> Option<core.Menu> {
+    let open = p.menu ?? return .None
+    let all = p.whole_menu(open.kind) ?? return .None
+    .Some(all.matching(open.query).0)
+}
+
+priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.Menu> {
+    match kind {
+        .Actions => {
+            let e = p.entry_at(p.selected) ?? return .None
+            let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
+            .Some(core.Menu { header: e.title.clone(), items: [
+                core.MenuItem { title: e.kind.verb(), action: .Run, chord: .Some(Chord.enter()) }
+                core.MenuItem { title: favorite, action: .ToggleFavorite, chord: .Some(core.Chord { key: "F", main: true, shift: true }), starts_section: true }
+            ] })
+        }
+        .App => .Some(core.Menu { header: "${core.NAME} v${core.VERSION}", items: [
+            core.MenuItem { title: if p.dark { "Use Light Theme" } else { "Use Dark Theme" }, action: .ToggleTheme }
+            core.MenuItem { title: "Quit ${core.NAME}", action: .Quit, starts_section: true, danger: true }
+        ] })
+    }
+}
+
+/// Rebuilds the sections from the query. An empty query shows favorites, suggestions and then
+/// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
+priv fn Palette.arrange(mut p: core.Palette) {
+    let sections: Vec<core.Section> = []
+    let query = core.fold_letters(p.query.trim())
+    if query.is_empty() {
+        let used: Vec<u64> = []
+        for (title, ids) in [("Favorites", p.favorites.clone()), ("Suggestions", p.suggestions.clone())] {
+            let found: Vec<u64> = []
+            for id in ids {
+                let at = p.place_of(id) ?? continue
+                if !used.contains(at) { found.push(at); used.push(at) }
+            }
+            if !found.is_empty() { sections.push(core.Section { title: title.clone(), entries: move found }) }
+        }
+        for kind in core.KINDS {
+            let found: Vec<u64> = []
+            for i in 0..p.entries.len() { if p.entries[i].kind == kind && !used.contains(i) { found.push(i) } }
+            if !found.is_empty() { sections.push(core.Section { title: kind.section(), entries: move found }) }
+        }
+    } else {
+        let scored: Vec<(i64, u64)> = []
+        for i in 0..p.entries.len() {
+            let found = core.Fuzzy.find(query, core.fold_letters(p.entries[i].title)) ?? continue
+            // The place breaks a tie, so equal names never swap from one key press to the next.
+            scored.push((0 - found.score(), i))
+        }
+        scored.sort()
+        if !scored.is_empty() { sections.push(core.Section { title: "Results", entries: [at for (_, at) in scored] }) }
+    }
+    p.sections = move sections
+}
+
+priv fn Palette.place_of(p: core.Palette, id: str) -> Option<u64> {
+    for i in 0..p.entries.len() { if p.entries[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Selects the first row with the list at its top: where every new list lands.
+priv fn Palette.land(mut p: core.Palette) { p.selected = 0; p.scroll = 0.0; p.hover = false }
+
+/// Brings the selected row out from under the bars. The first row brings its section title with it.
+priv fn Palette.follow(mut p: core.Palette) {
+    p.hover = false
+    if p.selected == 0 { p.scroll = 0.0; return }
+    for placed in p.lines() {
+        if placed.line is .Row { row, .. } && row == p.selected {
+            p.scroll = core.reveal(p.scroll, placed.top, placed.top + placed.height, core.BAND_H)
+        }
+    }
+    p.scroll = std.num.min<f32>(p.scroll, p.scroll_limit())
+}
+
+priv fn Palette.set_query(mut p: core.Palette, move text: str) {
+    if text == p.query { return }
+    p.query = move text
+    p.arrange()
+    p.land()
+}
+
+priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
+    if kind == .Actions && p.row_count() == 0 { return }
+    p.menu = .Some(core.OpenMenu { kind })
+    p.hover = false
+}
+
+priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
+    if p.entry_at(p.selected) is .Some(e) { .Launch { id: e.id } } else { .None }
+}
+
+priv fn Palette.toggle_favorite(mut p: core.Palette) {
+    let e = p.entry_at(p.selected) ?? return
+    if p.is_favorite(e.id) { p.favorites = [id.clone() for id in p.favorites if id != e.id] } else { p.favorites.push(e.id.clone()) }
+    p.arrange()
+    // The highlight stays on the entry, wherever it went.
+    for placed in p.lines() {
+        if placed.line is .Row { row, entry } && p.entries[entry].id == e.id { p.selected = row }
+    }
+    p.follow()
+}
+
+priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
+    p.menu = .None
+    match action {
+        .Run => return p.run()
+        .ToggleFavorite => p.toggle_favorite()
+        .ToggleTheme => p.dark = !p.dark
+        .Quit => return .Quit
+    }
+    .None
+}
+
+priv fn Palette.pick_menu_item(mut p: core.Palette, item: u64) -> core.Outcome {
+    let menu = p.menu_content() ?? return .None
+    if item >= menu.items.len() { return .None }
+    p.do_action(menu.items[item].action)
+}
+
+/// Takes one event and answers what is left for the app to do.
+pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
+    match move event {
+        .Query { text } => if p.menu is .None { p.set_query(move text) }
+        .MenuQuery { text } => {
+            let open = p.menu.clone() ?? return .None
+            if open.query == text { return .None }
+            let best = (p.whole_menu(open.kind) ?? return .None).matching(text).1
+            p.menu = .Some(core.OpenMenu { kind: open.kind, query: move text, selected: best })
+        }
+        .Move { down } => {
+            if p.menu.clone() is .Some(open) {
+                let count = (p.menu_content() ?? return .None).items.len()
+                let next = core.stepped(open.selected, count, down)
+                p.menu = .Some(core.OpenMenu { selected: next, ..open })
+            } else {
+                p.selected = core.stepped(p.selected, p.row_count(), down)
+                p.follow()
+            }
+        }
+        .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else { p.run() }
+        .Escape => {
+            let menu_query: str = if p.menu.clone() is .Some(open) { open.query } else { "" }
+            match Escape.resolve(p.menu is .Some, menu_query, p.query) {
+                .ClearMenuQuery => return p.on(.MenuQuery { text: "" })
+                .CloseMenu => p.menu = .None
+                .ClearQuery => p.set_query("")
+                .Hide => return .Hide
+            }
+        }
+        .ToggleActions => p.toggle_menu(.Actions)
+        .ToggleAppMenu => p.toggle_menu(.App)
+        .ToggleFavorite => return p.do_action(.ToggleFavorite)
+        .CloseMenu => p.menu = .None
+        .PickRow { row } => {
+            if row >= p.row_count() { return .None }
+            p.selected = row
+            return p.run()
+        }
+        .RowActions { row } => {
+            if row >= p.row_count() { return .None }
+            p.selected = row
+            p.open_menu(.Actions)
+        }
+        .PickMenuItem { item } => return p.pick_menu_item(item)
+        .HoverMenuItem { item } => {
+            let open = p.menu.clone() ?? return .None
+            if p.hover { p.menu = .Some(core.OpenMenu { selected: item, ..open }) }
+        }
+        .Pointer { x, y } => p.point(x, y)
+        .Scroll { by } => {
+            if p.menu is .Some { return .None }
+            p.hover = false
+            p.scroll = std.num.min<f32>(p.scroll_limit(), std.num.max<f32>(0.0, p.scroll + by))
+        }
+    }
+    .None
+}
+
+priv fn Palette.toggle_menu(mut p: core.Palette, kind: core.MenuKind) {
+    if p.menu.clone() is .Some(open) && open.kind == kind { p.menu = .None } else { p.open_menu(kind) }
+}
+
+/// Points a wheel click can nudge the mouse by without the person meaning to move it.
+const SLOP: f32 = 3.0
+
+priv fn Palette.point(mut p: core.Palette, x: f32, y: f32) {
+    if p.hover { p.pointer = core.Spot { x, y }; return }
+    let dx = x - p.pointer.x
+    let dy = y - p.pointer.y
+    if dx * dx + dy * dy > SLOP * SLOP { p.hover = true; p.pointer = core.Spot { x, y } }
+}
+
+/// One step through `count` rows, stopping at both ends.
+priv fn stepped(at: u64, count: u64, down: bool) -> u64 {
+    if count == 0 { return 0 }
+    if down { std.num.min<u64>(at + 1, count - 1) } else if at > 0 { at - 1 } else { 0 }
+}

@@ -1,0 +1,23 @@
+namespace core
+
+/// A keyboard shortcut in the app's own window. `main` is Command on a Mac and Control elsewhere.
+@derive(Eq, Show)
+pub struct Chord {
+    pub key: str
+    pub main: bool = false
+    pub shift: bool = false
+}
+
+pub fn Chord.enter() -> core.Chord { core.Chord { key: "⏎" } }
+
+pub fn Chord.main(key: str) -> core.Chord { core.Chord { key: key.clone(), main: true } }
+
+/// The keycaps to draw, in the order people on that system expect them.
+pub fn Chord.caps(c: core.Chord, mac: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    if c.shift && mac { out.push("⇧") }
+    if c.main { out.push(if mac { "⌘" } else { "Ctrl" }) }
+    if c.shift && !mac { out.push("Shift") }
+    out.push(c.key.clone())
+    out
+}

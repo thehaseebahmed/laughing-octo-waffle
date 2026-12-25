@@ -4,17 +4,34 @@
 set -eu
 bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); mkdir -p "$2"; out=$(cd "$2" && pwd)
 fail() { echo "FAILED: $*"; cat "$out/log.txt"; kill $app 2>/dev/null; exit 1; }
-"$bin" > "$out/log.txt" 2>&1 & app=$!
-sleep 3
-kill -0 $app 2>/dev/null || fail "it did not stay open"
-screencapture -x "$out/open.png" || echo "this Mac allows no screen capture"
+# open ARGS...: starts the program. Its panel takes a moment to appear and to get the keyboard.
+open() { "$bin" "$@" > "$out/log.txt" 2>&1 & app=$!; sleep 3; kill -0 $app 2>/dev/null || fail "it did not stay open"; }
+shot() { sleep 0.5; screencapture -x "$out/$1.png" || echo "this Mac allows no screen capture"; }
+press() { perl -e 'alarm 10; exec @ARGV' osascript -e "tell application \"System Events\" to $1" || fail "this Mac allows no key events"; sleep 0.3; }
+ended() {
+    n=0; while kill -0 $app 2>/dev/null; do n=$((n + 1)); [ $n -lt 30 ] || fail "$1 did not close it"; sleep 0.1; done
+    code=0; wait $app || code=$?
+    [ $code = 0 ] || fail "it ended with code $code"
+}
+
+open demo
+shot 1-open
 # The panel's square corner looks like the desktop beside it, so the corner is round.
-if [ -f "$out/open.png" ]; then
-    eval "$(python3 "$(dirname "$0")/panel_corner.py" "$out/open.png")"
+if [ -f "$out/1-open.png" ]; then
+    eval "$(python3 "$(dirname "$0")/panel_corner.py" "$out/1-open.png")"
     [ "$inside" = "$outside" ] || fail "something fills the panel's corner ($inside, desktop $outside)"
 fi
-perl -e 'alarm 10; exec @ARGV' osascript -e 'tell application "System Events" to key code 53' || fail "this Mac allows no key events"
-n=0; while kill -0 $app 2>/dev/null; do n=$((n + 1)); [ $n -lt 30 ] || fail "Escape did not close it"; sleep 0.1; done
-code=0; wait $app || code=$?
-[ $code = 0 ] || fail "it ended with code $code"
-echo "drove the real window: opens, closes on Escape"
+# Search, move, open the actions, close them, and open what is selected.
+press 'keystroke "ca"'; press 'key code 125'
+shot 4-search
+press 'keystroke "k" using command down'
+shot 5-actions
+press 'key code 53'; press 'key code 36'
+ended Return
+grep -qx app.Calculator "$out/log.txt" || fail "Return did not open what was selected"
+
+open
+shot 6-own-commands
+press 'key code 53'
+ended Escape
+echo "drove the real window: opens, searches, opens a menu, runs a row, closes on Escape"

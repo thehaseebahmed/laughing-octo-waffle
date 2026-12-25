@@ -1,0 +1,277 @@
+// Ports what applies here of Tinycast's PaletteEscapeTests, PaletteSelectionTests and PaletteNavigationTests.
+namespace core
+
+priv fn entry(id: str, kind: core.Kind) -> core.Entry { core.Entry { id: id.clone(), title: id.clone(), kind } }
+
+/// Twelve apps and three others: more than the window shows at once.
+priv fn sample() -> core.Palette {
+    let entries: Vec<core.Entry> = []
+    for name in ["Files", "Firefox", "Fonts", "Ghostty", "Image Viewer", "Mail", "Maps", "Music", "Photos", "Terminal", "Text Editor", "Weather"] {
+        entries.push(entry(name, .Application))
+    }
+    entries.push(entry("Lock Screen", .SystemAction))
+    entries.push(entry("Sleep", .SystemAction))
+    entries.push(entry("Search Emoji", .Command))
+    Palette.new(move entries, ["Ghostty", "Firefox"], ["Search Emoji", "Ghostty", "gone"])
+}
+
+priv fn section_titles(p: core.Palette) -> Vec<str> { [s.title.clone() for s in p.sections] }
+
+priv fn title_at(p: core.Palette, row: u64) -> str { if p.entry_at(row) is .Some(e) { e.title } else { "" } }
+
+priv fn shown(p: core.Palette) -> str { title_at(p, p.selected) }
+
+/// The open menu, or one no test expects.
+priv fn open_menu(p: core.Palette) -> core.OpenMenu { p.menu.clone() ?? core.OpenMenu { kind: .App, query: "no menu", selected: 99 } }
+
+priv fn menu_rows(p: core.Palette) -> core.Menu { p.menu_content() ?? core.Menu { header: "no menu", items: [] } }
+
+priv fn typed(mut p: core.Palette, text: str) { let _ = p.on(.Query { text: text.clone() }) }
+
+priv fn times(mut p: core.Palette, n: u64, down: bool) { for _ in 0..n { let _ = p.on(.Move { down }) } }
+
+test "an empty search shows favorites, suggestions, then the rest by kind" {
+    let p = sample()
+    assert section_titles(p) == ["Favorites", "Suggestions", "Applications", "System Actions"]
+    assert shown(p) == "Ghostty"
+}
+
+test "no entry shows twice, and none is lost" {
+    let p = sample()
+    assert p.row_count() == p.entries.len()
+    let seen: Vec<u64> = []
+    for s in p.sections { for e in s.entries { assert !seen.contains(e); seen.push(e) } }
+}
+
+test "a search shows one section, best match first" {
+    let p = sample()
+    typed(mut p, "ma")
+    assert section_titles(p) == ["Results"]
+    assert [title_at(p, 0), title_at(p, 1)] == ["Mail", "Maps"]
+    typed(mut p, "xyz")
+    assert p.row_count() == 0
+    assert p.on(.Activate) == .None
+}
+
+test "the row numbers and the lines on screen agree" {
+    let p = sample()
+    let next: u64 = 0
+    let top = core.LIST_TOP
+    for placed in p.lines() {
+        assert placed.top == top
+        top += placed.height
+        if placed.line is .Row { row, entry } {
+            assert row == next
+            assert p.entries[entry].title == title_at(p, row)
+            next += 1
+        }
+    }
+    assert next == p.row_count()
+    assert top + core.LIST_BOTTOM == p.content_height()
+}
+
+test "arrows stop at both ends" {
+    let p = sample()
+    times(mut p, 3, false)
+    assert p.selected == 0
+    times(mut p, 100, true)
+    assert p.selected == p.row_count() - 1
+}
+
+test "the selected row is never under a bar, going down or up" {
+    let p = sample()
+    for down in [true, false] {
+        for _ in 0..p.row_count() {
+            times(mut p, 1, down)
+            for placed in p.lines() {
+                if placed.line is .Row { row, .. } && row == p.selected {
+                    assert placed.top >= p.scroll - 0.5
+                    assert placed.top + placed.height <= p.scroll + core.BAND_H + 0.5
+                }
+            }
+        }
+    }
+    assert p.scroll == 0.0
+}
+
+test "the first row brings its section title back into view" {
+    let p = sample()
+    times(mut p, 14, true)
+    assert p.scroll > 0.0
+    times(mut p, 14, false)
+    assert p.scroll == 0.0
+}
+
+test "the wheel scrolls without moving the selection, and stops at both ends" {
+    let p = sample()
+    let _ = p.on(.Scroll { by: 50.0 })
+    assert p.scroll == 50.0
+    assert p.selected == 0
+    let _ = p.on(.Scroll { by: 9999.0 })
+    assert p.scroll == p.scroll_limit()
+    let _ = p.on(.Scroll { by: -9999.0 })
+    assert p.scroll == 0.0
+}
+
+test "a new search starts at its first row, at the top" {
+    let p = sample()
+    times(mut p, 12, true)
+    typed(mut p, "e")
+    assert p.selected == 0
+    assert p.scroll == 0.0
+}
+
+test "Return launches the selected row" {
+    let p = sample()
+    times(mut p, 1, true)
+    assert p.on(.Activate) == .Launch { id: "Firefox" }
+}
+
+test "a click launches the row it lands on" {
+    let p = sample()
+    assert p.on(.PickRow { row: 2 }) == .Launch { id: "Search Emoji" }
+    assert p.on(.PickRow { row: 99 }) == .None
+}
+
+test "each press of Escape undoes the innermost step" {
+    for (open, menu_query, query, want) in [
+        (true, "paste", "notes", Escape.ClearMenuQuery)
+        (true, "", "notes", Escape.CloseMenu)
+        (false, "", "notes", Escape.ClearQuery)
+        (false, "", "", Escape.Hide)
+    ] { assert Escape.resolve(open, menu_query, query) == want }
+}
+
+test "Escape walks all the way out" {
+    let p = sample()
+    typed(mut p, "ma")
+    let _ = p.on(.ToggleActions)
+    let _ = p.on(.MenuQuery { text: "fav" })
+    assert p.on(.Escape) == .None
+    assert open_menu(p).query == ""
+    assert p.on(.Escape) == .None
+    assert p.menu is .None
+    assert p.on(.Escape) == .None
+    assert p.query == ""
+    assert p.row_count() == p.entries.len()
+    assert p.on(.Escape) == .Hide
+}
+
+test "an open menu takes the arrows, Return and typing" {
+    let p = sample()
+    let _ = p.on(.ToggleActions)
+    typed(mut p, "typed underneath")
+    assert p.query == ""
+    times(mut p, 5, true)
+    assert p.selected == 0
+    assert open_menu(p).selected == 1
+    assert p.on(.Activate) == .None
+    assert p.menu is .None
+    assert !p.is_favorite("Ghostty")
+}
+
+test "the actions menu is about the selected row, and an empty list has none" {
+    let p = sample()
+    let _ = p.on(.ToggleActions)
+    assert menu_rows(p).header == "Ghostty"
+    assert menu_rows(p).items[0].title == "Open Application"
+    let _ = p.on(.CloseMenu)
+    typed(mut p, "xyz")
+    let _ = p.on(.ToggleActions)
+    assert p.menu is .None
+}
+
+test "the shortcut that opens a menu closes it, and one menu replaces the other" {
+    let p = sample()
+    let _ = p.on(.ToggleActions)
+    let _ = p.on(.ToggleAppMenu)
+    assert open_menu(p).kind == .App
+    let _ = p.on(.ToggleAppMenu)
+    assert p.menu is .None
+}
+
+test "searching a menu highlights its best row, and no match runs nothing" {
+    let p = sample()
+    let _ = p.on(.ToggleAppMenu)
+    let _ = p.on(.MenuQuery { text: "quit" })
+    assert p.on(.Activate) == .Quit
+    let _ = p.on(.ToggleAppMenu)
+    let _ = p.on(.MenuQuery { text: "zzz" })
+    assert p.on(.Activate) == .None
+    assert p.menu is .Some
+}
+
+test "adding a favorite keeps the highlight on the entry" {
+    let p = sample()
+    times(mut p, 4, true)
+    let name = shown(p)
+    let _ = p.on(.ToggleActions)
+    let _ = p.on(.PickMenuItem { item: 1 })
+    assert p.is_favorite(name)
+    assert shown(p) == name
+    assert p.selected == 2
+}
+
+test "a right click selects the row and opens its actions" {
+    let p = sample()
+    let _ = p.on(.RowActions { row: 1 })
+    assert menu_rows(p).header == "Firefox"
+}
+
+test "rows light up only once the pointer has really moved" {
+    let p = sample()
+    let _ = p.on(.Pointer { x: 2.0, y: 1.0 })
+    assert !p.hover
+    let _ = p.on(.Pointer { x: 200.0, y: 100.0 })
+    assert p.hover
+    times(mut p, 1, true)
+    assert !p.hover
+    let _ = p.on(.Pointer { x: 201.0, y: 101.0 })
+    assert !p.hover
+    let _ = p.on(.Pointer { x: 210.0, y: 100.0 })
+    assert p.hover
+    let _ = p.on(.Scroll { by: 10.0 })
+    assert !p.hover
+}
+
+/// Whatever is pressed, in whatever order, the palette stays in one piece.
+test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
+    let p = sample()
+    for _ in 0..60u64 {
+        let event: core.Event = match t.pick(13) {
+            0 => .Query { text: ["", "m", "ma", "xyz", "e", "lock"][t.pick(6)].clone() }
+            1 => .MenuQuery { text: ["", "q", "fav", "zzz"][t.pick(4)].clone() }
+            2 | 3 => .Move { down: true }
+            4 => .Move { down: false }
+            5 => .Activate
+            6 => .Escape
+            7 => .ToggleActions
+            8 => .ToggleAppMenu
+            9 => .PickMenuItem { item: t.pick(4) }
+            10 => .RowActions { row: t.pick(20) }
+            11 => .Scroll { by: t.pick(400).to_f32() - 200.0 }
+            _ => .Pointer { x: t.pick(700).to_f32(), y: t.pick(400).to_f32() }
+        }
+        let _ = p.on(move event)
+        assert p.selected == 0 || p.selected < p.row_count()
+        assert p.scroll >= 0.0
+        assert p.scroll <= p.scroll_limit()
+        if p.query.is_empty() { assert p.row_count() == p.entries.len() }
+        if p.menu.clone() is .Some(open) {
+            let count = menu_rows(p).items.len()
+            assert open.selected == 0 || open.selected < count
+        }
+    }
+}
+
+test "the favorites shortcut works with no menu open" {
+    let p = core.Palette.new(core.own_commands(), [], [])
+    let _ = p.on(.ToggleFavorite)
+    assert p.favorites == [core.SWITCH_THEME.clone()]
+}
+
+test "the launcher's own commands can be found and run" {
+    let p = core.Palette.new(core.own_commands(), [], [])
+    let _ = p.on(.Query { text: "quit" })
+    assert p.on(.Activate) == .Launch { id: core.QUIT.clone() }
+}

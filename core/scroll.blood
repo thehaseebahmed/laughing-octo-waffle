@@ -1,0 +1,23 @@
+// Follows Tinycast's SelectionReveal.swift and EdgeDissolve.swift.
+namespace core
+
+/// Rounding alone must not move the list, so a row flush with an edge counts as inside.
+const TOLERANCE: f32 = 0.5
+
+/// The scroll offset that shows a row lying at `top..bottom` in a list seen through a window `band`
+/// high, scrolled to `at`. A row already inside moves nothing.
+pub fn reveal(at: f32, top: f32, bottom: f32, band: f32) -> f32 {
+    let above = top - at < -TOLERANCE
+    // A row taller than the window can only show its start.
+    if bottom - top >= band { return if above || top - at > TOLERANCE { top } else { at } }
+    if above { top } else if bottom - at > band + TOLERANCE { bottom - band } else { at }
+}
+
+/// How far the list can scroll.
+pub fn scroll_limit(content: f32, band: f32) -> f32 { std.num.max<f32>(0.0, content - band) }
+
+/// How solid rows are halfway through the fade at one end of the list: fully while nothing is hidden
+/// past that end, down to `least` once a whole `fade` of content is.
+pub fn fade_alpha(hidden: f32, fade: f32, least: f32) -> f32 {
+    1.0 - (1.0 - least) * std.num.min<f32>(1.0, std.num.max<f32>(0.0, hidden) / fade)
+}

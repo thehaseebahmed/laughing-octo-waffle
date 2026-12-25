@@ -8,8 +8,10 @@ texture take after blood-lang.org.
 
 > "Waffle" is a working name. It lives in one constant, so changing it is a one-line edit.
 
-**Status: the foundation.** The app opens an empty panel and closes on Escape. Features arrive one
-pull request at a time, in the order of the [plan](docs/plan.md).
+**Status: the launcher's window.** It searches, scrolls, takes the mouse and the keyboard, and has its
+menus and both themes. It does not know about your apps yet, only two commands of its own. `waffle demo`
+opens it on made-up entries. Features arrive one pull request at a time, in the order of the
+[plan](docs/plan.md).
 
 - [Plan and order of work](docs/plan.md)
 - [Feature matrix, per system](docs/features.md)

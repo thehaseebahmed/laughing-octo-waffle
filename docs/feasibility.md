@@ -38,6 +38,7 @@ The pictures and logs are on the
 | Linux: a panel shown a second time is no longer kept above other windows | Our file has to ask again before every show. Not done in the spike |
 | Windows: a grey square shows behind the rounded corners. Blood asks Windows for a backdrop on every window | Our file turns the backdrop off |
 | Windows: spaced-out letters are drawn without the spacing, and "FAVORITES" was cut to "FAVORIT…" | No letter spacing anywhere |
+| Linux: letters our font lacks come from one other font, so Chinese, Japanese and Korean names show as boxes | Not fixed. It needs a change to `ui`, ours or upstream |
 | macOS: grey squares show behind the rounded corners. `ui` puts an opaque view under its own | A native file hides that view. Not done in the spike |
 | macOS: after hiding, the panel's program stays the active one | `ui` has a call that hands focus to another app. To be used when the shortcut is built |
 | Without blur, text behind a 94% panel shows through enough to distract | The panel is nearly opaque where there is no blur |

@@ -1,0 +1,252 @@
+// Follows Tinycast's RootPaletteView.swift, LauncherList.swift and PopoverMenu.swift.
+/// The launcher's one window: the list, the two bars floating over it, and the menu over those.
+namespace view
+
+pub const PLACEHOLDER: str = "Search for apps and commands…"
+pub const MENU_PLACEHOLDER: str = "Search for actions…"
+
+pub fn launcher(p: core.Palette, look: view.Look, mut v: ui.View<core.Event>) {
+    let panel = view.open_panel(mut v, look)
+    list(mut v, p, look)
+    fades(mut v, p, look)
+    v.col("bars", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        header(mut v, p, look)
+        v.space()
+        footer(mut v, p, look)
+    }
+    if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, open, content, look) }
+    v.end(move panel)
+    v.on_input() { move e =>
+        match e.kind {
+            .Wheel { dy, .. } => if p.menu is .Some { .Pass } else { .Send(.Scroll { by: dy }) }
+            // Once rows light up on their own there is nothing left to tell.
+            .Move => if p.hover { .Pass } else { .Send(.Pointer { x: e.x, y: e.y }) }
+            _ => .Pass
+        }
+    }
+}
+
+/// The name the app draws the launcher under, so that its fields can be found.
+pub const ROOT: str = "launcher"
+
+/// The field that has to have the keyboard: the open menu's, or else the search field.
+pub fn focus_target(p: core.Palette) -> ui.Id {
+    let panel = ui.key(view.ROOT).child("panel")
+    if p.menu is .Some { panel.child("over").child("menu").child("search") } else { panel.child("bars").child("header").child("search") }
+}
+
+/// Keys that work while a field has the keyboard. They come before the field's own.
+priv fn keys(mut v: ui.View<core.Event>) {
+    // Blood's ui calls the main key `cmd` everywhere: Command on a Mac, Control on Windows and Linux.
+    let main = ui.Mods { cmd: true }
+    v.on_key(ui.KeyIn.Up, ui.Mods {}, .Move { down: false })
+    v.on_key(ui.KeyIn.Down, ui.Mods {}, .Move { down: true })
+    v.on_key(ui.KeyIn.Enter, ui.Mods {}, .Activate)
+    v.on_key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
+    v.on_key(ui.KeyIn.Char { ch: 'k' }, main, .ToggleActions)
+    v.on_key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { shift: true, ..main }, .ToggleFavorite)
+}
+
+/// A search field is only its text and a red caret: no box, no fill and no ring in any state.
+priv fn field_style(mut v: ui.View<core.Event>, ink: u32, pad: ui.Insets, c: view.Colors) -> ui.StyleId {
+    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+    v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(ink)), caret_ink: .Some(view.solid(c.blood)), pad })
+}
+
+priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let pad = ui.Insets { left: 2.0 * view.LIST_INSET, top: view.HEADER_TOP, right: 2.0 * view.LIST_INSET, bottom: 0.0, specified: true }
+    let text = field_style(mut v, if p.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(0.0, 0.0), c)
+    v.row("header", ui.Box { h: .Fixed { pt: core.HEADER_H }, pad, gap: view.HEADER_GAP, align: .Center }) { mut v =>
+        view.search_icon(mut v, "icon", view.HEADER_ICON, view.solid(c.ink_dim))
+        v.field("search", view.PLACEHOLDER, p.query, ui.FieldSpec { h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
+        keys(mut v)
+    }
+}
+
+priv fn list(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let lines = p.lines()
+    if p.row_count() == 0 { empty(mut v, look); return }
+    // Only lines that touch the panel are drawn.
+    let first: u64 = 0
+    while first < lines.len() && core.HEADER_H + lines[first].top + lines[first].height - p.scroll < 0.0 { first += 1 }
+    let end = first
+    while end < lines.len() && core.HEADER_H + lines[end].top - p.scroll < core.PANEL_H { end += 1 }
+    let at = ui.ListAt { first, end, anchor: first, top: core.HEADER_H + lines[first].top - p.scroll, sticky: .None, count: lines.len() }
+    v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.LIST_INSET, 0.0) }, at) { mut v =>
+        for i in first..end {
+            match lines[i].line {
+                .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
+                .Row { row, entry } => row_of(mut v, i, p.entries[entry], row, p, c)
+            }
+        }
+    }
+}
+
+priv fn empty(mut v: ui.View<core.Event>, look: view.Look) {
+    let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(look.colors().ink_dim)) })
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("words", "No apps found", ink) }
+}
+
+priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: view.Colors) {
+    let height = if first { core.FIRST_HEAD_H } else { core.HEAD_H }
+    let ink = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let pad = ui.Insets { left: view.ROW_PAD_X, top: 0.0, right: view.ROW_PAD_X, bottom: 4.0, specified: true }
+    v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title.upper(), ink) }
+}
+
+priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, row: u64, p: core.Palette, c: view.Colors) {
+    let selected = row == p.selected
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(view.ROW_PAD_X, view.ROW_PAD_Y) })
+    let title = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let kind = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let kind_w = std.f32.ceil(v.measure_text(e.kind.label(), Face.Regular.font(11.0)))
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w
+    // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        tile(mut v, e, c)
+        // An open menu has the marker: Return acts on its row, not on this one.
+        if selected && p.menu is .None { view.marker(mut v, "marker", e.title, 13.0, most, c) } else { title_text(mut v, e.title, most, title) }
+        v.space()
+        v.text("kind", e.kind.label(), kind)
+    }
+    v.on_input() { move ev =>
+        match ev.kind {
+            .Down { button: .Left, .. } => .Take
+            .Down { button: .Right, .. } => .Send(.RowActions { row })
+            .Up { button: .Left } => if ev.x >= 0.0 && ev.x <= ev.rect.w && ev.y >= 0.0 && ev.y <= ev.rect.h { .Send(.PickRow { row }) } else { .Take }
+            // Only the innermost of these handlers hears the wheel, so a row passes it on itself.
+            .Wheel { dy, .. } => .Send(.Scroll { by: dy })
+            _ => .Pass
+        }
+    }
+}
+
+/// A row's title, cut with an ellipsis when it needs more than `most` points.
+priv fn title_text(mut v: ui.View<core.Event>, words: str, most: f32, style: ui.StyleId) {
+    v.row("title", ui.Box { w: .Hug, max_w: most }) { mut v => v.text("words", words, style) }
+}
+
+/// Stands in for an entry's icon: its first letter on a tile.
+priv fn tile(mut v: ui.View<core.Event>, e: core.Entry, c: view.Colors) {
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
+    let ink = v.style(ui.Style { font: Face.Bold.font(12.0), color: .Some(view.solid(if e.kind == .Application { c.ink } else { c.blood_text })) })
+    let letters = e.title.chars()
+    let letter: str = ""
+    if letters.next() is .Some(ch) { std.text.push_char(mut letter, ch) }
+    v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => v.text("letter", letter.upper(), ink) }
+}
+
+/// Turns how visible Tinycast makes a row into the same look here. macOS mixes colours as numbers and
+/// Blood mixes them as light, which leaves light text on a dark ground too bright and dark text too faint.
+pub fn as_seen(alpha: f32, theme: ui.tokens.Theme) -> f32 {
+    if theme is .Dark { std.f32.pow(alpha, view.GAMMA) } else { 1.0 - std.f32.pow(1.0 - alpha, view.GAMMA) }
+}
+
+/// Lays the panel's own colour over both ends of the list, so rows dissolve under the bars.
+priv fn fades(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+    let limit = p.scroll_limit()
+    if limit <= 0.0 { return }
+    let ground = look.colors().ground
+    let above = 1.0 - as_seen(core.fade_alpha(p.scroll, view.FADE_TOP, view.FADE_TOP_LEAST), look.theme)
+    let below = 1.0 - as_seen(core.fade_alpha(limit - p.scroll, view.FADE_BOTTOM, view.FADE_BOTTOM_LEAST), look.theme)
+    v.col("fades", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        fade(mut v, "top", view.FADE_TOP / 2.0, ground, 1.0, above)
+        fade(mut v, "top-end", view.FADE_TOP / 2.0, ground, above, 0.0)
+        v.space()
+        fade(mut v, "bottom-end", view.FADE_BOTTOM / 2.0, ground, 0.0, below)
+        fade(mut v, "bottom", view.FADE_BOTTOM / 2.0, ground, below, 1.0)
+    }
+}
+
+priv fn fade(mut v: ui.View<core.Event>, key: str, height: f32, ground: u32, from: f32, to: f32) {
+    let shade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(ground, from), to: ui.Color.from_rgb(ground, to), vertical: true }) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: height }, style: shade })
+}
+
+priv fn footer(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let float = ui.Style { bg: .Some(view.solid(c.slab)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: .Capsule }
+    let round = v.style(ui.Style { hover_bg: .Some(view.solid(c.line)), ..float })
+    let group = v.style(float)
+    v.row("footer", ui.Box { h: .Fixed { pt: core.FOOTER_H }, pad: ui.Insets.xy(view.LIST_INSET, 0.0), align: .Center }) { mut v =>
+        v.row("menu", ui.Box { w: .Fixed { pt: view.MENU_BUTTON }, h: .Fixed { pt: view.MENU_BUTTON }, align: .Center, justify: .Center, style: round }) { mut v =>
+            v.on_click(.ToggleAppMenu)
+            view.menu_icon(mut v, "lines", view.solid(c.ink_dim))
+        }
+        v.space()
+        if p.entry_at(p.selected) is .Some(e) {
+            v.row("actions", ui.Box { w: .Hug, h: .Fixed { pt: view.MENU_BUTTON }, pad: ui.Insets.all(4.0), gap: 2.0, align: .Center, style: group }) { mut v =>
+                bar_button(mut v, "primary", e.kind.verb(), true, core.Chord.enter(), .Activate, look)
+                bar_button(mut v, "more", "Actions", false, core.Chord.main("K"), .ToggleActions, look)
+            }
+        }
+    }
+}
+
+priv fn bar_button(mut v: ui.View<core.Event>, key: str, words: str, primary: bool, chord: core.Chord, move event: core.Event, look: view.Look) {
+    let c = look.colors()
+    let box = v.style(ui.Style { hover_bg: .Some(view.solid(c.line)), corners: .Capsule, pad: ui.Insets.xy(8.0, 0.0) })
+    let ink = v.style(ui.Style { font: if primary { Face.Bold.font(12.0) } else { Face.Medium.font(12.0) }, color: .Some(view.solid(if primary { c.ink } else { c.ink_dim })) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: view.BAR_BUTTON_H }, gap: 6.0, align: .Center, style: box }) { mut v =>
+        v.on_click(move event)
+        v.text("words", words, ink)
+        view.keycaps(mut v, "caps", chord, look)
+    }
+}
+
+priv fn menu(mut v: ui.View<core.Event>, open: core.OpenMenu, content: core.Menu, look: view.Look) {
+    let c = look.colors()
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.MENU_RADIUS, clip_children: true })
+    let head = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
+    v.rect("behind", ui.Box { w: .Fill, h: .Fill })
+    v.on_click(.CloseMenu)
+    v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(view.MENU_PAD), justify: .End, align: if open.kind == .App { .Start } else { .End } }) { mut v =>
+        v.col("menu", ui.Box { w: .Fixed { pt: view.MENU_W }, style: plate }) { mut v =>
+            v.col("rows", ui.Box { pad: ui.Insets.all(view.MENU_PAD) }) { mut v =>
+                v.row("head", ui.Box { h: .Fixed { pt: 22.0 }, pad: ui.Insets.xy(10.0, 0.0), align: .Center }) { mut v => v.text("title", content.header.upper(), head) }
+                v.spacer("gap", .Fill, .Fixed { pt: view.MENU_ROW_GAP })
+                if content.items.is_empty() { no_match(mut v, c) }
+                for i in 0..content.items.len() {
+                    if i > 0 { boundary(mut v, i, content.items[i].starts_section, rule) }
+                    menu_row(mut v, i, content.items[i], i == open.selected, look)
+                }
+            }
+            v.rect("rule", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
+            let ink = field_style(mut v, if open.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(18.0, 0.0), c)
+            v.field("search", view.MENU_PLACEHOLDER, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
+            keys(mut v)
+        }
+        // A click on the menu's own padding must not reach what is behind it.
+        v.on_input() { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }
+    }
+}
+
+priv fn boundary(mut v: ui.View<core.Event>, i: u64, section: bool, rule: ui.StyleId) {
+    if !section { v.spacer("gap-$i", .Fill, .Fixed { pt: view.MENU_ROW_GAP }); return }
+    v.col("section-$i", ui.Box { pad: ui.Insets.all(view.MENU_PAD) }) { mut v => v.rect("rule", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule }) }
+}
+
+priv fn no_match(mut v: ui.View<core.Event>, c: view.Colors) {
+    let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_faint)) })
+    v.row("none", ui.Box { h: .Fixed { pt: view.MENU_ROW_H }, align: .Center, justify: .Center }) { mut v => v.text("words", "No results", ink) }
+}
+
+priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, selected: bool, look: view.Look) {
+    let c = look.colors()
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
+    let box = v.style(ui.Style { bg: fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(5.0, 0.0) })
+    let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(if item.danger { c.blood_text } else { c.ink })), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    v.row_ix(i, ui.Box { h: .Fixed { pt: view.MENU_ROW_H }, align: .Center, style: box }) { mut v =>
+        v.on_click(.PickMenuItem { item: i })
+        if selected { view.marker(mut v, "marker", item.title, 13.0, view.MENU_W, c) } else { v.text("title", item.title, ink) }
+        v.space()
+        if item.chord.clone() is .Some(chord) { view.keycaps(mut v, "caps", chord, look) }
+        v.spacer("end", .Fixed { pt: 5.0 }, .Fixed { pt: 1.0 })
+    }
+    v.on_input() { move e => if e.kind is .Move && !selected { .Send(.HoverMenuItem { item: i }) } else { .Pass } }
+}

@@ -1,31 +1,73 @@
-/// Named screens drawn from made-up data. The tests, the reference pictures and the pull requests
-/// all show these same screens.
+/// Named screens drawn from made-up entries. The tests, the reference pictures, `waffle demo` and the
+/// pull requests all show these same screens.
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Empty }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Long, LongActions, Actions, ActionsSearch, AppMenu }
 
-pub const SAMPLES: [view.Sample; 1] = [.Empty]
+pub const SAMPLES: [view.Sample; 10] = [.Home, .Scrolled, .End, .Search, .Nothing, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
-    match s { .Empty => "empty" }
-}
-
-pub fn Sample.draw(s: view.Sample, theme: ui.tokens.Theme, mut v: ui.View<()>) {
-    match s { .Empty => view.blank(mut v, theme) }
-}
-
-/// The panel before it holds anything.
-pub fn blank<Msg>(mut v: ui.View<Msg>, theme: ui.tokens.Theme) {
-    let c = Colors.of(theme)
-    let name = v.style(ui.Style { font: Face.Bold.font(20.0), color: .Some(view.solid(c.blood_ink)) })
-    let marker = v.style(ui.Style { bg: .Some(view.solid(c.blood)), pad: ui.Insets.xy(10.0, 4.0) })
-    let panel = view.open_panel(mut v, theme)
-    defer v.end(move panel)
-    v.space()
-    v.row("line", ui.Box { justify: .Center }) { mut v =>
-        v.row("marker", ui.Box { w: .Hug, style: marker }) { mut v => v.text("name", core.NAME.upper(), name) }
+    match s {
+        .Home => "home"
+        .Scrolled => "scrolled"
+        .End => "end"
+        .Search => "search"
+        .Nothing => "nothing"
+        .Long => "long"
+        .LongActions => "long-actions"
+        .Actions => "actions"
+        .ActionsSearch => "actions-search"
+        .AppMenu => "app-menu"
     }
-    v.space()
+}
+
+const APPS: [str; 14] = ["Ghostty", "Firefox", "Visual Studio Code", "Files", "Blender", "Calculator", "Calendar", "GIMP", "Inkscape", "Krita", "Mail", "Maps", "Obsidian", "Zed"]
+
+/// Titles that do not fit in a row.
+const LONG: [str; 2] = [
+    "Annual Report Generator for Regional Offices and Their Accounting Departments, Second Edition"
+    "Annual Łódź Überblick: Годовой отчёт для региональных отделений и бухгалтерии, издание второе"
+]
+
+/// A palette as someone who has used it for a while sees it.
+pub fn sample_palette() -> core.Palette {
+    let entries: Vec<core.Entry> = [core.Entry { id: "app.$name", title: name.clone(), kind: .Application } for name in APPS]
+    for (title, kind) in [
+        ("Search Snippets", core.Kind.Command), ("Search Quicklinks", core.Kind.Command)
+        ("Toggle Microphone Mute", core.Kind.SystemAction), ("Lock Screen", core.Kind.SystemAction), ("Toggle Hidden Files", core.Kind.SystemAction)
+        ("Display", core.Kind.SystemSetting), ("Sound", core.Kind.SystemSetting)
+    ] { entries.push(core.Entry { id: "sample.$title", title: title.clone(), kind }) }
+    core.Palette.new(
+        move entries,
+        ["app.Ghostty", "app.Firefox", "app.Visual Studio Code", "app.Files"],
+        ["sample.Search Snippets", "sample.Search Quicklinks", "sample.Toggle Microphone Mute", "sample.Display", "sample.Toggle Hidden Files"],
+    )
+}
+
+pub fn Sample.palette(s: view.Sample) -> core.Palette {
+    let p = view.sample_palette()
+    match s {
+        .Home => {}
+        .Scrolled => { let _ = p.on(.Scroll { by: 170.0 }) }
+        .End => for _ in 0..40 { let _ = p.on(.Move { down: true }) }
+        .Search => { let _ = p.on(.Query { text: "ca" }) }
+        .Nothing => { let _ = p.on(.Query { text: "qqq" }) }
+        .Long | .LongActions => {
+            for name in LONG { p.entries.push(core.Entry { id: name.clone(), title: name.clone(), kind: .Application }) }
+            let _ = p.on(.Query { text: "annual" })
+            if s == .LongActions { let _ = p.on(.ToggleActions) }
+        }
+        .Actions => {
+            let _ = p.on(.Move { down: true })
+            let _ = p.on(.ToggleActions)
+        }
+        .ActionsSearch => {
+            let _ = p.on(.ToggleActions)
+            let _ = p.on(.MenuQuery { text: "fav" })
+        }
+        .AppMenu => { let _ = p.on(.ToggleAppMenu) }
+    }
+    p
 }
