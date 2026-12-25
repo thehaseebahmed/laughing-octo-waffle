@@ -7,7 +7,11 @@ pub extern service Apps {
     fn facts(of: [u8], mut out: [u8]) -> u64 = "orlok_app_facts"
     /// macOS: System Settings extensions, one per line. Windows: OS build number. Linux: nothing.
     fn settings(mut out: [u8]) -> u64 = "orlok_settings_facts"
-    /// Answers 1 once the app is open. On macOS and Windows a zero in front means the path of a file.
+    /// Starts to look for every app there is, beside the window. Windows can take seconds for that.
+    fn begin() = "orlok_begin_apps"
+    /// Whether that has ended, so that `facts` answers at once. Elsewhere looking is quick, and `facts` does it.
+    fn ready() -> u32 = "orlok_apps_ready"
+    /// Answers 1 once the app is open. On macOS and Windows a zero in front means the path of a file, and a one an address.
     fn open(what: [u8]) -> u32 = "orlok_open_app"
 }
 
@@ -30,6 +34,10 @@ pub fn open_app(run: core.Run) -> bool needs { platform.Apps } {
         .File { path } => {
             let linux = std.os.target_os() != MACOS && std.os.target_os() != WINDOWS
             platform.Apps.open(std.bytes.of_str(if linux { "\0xdg-open\0$path\0" } else { "\0$path" })) > 0
+        }
+        .Address { to } => {
+            let linux = std.os.target_os() != MACOS && std.os.target_os() != WINDOWS
+            platform.Apps.open(std.bytes.of_str(if linux { "\0xdg-open\0$to\0" } else { "\u{1}$to" })) > 0
         }
         .System { id } => platform.Apps.open(std.bytes.of_str(id)) > 0
         .Program { argv, dir } => {

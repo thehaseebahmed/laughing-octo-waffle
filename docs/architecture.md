@@ -60,6 +60,25 @@ A step that cannot be taken back asks first. `core/question.blood` says which on
 something was done after the launcher is gone, or could not be done, `core.Notice` says so for 2.4 seconds. It has a
 window of its own that never takes the keyboard.
 
+## On Wayland
+
+`WAYLAND_DISPLAY` decides at the start. Then the X11 files hand every question over to `platform/native/wayland.c`,
+which has a connection and a thread of its own, or to `shortcut_portal.c`. A desktop offers what it wants to:
+
+| Part | How | Where |
+| --- | --- | --- |
+| The panel above everything, with the keyboard | layer-shell, in `ui`. We ask for all keys, or some desktops would wait for a click | sway, Hyprland, niri, KDE. Elsewhere it is a window without a frame, and the desktop places it |
+| The shortcut | the portal for global shortcuts. The desktop asks the person, and may pick other keys | meant for KDE, GNOME from 48 and Hyprland, and seen only with a stand-in. KDE 5.27 answered without any keys. Elsewhere, and when the portal does not say which keys, the settings show the command to bind: `orlok toggle` |
+| The shortcut in GNOME before 48 | GNOME's own settings, through `gsettings`: a custom shortcut, and the same keys taken from GNOME's own list. `core/gnome.blood` reads and writes them, only when a person picks keys | GNOME 46, seen running. On X11 too, when GNOME has the keys |
+| Messages | a layer over everything. Where there are none, a notification of the desktop, because a window would take the keyboard | GNOME |
+| What is copied | data-control, under its old or its new name | sway, Hyprland, niri, KDE |
+| What is copied in GNOME | XWayland: GNOME hands every copy on to X11 for older apps, and there anybody may listen. It keeps XWayland running, about 60 MB | GNOME 46 |
+| The app in front, and pasting | the list of windows and a virtual keyboard, as wlroots has them | sway, Hyprland, niri. Elsewhere it copies, and says so |
+
+A layer with all keys keeps them when somebody clicks elsewhere, so there a click does not close the launcher. Escape
+and the shortcut do. A blink without the keyboard, as when a second keyboard is used, does not close it either.
+The files in `platform/native/protocols` are made by `wayland-scanner` from the desktops' public descriptions.
+
 ## Pasting into another app
 
 The launcher notes which app is in front before it shows itself. To paste, it puts the words on the clipboard, hides,
@@ -72,7 +91,7 @@ Nothing asks for a permission before a person chose to paste.
 | macOS | ⌘V, to that process only | Accessibility. A build that is not signed can lose it with every update |
 | Windows | Ctrl+V | An app with no more rights than Orlok |
 | Linux, X11 | Ctrl+V, and Ctrl+Shift+V in a terminal | The XTest extension |
-| Linux, Wayland | None | It copies, and says so |
+| Linux, Wayland | The same, through a virtual keyboard | A desktop made with wlroots. Elsewhere it copies, and says so |
 
 ## The clipboard history
 
@@ -106,6 +125,40 @@ through the folders in `fileSearch.scopes`, writes one file of names and ends, s
 - **How fresh it is.** A new list is made when the screen opens and the last is a minute old, and otherwise every
   quarter of an hour. There are no watchers: they need one handle per folder on Linux, and a big home runs out of them.
 - **The trash, never a delete.** `NSFileManager`, `IFileOperation` and `gio trash` do it, and only after a question.
+
+## Quicklinks and places to fill in
+
+`core/template.blood` fills in `{argument}`, `{clipboard}`, `{date}`, `{uuid}` and their like. It reads nothing itself: all
+that can be filled in is handed to it. What it cannot understand stays as it was written. Month and day names are English.
+
+- **A value cannot end an address or add to it.** Whatever goes into a web address is encoded, after `| uppercase` and the
+  others, unless the link says `| raw`. A path is taken as it is.
+- **What a link is** follows from its shape alone (`core.destination`). `javascript:` and `data:` lead nowhere.
+- **The file is never lost.** When `quicklinks.json` cannot be read, Orlok leaves it as it is, writes nothing and says so.
+- **Values are asked for beside the search,** only for the selected row, and drawing the fields reads neither the
+  clipboard nor the clock.
+- Three searches are there until somebody changes one. Nothing is sent before Return.
+
+## The system's own actions
+
+`core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
+Windows, and where no program does it, `platform/native/acts_*` asks the system.
+
+- **One way in.** Return, a click, a digit and the actions menu all go through `Palette.run`, so no question can be skipped.
+- **Nothing is forced.** Restart, shut down and log out let every app ask to save.
+- **Tests never do the real thing.** On Linux stand-ins write down what they are called with. On a Mac and on Windows only
+  the question is looked at.
+- macOS asks once whether Orlok may control System Events or the Finder, and the media keys need Accessibility.
+- Linux has no screen saver or "show desktop" that all desktops share, so those two rows are not there. Log Out works on
+  GNOME, KDE Plasma, Xfce, Cinnamon and MATE.
+
+## The first start, and every login
+
+- The first time somebody opens Orlok it says welcome in the settings window: the shortcut and three switches. It is there
+  once: a `settings.json` means that it is not shown, and `orlok start` never shows it.
+- **Start with the computer** is off until somebody turns it on. It is a launch agent on macOS, a value under `Run` on
+  Windows and a file in `~/.config/autostart` on Linux, each of which runs `orlok start`. When the program has moved, the
+  next start writes the new place down.
 
 ## What it remembers
 
@@ -152,8 +205,8 @@ to rely on it yet. The question itself never leaves the machine.
 | System settings pages | ExtensionKit `com.apple.Settings.extension.ui` panes, opened via `x-apple.systempreferences:` | build-gated `ms-settings:` table via `CurrentBuildNumber` | `NoDisplay=true` `Categories=Settings` `.desktop` files, plus `gnome-control-center` / `kcmshell6` |
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |
-| Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland |
-| Paste into another app | Accessibility | `SendInput` | XTest; portal on Wayland |
+| Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland, and in GNOME XFixes over XWayland |
+| Paste into another app | Accessibility | `SendInput` | XTest; a virtual keyboard on Wayland |
 
 Each file stays small, exposes a flat C interface, and is tested by a C smoke test as well as through
 its Blood service.
@@ -168,6 +221,7 @@ its Blood service.
 | Layout tests | everywhere, headless | every frame, inset and height in the visual spec |
 | Screenshots | each system's CI runner | the real renderer, compared with a stored picture within a tolerance |
 | End to end | Linux in CI | the real program under Xvfb, driven by real key events |
+| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.dev |
 
 ## Gates
 

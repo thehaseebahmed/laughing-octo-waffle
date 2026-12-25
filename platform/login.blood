@@ -1,0 +1,47 @@
+/// Starts Orlok when the person logs in: a file where macOS and the desktops on Linux look for one, and a value in the
+/// registry on Windows. All of them run `orlok start`, which opens nothing.
+namespace platform
+
+pub extern service Login {
+    /// Windows only: runs this at login from now on, or nothing when it is empty. Answers 1 when that is so.
+    fn set(command: [u8]) -> u32 = "orlok_set_login"
+    /// Windows only: whether exactly this runs at login.
+    fn is(command: [u8]) -> u32 = "orlok_is_login"
+}
+
+/// The file that does it, or empty on Windows.
+priv fn login_file() -> str needs { std.sys.Env } {
+    match std.os.target_os() {
+        MACOS => "${env("HOME")}/Library/LaunchAgents/dev.orlok.login.plist"
+        WINDOWS => ""
+        _ => "${or_else(env("XDG_CONFIG_HOME"), "${env("HOME")}/.config")}/autostart/${core.SLUG}.desktop"
+    }
+}
+
+/// What that file says, for the program at `path`.
+pub fn login_text(path: str, os: u8) -> str {
+    if os == MACOS {
+        let safe = path.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>dev.orlok.login</string>\n<key>ProgramArguments</key><array><string>$safe</string><string>start</string></array>\n<key>RunAtLoad</key><true/>\n<key>ProcessType</key><string>Interactive</string>\n</dict></plist>\n"
+    }
+    // A desktop file has its own marks inside quotes, and a backslash counts twice there.
+    let safe = path.replace("\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("`", "\\\\`").replace("$$", "\\\\$$").replace("%", "%%")
+    "[Desktop Entry]\nType=Application\nName=${core.NAME}\nExec=\"$safe\" start\nIcon=${core.SLUG}\nX-GNOME-Autostart-enabled=true\n"
+}
+
+priv fn login_command(path: str) -> str { "\"$path\" start" }
+
+/// Whether the program at `path` starts at login.
+pub fn starts_at_login(path: str) -> bool needs { std.sys.Fs, std.sys.Env, platform.Login } {
+    let file = login_file()
+    if file.is_empty() { return platform.Login.is(std.bytes.of_str(login_command(path))) > 0 }
+    (std.sys.Fs.read_text(file) ?? "") == platform.login_text(path, std.os.target_os())
+}
+
+/// Makes it so, or takes it back. Answers whether that worked.
+pub fn start_at_login(path: str, on: bool) -> bool needs { std.sys.Fs, std.sys.Env, platform.Login } {
+    let file = login_file()
+    if file.is_empty() { return platform.Login.set(std.bytes.of_str(if on { login_command(path) } else { "" })) > 0 }
+    if on { return (try put_at(file, platform.login_text(path, std.os.target_os()))).is_ok() }
+    !(std.sys.Fs.exists(file) ?? false) || (try std.sys.Fs.remove(file)).is_ok()
+}

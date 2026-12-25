@@ -200,7 +200,7 @@ Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime 
 # System settings pages: type display, take a picture, press Return, and check Settings is in front.
 Summon; Sees $true "the shortcut did not open it before settings page"
 [System.Windows.Forms.SendKeys]::SendWait("display"); Start-Sleep -Milliseconds 500
-$null = Shot "42-settings-page"
+$null = Shot "50-settings-page"
 Press 0x0D
 $settingsWin = [IntPtr]::Zero
 for ($i = 0; $i -lt 150; $i++) {
@@ -210,7 +210,7 @@ for ($i = 0; $i -lt 150; $i++) {
 }
 if ((On-Screen) -or $settingsWin -eq [IntPtr]::Zero -or [Win]::GetForegroundWindow() -ne $settingsWin) { $null = Shot "failed"; Fail "Settings did not open in front (shown $(On-Screen), front $([Win]::GetForegroundWindow()), settings $settingsWin)" }
 Start-Sleep 1
-$null = Shot "43-settings-opened"
+$null = Shot "51-settings-opened"
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 
 # The tray icon. Windows 11 keeps new ones behind the arrow, so open that and click the icon there.
@@ -419,6 +419,25 @@ Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letters"); Start-Sleep -Milliseconds 500; Press 0x0D
 Until-True { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } } "the folder did not open"
 (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } | ForEach-Object { $_.Quit() }
+# Quicklinks: one made in the form asks for its value and opens in the browser.
+$links = "$env:APPDATA\Orlok\quicklinks.json"
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("new quicklink"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("https://example.com/?q={{}argument{}}"); Press 0x09; [System.Windows.Forms.SendKeys]::SendWait("Example Page"); Start-Sleep -Milliseconds 200; $null = Shot "40-quicklink-form"
+Press 0x0D; Until-True { Select-String -Quiet "Example Page" $links -ErrorAction SilentlyContinue } "the quicklink was not written down"
+1..2 | ForEach-Object { Press 0x1B }
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("example page"); Start-Sleep -Milliseconds 300; Press 0x09; [System.Windows.Forms.SendKeys]::SendWait("a b&c"); Start-Sleep -Milliseconds 200; $null = Shot "41-quicklink-value"
+Press 0x0D; Until-True { Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue } "no browser opened"
+Start-Sleep 3; $null = Shot "42-quicklink-opened"
+Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+# The system's own actions: a restart that is only asked about, and the look, there and back. Nothing here restarts a real computer.
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("restart"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; $null = Shot "43-restart"
+1..3 | ForEach-Object { Press 0x1B }
+function Look { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize -ErrorAction SilentlyContinue).AppsUseLightTheme }
+foreach ($step in 1, 2) {
+    $before = Look; Reopen; [System.Windows.Forms.SendKeys]::SendWait("system appearance"); Start-Sleep -Milliseconds 300; Press 0x0D
+    Until-True { (Look) -ne $before } "the look of Windows did not change"
+}
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("volume 25"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 600; $null = Shot "44-volume"
 & $Bin quit; Ended "quit"
 
 # The settings file: written at the first start, and followed from then on while the program runs.
@@ -439,6 +458,14 @@ $s.applications.apps | Add-Member $notepad ([pscustomobject]@{ alias = "zz" })
 # With a new file in the old one's place, as many editors save.
 $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set
 Said "ready, press ctrl\+f8" "it did not notice the new shortcut"
+function At-Login { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name Orlok -ErrorAction SilentlyContinue).Orlok }
+if (At-Login) { Fail "it starts at login although nobody asked for that" }
+foreach ($on in $true, $false) {
+    $s.general.launchAtLogin = $on; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set
+    for ($i = 0; $i -lt 50 -and [bool](At-Login) -ne $on; $i++) { Start-Sleep -Milliseconds 100 }
+    if ([bool](At-Login) -ne $on) { Fail "asked for $on, it has '$(At-Login)' to start at login" }
+    if ($on -and (At-Login) -ne "`"$Bin`" start") { Fail "Windows would start $(At-Login)" }
+}
 Summon; Start-Sleep -Milliseconds 300; if (On-Screen) { Fail "the old shortcut still opens it" }
 Press 0x1B # what Alt+Space opens instead: the menu of the window in front. While that is open, Windows lets nobody take the keyboard
 if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -ne [IntPtr]::Zero) { Fail "the tray icon stayed" }
@@ -480,15 +507,16 @@ Click-Setting 800 97
 $null = Shot "23-settings-recording"
 Chord 0x11, 0x10 0x4B
 Said "ready, press ctrl\+shift\+k" "the recorded shortcut does not work"
-Click-Setting 857 387
-if (-not (Select-String -Quiet '"theme": "dark"' $set)) { Get-Content $set; Fail "the theme picked in the window is not in the file" }
+Click-Setting 857 444
+Until-True { Select-String -Quiet '"theme": "dark"' $set } "the theme picked in the window is not in the file"
 Click-Setting 60 120; Click-Setting 480 155
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 $null = Shot "24-settings-search"
 Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D
-if (-not (Select-String -Quiet '"alias": "qq"' $set)) { Get-Content $set; $null = Shot "failed"; Fail "the name given in the window is not in the file" }
-Press 0x1B; Press 0x1B; Start-Sleep -Milliseconds 500
-if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { Fail "Escape did not close the settings window" }
+Until-True { Select-String -Quiet '"alias": "qq"' $set } "the name given in the window is not in the file"
+Press 0x1B; Press 0x1B
+for ($i = 0; $i -lt 30 -and [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
+if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { $null = Shot "failed"; Fail "Escape did not close the settings window" }
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }
@@ -518,4 +546,15 @@ if (-not (On-Screen)) { Fail "started from Explorer, it did not open" }
 $null = Shot "10-from-explorer"
 & $Bin quit
 Ended "quit"
+# The very first start says welcome, and the launcher comes when that is done.
+Remove-Item $set
+$script:app = Start-Process $Bin -PassThru -NoNewWindow; $null = $app.Handle
+for ($i = 0; $i -lt 100 -and [Win]::GetForegroundWindow() -ne [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings"); $i++) { Start-Sleep -Milliseconds 100 }
+$null = Shot "45-welcome"
+if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -eq [IntPtr]::Zero) { Fail "the first start did not say welcome" }
+$script:win = [Win]::FindWindowW("BloodUiWindowClass", "Orlok"); if (On-Screen) { Fail "the launcher is in front of the welcome" }
+Press 0x1B
+for ($i = 0; $i -lt 50 -and -not (On-Screen); $i++) { Start-Sleep -Milliseconds 100; $script:win = [Win]::FindWindowW("BloodUiWindowClass", "Orlok") }
+if (-not (On-Screen)) { $null = Shot "failed"; Fail "the launcher did not come after the welcome" }
+& $Bin quit; Ended "quit"
 Write-Output "drove the real window: opens, takes focus, hovers, scrolls, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

@@ -127,3 +127,75 @@ test "Escape goes back one step at a time" {
     let _ = p.on(mut s, .Escape)
     assert !p.open && s == core.Settings {}
 }
+
+test "the welcome is no tab, and Start closes it" {
+    let p = core.Preferences { open: true, tab: .Welcome }
+    let s = core.Settings {}
+    assert !core.TABS.to_vec().contains(.Welcome)
+    let groups = s.groups(p, false, 0, .Mac)
+    // The keys are recorded in the same place as under General.
+    assert groups[0].rows[0].setting == .Shortcut && groups[1].rows[0].setting == .Login && !s.login
+    assert p.on(mut s, .Flip { setting: .Login }) == .Changed && s.login
+    assert p.on(mut s, .Press { setting: .Begin }) == .Nothing && !p.open
+}
+
+priv fn first_row(p: core.Preferences) -> core.Row { core.Settings {}.groups(p, false, 0, .Linux)[0].rows[0].clone() }
+
+test "where the desktop takes the shortcut, the row says who holds it or how to make one" {
+    let s = core.Settings {}
+    for tab in [Tab.General, Tab.Welcome] {
+        assert first_row(core.Preferences { tab, keys_way: .Asking }).control is .Keys
+        let held = first_row(core.Preferences { tab, keys_way: .Desktop, keys_words: "Meta+Space" })
+        assert held.control == .Press { label: "Meta+Space", able: false }
+        let own = first_row(core.Preferences { tab, keys_way: .ByHand, keys_words: "orlok toggle" })
+        assert own.note.ends_with(": orlok toggle") && own.control == .Press { label: "Copy", able: true }
+    }
+    let p = core.Preferences { open: true, keys_way: .ByHand }
+    assert p.on(mut s, .Press { setting: .Shortcut }) == .CopyCommand && p.open
+}
+
+test "in GNOME the keys are picked, and set up at once" {
+    let p = core.Preferences { open: true, keys_way: .Gnome }
+    let s = core.Settings {}
+    let row = first_row(p)
+    assert row.control == .Pick { options: ["None", "Alt+Space", "Super+Space", "Ctrl+Space"], at: 0 } && row.note.starts_with("Pick keys")
+    assert p.on(mut s, .Pick { setting: .Shortcut, at: 2 }) == .AskGnome && p.gnome_wish() == "cmd+space"
+    // GNOME has them now, and nothing is planned any more.
+    p.planned = .None
+    p.keys_words = "cmd+space"
+    let set = first_row(p)
+    assert set.control is .Pick { at: 2, .. } && set.note.contains("keyboard languages")
+    assert p.on(mut s, .Pick { setting: .Shortcut, at: 0 }) == .AskGnome && p.gnome_wish() == ""
+    // The settings file is about keys that Orlok takes itself.
+    assert s == core.Settings {}
+}
+
+test "keys that a person made in GNOME are shown among the others" {
+    let p = core.Preferences { open: true, keys_way: .Gnome, keys_words: "ctrl+option+k" }
+    assert first_row(p).control == .Pick { options: ["None", "Alt+Space", "Super+Space", "Ctrl+Space", "Ctrl+Alt+K"], at: 4 }
+}
+
+test "the welcome proposes keys, and asks GNOME for them only after Start" {
+    let p = core.Preferences { open: true, tab: .Welcome, keys_way: .Gnome }
+    let s = core.Settings {}
+    assert first_row(p).control is .Pick { at: 1, .. }
+    let escaped = p.clone()
+    assert escaped.on(mut s, .Escape) == .Nothing && !escaped.open
+    assert p.on(mut s, .Pick { setting: .Shortcut, at: 3 }) == .Nothing && p.open
+    assert p.on(mut s, .Press { setting: .Begin }) == .AskGnome && !p.open && p.gnome_wish() == "ctrl+space"
+    // With keys that GNOME has already there is nothing to ask for.
+    let done = core.Preferences { open: true, tab: .Welcome, keys_way: .Gnome, keys_words: "option+space" }
+    assert done.on(mut s, .Press { setting: .Begin }) == .Nothing
+}
+
+test "the command for a shortcut is short where the shell finds the program" {
+    assert core.toggle_command("/usr/bin/orlok", "/bin:/usr/bin") == "orlok toggle"
+    assert core.toggle_command("/opt/orlok/bin/orlok", "/bin:/usr/bin") == "/opt/orlok/bin/orlok toggle"
+    assert core.toggle_command("/usr/bin/orlok-2", "/usr/bin") == "/usr/bin/orlok-2 toggle"
+    assert core.toggle_command("/home/a b/orlok", "/usr/bin") == "\"/home/a b/orlok\" toggle"
+    assert core.toggle_command("orlok", "") == "orlok toggle"
+}
+
+test "ways are numbered as the desktop's part numbers them" {
+    assert KeysWay.numbered(0) == .Ours && KeysWay.numbered(1) == .Asking && KeysWay.numbered(2) == .Desktop && KeysWay.numbered(3) == .ByHand
+}

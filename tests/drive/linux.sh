@@ -72,8 +72,12 @@ grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did n
 
 # Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
 export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" XDG_CONFIG_HOME="$out/config"
-rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications" "$out/bin"
+rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/orlok" "$out/bin"
+# As if it had run before, so that the launcher opens and not the welcome.
+echo "{}" > "$XDG_CONFIG_HOME/orlok/settings.json"
 printf '#!/bin/sh\necho "$@" > "%s"\n' "$out/settings-page.txt" > "$out/bin/gnome-control-center"; chmod +x "$out/bin/gnome-control-center"
+# GNOME only for the settings pages: what comes after them has shortcuts of its own, not GNOME's.
+plain_path=$PATH plain_desktop=${XDG_CURRENT_DESKTOP-}
 export XDG_CURRENT_DESKTOP=GNOME PATH="$out/bin:$PATH"
 cat > "$XDG_DATA_HOME/applications/proof.desktop" <<END
 [Desktop Entry]
@@ -146,10 +150,11 @@ grep -qx /usr "$out/opened.txt" || fail "the app did not start in its own folder
 rm -f "$out/settings-page.txt"
 xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 display; sleep 0.4
-shot 42-settings-page
+shot 50-settings-page
 xdotool key Return
 until_true 30 gone || fail "opening a settings page did not hide it"
 until_true 30 grep -qx display "$out/settings-page.txt" || { cat "$out/settings-page.txt" 2>/dev/null; fail "gnome-control-center display was not called"; }
+export XDG_CURRENT_DESKTOP="$plain_desktop" PATH="$plain_path"
 
 # Another copy hands over what it was asked and ends.
 "$bin" toggle || fail "toggle found no running copy"
@@ -346,8 +351,16 @@ xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "i
 # The settings file: written at the first start, and followed from then on while the program runs.
 set="$XDG_CONFIG_HOME/orlok/settings.json"
 [ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
+# The very first start says welcome, and the launcher comes when that is done. A second one does not.
+rm "$set"; "$bin" > "$out/log.txt" 2>&1 & app=$!
+until_true 100 xdotool search --name '^Orlok Settings$' || { cat "$out/log.txt"; fail "the first start did not say welcome"; }
+sleep 1; on_screen && fail "the launcher is in front of the welcome"; shot 49-welcome
+until_true 10 xdotool search --name '^Orlok Settings$' windowactivate --sync || fail "the welcome cannot be activated"
+xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come after the welcome"
+until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
+xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 24 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 27 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -355,6 +368,10 @@ PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
 until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready"; }
 edit 's["general"]["launcherShortcut"] = "ctrl+f8"; s["appearance"]["theme"] = "light"; s["calculator"]["numberStyle"] = "english"; s["applications"]["apps"]["proof.desktop"] = {"alias": "zz"}'
 until_true 30 said "ready, press ctrl+f8" || { cat "$out/log.txt"; fail "it did not notice the new shortcut"; }
+login="$XDG_CONFIG_HOME/autostart/orlok.desktop"; [ ! -e "$login" ] || fail "it starts at login although nobody asked for that"
+edit 's["general"]["launchAtLogin"] = True'; until_true 30 [ -e "$login" ] || fail "it was not set to start at login"
+desktop-file-validate "$login" && grep -qxF "Exec=\"$bin\" start" "$login" || { cat "$login"; fail "the desktop would start something else"; }
+edit 's["general"]["launchAtLogin"] = False'; until_true 30 [ ! -e "$login" ] || fail "it still starts at login"
 xdotool key alt+space; sleep 0.5; gone || fail "the old shortcut still opens it"
 xdotool key ctrl+F8; until_true 30 on_screen || fail "the new shortcut did not open it"
 until_true 20 front Orlok; sleep 0.3; xdotool type --delay 30 zz
@@ -404,6 +421,38 @@ until_true 30 [ ! -e "$out/files/letters/brand new.txt" ] || fail "it did not go
 sleep 0.3; shot 41-files-trashed
 xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the search for files"
 edit 's["fileSearch"]["enabled"] = False'; until_true 30 [ ! -e "$index" ] || fail "switched off, the list is still there"
+# Quicklinks: what is typed goes to a web search, and one made in the form asks for its value.
+again() { xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
+opened() { until_true 30 gone || fail "opening $1 did not hide it"; until_true 30 grep -qxF "$1" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "$1 was not opened"; }; }
+links="$XDG_DATA_HOME/orlok/quicklinks.json"; [ ! -e "$links" ] || fail "it wrote quicklinks before anybody changed one"
+again; xdotool type --delay 30 'zqx b&c'; sleep 0.3; shot 42-web-search; xdotool key Return
+opened 'https://www.google.com/search?q=zqx%20b%26c'
+again; xdotool type --delay 30 'new quicklink'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key Return; sleep 0.2; shot 43-quicklink-form-empty
+xdotool type --delay 30 'https://example.com/?q={argument}'; xdotool key Tab; xdotool type --delay 30 'Mail Archive'; sleep 0.2; shot 44-quicklink-form
+xdotool key Return; until_true 30 [ -e "$links" ] || fail "the quicklink was not written down"
+python3 -c 'import json, sys; q = json.load(open(sys.argv[1]))["quicklinks"]; assert len(q) == 4 and any(l["name"] == "Mail Archive" and l["link"] == "https://example.com/?q={argument}" for l in q)' "$links" || { cat "$links"; fail "something else was written down"; }
+xdotool key ctrl+a; xdotool type --delay 30 'mail arch'; sleep 0.2; xdotool key Return; sleep 0.3; on_screen || fail "it opened without its value"
+shot 45-quicklink-missing
+xdotool type --delay 30 'a b&c'; sleep 0.2; xdotool key Return; opened 'https://example.com/?q=a%20b%26c'
+again; xdotool type --delay 30 'search quicklinks'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 mail; sleep 0.3; shot 46-quicklinks
+xdotool key ctrl+x; sleep 0.2; xdotool key Tab Return; sleep 0.4
+grep -q 'Mail Archive' "$links" && fail "it was not deleted"
+xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the quicklinks"
+# A file with a mistake in it is left as it is.
+printf '{ "quicklinks": [ oops' > "$links"; again; until_true 30 said "quicklinks.json in" || fail "it did not say that the quicklinks cannot be read"
+xdotool type --delay 30 'search quicklinks'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key ctrl+n; sleep 0.2; xdotool type --delay 20 'x.dev'; xdotool key Tab; xdotool type x; xdotool key Return; sleep 0.4
+[ "$(cat "$links")" = '{ "quicklinks": [ oops' ] || fail "it wrote over a file that it could not read"
+xdotool key ctrl+Escape Escape; until_true 30 gone || fail "it did not hide after the broken file"; rm "$links"
+# The system's own actions, with stand-ins for the programs that do them: a restart only after a yes, the volume at once.
+for tool in systemctl wpctl; do printf '#!/bin/sh\necho "%s $*" >> "%s"\n' $tool "$out/acts.txt" > "$out/bin/$tool"; chmod +x "$out/bin/$tool"; done; : > "$out/acts.txt"
+again; xdotool type --delay 30 'volume 50'; sleep 0.3; xdotool key Return; until_true 30 gone || fail "changing the volume did not hide it"
+until_true 30 grep -qxF 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 50%' "$out/acts.txt" || { cat "$out/acts.txt"; fail "the volume was not set"; }
+sleep 0.3; shot 47-volume
+again; xdotool type --delay 30 'restart'; sleep 0.3; xdotool key Return; sleep 0.3; shot 48-restart
+xdotool key Return; sleep 0.4; grep -q systemctl "$out/acts.txt" && fail "Return restarted the computer without a yes"
+xdotool key Return; sleep 0.2; xdotool key Escape; sleep 0.3; grep -q systemctl "$out/acts.txt" && fail "Escape restarted the computer"
+xdotool key Return; sleep 0.2; xdotool key Tab Return; until_true 30 gone || fail "restarting did not hide it"
+sleep 0.3; [ "$(grep -c systemctl "$out/acts.txt")" = 1 ] && grep -qx 'systemctl reboot' "$out/acts.txt" || { cat "$out/acts.txt"; fail "it did something else than restart once"; }
 # Hidden from inside, it is gone from the search and noted in the file.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 zither; xdotool key ctrl+shift+h; sleep 0.4
@@ -442,8 +491,8 @@ shot 24-settings-recording
 xdotool key alt+space; until_true 30 said "ready, press alt+space"; sleep 0.3; gone || fail "recording a shortcut opened the launcher"
 press 800 97; xdotool key ctrl+shift+k
 until_true 30 said "ready, press ctrl+shift+k" || { cat "$out/log.txt"; fail "the recorded shortcut does not work"; }
-press 800 387
-grep -q '"theme": "light"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
+press 800 444
+until_true 50 grep -q '"theme": "light"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
 shot 25-settings-general
 press 60 120
 press 480 155; xdotool type --delay 30 quite; sleep 0.4; shot 26-settings-search

@@ -1,0 +1,311 @@
+---
+import "../styles/global.css";
+import Arrow from "../components/Arrow.astro";
+import Hand from "../components/Hand.astro";
+import Head from "../components/Head.astro";
+import Keycaps from "../components/Keycaps.astro";
+import Stamp from "../components/Stamp.astro";
+import ActionsDemo from "../demo/ActionsDemo";
+import Demo from "../components/Demo.astro";
+import FavoritesDemo from "../demo/FavoritesDemo";
+import LauncherDemo from "../demo/LauncherDemo";
+import SearchDemo from "../demo/SearchDemo";
+import ThemeDemo from "../demo/ThemeDemo";
+import { keys, layouts, type Layout } from "../data/keys";
+import { checked, next, states, systems, today } from "../data/progress";
+import { site } from "../data/site";
+import { torn } from "../lib/torn";
+
+const poster = torn({ seed: 41, depth: { left: 16, bottom: 16 }, steps: { left: 34, bottom: 30 } });
+const order = Object.keys(layouts) as Layout[];
+const homes = [
+  {
+    name: "macOS",
+    text: "Orlok lives in the background, with no Dock icon. Hide it, and the app you came from has the keyboard back.",
+  },
+  {
+    name: "Windows",
+    text: "It finds the apps in your Start menu. If another tool has Alt+Space, start Orlok with other keys.",
+  },
+  {
+    name: "Linux",
+    text: "In GNOME it sets the keys up for you. On other Wayland desktops, you may bind `orlok toggle`.",
+  },
+] as const;
+---
+
+<!doctype html>
+<html lang="en">
+  <Head />
+  <body>
+    <a class="skip" href="#main">
+      Skip to content
+    </a>
+
+    <header class="bar">
+      <div class="wrap bar-in">
+        <a class="brand" href="#main" aria-label="Orlok, top of the page">
+          Orlok
+        </a>
+        <nav aria-label="Main">
+          <a href="#today">Today</a>
+          <a href="#keys">Keys</a>
+          <a href="#next">Next</a>
+        </nav>
+        <button type="button" class="sound" data-sound-switch data-sound="none" data-plays="toggle" hidden>
+          Sound on
+        </button>
+        <a class="link" href={site.repo}>
+          GitHub <Arrow />
+        </a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="title">
+        <div class="hero-text">
+          <h1 id="title">
+            Ask.
+            <br />
+            It's there.
+          </h1>
+          <p class="lead">
+            Orlok is a keyboard launcher for macOS, Linux and Windows. One shortcut opens apps, does sums,
+            converts money, searches the web and finds what you copied.
+          </p>
+          <p class="status">
+            <Stamp seed={7}>No release yet</Stamp> It is being built in the open, one feature at a time.
+          </p>
+          <p class="actions">
+            <a class="button" href={site.repo}>
+              Follow on GitHub
+            </a>
+            <a class="link" href="#today">
+              What works today
+            </a>
+          </p>
+        </div>
+        <button
+          class="poster"
+          type="button"
+          aria-label="Press it: show or hide the launcher"
+          aria-pressed="true"
+          aria-controls="stage"
+          data-sound="none"
+          data-plays="open"
+        >
+          <span class="poster-red" style={`clip-path:${poster}`}>
+            <Hand />
+          </span>
+        </button>
+      </section>
+
+      <section class="stage" id="stage" aria-label="Orlok in use">
+        <div class="wrap">
+          <Demo
+            label="Orlok opens an app, searches the web, works out a discount and a sum in euros, and finds something in the clipboard history."
+            size={[960, 600]}
+          >
+            <LauncherDemo client:load />
+          </Demo>
+          <p class="stage-hidden" aria-hidden="true">
+            Hidden. Press the key again.
+          </p>
+        </div>
+      </section>
+
+      <section class="band wrap" id="today" aria-labelledby="today-title">
+        <div class="rail">
+          <h2 id="today-title">Works today</h2>
+          <p>Type a name, a sum or a few words. What you need is one key away.</p>
+          <a class="link" href="#next">
+            What runs where
+          </a>
+        </div>
+        <div class="body features">
+          <article class="feature">
+            <Demo
+              label="Part of the name Google Chrome is typed, and the app is marked as the best match."
+              size={[500, 317]}
+            >
+              <SearchDemo client:visible />
+            </Demo>
+            <div>
+              <h3>Find any app</h3>
+              <p>Type part of a name. The best match is marked red, and Return opens it.</p>
+            </div>
+          </article>
+          <article class="feature">
+            <Demo
+              label="An app is added to the favorites and moves to the top of the list."
+              size={[500, 317]}
+            >
+              <FavoritesDemo client:visible />
+            </Demo>
+            <div>
+              <h3>It learns your habits</h3>
+              <p>
+                What you open often moves up. Favorites stay on top. All of it is one file on your machine.
+              </p>
+            </div>
+          </article>
+          <article class="feature">
+            <Demo
+              label="The actions menu of a favorite app, gone through with the arrow keys."
+              size={[500, 317]}
+            >
+              <ActionsDemo client:visible />
+            </Demo>
+            <div>
+              <h3>More than open</h3>
+              <p>Each row has an actions menu. Search in it, or use the keys shown beside each action.</p>
+            </div>
+          </article>
+          <article class="feature">
+            <Demo
+              label="Switch Theme is run, and the launcher turns from dark to light and back."
+              size={[500, 317]}
+            >
+              <ThemeDemo client:visible />
+            </Demo>
+            <div>
+              <h3>Dark, or paper</h3>
+              <p>Run Switch Theme from the launcher. It remembers your choice.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="band wrap" id="keys" aria-labelledby="keys-title">
+        <div class="rail">
+          <h2 id="keys-title">All keys</h2>
+          <p>Your hands stay where they are. Press a key now, and it goes down here too.</p>
+          <div class="tabs" role="group" aria-label="Keyboard" data-layouts hidden>
+            {order.map((layout, i) => (
+              <button
+                type="button"
+                aria-pressed={i === 0 ? "true" : "false"}
+                data-pick={layout}
+                data-sound="select"
+              >
+                {layouts[layout]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div class="body">
+          <dl class="keys">
+            {keys.map(({ does }, row) => (
+              <div>
+                <dt>{does}</dt>
+                <dd>
+                  {order.map((layout) => (
+                    <Keycaps row={row} layout={layout} />
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <div class="systems">
+            {homes.map(({ name, text }) => (
+              <article class="system" data-panel>
+                <h3>{name}</h3>
+                <p>{text.split("`").map((part, i) => (i % 2 ? <code>{part}</code> : part))}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section class="band wrap" id="next" aria-labelledby="next-title">
+        <div class="rail">
+          <h2 id="next-title">What's next</h2>
+          <p>Each feature lands with its own tests, run on all three systems.</p>
+          <a class="link" href={site.pulls}>
+            Pull requests <Arrow />
+          </a>
+        </div>
+        <div class="body">
+          <table class="state">
+            <caption>{`Built so far, as of ${checked}`}</caption>
+            <thead>
+              <tr>
+                <td></td>
+                {systems.map((name) => (
+                  <th scope="col">{name}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {today.map(({ feature, on }) => (
+                <tr>
+                  <th scope="row">{feature}</th>
+                  {on.map((state) => (
+                    <td data-state={state}>
+                      <span>{states[state]}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h3 class="queue-title">Then, in this order</h3>
+          <ol class="queue">
+            {next.map(({ feature, limit }) => (
+              <li>
+                {feature}
+                {limit && <small>{limit}</small>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section class="band wrap" id="origins" aria-labelledby="origins-title">
+        <div class="rail">
+          <h2 id="origins-title">Credits</h2>
+        </div>
+        <div class="body origins">
+          <div>
+            <h3>Tinycast</h3>
+            <p>
+              Orlok is a port of Tinycast, the open source Mac launcher by Abue Ammar. Its layout, spacing and
+              keyboard flow come from there. The two projects are not affiliated.
+            </p>
+            <p class="origin-links">
+              <a class="link" href={site.tinycast} target="_blank" rel="noopener">
+                tinycast.dev <Arrow />
+              </a>
+            </p>
+          </div>
+          <div>
+            <h3>Blood</h3>
+            <p>
+              Orlok is written in Blood, a young systems language that is still in early pre-alpha. The
+              launcher and this page take their colors from its site.
+            </p>
+            <p class="origin-links">
+              <a class="link" href={site.blood} target="_blank" rel="noopener">
+                blood-lang.org <Arrow />
+              </a>
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap foot">
+        <p>
+          Free software under the <a href={site.license}>AGPL-3.0</a>. © 2026 Haseeb Ahmed.
+        </p>
+        <a class="link" href={site.repo}>
+          GitHub <Arrow />
+        </a>
+      </div>
+      <p class="wordmark" aria-hidden="true"></p>
+    </footer>
+
+    <script src="../scripts/page.ts"></script>
+  </body>
+</html>

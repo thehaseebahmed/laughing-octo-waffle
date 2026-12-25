@@ -1,0 +1,279 @@
+// Follows Tinycast's QuicklinkCoordinator.swift, QuicklinksScreen.swift, QuicklinkEditorSession.swift and InlineArgumentFields.swift.
+/// Quicklinks in the launcher: rows, their own screen, the fields for what they ask for, and the form that makes one.
+namespace core
+
+/// The form that makes a quicklink or changes one.
+@derive(Eq, Show)
+pub struct LinkForm {
+    /// The one that is changed, or empty.
+    pub id: str = ""
+    /// The link and then the name.
+    pub texts: Vec<str> = ["", ""]
+    /// The field with the keyboard.
+    pub at: u64 = 0
+    /// Somebody tried to save it, so what is missing is said.
+    pub tried: bool = false
+}
+
+pub const FORM_LABELS: [str; 2] = ["Link", "Name"]
+pub const FORM_HINTS: [str; 2] = ["https://example.com/search?q={argument}", "Example"]
+
+/// What can be put into a link from the form's menu.
+const INSERTS: [(str, str); 4] = [("Words to Type", "{argument}"), ("What Was Copied", "{clipboard}"), ("Today's Date", "{date format=\"yyyy-MM-dd\"}"), ("A Choice", "{argument name=\"Which\" options=\"one, two\"}")]
+
+/// "Words, Which"
+fn one_after_another(all: [str]) -> str { let out = ""; for i in 0..all.len() { if i > 0 { out.push(", ") }; out.push(all[i]) }; out }
+
+/// What is wrong with a field, or empty.
+pub fn LinkForm.problem(f: core.LinkForm, at: u64) -> str {
+    let text = f.texts[at].trim().clone()
+    if at == 1 { return if text.is_empty() { "It needs a name." } else { "" } }
+    if text.is_empty() { return "It needs somewhere to go." }
+    if core.destination(core.sketched(text), "/") is .None { "This is no web address, folder or app link." } else { "" }
+}
+
+/// What stands under a field: what is wrong with it once that was tried, and otherwise what a link was understood as.
+pub fn LinkForm.note(f: core.LinkForm, at: u64) -> (str, bool) {
+    let problem = f.problem(at)
+    if !problem.is_empty() { return if f.tried { (problem, true) } else { ("", false) } }
+    if at == 1 { return ("", false) }
+    let q = core.Quicklink { id: "", name: "", link: f.texts[0].clone() }
+    let asks = [a.name.clone() for a in core.arguments_of(q.link)]
+    let kind = if q.goal() is .Some(g) { g.said() } else { "" }
+    (if asks.is_empty() { kind } else { "$kind, asks for ${core.one_after_another(asks)}" }, false)
+}
+
+/// The rows of the launcher that are quicklinks.
+fn Quicklinks.entries(q: core.Quicklinks) -> Vec<core.Entry> { [core.Entry { id: l.id.clone(), title: l.name.clone(), kind: .Quicklink } for l in q.all if l.enabled && l.in_search] }
+
+/// Puts the quicklinks after the other entries, which keep their places.
+fn Palette.relink(mut p: core.Palette) {
+    let entries = [e.clone() for e in p.entries if e.kind != .Quicklink]
+    for e in p.quicklinks.entries() { entries.push(e.clone()) }
+    p.names = [e.names() for e in entries]
+    p.entries = move entries
+}
+
+/// Takes what their file says.
+pub fn Palette.set_quicklinks(mut p: core.Palette, move links: core.Quicklinks) {
+    let selected = p.entry_at(p.selected)
+    p.quicklinks = move links
+    p.relink()
+    p.arrange()
+    p.select(if selected is .Some(e) { e.id } else { "" })
+}
+
+/// The section under what was found: what is typed goes to one of these.
+fn Palette.words_section(p: core.Palette) -> Option<core.Section> {
+    if !p.settings.quicklinks { return .None }
+    let entries = [i for i in 0..p.entries.len() if p.entries[i].kind == .Quicklink && p.settings.shows(p.entries[i]) && p.quicklinks.find(p.entries[i].id) is .Some(q) && q.takes_words()]
+    if entries.is_empty() { return .None }
+    .Some(core.Section { title: "Use “${core.short(p.query.trim().clone(), 30)}” with…", entries, takes_words: true })
+}
+
+/// Whether a row takes what is typed as its value.
+pub fn Palette.takes_words(p: core.Palette, row: u64) -> bool {
+    if p.mode != .Launcher { return false }
+    let left = row
+    if p.answer is .Some { if row == 0 { return false }; left -= 1 }
+    for s in p.sections { if left < s.entries.len() { return s.takes_words }; left -= s.entries.len() }
+    false
+}
+
+/// The rows of their own screen. They count in `Palette.quicklinks`.
+fn Palette.link_sections(p: core.Palette) -> Vec<core.Section> {
+    let query = SearchText.of(p.query.trim())
+    let all = p.quicklinks.all.clone()
+    if !query.is_empty() {
+        let found = core.rank([core.Entry { id: "", title: l.name.clone(), kind: .Quicklink }.names() for l in all], [core.Signals { priority: 0 } for _ in all], query, p.settings.sensitivity)
+        return if found.is_empty() { [] } else { [core.Section { title: "Results", entries: found }] }
+    }
+    let out: Vec<core.Section> = []
+    let pins = [i for i in 0..all.len() if all[i].pinned != 0.0]
+    let rest = [i for i in 0..all.len() if all[i].pinned == 0.0]
+    if !pins.is_empty() { out.push(core.Section { title: core.PINNED, entries: pins }) }
+    if !rest.is_empty() { out.push(core.Section { title: "Quicklinks", entries: rest }) }
+    out
+}
+
+/// The quicklink that is selected, in the launcher or on their own screen.
+pub fn Palette.chosen_link(p: core.Palette) -> Option<core.Quicklink> {
+    if p.mode == .Quicklinks { return .Some(p.quicklinks.all[p.index_at(p.selected)?].clone()) }
+    let e = p.entry_at(p.selected)?
+    if e.kind == .Quicklink { p.quicklinks.find(e.id) } else { .None }
+}
+
+/// What the selected row asks for in the fields beside the search. A row that takes what is typed asks for nothing more.
+pub fn Palette.arguments(p: core.Palette) -> Vec<core.Argument> {
+    if p.takes_words(p.selected) { return [] }
+    if p.chosen_link() is .Some(q) { core.arguments_of(q.link) } else { [] }
+}
+
+/// The field with the keyboard. None when the search has it.
+pub fn Palette.caret(p: core.Palette) -> Option<u64> {
+    let (id, at) = p.asked.clone()?
+    let q = p.chosen_link()?
+    if q.id == id && at < p.arguments().len() { .Some(at) } else { .None }
+}
+
+/// What is typed in a field so far, and whether it was left empty although the row needs it.
+pub fn Palette.typed(p: core.Palette, name: str) -> str { if p.chosen_link() is .Some(q) { for (id, key, value) in p.values { if id == q.id && key == name { return value.clone() } } }; "" }
+pub fn Palette.is_missed(p: core.Palette, name: str) -> bool { if p.chosen_link() is .Some(q) { p.missed.contains("${q.id} $name") } else { false } }
+
+fn Palette.set_value(mut p: core.Palette, at: u64, text: str) {
+    let q = p.chosen_link() ?? return
+    let a = p.arguments()[at].clone()
+    p.values = [(id.clone(), key.clone(), value.clone()) for (id, key, value) in p.values if id != q.id || key != a.name]
+    p.values.push((q.id.clone(), a.name.clone(), text.clone()))
+    p.missed = [m.clone() for m in p.missed if m != "${q.id} ${a.name}"]
+}
+
+/// Something was typed in a field. In one with choices that opens them, and what is typed looks for one.
+fn Palette.type_value(mut p: core.Palette, at: u64, text: str) {
+    let q = p.chosen_link() ?? return
+    let all = p.arguments()
+    if at >= all.len() { return }
+    p.asked = .Some((q.id.clone(), at))
+    if all[at].options.is_empty() { p.set_value(at, text); return }
+    let before = p.typed(all[at].name)
+    if text.len() < before.len() { p.set_value(at, ""); return }
+    p.menu = .Some(core.OpenMenu { kind: .Choice })
+    let _ = p.on(.MenuQuery { text: text[if text.starts_with(before) { before.len() } else { 0 }..].trim().clone() })
+}
+
+fn Palette.choices(p: core.Palette) -> Option<core.Menu> {
+    let a = p.arguments()[p.caret()?].clone()
+    .Some(core.Menu { header: a.name, items: [core.MenuItem { title: a.options[i].clone(), action: .Choose { at: i } } for i in 0..a.options.len()] })
+}
+
+/// Tab: into the fields, along them, and out again. Answers whether there are any.
+fn Palette.step_field(mut p: core.Palette, back: bool) -> bool {
+    if p.form.clone() is .Some(f) { p.form = .Some(core.LinkForm { at: 1 - f.at, ..f }); return true }
+    let all = p.arguments()
+    let q = p.chosen_link() ?? return false
+    if all.is_empty() || p.menu is .Some { return false }
+    let now = p.caret()
+    if now is .Some(at) && all[at].preset is .None && p.typed(all[at].name).is_empty() { p.missed.push("${q.id} ${all[at].name}") }
+    let next: Option<u64> = match now {
+        .None => .Some(if back { all.len() - 1 } else { 0 })
+        .Some(at) => if back { if at == 0 { .None } else { .Some(at - 1) } } else if at + 1 < all.len() { .Some(at + 1) } else { .None }
+    }
+    p.asked = if next is .Some(at) { .Some((q.id.clone(), at)) } else { .None }
+    true
+}
+
+/// Opens the selected quicklink, or goes to the first field that still needs something.
+fn Palette.open_link(mut p: core.Palette) -> core.Outcome {
+    let q = p.chosen_link() ?? return .None
+    let words = p.takes_words(p.selected)
+    let all = core.arguments_of(q.link)
+    let values = [(a.name.clone(), p.typed(a.name)) for a in all]
+    if words { values[q.words_go()] = (all[q.words_go()].name.clone(), p.query.trim().clone()) }
+    for i in 0..all.len() {
+        if all[i].preset is .None && values[i].1.is_empty() {
+            p.asked = .Some((q.id.clone(), i))
+            if !all[i].options.is_empty() { p.menu = .Some(core.OpenMenu { kind: .Choice }) } else { p.missed.push("${q.id} ${all[i].name}") }
+            return .None
+        }
+    }
+    // Words for a search are no name for the link.
+    if !words && p.mode == .Launcher { core.visit(mut p.visits, q.id, p.query, p.now); p.changes += 1 }
+    p.values = [v.clone() for v in p.values if v.0 != q.id]
+    p.asked = .None
+    .OpenLink { link: q.link.clone(), values }
+}
+
+/// Fills a link in and says where it leads, or why it cannot be opened.
+pub fn Palette.leads_to(p: core.Palette, link: str, values: Vec<(str, str)>, uuids: Vec<str>) -> std.Result<(core.Goal, str), str> {
+    if core.wants_selection(link) { return .Err("It needs what is selected, and ${core.NAME} cannot read that yet") }
+    let copies = p.clips.all.clone()
+    copies.sort_by({ a, b => if a.at > b.at { .Less } else if a.at < b.at { .Greater } else { .Equal } })
+    let f = core.Fill { clipboard: [c.text.clone() for c in copies], place: calc.Place { now: p.now, ..p.place.clone() }, uuids: uuids.clone(), values: values.clone(), into_address: core.goes_encoded(link) }
+    if core.destination(core.fill(link, f).text, p.home) is .Some(there) { .Ok(there) } else { .Err("This quicklink leads nowhere") }
+}
+
+/// Opens the form, empty or with the selected quicklink in it.
+fn Palette.open_form(mut p: core.Palette, change: bool) {
+    let form = core.LinkForm {}
+    if change { let q = p.chosen_link() ?? return; form = core.LinkForm { id: q.id.clone(), texts: [q.link.clone(), q.name.clone()] } }
+    p.push(.LinkForm)
+    p.form = .Some(form)
+}
+
+/// Keeps what is in the form and goes back, or goes to the field that is not right yet.
+fn Palette.save_form(mut p: core.Palette) {
+    let f = p.form.clone() ?? return
+    for i in 0..2 { if !f.problem(i).is_empty() { p.form = .Some(core.LinkForm { at: i, tried: true, ..f }); return } }
+    if p.quicklinks.locked { return }
+    let new = core.Quicklink { id: p.quicklinks.new_id(p.now), name: "", link: "", created: p.now }
+    let q = p.quicklinks.find(f.id) ?? new
+    q.link = f.texts[0].trim().clone()
+    q.name = f.texts[1].trim().clone()
+    let id = q.id.clone()
+    p.quicklinks.put(move q)
+    p.relink()
+    if !p.pop() { p.summon(.Quicklinks) }
+    // It has its place by its name, and the selection goes along.
+    if p.mode == .Quicklinks || p.query.trim().is_empty() { p.arrange(); p.select_link(id) }
+}
+
+priv fn Palette.select_link(mut p: core.Palette, id: str) {
+    if p.mode == .Launcher { p.select(id); return }
+    for row in 0..p.row_count() { if p.quicklinks.all[p.index_at(row) ?? continue].id == id { p.selected = row } }
+    p.follow()
+}
+
+fn Palette.pin_link(mut p: core.Palette) {
+    let q = p.chosen_link() ?? return
+    if p.quicklinks.locked { return }
+    let id = q.id.clone()
+    p.quicklinks.put(core.Quicklink { pinned: if q.pinned == 0.0 { p.now } else { 0.0 }, ..q })
+    p.relink()
+    p.arrange()
+    p.select_link(id)
+}
+
+fn Palette.drop_link(mut p: core.Palette) {
+    let q = p.chosen_link() ?? return
+    if p.quicklinks.locked { return }
+    p.quicklinks.remove(q.id)
+    p.relink()
+    let row = p.selected
+    p.arrange()
+    p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
+    p.follow()
+}
+
+fn Palette.insert(mut p: core.Palette, at: u64) {
+    let f = p.form.clone() ?? return
+    f.texts[0].push(INSERTS[at].1)
+    f.at = 0
+    p.form = .Some(f)
+}
+
+fn Palette.link_menu(p: core.Palette) -> Option<core.Menu> {
+    let new = core.MenuItem { title: "New Quicklink", action: .NewLink, chord: .Some(Chord.main("N")) }
+    if p.mode == .LinkForm {
+        let items = [core.MenuItem { title: "Save", action: .Run, chord: .Some(Chord.enter()) }].to_vec()
+        for i in 0..INSERTS.len() { items.push(core.MenuItem { title: "Insert ${INSERTS[i].0}", action: .Insert { at: i }, starts_section: i == 0 }) }
+        return .Some(core.Menu { header: "Quicklink", items })
+    }
+    let .Some(q) = p.chosen_link() else { return .Some(core.Menu { header: "Quicklinks", items: [new] }) }
+    .Some(core.Menu { header: q.name.clone(), items: [
+        core.MenuItem { title: "Open", action: .Run, chord: .Some(Chord.enter()) }
+        core.MenuItem { title: "Copy Link", action: .CopyPath, chord: .Some(core.Chord { key: "C", main: true, shift: true }) }
+        core.MenuItem { title: "Edit…", action: .EditLink, chord: .Some(Chord.main("E")), starts_section: true }
+        new
+        core.MenuItem { title: if q.pinned == 0.0 { "Pin" } else { "Unpin" }, action: .TogglePin, chord: .Some(Chord.main(".")) }
+        core.MenuItem { title: "Delete…", action: .DropRow, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
+    ] })
+}
+
+/// What is known about a quicklink, for the pane beside the list.
+pub fn Palette.link_facts(p: core.Palette, q: core.Quicklink) -> Vec<(str, str)> {
+    let out = [("Link", q.link.clone()), ("Opens", if q.goal() is .Some(g) { g.said() } else { "Nothing" })].to_vec()
+    let asks = [a.name.clone() for a in core.arguments_of(q.link)]
+    if !asks.is_empty() { out.push(("Asks for", core.one_after_another(asks))) }
+    if q.created != 0.0 { out.push(("Created", p.when(q.created))) }
+    out
+}

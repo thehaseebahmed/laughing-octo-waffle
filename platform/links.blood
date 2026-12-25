@@ -1,0 +1,15 @@
+/// The quicklinks' own file.
+namespace platform
+
+const LINKS_FILE: str = "quicklinks.json"
+
+/// What the file says, or none when there is none yet.
+pub fn read_links(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let path = in_folder(folder, LINKS_FILE)
+    if std.sys.Fs.exists(path) ?? false { .Some(std.sys.Fs.read_text(path) ?? "") } else { .None }
+}
+
+pub fn write_links(folder: str, text: str) -> bool needs { std.sys.Fs } { (try put_in(folder, LINKS_FILE, text)).is_ok() }
+
+/// Fresh ids for a link that asks for them.
+pub fn uuids(n: u64) -> Vec<str> needs { std.sys.Random } { [(std.Uuid.v4() ?? std.Uuid.nil()).text() for _ in 0..n] }

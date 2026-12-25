@@ -2,10 +2,10 @@ namespace core
 
 /// What a launcher row is. It decides the row's label, its section and what Return does.
 @derive(Copy, Eq, Show)
-pub enum Kind { Application, SystemSetting, SystemAction, Command }
+pub enum Kind { Application, SystemSetting, SystemAction, Command, Quicklink }
 
 /// In the order their sections appear.
-pub const KINDS: [core.Kind; 4] = [.Application, .SystemSetting, .SystemAction, .Command]
+pub const KINDS: [core.Kind; 5] = [.Application, .SystemSetting, .SystemAction, .Quicklink, .Command]
 
 pub fn Kind.label(k: core.Kind) -> str {
     match k {
@@ -13,6 +13,7 @@ pub fn Kind.label(k: core.Kind) -> str {
         .SystemSetting => "System Setting"
         .SystemAction => "System Action"
         .Command => "Command"
+        .Quicklink => "Quicklink"
     }
 }
 
@@ -22,7 +23,7 @@ pub fn Kind.section(k: core.Kind) -> str { "${k.label()}s" }
 pub fn Kind.priority(k: core.Kind) -> i64 {
     match k {
         .Application => 4
-        .SystemAction | .Command => 3
+        .SystemAction | .Command | .Quicklink => 3
         .SystemSetting => 1
     }
 }
@@ -34,6 +35,7 @@ pub fn Kind.verb(k: core.Kind) -> str {
         .SystemSetting => "Open System Setting"
         .SystemAction => "Run System Action"
         .Command => "Run Command"
+        .Quicklink => "Open Quicklink"
     }
 }
 

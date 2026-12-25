@@ -49,8 +49,7 @@ The pictures and logs are on the
   nothing for real use.
 - **A person using it.** Shortcuts, focus and permissions on a real Mac or Windows desktop still need
   somebody to try them.
-- **Wayland.** GNOME on Wayland will not let an app place its own window or take a global shortcut
-  directly. The plan there is a desktop shortcut that runs `orlok toggle`.
+- **Wayland.** Seen later, in sway. [How it works there](architecture.md#on-wayland).
 - **Input methods and screen readers.** `ui` reports support on Windows. Nobody has tried either.
 
 ## Verdict

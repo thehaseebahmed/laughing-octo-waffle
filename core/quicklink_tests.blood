@@ -1,0 +1,194 @@
+namespace core
+
+priv fn link_named(name: str, link: str) -> core.Quicklink { core.Quicklink { id: "quicklink:$name", name: name.clone(), link: link.clone() } }
+
+test "what a link is, from its shape" {
+    for (link, goal, to) in [
+        ("https://example.com", core.Goal.Web, "https://example.com"), ("http://example.com/a", .Web, "http://example.com/a"), ("example.com/search?q=1", .Web, "https://example.com/search?q=1")
+        ("sub.example.co.uk", .Web, "https://sub.example.co.uk"), ("example.com:8080/x", .Web, "https://example.com:8080/x"), ("spotify://track/1", .App, "spotify://track/1")
+        ("shortcuts://run-shortcut?name=Focus", .App, "shortcuts://run-shortcut?name=Focus"), ("mailto:someone@example.com", .App, "mailto:someone@example.com")
+        ("smb://server/share", .Network, "smb://server/share"), ("afp://server/share", .Network, "afp://server/share"), ("http://example.com/a b", .Web, "http://example.com/a%20b")
+        ("https://example.com/a%20b", .Web, "https://example.com/a%20b"), ("/tmp", .Path, "/tmp"), ("~/Downloads", .Path, "/home/sam/Downloads"), ("~", .Path, "/home/sam")
+        ("file:///tmp/a%20b", .Path, "/tmp/a b"), ("  https://x.dev  ", .Web, "https://x.dev"), ("C:/Users/x", .Path, "C:/Users/x"), ("C:\\Users", .Path, "C:\\Users"), ("\\\\server\\share", .Path, "\\\\server\\share")
+        ("file:///C:/Users/x", .Path, "C:/Users/x"), ("HTTPS://x.dev", .Web, "HTTPS://x.dev")
+    ] { assert core.destination(link, "/home/sam/") == .Some((goal, to.clone())) }
+    for link in ["", "   ", "not a url", "{argument}", "1.5", "javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "https://", "https:///x", "localhost:8080", "a..com", ".com", "https://x.dev/\nb", "file:tmp", "spotify:"] {
+        assert core.destination(link, "/home/sam") is .None
+    }
+}
+
+test "only what goes into an address is encoded" {
+    for (link, yes) in [("https://x.com/?q={argument}", true), ("spotify://search/{argument}", true), ("~/Notes/{date}.md", false), ("/tmp/{argument}", false), ("file:///tmp/{argument}", false)] { assert core.goes_encoded(link) == yes }
+    assert link_named("a", "~/Notes/{date}.md").goal() == .Some(.Path) && link_named("a", "https://x.com/?q={argument}").goal() == .Some(.Web) && link_named("a", "{argument}").goal() is .None
+}
+
+test "pinned ones lead in the order they were pinned, and the others go by name" {
+    let q = core.Quicklinks {}
+    q.put(link_named("Zulu", "z.dev"))
+    q.put(link_named("alpha", "a.dev"))
+    q.put(core.Quicklink { pinned: 60.0, ..link_named("Late Pin", "l.dev") })
+    q.put(core.Quicklink { pinned: 1.0, ..link_named("Early Pin", "e.dev") })
+    assert [l.name.clone() for l in q.all] == ["Early Pin", "Late Pin", "alpha", "Zulu"]
+    q.put(core.Quicklink { name: "Beta", ..link_named("Zulu", "z.dev") })
+    assert q.all.len() == 4 && q.all[3].name == "Beta" && q.changes == 5
+    q.remove("quicklink:Zulu")
+    assert q.find("quicklink:Zulu") is .None && q.all.len() == 3
+}
+
+test "the file comes back as it was, and one that cannot be read is left alone" {
+    let q = core.Quicklinks.first()
+    q.put(core.Quicklink { pinned: 12.5, created: 1784898300.25, in_search: false, enabled: false, ..link_named("Say \"hi\"", "https://x.dev/ü\\n") })
+    let again = core.Quicklinks.read(q.written())
+    assert again.all == q.all && !again.locked
+    assert core.Quicklinks.read(core.Quicklinks {}.written()) == core.Quicklinks {}
+    for text in ["", "{", "[]", "{ \"quicklinks\": 1 }", "{ \"quicklinks\": [{ \"name\": \"a\" }] }", "{ \"quicklinks\": [1] }"] {
+        let bad = core.Quicklinks.read(text)
+        assert bad.locked && bad.all.is_empty()
+    }
+    // Written by hand, with no more than what is needed.
+    let hand = core.Quicklinks.read("{\"quicklinks\": [{\"name\": \"b\", \"link\": \"b.dev\"}, {\"name\": \"a\", \"link\": \"a.dev\", \"color\": 1}]}")
+    assert [l.name.clone() for l in hand.all] == ["a", "b"] && hand.all[0].id != hand.all[1].id && hand.all[0].enabled
+}
+
+test "which links take words that are typed" {
+    for (link, yes) in [("https://x.dev/?q={argument}", true), ("https://x.dev/", false), ("https://x.dev/{argument name=a}/{argument name=b}", false), ("https://x.dev/{argument name=a default=1}/{argument name=b}", true), ("https://x.dev/{argument options=\"a, b\"}", false), ("https://x.dev/{argument default=1}", true)] {
+        assert link_named("a", link).takes_words() == yes
+    }
+    assert !core.Quicklink { enabled: false, ..link_named("a", "https://x.dev/?q={argument}") }.takes_words()
+}
+
+// ---- in the launcher ----
+
+priv fn with_links() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.now = 1784898300.0
+    let q = core.Quicklinks.first()
+    q.put(link_named("Repo", "https://github.com/{argument name=Owner}/{argument name=Name}?tab={argument name=Tab options=\"code, issues\" default=code}"))
+    q.put(link_named("Notes", "~/Notes"))
+    q.changes = 0
+    p.set_quicklinks(move q)
+    p
+}
+
+priv fn section_of(p: core.Palette, title: str) -> Vec<str> { for s in p.sections { if s.title == title { return [p.entries[i].title.clone() for i in s.entries] } }; [] }
+
+test "what is typed can go to a web search, below everything that was found" {
+    let p = with_links()
+    let _ = p.on(.Query { text: "night trains & more" })
+    assert p.sections.len() == 1 && section_of(p, "Use “night trains & more” with…") == ["Google", "Wikipedia", "YouTube"]
+    let values = [("Words", "night trains & more")].to_vec()
+    assert p.on(.Activate) == .OpenLink { link: "https://www.google.com/search?q={argument name=\"Words\"}", values: values.clone() }
+    assert p.leads_to("https://www.google.com/search?q={argument name=\"Words\"}", values, []) == .Ok((.Web, "https://www.google.com/search?q=night%20trains%20%26%20more"))
+    assert p.visits.is_empty()
+    let _ = p.on(.Query { text: "notes" })
+    assert p.sections[0].title == "Results" && section_of(p, "Results") == ["Notes"] && p.arguments().is_empty()
+    assert p.on(.Activate) == .OpenLink { link: "~/Notes", values: [] } && p.visits.len() == 1
+    p.settings.quicklinks = false
+    p.arrange()
+    assert p.sections.is_empty()
+}
+
+test "a row asks for its values beside the search" {
+    let p = with_links()
+    let _ = p.on(.Query { text: "repo" })
+    assert [a.name.clone() for a in p.arguments()] == ["Owner", "Name", "Tab"] && p.caret() is .None
+    // Return goes to the first one that is empty, and that one is red.
+    assert p.on(.Activate) == .None && p.caret() == .Some(0) && p.is_missed("Owner") && !p.is_missed("Name")
+    let _ = p.on(.Value { at: 0, text: "anomalyco" })
+    assert !p.is_missed("Owner")
+    let _ = p.on(.SwitchScreen)
+    assert p.caret() == .Some(1)
+    let _ = p.on(.Value { at: 1, text: "blood" })
+    let _ = p.on(.SwitchScreen)
+    // A key in a field with choices opens them.
+    let _ = p.on(.Value { at: 2, text: "i" })
+    assert (p.menu_content() ?? return).items.len() == 1
+    let _ = p.on(.Activate)
+    assert p.typed("Tab") == "issues" && p.menu is .None && p.caret() == .Some(2)
+    let _ = p.on(.SwitchScreen)
+    assert p.caret() is .None && p.mode == .Launcher
+    let _ = p.on(.FieldBack)
+    assert p.caret() == .Some(2)
+    let out = p.on(.Activate)
+    let .OpenLink { link, values } = out else { assert false; return }
+    assert p.leads_to(link, values, []) == .Ok((.Web, "https://github.com/anomalyco/blood?tab=issues"))
+    assert p.typed("Owner").is_empty()
+}
+
+test "Escape and another row take the keyboard out of a field" {
+    let p = with_links()
+    let _ = p.on(.Query { text: "repo" })
+    let _ = p.on(.SwitchScreen)
+    assert p.caret() == .Some(0) && p.on(.Escape) == .None && p.caret() is .None && p.query == "repo"
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.Move { down: true })
+    assert p.caret() is .None
+    // Without fields, Tab goes to the clipboard as ever.
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Clipboard
+}
+
+test "the form makes a quicklink, and says what is wrong first" {
+    let p = with_links()
+    let _ = p.on(.Query { text: "new quick" })
+    let _ = p.on(.Activate)
+    assert p.mode == .LinkForm && p.verb() == .Some("Save")
+    let _ = p.on(.Activate)
+    assert (p.form ?? return).tried && (p.form ?? return).note(0) == ("It needs somewhere to go.", true)
+    let _ = p.on(.FormText { at: 0, text: "what is this" })
+    let _ = p.on(.Activate)
+    assert (p.form ?? return).note(0).1
+    let _ = p.on(.FormText { at: 0, text: "docs.rs/{argument name=Crate}" })
+    assert (p.form ?? return).note(0) == ("Web page, asks for Crate", false)
+    let _ = p.on(.Activate)
+    assert (p.form ?? return).at == 1 && p.mode == .LinkForm
+    let _ = p.on(.SwitchScreen)
+    assert (p.form ?? return).at == 0
+    let _ = p.on(.FormText { at: 1, text: "Crates" })
+    let _ = p.on(.Activate)
+    assert p.mode == .Launcher && p.form is .None && p.quicklinks.changes == 1 && p.quicklinks.all.len() == 6
+    let _ = p.on(.Query { text: "crates" })
+    assert section_of(p, "Results") == ["Crates"]
+}
+
+test "their own screen: edit, copy, pin and delete" {
+    let p = with_links()
+    p.push(.Quicklinks)
+    assert p.row_count() == 5 && (p.chosen_link() ?? return).name == "Google"
+    let _ = p.on(.TogglePin)
+    let _ = p.on(.Move { down: true })
+    assert p.sections[0].title == "Pinned" && (p.chosen_link() ?? return).name == "Notes"
+    assert p.on(.CopyPath) == .Copy { text: "~/Notes" }
+    let _ = p.on(.EditLink)
+    assert (p.form ?? return).texts == ["~/Notes", "Notes"]
+    let _ = p.on(.FormText { at: 1, text: "Zettel" })
+    let _ = p.on(.Activate)
+    assert p.mode == .Quicklinks && (p.chosen_link() ?? return).name == "Zettel" && (p.chosen_link() ?? return).id == "quicklink:Notes"
+    assert p.on(.DropRow) == .None && p.question is .Some
+    let _ = p.on(.Answer { yes: true })
+    assert p.row_count() == 4 && p.quicklinks.find("quicklink:Notes") is .None
+    let _ = p.on(.NewLink)
+    assert p.mode == .LinkForm
+    let _ = p.on(.Escape)
+    assert p.mode == .Quicklinks && p.row_count() == 4
+}
+
+test "a file that cannot be read stops every change" {
+    let p = with_links()
+    p.set_quicklinks(core.Quicklinks.read("{"))
+    p.push(.Quicklinks)
+    assert p.row_count() == 0 && p.nothing().contains("left as it is") && p.verb() is .None
+    let _ = p.on(.NewLink)
+    for (at, text) in [(0u64, "x.dev"), (1, "x")] { let _ = p.on(.FormText { at, text: text.clone() }) }
+    let _ = p.on(.Activate)
+    assert p.mode == .LinkForm && p.quicklinks.changes == 0
+}
+
+test "a selection cannot be read yet, and says so" {
+    let p = with_links()
+    assert p.leads_to("https://x.dev/{selection}", [], []) is .Err
+    assert p.leads_to("{clipboard | raw}", [], []) is .Err
+    let _ = p.clips.add("a b", "", 5.0)
+    let _ = p.clips.add("newer", "", 6.0)
+    assert p.leads_to("https://x.dev/{clipboard offset=1}/{uuid}", [], ["u"]) == .Ok((.Web, "https://x.dev/a%20b/u"))
+}

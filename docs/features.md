@@ -14,11 +14,11 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 
 | Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
 |---|---|---|---|---|---|
-| Palette and navigation | Yes | Yes | Yes | Partly | On GNOME the compositor places the window |
+| Palette and navigation | Yes | Yes | Yes | Yes | On GNOME the compositor places the window. On Wayland a click elsewhere does not close it |
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
 | System settings panes | Native | Native | Partly | Partly | macOS: ExtensionKit panes; Windows: build-gated `ms-settings:` table; Linux: `NoDisplay=true` `Categories=Settings` `.desktop` files plus GNOME/KDE panels. Admin-only pages are omitted |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
-| Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present, else a desktop shortcut runs `orlok toggle` |
+| Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present. In GNOME it writes the shortcut into GNOME's settings, once keys are picked. Else a desktop shortcut runs `orlok toggle` |
 | Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |
 | Tray icon | Native | Native | Native | Partly | GNOME needs an extension, on X11 too |
 | Settings window, settings file | Yes | Yes | Yes | Yes | |
@@ -33,11 +33,11 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Emoji and symbols | Yes | Yes | Yes | Yes | Colour emoji depend on the font; the spike checks the renderer |
 | File search | Native | Native | Native | Native | Names only, never what is inside. Off until switched on. A new list each time the screen opens, and every quarter of an hour |
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
-| Clipboard history | Native | Native | Native | Partly | Text only so far. Pictures, files and colours come next. Wayland: only compositors with data-control |
-| Quicklinks | Yes | Yes | Yes | Yes | |
+| Clipboard history | Native | Native | Native | Partly | Text only so far. Pictures, files and colours come next. In GNOME over XWayland |
+| Quicklinks | Yes | Yes | Yes | Yes | Web addresses, folders and searches by name. What is selected cannot be filled in yet |
 | Snippets from the launcher | Yes | Yes | Yes | Yes | |
 | Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |
-| Paste into the previous app | Native | Native | Native | Partly | Wayland: needs a portal grant, else copy only |
+| Paste into the previous app | Native | Native | Native | Partly | Wayland: sway, Hyprland, niri and others made with wlroots. Elsewhere it copies |
 | Dictionary | Native | No | No | No | Uses Apple's dictionaries. Elsewhere, a web lookup |
 
 ## Commands and windows
@@ -50,6 +50,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Window switcher | Native | Native | Native | Partly | Wayland: only compositors that publish a window list |
 | Window management | Native | Native | Native | No | Wayland apps cannot move other apps' windows |
 | Window layouts, rooms | Native | Native | Native | No | Same |
+| Automatic tiling | Native | Native | Native | Partly | Not in Tinycast, see #65. Wayland: only on Hyprland and Sway, through their own commands |
 | Menu bar search | Native | Partly | No | No | Windows: only apps with classic menus |
 | Uninstall an app | Native | Partly | Partly | Partly | Elsewhere, hand over to the system's uninstaller |
 
@@ -63,17 +64,17 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |
 | Widgets | Partly | Partly | Partly | Partly | Card by card; some need calendar or notes first |
 | Calendar and meeting join | Native | No | Partly | Partly | Linux: Evolution Data Server. Windows has no calendar a plain app can read |
-| Camera | Native | Native | Native | Native | |
-| Dictation | Native | Partly | Partly | Partly | Tinycast's models are Core ML; elsewhere needs another engine |
-| Extensions | Partly | Partly | Partly | Partly | A whole platform of its own. Decide before starting |
 | Backup | Yes | Yes | Yes | Yes | |
 | Raycast import | Yes | Yes | Yes | Yes | Needs AES-GCM and scrypt from the system |
 | Updates | Native | Native | Partly | Partly | Linux: the package manager's job |
+| Dictation | Native | Native | Native | Partly | Needs a speech engine and a large download; neither is chosen yet. Wayland: pasting limits it |
 
 ## Not ported
 
 | Feature | Why |
 |---|---|
+| Camera | Costs three native parts and is rarely used. The owner left it out |
+| Extensions | A platform of its own, about 15,000 lines, and a security risk. The owner left it out |
 | Apple Shortcuts | There is no such library outside macOS. Could return as a macOS-only extra |
 | iCloud Sync | CloudKit needs an Apple developer identity and works only on Apple systems |
 | Support window | It collects money for Tinycast's author. Orlok links to Tinycast in its notices instead |

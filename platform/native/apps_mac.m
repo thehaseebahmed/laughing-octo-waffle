@@ -216,6 +216,10 @@ uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
             [NSWorkspace.sharedWorkspace openURLs:@[file] withApplicationAtURL:editor configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
             return 1;
         }
+        if (len > 1 && what[0] == 1) {
+            NSURL *address = [NSURL URLWithString:text_of(what + 1, len - 1) ?: @""];
+            return address && [NSWorkspace.sharedWorkspace openURL:address];
+        }
         NSString *path = text_of(what, len);
         if (!path) return 0;
         if ([path hasPrefix:@"x-apple.systempreferences:"]) {
@@ -271,3 +275,8 @@ uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint
         return 1;
     }
 }
+
+// Looking for apps is quick here, so it happens when somebody asks for them.
+void orlok_begin_apps(void) { }
+uint32_t orlok_apps_ready(void) { return 1; }
+uint32_t orlok_icon_ready(const uint8_t *of, uint64_t of_len, uint64_t side, uint32_t wait) { (void)of; (void)of_len; (void)side; (void)wait; return 1; }

@@ -1,0 +1,58 @@
+namespace view
+
+priv fn desk_with_links() -> Desk {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.now = 1784898300.0
+    let q = core.Quicklinks.first()
+    q.put(core.Quicklink { id: "quicklink:repo", name: "Repo", link: "https://github.com/{argument name=Owner}/{argument name=Name}" })
+    p.set_quicklinks(move q)
+    Desk.open(move p)
+}
+
+test "the fields beside the search are typed in, and Tab goes along them" {
+    let d = desk_with_links()
+    d.type("repo")
+    let search = d.place(view.focus_target(d.palette))
+    d.key(.Tab, ui.Mods {})
+    let first = d.place(view.focus_target(d.palette))
+    assert first.x > search.x + search.w && first.w > 0.0
+    d.type("anomalyco")
+    d.key(.Tab, ui.Mods {})
+    d.type("blood")
+    assert d.palette.typed("Owner") == "anomalyco" && d.palette.typed("Name") == "blood" && d.palette.query == "repo"
+    // Shift and Tab goes back, and Escape to the search, with everything still there.
+    d.key(.Tab, ui.Mods { shift: true })
+    d.type("!")
+    assert d.palette.typed("Owner").contains("!")
+    d.key(.Escape, ui.Mods {})
+    d.type("s")
+    assert d.palette.query == "repos" || d.palette.query == "s"
+}
+
+test "Return in the last field opens it" {
+    let d = desk_with_links()
+    d.type("repo")
+    d.key(.Enter, ui.Mods {})
+    assert d.last == .None && d.palette.caret() == .Some(0)
+    d.type("a")
+    d.key(.Enter, ui.Mods {})
+    d.type("b")
+    d.key(.Enter, ui.Mods {})
+    assert d.last == .OpenLink { link: "https://github.com/{argument name=Owner}/{argument name=Name}", values: [("Owner", "a"), ("Name", "b")] }
+}
+
+test "the form is filled in with the keyboard alone" {
+    let d = desk_with_links()
+    d.type("new quicklink")
+    d.key(.Enter, ui.Mods {})
+    d.type("docs.rs/{argument}")
+    // Backspace takes a letter away here, and never goes back.
+    d.key(.Backspace, ui.Mods {})
+    d.type("}")
+    d.key(.Tab, ui.Mods {})
+    d.type("Crates")
+    d.key(.Enter, MAIN)
+    assert d.palette.mode == .Launcher
+    let made = [q.link.clone() for q in d.palette.quicklinks.all if q.name == "Crates"]
+    assert made == ["docs.rs/{argument}"]
+}

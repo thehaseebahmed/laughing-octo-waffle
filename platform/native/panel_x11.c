@@ -1,6 +1,7 @@
 // X11: asks the window manager for no title bar on the panel, to keep it above other windows, and
 // to give it the keyboard.
 // Uses its own connection, so it never touches the one Blood's ui reads events from.
+#include "wayland.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -98,8 +99,9 @@ static bool focus_settings(xcb_window_t w, xcb_window_t root) { return is_settin
 
 // Window managers drop these hints when a window hides, so they are written again before each show.
 uint32_t orlok_prepare_panel(void) { return on_our_windows(prepare); }
-uint32_t orlok_focus_panel(void) { return on_our_windows(focus); }
-uint32_t orlok_focus_settings(void) { return on_our_windows(focus_settings); }
+// On Wayland the desktop gives the keyboard to what opens, and nobody can ask for it.
+uint32_t orlok_focus_panel(void) { return orlok_on_wayland() ? 1 : on_our_windows(focus); }
+uint32_t orlok_focus_settings(void) { return orlok_on_wayland() ? 1 : on_our_windows(focus_settings); }
 
 // The main display in pixels, and nothing about the scale, which ui knows.
 uint32_t orlok_main_display(int32_t out[5], uint64_t room) {

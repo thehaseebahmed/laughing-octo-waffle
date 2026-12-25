@@ -1,4 +1,5 @@
 // X11: takes a shortcut that works in every app. On a connection of its own, so its events stay apart.
+#include "wayland.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <xcb/xcb.h>
@@ -46,6 +47,7 @@ static bool take(void) {
 
 // The connection stays for as long as the program runs, so what is watched for presses stays the same.
 int32_t orlok_grab_keys(uint32_t keysym, uint32_t mods) {
+    if (orlok_on_wayland()) { orlok_ask_desktop(keysym, mods); return -3; }
     if (!conn) conn = xcb_connect(NULL, NULL);
     if (xcb_connection_has_error(conn)) { xcb_disconnect(conn); conn = NULL; return -1; }
     root = xcb_setup_roots_iterator(xcb_get_setup(conn)).data->root;

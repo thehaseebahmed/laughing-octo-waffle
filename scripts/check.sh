@@ -9,7 +9,7 @@ set -eu
 cd "$(dirname "$0")/.."
 case "$(uname -s)" in
     Linux) os=linux; export BLOOD_CC="${BLOOD_CC:-clang-19}" ;;
-    # The oldest macOS it is built for, which Info.plist says too.
+    # Meant for the C parts. What Blood links asks for more, and Info.plist says what the program itself says.
     Darwin) os=macos; export MACOSX_DEPLOYMENT_TARGET=13.0 ;;
     *) os=windows ;;
 esac
@@ -38,7 +38,7 @@ printf '\n== package\n'
 app=$(./scripts/package.sh out/orlok.exe out/package)
 echo "$app"
 case $os in
-    linux) step ./tests/drive/linux.sh "$app" out/driven; step ./tests/drive/linux_tray.sh "$app" out/driven ;;
+    linux) step ./tests/drive/linux.sh "$app" out/driven; step ./tests/drive/linux_tray.sh "$app" out/driven; step ./tests/drive/linux_wayland.sh "$app" out/driven; step ./tests/drive/linux_gnome.sh "$app" out/driven ;;
     macos) step ./tests/drive/macos.sh "$app" out/driven ;;
     windows) step pwsh -File tests/drive/windows.ps1 -Bin "$app" -Out out/driven ;;
 esac

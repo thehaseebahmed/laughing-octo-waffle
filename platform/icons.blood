@@ -5,6 +5,16 @@ pub extern service Icons {
     /// Draws an icon into `side` by `side` RGBA pixels. macOS: the app at this path. Windows: the app
     /// with this id. Linux: this SVG file. Answers 1 when it did.
     fn draw(of: [u8], side: u64, mut out: [u8]) -> u32 = "orlok_draw_icon"
+    /// Answers 1 once `draw` can answer at once, and waits at most this many milliseconds for it. Windows can take
+    /// seconds to find an icon, so there a thread does it. Elsewhere it is quick.
+    fn ready(of: [u8], side: u64, wait: u32) -> u32 = "orlok_icon_ready"
+}
+
+/// Whether `icon` can answer at once, after waiting at most so many milliseconds.
+pub fn icon_ready(app: core.App, side: u64, wait: u32) -> bool needs { platform.Icons } {
+    // Where a settings page has a picture, it is under a name of its own, which is quick to look up.
+    if app.entry.kind == .SystemSetting { return true }
+    if app.run is .System { id } { platform.Icons.ready(std.bytes.of_str(id), side, wait) > 0 } else { true }
 }
 
 /// The icon of an app, or none when it has none this machine can draw.
@@ -16,7 +26,7 @@ pub fn icon(app: core.App, side: u64) -> Option<image.Image> needs { std.sys.Fs,
             }
             drawn(id, side)
         }
-        .File => .None
+        .File | .Address => .None
         .Program => {
             let path = platform.icon_file(app.icon, data_folders()) ?? return .None
             if path.ends_with(".svg") { return drawn(path, side) }

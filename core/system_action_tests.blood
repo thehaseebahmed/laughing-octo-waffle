@@ -1,0 +1,62 @@
+namespace core
+
+test "every action has its own id and number, and a way to happen" {
+    for system in [core.System.Mac, .Windows, .Linux] {
+        let entries = core.system_entries(system)
+        let ids: Vec<str> = []
+        for e in entries {
+            assert !ids.contains(e.id) && e.id.starts_with("system-action:") && e.kind == .SystemAction
+            ids.push(e.id.clone())
+            let act = core.Act.of(e.id) ?? return
+            assert act.number() > 0 && !act.failed(system).is_empty()
+            if system == .Linux { assert !act.programs(system, true).is_empty() }
+            if system == .Mac && act != .Lock && act != .PlayPause && act != .NextTrack && act != .PreviousTrack { assert act.programs(system, true).len() > 0 }
+        }
+        assert entries.len() == if system == .Linux { 20 } else { 22 }
+    }
+    assert core.Act.of("orlok.quit") is .None
+}
+
+test "nothing forces an app to close" {
+    for system in [core.System.Mac, .Linux] {
+        for act in [core.Act.Restart, .ShutDown, .LogOut] {
+            for argv in act.programs(system, true) { for w in argv { assert w != "-f" && w != "--force" && w != "-i" && !w.contains("without") } }
+        }
+    }
+}
+
+priv fn with_actions() -> core.Palette {
+    let entries = core.own_commands()
+    for e in core.system_entries(.Linux) { entries.push(e.clone()) }
+    let p = core.Palette.new(move entries, [])
+    p.now = 2000.0
+    p
+}
+
+test "a restart asks first, whichever way it is started" {
+    let p = with_actions()
+    let _ = p.on(.Query { text: "restart" })
+    for click in [false, true] {
+        assert p.on(if click { .PickRow { row: 0 } } else { .Activate }) == .None && (p.question.clone() ?? return).title == "Restart this computer?"
+        // Return is a no.
+        assert p.on(.Activate) == .None && p.question is .None && p.visits.is_empty()
+    }
+    let _ = p.on(.ToggleActions)
+    assert p.on(.Activate) == .None && p.question is .Some
+    assert p.on(.Answer { yes: true }) == .Act { act: .Restart } && p.visits.len() == 1
+    // A favorite has a digit of its own, and asks as well.
+    let _ = p.on(.ToggleFavorite)
+    let _ = p.on(.Query { text: "" })
+    assert p.on(.OpenFavorite { slot: 0 }) == .None && p.question is .Some
+}
+
+test "the volume changes at once" {
+    let p = with_actions()
+    let _ = p.on(.Query { text: "volume 50" })
+    assert p.on(.Activate) == .Act { act: .Volume { percent: 50 } } && p.question is .None
+    let _ = p.on(.Query { text: "louder" })
+    assert p.on(.Activate) == .Act { act: .VolumeUp }
+    p.settings.actions = false
+    p.arrange()
+    assert p.row_count() == 0
+}

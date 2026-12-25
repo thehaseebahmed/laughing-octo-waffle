@@ -1,0 +1,81 @@
+/// Puts the launcher's shortcut into GNOME's own settings.
+namespace platform
+
+priv fn gnome_says(argv: [str]) -> Option<str> needs { std.sys.Process } {
+    let all: Vec<str> = ["gsettings"]
+    for a in argv { all.push(a.clone()) }
+    said_by(all)
+}
+
+priv fn place_of(path: str) -> str { "${core.GNOME_CUSTOM}.custom-keybinding:$path" }
+
+/// The shortcuts that a person made: where each one is, what it runs, and its keys. None without GNOME's settings.
+priv fn gnome_made() -> Option<Vec<(str, str, str)>> needs { std.sys.Process } {
+    let paths = core.gnome_list(gnome_says(["get", core.GNOME_CUSTOM, "custom-keybindings"])?)
+    let out: Vec<(str, str, str)> = []
+    for path in paths {
+        let command = core.gnome_word(gnome_says(["get", place_of(path), "command"]) ?? "")
+        let keys = core.gnome_word(gnome_says(["get", place_of(path), "binding"]) ?? "")
+        out.push((path.clone(), command, keys))
+    }
+    .Some(out)
+}
+
+/// The keys that open the launcher in GNOME, as GNOME writes them, and "" for none. None without GNOME's settings.
+/// `command` is what they should run, which changes when the program was moved.
+pub fn gnome_keys(command: str) -> Option<str> needs { std.sys.Process } {
+    for (path, runs_now, keys) in gnome_made()? {
+        if !core.opens_us(runs_now) || keys.is_empty() { continue }
+        if path == core.GNOME_PLACE && runs_now != command { let _ = gnome_says(["set", place_of(path), "command", command.clone()]) }
+        return .Some(keys.clone())
+    }
+    .Some("")
+}
+
+/// Gives these keys to the launcher, and takes them from whatever in GNOME has them. Without keys the shortcut goes.
+/// Answers whether GNOME has it as asked.
+pub fn set_gnome_keys(command: str, keys: Option<core.Shortcut>) -> bool needs { std.sys.Process } {
+    let made = gnome_made() ?? return false
+    // One of our own is enough. One that a person made for the launcher is used on, not doubled.
+    let place = core.GNOME_PLACE.clone()
+    let before = ""
+    for (path, runs_now, had) in made { if core.opens_us(runs_now) { place = path.clone(); before = had.clone(); break } }
+    let paths = [path.clone() for (path, _, _) in made]
+    let wanted = keys ?? {
+        let left = [p.clone() for p in paths if p != place]
+        if gnome_says(["set", core.GNOME_CUSTOM, "custom-keybindings", core.gnome_list_text(left)]) is .None { return false }
+        gnome_takes_back(before)
+        return true
+    }
+    for (path, _, theirs) in made {
+        // Somebody's own shortcut is theirs, and stays.
+        if path != place && core.Shortcut.from_gnome(theirs) is .Some(k) && k.text() == wanted.text() { return false }
+    }
+    for group in core.GNOME_OWN {
+        for (schema, name, left) in core.gnome_gives_up(gnome_says(["list-recursively", group.clone()]) ?? "", wanted) {
+            if gnome_says(["set", schema.clone(), name.clone(), left.clone()]) is .None { return false }
+        }
+    }
+    for (name, value) in [("name", core.NAME.clone()), ("command", command.clone()), ("binding", wanted.gnome())] {
+        if gnome_says(["set", place_of(place), name.clone(), value.clone()]) is .None { return false }
+    }
+    if !paths.contains(place) {
+        paths.push(place)
+        if gnome_says(["set", core.GNOME_CUSTOM, "custom-keybindings", core.gnome_list_text(paths)]) is .None { return false }
+    }
+    if core.Shortcut.from_gnome(before) is .Some(k) && k.text() != wanted.text() { gnome_takes_back(before) }
+    true
+}
+
+/// Gives GNOME back what it used these keys for, unless a person has changed that since.
+priv fn gnome_takes_back(keys: str) needs { std.sys.Process } {
+    let old = core.Shortcut.from_gnome(keys) ?? return
+    for group in core.GNOME_OWN {
+        // In memory there is nothing but what GNOME comes with.
+        let first = said_by(["env", "GSETTINGS_BACKEND=memory", "gsettings", "list-recursively", group.clone()]) ?? continue
+        for (schema, name, left) in core.gnome_gives_up(first, old) {
+            let now = core.gnome_list(gnome_says(["get", schema.clone(), name.clone()]) ?? continue)
+            if core.gnome_list_text(now) == left { let _ = gnome_says(["reset", schema.clone(), name.clone()]) }
+        }
+    }
+}

@@ -1,4 +1,5 @@
 // X11: gives the keyboard back to a window and presses Control V there, or Control Shift V in a terminal.
+#include "wayland.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,15 +32,15 @@ static uint32_t number_of(xcb_window_t w, const char *name, xcb_atom_t type) {
 }
 
 uint64_t orlok_front(void) {
+    if (orlok_on_wayland()) return orlok_wayland_front();
     if (!connected()) return 0;
     xcb_window_t w = number_of(root, "_NET_ACTIVE_WINDOW", XCB_ATOM_WINDOW);
     return w && number_of(w, "_NET_WM_PID", XCB_ATOM_CARDINAL) != (uint32_t)getpid() ? w : 0;
 }
 
 uint32_t orlok_paste_permit(uint64_t target) {
-    (void)target;
-    // On Wayland an X server may be there too, for old programs, but it does not reach the others.
-    if (getenv("WAYLAND_DISPLAY") || !connected()) return 0;
+    if (orlok_on_wayland()) return orlok_wayland_can_paste(target);
+    if (!connected()) return 0;
     const xcb_query_extension_reply_t *test = xcb_get_extension_data(conn, &xcb_test_id);
     return test && test->present ? 1 : 0;
 }
@@ -47,6 +48,7 @@ uint32_t orlok_paste_permit(uint64_t target) {
 void orlok_paste_ask(void) { }
 
 void orlok_bring(uint64_t target) {
+    if (orlok_on_wayland()) { orlok_wayland_bring(target); return; }
     if (!connected() || orlok_front() == target) return;
     xcb_client_message_event_t ev = { .response_type = XCB_CLIENT_MESSAGE, .format = 32, .window = (xcb_window_t)target, .type = atom("_NET_ACTIVE_WINDOW") };
     ev.data.data32[0] = 2; // the person asked for it
@@ -54,9 +56,14 @@ void orlok_bring(uint64_t target) {
     xcb_flush(conn);
 }
 
+bool orlok_is_terminal(const char *name) {
+    static const char *const known[] = { "terminal", "xterm", "konsole", "kitty", "alacritty", "wezterm", "ghostty", "terminator", "tilix", "urxvt", "foot", "st-256color", "guake", "yakuake", "ptyxis", "kgx", "console" };
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++) if (strstr(name, known[i])) return true;
+    return false;
+}
+
 // In a terminal Control V means something else. This knows them by the class of their window.
 static bool is_terminal(xcb_window_t w) {
-    static const char *const known[] = { "terminal", "xterm", "konsole", "kitty", "alacritty", "wezterm", "ghostty", "terminator", "tilix", "urxvt", "foot", "st-256color", "guake", "yakuake", "ptyxis", "kgx", "console" };
     xcb_get_property_reply_t *r = xcb_get_property_reply(conn, xcb_get_property(conn, 0, w, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 0, 64), NULL);
     char class[257] = { 0 };
     int length = r ? xcb_get_property_value_length(r) : 0;
@@ -66,8 +73,7 @@ static bool is_terminal(xcb_window_t w) {
         if (!class[i]) class[i] = ' ';
         if (class[i] >= 'A' && class[i] <= 'Z') class[i] = (char)(class[i] + 32);
     }
-    for (size_t i = 0; i < sizeof known / sizeof *known; i++) if (strstr(class, known[i])) return true;
-    return false;
+    return orlok_is_terminal(class);
 }
 
 static xcb_get_keyboard_mapping_reply_t *map;
@@ -86,6 +92,7 @@ static xcb_keycode_t code_of(xcb_keysym_t sign) {
 static void key(xcb_keycode_t code, bool down) { xcb_test_fake_input(conn, down ? XCB_KEY_PRESS : XCB_KEY_RELEASE, code, XCB_CURRENT_TIME, XCB_NONE, 0, 0, 0); }
 
 uint32_t orlok_press_paste(uint64_t target) {
+    if (orlok_on_wayland()) return orlok_wayland_press_paste(target);
     if (!connected() || orlok_front() != target) return 0;
     const xcb_setup_t *setup = xcb_get_setup(conn);
     first = setup->min_keycode;
@@ -136,5 +143,6 @@ size_t orlok_x11_app_name(xcb_connection_t *on, xcb_window_t w, char *out, size_
 }
 
 uint64_t orlok_app_name(uint64_t target, uint8_t *out, uint64_t room) {
+    if (orlok_on_wayland()) return orlok_wayland_app_name(target, out, room);
     return target && connected() ? orlok_x11_app_name(conn, (xcb_window_t)target, (char *)out, room) : 0;
 }

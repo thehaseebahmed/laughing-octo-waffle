@@ -18,6 +18,8 @@ pub struct Settings {
     /// Empty when no keys open it.
     pub shortcut: str = core.DEFAULT_SHORTCUT
     pub tray: bool = true
+    /// Whether it starts with the computer.
+    pub login: bool = false
     /// How many seconds after closing it still opens with the last search.
     pub keeps_search: i64 = 0
     /// Whether Escape in an empty search field forgets the last search at once.
@@ -32,6 +34,8 @@ pub struct Settings {
     pub apps: bool = true
     pub system_settings: bool = true
     pub commands: bool = true
+    pub quicklinks: bool = true
+    pub actions: bool = true
     /// Whether what is copied is kept, for how many days (0 is forever), and whether Return only copies it again.
     pub clipboard: bool = true
     pub clipboard_days: i64 = 90
@@ -50,10 +54,10 @@ pub struct Settings {
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 24] = [
-    ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
+const KEYS: [(str, str); 27] = [
+    ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
-    ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn")
+    ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles")
 ]
@@ -135,6 +139,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
             s.shortcut = wanted.text()
         }
         "general.showInTray" => s.tray = v.as_bool() ?? return .Useless
+        "general.launchAtLogin" => s.login = v.as_bool() ?? return .Useless
         "general.popToRootSeconds" => {
             let seconds = v.as_i64() ?? return .Useless
             for wait in WAITS { if wait == seconds { s.keeps_search = seconds; return .Taken } }
@@ -159,6 +164,8 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         }
         "clipboard.defaultAction" => s.clipboard_copies = match v.as_str() ?? "" { "paste" => false, "copy" => true, _ => return .Useless }
         "clipboard.disabledApps" => s.clipboard_ignores = words_of(v) ?? return .Useless
+        "quicklinks.enabled" => s.quicklinks = v.as_bool() ?? return .Useless
+        "systemActions.enabled" => s.actions = v.as_bool() ?? return .Useless
         "fileSearch.enabled" => s.files = v.as_bool() ?? return .Useless
         "fileSearch.scopes" => s.file_folders = words_of(v) ?? return .Useless
         "fileSearch.ignorePatterns" => s.file_ignores = words_of(v) ?? return .Useless
@@ -217,6 +224,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
     match key {
         "general.launcherShortcut" => if s.shortcut.is_empty() { "null" } else { std.json.encode(s.shortcut) }
         "general.showInTray" => "${s.tray}"
+        "general.launchAtLogin" => "${s.login}"
         "general.popToRootSeconds" => "${s.keeps_search}"
         "general.escapeKeyBehavior" => if s.escape_forgets { "\"closeAndPopToRoot\"" } else { "\"navigateBackOrClose\"" }
         "appearance.theme" => match s.theme { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" }
@@ -231,6 +239,8 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "clipboard.retentionDays" => if s.clipboard_days == 0 { "\"forever\"" } else { "${s.clipboard_days}" }
         "clipboard.defaultAction" => if s.clipboard_copies { "\"copy\"" } else { "\"paste\"" }
         "clipboard.disabledApps" => std.json.encode(s.clipboard_ignores)
+        "quicklinks.enabled" => "${s.quicklinks}"
+        "systemActions.enabled" => "${s.actions}"
         "fileSearch.enabled" => "${s.files}"
         "fileSearch.scopes" => std.json.encode(s.file_folders)
         "fileSearch.ignorePatterns" => std.json.encode(s.file_ignores)
@@ -256,7 +266,7 @@ pub fn Settings.choice(s: core.Settings, id: str) -> core.Choice {
 
 /// Whether an entry is to be found at all.
 pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .SystemSetting => s.system_settings, .Command => s.commands, _ => true }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD)
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }

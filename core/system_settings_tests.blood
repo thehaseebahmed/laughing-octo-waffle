@@ -229,3 +229,13 @@ test "Linux parse_setting keeps only NoDisplay=true non-admin Settings entries" 
     assert core.DesktopEntry.parse_setting("[Desktop Entry]\nType=Application\nName=KDE Admin\nCategories=Settings;\nNoDisplay=true\nExec=kdesu kcm\n", "", [], ["GNOME"]) is .None
     assert core.DesktopEntry.parse_setting("[Desktop Entry]\nType=Application\nName=Helper\nCategories=Utility;\nNoDisplay=true\nExec=helper\n", "", [], ["GNOME"]) is .None
 }
+
+test "a system action keeps its other name with the commands, not with the apps or the settings pages" {
+    let s = core.Settings { choices: [core.Choice { id: "system-action:sleep", alias: "zz" }, core.Choice { id: "ms-settings:sound", alias: "vol" }] }
+    let apps_only = s.read("{ \"applications\": { \"apps\": {} }, \"systemSettings\": { \"panes\": {} } }")
+    assert apps_only.settings.choice("system-action:sleep").alias == "zz" && apps_only.settings.choice("ms-settings:sound").alias == ""
+    assert s.written().contains("\"builtIn\": {\n      \"system-action:sleep\": {")
+    // The file lists the settings pages before the commands, so only the order differs.
+    let back = core.Settings {}.read(s.written()).settings
+    assert back.choices.len() == 2 && back.choice("system-action:sleep").alias == "zz" && back.choice("ms-settings:sound").alias == "vol"
+}

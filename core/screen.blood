@@ -3,7 +3,7 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files }
+pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm }
 
 /// What the empty search field says.
 pub fn Mode.prompt(m: core.Mode) -> str {
@@ -12,6 +12,8 @@ pub fn Mode.prompt(m: core.Mode) -> str {
         .CalculatorHistory => "Search calculations…"
         .Clipboard => "Search clipboard history…"
         .Files => "Search files…"
+        .Quicklinks => "Search quicklinks…"
+        .LinkForm => ""
     }
 }
 
@@ -22,6 +24,7 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
         .CalculatorHistory => if searching { "No matching calculations" } else { "No calculations yet" }
         .Clipboard => "Nothing copied yet"
         .Files => "No files found"
+        .Quicklinks | .LinkForm => if searching { "No matching quicklinks" } else { "No quicklinks yet" }
     }
 }
 
@@ -29,15 +32,16 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
 pub fn Palette.nothing(p: core.Palette) -> str {
     let searching = !p.query.trim().is_empty()
     if p.mode == .Files { return p.no_files() }
+    if p.mode == .Quicklinks && p.quicklinks.locked { return "quicklinks.json cannot be read, so it is left as it is" }
     if p.mode == .Clipboard { if p.blind && p.clips.all.is_empty() { "Copies cannot be seen on this desktop" } else if searching { "No matching entries" } else { p.clip_filter.nothing() } } else { p.mode.nothing(searching) }
 }
 
 /// Whether what is selected is shown beside a narrower list.
-pub fn Palette.has_pane(p: core.Palette) -> bool { p.mode == .Clipboard || p.mode == .Files }
+pub fn Palette.has_pane(p: core.Palette) -> bool { p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks }
 
 /// The screen that a command opens inside the launcher, when it opens one.
 pub fn Mode.of(command: str) -> Option<core.Mode> {
-    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else { .None }
+    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else { .None }
 }
 
 /// A screen that waits under the one that is open.
@@ -80,6 +84,8 @@ pub fn Palette.pop(mut p: core.Palette) -> bool {
 fn Palette.enter(mut p: core.Palette, mode: core.Mode) {
     p.mode = mode
     p.query = ""
+    p.form = .None
+    p.asked = .None
     p.menu = .None
     p.arrange()
     p.land()

@@ -12,15 +12,26 @@ pub extern service Calls {
     fn next() -> u32 = "orlok_next_call"
 }
 
-/// What a shortcut needs from X11, which Blood's ui leaves out.
+/// What a shortcut needs on Linux, which Blood's ui leaves out.
 pub extern service Keys {
     /// Takes the shortcut. `mods` is X11's own mask. Answers something readable when it is pressed, -1 when
-    /// another program has it, and -2 where `ui` takes shortcuts itself.
+    /// another program has it, -2 where `ui` takes shortcuts itself, and -3 on Wayland, where `way` says what came of it.
     fn grab(keysym: u32, mods: u32) -> i32 = "orlok_grab_keys"
     /// Gives the shortcut back.
     fn release() = "orlok_release_keys"
     /// Presses since the last time this was asked.
     fn presses() -> u32 = "orlok_key_presses"
+    /// Who takes the shortcut, as `core.KeysWay` numbers it, and with which keys where the desktop does. They end with a zero.
+    fn way(mut out: [u8]) -> u32 = "orlok_keys_way"
+}
+
+/// Who takes the shortcut here, and what the desktop calls the keys that it took.
+pub fn keys_way() -> (core.KeysWay, str) needs { platform.Keys } {
+    let out: Vec<u8> = Vec.filled(128, 0)
+    let way = core.KeysWay.numbered(platform.Keys.way(mut out))
+    let end: u64 = 0
+    while end < out.len() && out[end] != 0 { end += 1 }
+    (way, std.text.from_utf8_lossy(out[0..end]))
 }
 
 /// X11's mask for a shortcut's modifiers.

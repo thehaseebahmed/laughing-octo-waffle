@@ -131,10 +131,11 @@ pub fn tone_sign<Msg>(mut v: ui.View<Msg>, key: str, tone: core.Tone, ink: ui.Co
 
 /// The sign on an entry that is not an app: a prompt, a pair of sliders or a power button.
 pub fn kind_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.Kind, ink: ui.Color) {
+    if kind == .Quicklink { view.link_sign(mut v, key, 14.0, ink); return }
     v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
         let line = ui.canvas.StrokeStyle { width: 1.5, ink }
         match kind {
-            .Application | .Command => {
+            .Application | .Command | .Quicklink => {
                 ctx.line(ui.canvas.Pt.new(1.5, 3.0), ui.canvas.Pt.new(5.5, 7.0), line)
                 ctx.line(ui.canvas.Pt.new(5.5, 7.0), ui.canvas.Pt.new(1.5, 11.0), line)
                 ctx.line(ui.canvas.Pt.new(7.5, 11.0), ui.canvas.Pt.new(12.5, 11.0), line)
@@ -149,6 +150,15 @@ pub fn kind_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.Kind, ink: ui.Co
                 ctx.arc(ui.canvas.Pt.new(7.0, 7.5), 5.0, -0.9, 4.04, line)
             }
         }
+    }
+}
+
+/// Two links of a chain.
+pub fn link_sign<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    let k = size / 14.0
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 1.5 * k, ink }
+        for x in [4.4f32, 9.6] { ctx.arc(ui.canvas.Pt.new(x * k, 7.0 * k), 3.2 * k, 0.0, 6.2832, line) }
     }
 }
 

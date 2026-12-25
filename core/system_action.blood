@@ -1,0 +1,117 @@
+// Follows Tinycast's SystemAction.swift and SystemActionRunner.swift.
+/// The system's own actions: what there is on each system, what is asked first, and which programs do it.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Act { Lock, Sleep, DisplaysOff, ScreenSaver, Restart, ShutDown, LogOut, PlayPause, NextTrack, PreviousTrack, Mute, VolumeUp, VolumeDown, Volume { percent: u32 }, ShowDesktop, Look, OpenTrash, EmptyTrash }
+
+/// Tinycast's names, so that its ids and ours are the same.
+const ACTS: [(str, str, core.Act, str); 22] = [
+    ("lock-screen", "Lock Screen", core.Act.Lock, "log out"), ("sleep", "Sleep", .Sleep, "suspend"), ("sleep-displays", "Sleep Displays", .DisplaysOff, "screen off monitor")
+    ("show-screen-saver", "Show Screen Saver", .ScreenSaver, ""), ("restart", "Restart", .Restart, "reboot"), ("shut-down", "Shut Down", .ShutDown, "power off turn off"), ("log-out", "Log Out", .LogOut, "sign out")
+    ("play-pause", "Play / Pause", .PlayPause, "music media"), ("next-track", "Next Track", .NextTrack, "music media skip"), ("previous-track", "Previous Track", .PreviousTrack, "music media back")
+    ("toggle-mute", "Toggle Mute", .Mute, "sound volume silence"), ("volume-up", "Turn Volume Up", .VolumeUp, "louder sound"), ("volume-down", "Turn Volume Down", .VolumeDown, "quieter sound")
+    ("volume-0", "Set Volume to 0%", .Volume { percent: 0 }, "sound"), ("volume-25", "Set Volume to 25%", .Volume { percent: 25 }, "sound"), ("volume-50", "Set Volume to 50%", .Volume { percent: 50 }, "sound")
+    ("volume-75", "Set Volume to 75%", .Volume { percent: 75 }, "sound"), ("volume-100", "Set Volume to 100%", .Volume { percent: 100 }, "sound")
+    ("show-desktop", "Show Desktop", .ShowDesktop, "minimize windows"), ("toggle-system-appearance", "Toggle System Appearance", .Look, "dark mode light mode theme")
+    ("open-trash", "Open Trash", .OpenTrash, "recycle bin"), ("empty-trash", "Empty Trash", .EmptyTrash, "recycle bin delete")
+]
+
+const ACT_ID: str = "system-action:"
+
+/// Whether a system can do it. Neither X11 nor the desktops on Linux agree on a screen saver or on showing the desktop.
+priv fn Act.is_on(a: core.Act, system: core.System) -> bool { system != .Linux || a != .ScreenSaver && a != .ShowDesktop }
+
+/// The launcher's rows for them.
+pub fn system_entries(system: core.System) -> Vec<core.Entry> {
+    [core.Entry { id: "$ACT_ID$id", title: title.clone(), kind: .SystemAction, keywords: [w.clone() for w in words.split_whitespace()] } for (id, title, act, words) in ACTS if act.is_on(system)]
+}
+
+pub fn Act.of(entry: str) -> Option<core.Act> { for (id, _, act, _) in ACTS { if entry == "$ACT_ID$id" { return .Some(act) } }; .None }
+
+/// What is asked before an action that ends something or throws something away.
+fn Act.question(a: core.Act) -> Option<core.Question> {
+    let unsaved = "Apps with unsaved changes may ask you to save."
+    let (title, text, confirm) = match a {
+        .Restart => ("Restart this computer?", unsaved, "Restart")
+        .ShutDown => ("Shut this computer down?", unsaved, "Shut Down")
+        .LogOut => ("Log out now?", unsaved, "Log Out")
+        .EmptyTrash => ("Empty the trash?", "What is in it will be gone for good.", "Empty Trash")
+        _ => return .None
+    }
+    .Some(core.Question { title: title.clone(), text: text.clone(), confirm: confirm.clone(), danger: true, then: .Act { act: a } })
+}
+
+/// What to say once it is done. Empty where a person sees it for themselves.
+pub fn Act.done(a: core.Act) -> str {
+    match a {
+        .Volume { percent } => "Volume at $percent%"
+        .VolumeUp => "Volume up"
+        .VolumeDown => "Volume down"
+        .Mute => "Sound on or off"
+        .EmptyTrash => "The trash is empty"
+        _ => ""
+    }
+}
+
+/// What to say when it could not be done.
+pub fn Act.failed(a: core.Act, system: core.System) -> str {
+    match a {
+        .PlayPause | .NextTrack | .PreviousTrack => if system == .Mac { "Allow ${core.NAME} under Privacy & Security, Accessibility" } else { "Nothing here plays music" }
+        .Volume { .. } | .VolumeUp | .VolumeDown | .Mute => "The volume could not be changed"
+        .EmptyTrash if system == .Mac => "Allow ${core.NAME} to control the Finder under Privacy & Security, Automation"
+        .Restart | .ShutDown | .LogOut | .Look if system == .Mac => "Allow ${core.NAME} to control System Events under Privacy & Security, Automation"
+        _ => "This desktop does not let ${core.NAME} do that"
+    }
+}
+
+/// The number that the code for one system knows it by.
+pub fn Act.number(a: core.Act) -> u32 {
+    match a { .Lock => 1, .Sleep => 2, .DisplaysOff => 3, .ScreenSaver => 4, .Restart => 5, .ShutDown => 6, .LogOut => 7, .PlayPause => 8, .NextTrack => 9, .PreviousTrack => 10, .Mute => 11, .VolumeUp => 12, .VolumeDown => 13, .Volume { .. } => 14, .ShowDesktop => 15, .Look => 16, .OpenTrash => 17, .EmptyTrash => 18 }
+}
+
+/// The programs that do it, to be tried one after the other until one succeeds. None when the system is asked directly.
+/// No restart, shutdown or logout here forces an app to close.
+pub fn Act.programs(a: core.Act, system: core.System, dark: bool) -> Vec<Vec<str>> {
+    match system {
+        .Windows => []
+        .Mac => match a {
+            .Sleep => [["/usr/bin/pmset", "sleepnow"]]
+            .DisplaysOff => [["/usr/bin/pmset", "displaysleepnow"]]
+            .ScreenSaver => [["/usr/bin/open", "-a", "ScreenSaverEngine"]]
+            .Restart => [script("tell application \"System Events\" to restart")]
+            .ShutDown => [script("tell application \"System Events\" to shut down")]
+            .LogOut => [script("tell application \"System Events\" to log out")]
+            .Mute => [script("set volume output muted (not (output muted of (get volume settings)))")]
+            .VolumeUp => [script("set volume output volume ((output volume of (get volume settings)) + 6)")]
+            .VolumeDown => [script("set volume output volume ((output volume of (get volume settings)) - 6)")]
+            .Volume { percent } => [script("set volume output volume $percent")]
+            .ShowDesktop => [["/usr/bin/open", "-a", "Mission Control", "--args", "1"]]
+            .Look => [script("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode")]
+            .OpenTrash => [script("tell application \"Finder\" to open trash"), ["/usr/bin/open", "-a", "Finder"]]
+            .EmptyTrash => [script("tell application \"Finder\" to if (count of items in trash) > 0 then empty trash")]
+            _ => []
+        }
+        .Linux => match a {
+            .Lock => [["loginctl", "lock-session"], ["xdg-screensaver", "lock"]]
+            .Sleep => [["systemctl", "suspend"]]
+            .DisplaysOff => [["xset", "dpms", "force", "off"]]
+            .Restart => [["systemctl", "reboot"]]
+            .ShutDown => [["systemctl", "poweroff"]]
+            .LogOut => [["gnome-session-quit", "--logout", "--no-prompt"], ["qdbus", "org.kde.Shutdown", "/Shutdown", "logout"], ["xfce4-session-logout", "--logout"], ["cinnamon-session-quit", "--logout", "--no-prompt"], ["mate-session-save", "--logout"]]
+            .PlayPause => [["playerctl", "play-pause"]]
+            .NextTrack => [["playerctl", "next"]]
+            .PreviousTrack => [["playerctl", "previous"]]
+            .Mute => [["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"]]
+            .VolumeUp => [["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+"], ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+5%"]]
+            .VolumeDown => [["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"], ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-5%"]]
+            .Volume { percent } => [["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "$percent%"], ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "$percent%"]]
+            .Look => [["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", if dark { "default" } else { "prefer-dark" }]]
+            .OpenTrash => [["xdg-open", "trash:///"]]
+            .EmptyTrash => [["gio", "trash", "--empty"]]
+            .ScreenSaver | .ShowDesktop => []
+        }
+    }
+}
+
+priv fn script(words: str) -> Vec<str> { ["/usr/bin/osascript", "-e", words.clone()] }

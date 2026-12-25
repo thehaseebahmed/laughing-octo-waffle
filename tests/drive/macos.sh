@@ -67,6 +67,7 @@ END
 see() { osascript -l JavaScript "$out/see.js" $app; }
 # sees WANTED WHAT: waits until that is what there is to see.
 sees() { n=0; until see | grep -qx "$1"; do n=$((n + 1)); [ $n -lt 20 ] || { see; shot failed; fail "$2"; }; sleep 0.1; done; }
+wait_for() { why=$1; shift; n=0; until "$@"; do n=$((n + 1)); [ $n -lt 80 ] || fail "$why"; sleep 0.1; done; }
 summon() { press 'key code 49 using option down'; }
 
 # Give another app the keyboard, to see that it gets it back.
@@ -108,10 +109,10 @@ pkill -x Calculator || true
 # System settings pages: type display, take a picture, press Return, and check System Settings is in front.
 summon; sees "shown Orlok" "the shortcut did not open it before settings page"
 press 'keystroke "display"'; sleep 0.5
-shot 42-settings-page
+shot 50-settings-page
 press 'key code 36'
 n=0; until see | grep -qx "hidden System Settings"; do n=$((n + 1)); [ $n -lt 120 ] || { see; shot failed; fail "System Settings did not open in front"; }; sleep 0.1; done
-sleep 1; shot 43-settings-opened
+sleep 1; shot 51-settings-opened
 osascript -e 'tell application "System Settings" to quit' >/dev/null 2>&1 || pkill -x "System Settings" || true
 sleep 0.5
 osascript -e 'tell application "Finder" to activate'
@@ -221,6 +222,10 @@ edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f
 said() { n=0; until grep -q "$1" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || { cat "$set"; fail "$2"; }; sleep 0.1; done; }
 edit 's["general"]["launcherShortcut"] = "ctrl+option+k"; s["general"]["showInTray"] = False; s["appearance"]["theme"] = "light"; s["applications"]["apps"]["/System/Applications/Calculator.app"] = {"alias": "zz"}'
 said "ready, press ctrl+option+k" "it did not notice the new shortcut"
+login="$home/Library/LaunchAgents/dev.orlok.login.plist"; [ ! -e "$login" ] || fail "it starts at login although nobody asked for that"
+edit 's["general"]["launchAtLogin"] = True'; n=0; until [ -e "$login" ]; do n=$((n + 1)); [ $n -lt 50 ] || fail "it was not set to start at login"; sleep 0.1; done
+plutil -lint -s "$login" && grep -q "<string>$bin</string><string>start</string>" "$login" || { cat "$login"; fail "the Mac would start something else"; }
+edit 's["general"]["launchAtLogin"] = False'; n=0; while [ -e "$login" ]; do n=$((n + 1)); [ $n -lt 50 ] || fail "it still starts at login"; sleep 0.1; done
 sleep 0.5; tray 'get menu bar 2' >/dev/null 2>&1 && fail "the icon stayed in the menu bar"
 summon; sleep 0.5; see | grep -q "^hidden" || { see; fail "the old shortcut still opens it"; }
 again() { press 'key code 40 using {control down, option down}'; sees "shown Orlok" "$1"; }
@@ -254,11 +259,11 @@ shot 22-settings-general
 click 800 97; shot 23-settings-recording
 press 'key code 38 using {control down, option down}'
 said "ready, press ctrl+option+j" "the recorded shortcut does not work"
-click 857 387
-grep -q '"theme": "dark"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
+click 857 444
+wait_for "the theme picked in the window is not in the file" grep -q '"theme": "dark"' "$set"
 click 60 148; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
 click 740 195; press 'keystroke "a" using command down'; press 'keystroke "qq"'; press 'key code 36'
-grep -q '"alias": "qq"' "$set" || { cat "$set"; fail "the name given in the window is not in the file"; }
+wait_for "the name given in the window is not in the file" grep -q '"alias": "qq"' "$set"
 press 'key code 53'; press 'key code 53'; sleep 0.5
 see | grep -q "^hidden Orlok" && { shot failed; fail "Escape did not close the settings window and give the keyboard back"; }
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "the recorded shortcut did not open it"
@@ -303,7 +308,6 @@ grep 'com/second' "$clips" | tail -1 | grep -q '"pinned":0' && fail "it was not 
 press 'key code 53'; press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 pkill -x TextEdit || true
 # Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
-wait_for() { why=$1; shift; n=0; until "$@"; do n=$((n + 1)); [ $n -lt 80 ] || fail "$why"; sleep 0.1; done; }
 finder() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the files"; press 'keystroke "search files"'; press 'key code 36'; }
 mkdir -p "$home/Documents/letters"; for i in 1 2 3 4 5 6 7 8 9; do echo "$i" > "$home/Documents/letters/letter $i.txt"; done
 echo quarterly > "$home/Documents/Quarterly Report.txt"
@@ -316,6 +320,27 @@ press 'key code 36'; wait_for "the file did not open" pgrep -qx TextEdit; sleep 
 finder; press 'keystroke "letter 7"'; press 'keystroke "x" using control down'; shot 39-files-trash
 [ -e "$home/Documents/letters/letter 7.txt" ] || fail "it went to the trash without a yes"
 press 'key code 48'; press 'key code 36'; wait_for "it did not go to the trash" [ ! -e "$home/Documents/letters/letter 7.txt" ]
+for i in 1 2 3 4; do press 'key code 53'; done; sleep 0.5
+# Quicklinks: a folder by name, and what is typed goes to a web search.
+links="$home/Library/Application Support/Orlok/quicklinks.json"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the quicklinks"
+press 'keystroke "new quicklink"'; press 'key code 36'; press 'keystroke "~/Documents"'; press 'key code 48'; press 'keystroke "My Papers"'; shot 40-quicklink-form
+press 'key code 36'; wait_for "the quicklink was not written down" grep -q "My Papers" "$links"
+press 'key code 53'; press 'key code 53'; sleep 0.5
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the web search"
+press 'keystroke "orlok b"'; shot 41-web-search; press 'key code 36'; wait_for "the web search did not open" pgrep -qx Safari; sleep 3; shot 42-web-search-opened
+pkill -x Safari || true
+# The volume, and a restart that is only asked about. Nothing here restarts a real computer.
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the volume"
+press 'keystroke "volume 25"'; press 'key code 36'; sleep 1; shot 43-volume
+got=$(osascript -e 'output volume of (get volume settings)' 2>/dev/null || echo none)
+case $got in 2[3-7]) ;; *) echo "NOT CHECKED: this Mac says its volume is '$got'" ;; esac
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the restart"
+press 'keystroke "restart"'; press 'key code 36'; shot 44-restart
 press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+HOME="$home" "$bin" quit; ended quit
+# The very first start says welcome, and the launcher comes when that is done.
+rm "$set"; open; shot 45-welcome; see | grep -q "^shown" && fail "the launcher is in front of the welcome"
+press 'key code 53'; sees "shown Orlok" "the launcher did not come after the welcome"
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"
