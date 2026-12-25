@@ -1,1 +1,2 @@
 orlok: ready, press alt+space
+orlok: the pictures of the apps took 2 s
