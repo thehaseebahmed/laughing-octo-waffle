@@ -114,10 +114,10 @@ function Summon {
 
 # Give another app the keyboard, to see that it gets it back.
 $since = Get-Date
-Start-Process notepad
-for ($i = 0; $i -lt 50 -and [Win]::FindWindowW("Notepad", $null) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
+Start-Process "$env:WINDIR\System32\notepad.exe"
+for ($i = 0; $i -lt 50 -and [Win]::FindWindowW("Notepad", [NullString]::Value) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
 Start-Sleep 1
-$script:other = [Win]::FindWindowW("Notepad", $null)
+$script:other = [Win]::FindWindowW("Notepad", [NullString]::Value)
 if ($other -eq [IntPtr]::Zero) { Fail "Notepad did not start, so there is nothing to compare with" }
 # Windows leaves it behind the window it was started from, so click its title.
 function Click-Title($window) {
@@ -179,7 +179,7 @@ Start-Sleep -Milliseconds 500; Press 0x0D; Start-Sleep 1
 $null = Shot "11-tray"
 Press 0x1B; Start-Sleep -Milliseconds 300
 # What the taskbar tells it about a click, and about a right click, which opens the menu.
-$tray = [Win]::FindWindowW("OrlokTray", $null)
+$tray = [Win]::FindWindowW("OrlokTray", [NullString]::Value)
 if ($tray -eq [IntPtr]::Zero) { Fail "it has no tray icon" }
 $null = [Win]::PostMessageW($tray, 0x8001, [IntPtr]::Zero, [IntPtr]0x400)
 for ($i = 0; $i -lt 30 -and -not (On-Screen); $i++) { Start-Sleep -Milliseconds 100 }
