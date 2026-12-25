@@ -70,11 +70,11 @@ test("every shot has its slot, in its own shape, and text that says what it is",
 });
 
 test("the demo at the top is drawn", async ({ page }) => {
-  await expect(page.locator(".od-launcher")).toBeVisible();
-  await expect(page.locator(".od-name", { hasText: "Firefox" })).toBeVisible();
+  await expect(page.locator("#stage .od-launcher")).toBeVisible();
+  await expect(page.locator("#stage .od-name", { hasText: "Firefox" })).toBeVisible();
   // Its icons keep their own size, whatever the page's picture styles say.
   const icon = await page
-    .locator(".od-row[data-selected] img")
+    .locator("#stage .od-row[data-selected] img")
     .evaluate((img) => (img as HTMLElement).offsetWidth);
   expect(icon).toBe(26);
 });

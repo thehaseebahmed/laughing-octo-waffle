@@ -22,13 +22,13 @@ npm run shots    # lists the launcher shots still missing
 For a video, a picture with the same name is its first frame. Its alternative text and caption are in
 `src/data/shots.ts`. Capture on a 2x display. The pictures there now came from CI, at 1x.
 
-Only the real app goes in a slot. Never a drawing of it.
+Only the real app goes in a slot.
 
-## The demo at the top
+## The drawn demos
 
-`src/demo/LauncherDemo.tsx` is the one drawing on the page, and its caption says so. It may show only what
-works today. `src/stageshow/` holds the parts it uses from [Stageshow](https://github.com/benjitaylor/skills)
-(MIT), copied as they are.
+The demo at the top, and those for favorites, actions and the tray, are drawn: `src/demo/`. They may show
+only what the app does. `src/stageshow/` holds the parts they use from
+[Stageshow](https://github.com/benjitaylor/skills) (MIT), copied as they are.
 
 ## Keep it true
 

@@ -348,17 +348,17 @@ h3 {
 .shot-frame :is(img, video) {
   object-fit: cover;
 }
-/* The drawn demo at the top keeps one shape at every width. */
+/* A drawn demo keeps its design's shape at every width. */
 .demo-frame {
   container-type: inline-size;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: var(--wide) / var(--high);
   overflow: hidden;
   border-radius: 0.875rem;
   background: var(--slab-low);
 }
 /* Until the stage has measured itself, and without scripts, the drawing is fitted to the frame here. */
 .demo-frame .ss-stage[data-placing][data-layout="wide"] {
-  transform: scale(tan(atan2(100cqw, 960px))) !important;
+  transform: scale(tan(atan2(100cqw, var(--wide) * 1px))) !important;
 }
 /* The launcher's corner is 26 of its 750 by 475. */
 .shot-window .shot-frame {

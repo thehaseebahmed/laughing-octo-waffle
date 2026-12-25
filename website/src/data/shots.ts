@@ -30,22 +30,6 @@ export const shots = {
     alt: "The word notepad typed in Orlok. The Notepad app is the one result, marked in red.",
     credit: "The real app on Windows, 25 December 2026",
   },
-  favorites: {
-    ...panel,
-    capture: "Favorites on top and suggestions under them, after a few days of use.",
-    alt: "Orlok's empty search, with favorite apps on top and suggested apps under them.",
-  },
-  actions: {
-    ...panel,
-    capture: "The actions menu, open on a favorite.",
-    alt: "Orlok's actions menu, open over the list of apps.",
-  },
-  tray: {
-    ratio: [16, 9],
-    size: "1600 × 900",
-    capture: "The shadow hand in the menu bar or tray, with its menu open.",
-    alt: "Orlok's icon in the menu bar, with its menu open.",
-  },
   "theme-dark": {
     ...panel,
     capture: "Any search, in the dark theme.",
