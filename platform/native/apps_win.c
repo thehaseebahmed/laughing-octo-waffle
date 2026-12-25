@@ -80,7 +80,7 @@ uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint
     SIZE size = { (LONG)side, (LONG)side };
     uint32_t drawn = 0;
     if (SUCCEEDED(SHCreateItemFromParsingName(target, NULL, &IID_IShellItemImageFactory, (void **)&icon)) &&
-        SUCCEEDED(IShellItemImageFactory_GetImage(icon, size, SIIGBF_ICONONLY, &picture))) {
+        SUCCEEDED(IShellItemImageFactory_GetImage(icon, size, SIIGBF_ICONONLY | SIIGBF_SCALEUP, &picture))) {
         BITMAPINFO want = { .bmiHeader = { .biSize = sizeof(BITMAPINFOHEADER), .biWidth = size.cx, .biHeight = -size.cy, .biPlanes = 1, .biBitCount = 32, .biCompression = BI_RGB } };
         HDC screen = GetDC(NULL);
         drawn = GetDIBits(screen, picture, 0, (UINT)side, out, &want, DIB_RGB_COLORS) == (int)side;
