@@ -207,6 +207,14 @@ priv fn State.window_wants(s: State) -> Option<u64> {
 
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
 
+/// Whether the picture of an entry can be had at once, after waiting at most so many milliseconds.
+priv fn State.can_picture(s: State, entry: u64, wait: u32) -> bool needs { platform.Icons } {
+    if s.demo { return true }
+    let id = s.palette.entries[entry].id.clone()
+    for a in s.apps { if a.entry.id == id { return platform.icon_ready(a, view.ICON_SIDE, wait) } }
+    true
+}
+
 /// An entry's icon from the system, or a made-up one in a demo.
 priv fn State.picture_of(s: State, entry: u64) -> Option<image.Image> needs { std.sys.Fs, std.sys.Env, platform.Icons } {
     let e = s.palette.entries[entry].clone()
@@ -366,6 +374,7 @@ priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs {
     if s.window_icons.done.len() != s.palette.entries.len() { s.window_icons = Icons.for_entries(s.palette.entries.len()) }
     for _ in 0..4u64 {
         let entry = s.window_wants() ?? return
+        if !s.can_picture(entry, AT_ONCE) { return }
         let picture = s.picture_of(entry)
         r.with_window(.Settings) { mut sh => s.window_icons.keep(entry, picture, mut sh) }
         r.invalidate(.Settings)
@@ -649,11 +658,18 @@ priv fn entries_of(apps: [core.App]) -> Vec<core.Entry> {
     entries
 }
 
-/// Loads a few icons that the rows on the screen still miss. The first screen waits for all of its own.
+/// How long to wait for a picture while somebody may be typing, and for all of those of the first screen, in milliseconds.
+const AT_ONCE: u32 = 4
+const FIRST_SCREEN: u32 = 400
+
+/// Loads a few icons that the rows on the screen still miss. The first screen waits for its own, but not for long.
 /// After that a few come in at a time, so typing stays quick.
-priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, platform.Icons } {
+priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, platform.Icons } {
+    let from = now()
     for _ in 0..if s.panel.shown { 3u64 } else { 32 } {
         let entry = s.icons.wanted(s.palette) ?? return
+        let spent = (std.num.clamp<f64>(now() - from, 0.0, 1.0) * 1000.0).to_u32()
+        if !s.can_picture(entry, if s.panel.shown { AT_ONCE } else if spent < FIRST_SCREEN { FIRST_SCREEN - spent } else { 0 }) { return }
         let picture = s.picture_of(entry)
         r.with_window(.Launcher) { mut sh => s.icons.keep(entry, picture, mut sh) }
         r.invalidate(.Launcher)
