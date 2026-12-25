@@ -1,14 +1,76 @@
 # Orlok
 
-A keyboard launcher for macOS, Linux and Windows, written in [Blood](https://blood-lang.org).
+A keyboard launcher for macOS, Windows and Linux, written in [Blood](https://blood-lang.org). Press a shortcut, type a few
+letters, press Return.
 
-Orlok is a port of [Tinycast](https://github.com/abue-ammar/tinycast) by Abue Ammar, a macOS launcher
-written in Swift. It keeps Tinycast's layout, spacing, states and keyboard flow. Its colours, type and
-texture take after blood-lang.org.
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="tests/pictures/linux/clipboard-light.png">
+  <img alt="Orlok's clipboard history: pinned and recent texts on the left, the picked one in full on the right" src="tests/pictures/linux/clipboard-dark.png" width="750">
+</picture>
 
-**Status: it opens your apps from the keyboard.** Start it, and it stays ready in the background. Option+Space
-(Alt+Space on Windows and Linux) opens it from anywhere. Type part of a name and press Return. The same keys, Escape, or
-a click elsewhere hide it. Features arrive one pull request at a time, in the order of the [plan](docs/plan.md).
+**This is a first version.** It runs on all three systems and is tested on each with every change. Few people have used it on
+their own computer yet, so [tell us](https://github.com/thehaseebahmed/laughing-octo-waffle/issues) what goes wrong.
+
+## Get it
+
+[How to install it](docs/install.md) has the downloads and the steps for each system. Orlok is not signed yet, so macOS and Windows
+warn you the first time.
+
+Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
+
+## What it does
+
+| | Try |
+|---|---|
+| **Open apps** | A part of the name. What you use often comes first, and favorites stay on top |
+| **Calculate** | `20% off 1,249`, `72 f to c`, `5'10" in cm`, `average of 3, 9 and 12` |
+| **Dates and places** | `days until christmas`, `9:15 to 17:45`, `time in tokyo`, `5pm london in sf` |
+| **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
+| **Clipboard history** | Tab. Return pastes what you pick into the app you came from |
+| **Find files** | `Search Files`. By name, and off until you switch it on |
+| **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
+| **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them |
+| **System actions** | `lock`, `sleep`, `restart`, `volume 25`, `mute`, `dark`, `empty trash`. Whatever ends or deletes something asks first |
+
+Escape goes back or closes it. The main key (Command on a Mac, Control elsewhere) with K shows what else you can do with a row,
+and with a comma it opens the settings.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="tests/pictures/linux/money-light.png">
+  <img alt="Orlok turning 20 euros into pounds" src="tests/pictures/linux/money-dark.png" width="750">
+</picture>
+
+## Settings
+
+The settings window has the shortcut, the theme, other names for apps, what to leave out of the search and how numbers are
+written. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
+
+```json
+{
+  "general": { "launcherShortcut": "ctrl+space" },
+  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } }
+}
+```
+
+## Your data
+
+What Orlok remembers stays on your computer: what you open, your answers, what you copied. It never keeps a password that its
+manager marks as one. It goes online by itself for one thing only. When you turn money into other money, it asks
+[Frankfurter](https://frankfurter.dev), an open project that gathers the rates of central banks, for all of today's rates. It does not
+send what you typed.
+
+## On Linux
+
+- **Ubuntu, and others with GNOME,** keep Alt+Space for a window menu. [Three steps](docs/install.md#the-shortcut-on-ubuntu) give the keys to
+  Orlok.
+- Other desktops with X11 may use Alt+Space themselves too. Orlok then says so, and you pick other keys in the settings.
+- On Wayland the desktop decides who gets a shortcut. Make one in the desktop's own settings that runs `orlok toggle`. In sway that is
+  `bindsym $mod+space exec orlok toggle`.
+- On Wayland it was seen running in sway and in GNOME 46, which Ubuntu 24.04 has. KDE and Hyprland still need somebody to try them. In GNOME
+  the clipboard history stays empty, because GNOME shows copies to nobody.
+- GNOME shows tray icons only with an extension.
+
+## From a terminal
 
 ```sh
 orlok                          # open it, and stay ready
@@ -18,64 +80,23 @@ orlok toggle                   # open or hide the copy that is running
 orlok quit
 ```
 
-It learns what you open: often used apps come first, and so does whatever you opened after typing the same
-letters. The actions menu keeps favorites on top, in your order, and a digit with the main key opens one. All of
-that stays in one file on your machine.
+`orlok files report 2026` prints the best matching files, and `orlok rates` prints the exchange rates. `--rates URL` takes those from a
+server or a file of your own.
 
-It calculates as you type: `20% off 1,249`, `0xff to binary`, `average of 3, 9 and 12`. It knows units too:
-`72 f to c`, `5'10" in cm`, `how many feet in a mile`, `500 GB / 100 Mbps`.
-And dates: `days until christmas`, `today + 3 weeks`, `9:15 to 17:45`, `week number`. And other places: `time in tokyo`,
-`5pm london in sf`, `9am-5pm et in cet`, `diff sydney`. And money: `$20 in euros`, `€5 + $10`, `25 USD/hr to EUR/hr`.
-And questions in words: `monthly payment on $200,000 over 30 years at 4%`, `is 97 prime`, `1 cup of flour in grams`,
-`molar mass of CO2`, `speed of light in mph`, `length of "hello"`. Return copies the answer, and the main key with
-Return puts it back in the search field for the next step. **Calculator History** has the last 200 answers you copied, in the
-same file on your machine. Escape goes back from there, and the main key with Escape goes straight to an empty launcher.
+## Work on it
 
-**What it sends.** Nothing, until you turn money into other money. Then it asks [Frankfurter](https://frankfurter.dev),
-an open project that gathers the rates of central banks, for all of today's rates, at most once a day unless you
-press the arrow for newer ones. It never sends what you typed. `--rates URL` takes them from a server or a file of your own, and `orlok rates` prints them.
-
-**Clipboard History** keeps the text you copy anywhere, on your machine only and never a password that its manager marks.
-Tab in the launcher opens it. Return pastes what you picked into the app you came from.
-
-**Search Files** finds files and folders by name, once you switch it on. Return opens one, the main key with Return
-shows it in its folder, and Control+X moves it to the trash after a question. In a terminal, `orlok files report 2026` prints
-the best matches.
-
-**Search the web** from the launcher: under what it finds are Google, Wikipedia and YouTube, and Return on one of them looks
-there for what you typed. **New Quicklink** makes your own: a name for a web address, a folder or another app's link. With
-`{argument}` in it, as in `https://github.com/search?q={argument}`, a field for it appears beside the search. `{clipboard}` and
-`{date}` fill in themselves. They are in `quicklinks.json`, beside what the launcher remembers.
-
-**System actions** are rows too: lock, sleep, restart, shut down, log out, volume, mute, play and skip, show the desktop,
-dark or light, open and empty the trash. Whatever ends something or throws something away asks first.
-
-**Settings** have a window, which the main key with a comma opens from the launcher: the shortcut, the theme, other
-names for apps, what to leave out of the search, how numbers are written. Everything in it counts at once. All of it
-is one file, and a change there counts as soon as you save. **Open Settings File** in the launcher opens it, and
-`orlok settings` prints where it is. If something in it is wrong, the launcher says what, and keeps the setting you had.
-
-```json
-{
-  "general": { "launcherShortcut": "ctrl+space" },
-  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } }
-}
-```
-
-Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
-
-On Linux, many desktops use Alt+Space themselves. Orlok then says so, and you pick other keys in the settings. On
-Wayland the desktop decides. KDE, Hyprland and GNOME from 48 should ask you about the shortcut, which nobody has seen working there yet. Elsewhere, make one in the
-desktop's own settings that runs `orlok toggle`. In sway that is `bindsym $mod+space exec orlok toggle`.
-
+- [How to build a feature](CONTRIBUTING.md), and [the open issues](https://github.com/thehaseebahmed/laughing-octo-waffle/issues)
+- [Set up, run and test it](docs/development.md)
 - [Plan and order of work](docs/plan.md)
 - [Feature matrix, per system](docs/features.md)
 - [Architecture](docs/architecture.md)
 - [Visual spec](docs/visual-spec.md)
 - [What the feasibility test found](docs/feasibility.md)
-- [Working on it](docs/development.md)
 
-## License
+## Where it comes from
+
+Orlok is a port of [Tinycast](https://github.com/abue-ammar/tinycast) by Abue Ammar, a macOS launcher written in Swift. It keeps
+Tinycast's layout, spacing, states and keyboard flow. Its colours, type and texture take after blood-lang.org.
 
 [AGPL-3.0](LICENSE), because Tinycast is AGPL-3.0 and this is a derivative work. See
 [NOTICE.md](NOTICE.md) for attribution.

@@ -35,9 +35,21 @@ macOS and Windows.
 
 `scripts/package.sh out/orlok.exe out/package` puts the program, its fonts and its icon together: an
 `Orlok.app` on a Mac, a folder with `orlok.exe` on Windows, and `bin/` and `share/` on Linux, to copy into
-`~/.local`. The gate drives that packaged app. CI keeps it with each run, as `orlok-<system>`.
+`~/.local`. The gate drives that packaged app. `scripts/pack-release.sh` makes the file to download from it, and CI
+keeps that with each run, as `orlok-<system>`.
 
-None of them is signed, so macOS and Windows warn before the first start.
+None of them is signed, so macOS and Windows [warn before the first start](install.md).
+
+## Making a release
+
+1. Raise `VERSION` in `core/name.blood`, and write `docs/releases/VERSION.md`. That text goes on the release.
+2. Merge that. On GitHub, open Actions, then **release**, and press **Run workflow**. Pushing a branch called
+   `release/VERSION` does the same.
+3. It runs the whole gate on all three systems and puts the three files and their checksums into a **draft**. If there is a
+   draft of that version already, its files are replaced and its words stay.
+4. Try the files from the draft. Then press **Publish** on its page. Only that makes it public, and it makes the tag.
+
+A version that is out is never changed. The script stops, and you raise the number.
 
 ## Reference pictures
 
