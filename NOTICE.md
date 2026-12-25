@@ -47,4 +47,9 @@ from the Unicode Common Locale Data Repository, by way of Tinycast. Used under t
 The compiler, standard library and `ui` package come from
 [anomalyco/blood](https://github.com/anomalyco/blood) under the MIT License.
 
+## wgpu-native
+
+The Linux package brings `libwgpu_native.so` from [gfx-rs/wgpu-native](https://github.com/gfx-rs/wgpu-native),
+version 29.0.1.1, unchanged. Used under the Apache License 2.0, which is in `assets/licenses/Apache-2.0.txt`.
+
 The Orlok icon in `assets/icon/` was drawn for this project. It uses nothing of Tinycast's.
