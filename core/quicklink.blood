@@ -1,0 +1,190 @@
+// Follows Tinycast's Quicklink.swift, QuicklinkDestination.swift and QuicklinkStore.swift.
+/// Names for web addresses, folders and other apps' links, and where each of them leads.
+namespace core
+
+@derive(Eq, Show)
+pub struct Quicklink {
+    /// Never changes, so favorites, other names and the ranking hang on it.
+    pub id: str
+    pub name: str
+    /// Where it leads, with places to fill in as `core.fill` knows them.
+    pub link: str
+    pub created: f64 = 0.0
+    /// When it was pinned, or 0.
+    pub pinned: f64 = 0.0
+    /// Whether the launcher finds it, and whether it can be opened at all.
+    pub in_search: bool = true
+    pub enabled: bool = true
+}
+
+@derive(Copy, Eq, Show)
+pub enum Goal { Path, Web, Network, App }
+
+pub fn Goal.said(g: core.Goal) -> str { match g { .Path => "File or folder", .Web => "Web page", .Network => "Network place", .App => "App link" } }
+
+/// Schemes that run something instead of leading somewhere.
+priv fn is_refused(scheme: str) -> bool { scheme == "javascript" || scheme == "data" || scheme == "vbscript" }
+
+/// What a finished link is, from its shape alone, and the address or path to open. None when it leads nowhere.
+pub fn destination(link: str, home: str) -> Option<(core.Goal, str)> {
+    let text = link.trim().clone()
+    for b in std.bytes.of_str(text) { if b < 32 { return .None } }
+    if text.is_empty() { return .None }
+    if core.is_path(text) || text.starts_with("\\\\") {
+        if !text.starts_with("~") { return .Some((.Path, text)) }
+        let base = home.clone()
+        while base.len() > 1 && (base.ends_with("/") || base.ends_with("\\")) { base = base[0..base.len() - 1].clone() }
+        return .Some((.Path, "$base${text[1..]}"))
+    }
+    let spaced = text.replace(" ", "%20")
+    let .Some(scheme) = scheme_of(text) else { return if is_host(text) { .Some((.Web, "https://$spaced")) } else { .None } }
+    if is_refused(scheme) { return .None }
+    let rest = text[scheme.len() + 1..]
+    match scheme {
+        "file" => {
+            let path = ""
+            if !rest.starts_with("///") || (try std.url.decode_component(rest[2..].clone(), mut path)).is_err() { return .None }
+            // file:///C:/Users is a drive.
+            .Some((.Path, if core.is_path(path[1..].clone()) && !path.starts_with("//") { path[1..].clone() } else { path }))
+        }
+        "http" | "https" => if rest.starts_with("//") && rest.len() > 2 && !rest.starts_with("///") { .Some((.Web, spaced)) } else { .None }
+        "smb" | "afp" | "nfs" | "ftp" | "sftp" | "ftps" => .Some((.Network, spaced))
+        _ => if rest.is_empty() { .None } else { .Some((.App, spaced)) }
+    }
+}
+
+/// "spotify" of "spotify:track". One letter is a drive, and digits after the colon are a host's door.
+priv fn scheme_of(text: str) -> Option<str> {
+    let bytes = std.bytes.of_str(text)
+    let n: u64 = 0
+    while n < bytes.len() && (is_letter(bytes[n]) || n > 0 && (std.text.is_ascii_digit(bytes[n]) || bytes[n] == '+' || bytes[n] == '-' || bytes[n] == '.')) { n += 1 }
+    if n < 2 || n >= bytes.len() || bytes[n] != ':' { return .None }
+    let digits = n + 1
+    while digits < bytes.len() && std.text.is_ascii_digit(bytes[digits]) { digits += 1 }
+    if digits > n + 1 && (digits == bytes.len() || bytes[digits] == '/' || bytes[digits] == '?' || bytes[digits] == '#') { return .None }
+    .Some(text[0..n].lower())
+}
+
+/// Whether a text begins like "github.com": names with dots between them, and the last one starts with a letter.
+priv fn is_host(text: str) -> bool {
+    let bytes = std.bytes.of_str(text)
+    let end: u64 = 0
+    while end < bytes.len() && bytes[end] != '/' && bytes[end] != '?' && bytes[end] != '#' && bytes[end] != ':' { end += 1 }
+    let last: u64 = 0
+    for i in 0..end {
+        if bytes[i] == '.' { if i == last { return false }; last = i + 1 } else if !(is_letter(bytes[i]) || std.text.is_ascii_digit(bytes[i]) || bytes[i] == '-') { return false }
+    }
+    last > 0 && end >= last + 2 && is_letter(bytes[last])
+}
+
+/// Whether what is filled into a link becomes a part of an address, so that it has to be encoded. A path is taken as it is.
+pub fn goes_encoded(link: str) -> bool {
+    let text = link.trim().clone()
+    !core.is_path(text) && !text.starts_with("\\\\") && !text.lower().starts_with("file:")
+}
+
+/// What a link with places to fill in will be. None when it leads nowhere whatever is filled in.
+pub fn Quicklink.goal(q: core.Quicklink) -> Option<core.Goal> { let (goal, _) = core.destination(core.sketched(q.link), "/")?; .Some(goal) }
+
+/// Whether words typed in the launcher can be all that this link needs.
+pub fn Quicklink.takes_words(q: core.Quicklink) -> bool {
+    let all = core.arguments_of(q.link)
+    let needed: u64 = 0
+    for a in all { if a.preset is .None { needed += 1 } }
+    q.enabled && needed <= 1 && !all.is_empty() && all[q.words_go()].options.is_empty()
+}
+
+/// Which of its values words typed in the launcher are: the one it cannot do without, or the first.
+fn Quicklink.words_go(q: core.Quicklink) -> u64 {
+    let all = core.arguments_of(q.link)
+    for i in 0..all.len() { if all[i].preset is .None { return i } }
+    0
+}
+
+/// The one order they are shown in: pinned ones in the order they were pinned, and then the others by name.
+priv fn precedes(a: core.Quicklink, b: core.Quicklink) -> std.Ordering {
+    if a.pinned != b.pinned { return if b.pinned == 0.0 || a.pinned != 0.0 && a.pinned < b.pinned { .Less } else { .Greater } }
+    core.fold_letters(a.name).cmp(core.fold_letters(b.name)).then(a.id.cmp(b.id))
+}
+
+/// All of them, in order.
+@derive(Eq, Show)
+pub struct Quicklinks {
+    pub all: Vec<core.Quicklink> = []
+    /// Their file says something that nobody can read. It is left alone, and nothing is written.
+    pub locked: bool = false
+    /// Goes up whenever something changes that has to be written down.
+    pub changes: u64 = 0
+}
+
+/// What is there before somebody makes their own.
+pub fn Quicklinks.first() -> core.Quicklinks {
+    let q = core.Quicklinks {}
+    for (id, name, link) in [
+        ("google", "Google", "https://www.google.com/search?q={argument name=\"Words\"}")
+        ("wikipedia", "Wikipedia", "https://en.wikipedia.org/w/index.php?search={argument name=\"Words\"}")
+        ("youtube", "YouTube", "https://www.youtube.com/results?search_query={argument name=\"Words\"}")
+    ] { q.all.push(core.Quicklink { id: "quicklink:$id", name: name.clone(), link: link.clone() }) }
+    q
+}
+
+pub fn Quicklinks.find(q: core.Quicklinks, id: str) -> Option<core.Quicklink> { for l in q.all { if l.id == id { return .Some(l.clone()) } }; .None }
+
+/// Adds a link, or puts it in the place of the one with its id.
+pub fn Quicklinks.put(mut q: core.Quicklinks, move link: core.Quicklink) {
+    q.all = [l.clone() for l in q.all if l.id != link.id]
+    q.all.push(move link)
+    q.all.sort_by({ a, b => precedes(a, b) })
+    q.changes += 1
+}
+
+pub fn Quicklinks.remove(mut q: core.Quicklinks, id: str) { q.all = [l.clone() for l in q.all if l.id != id]; q.changes += 1 }
+
+/// An id that no other one has.
+pub fn Quicklinks.new_id(q: core.Quicklinks, now: f64) -> str {
+    let n = std.num.max<f64>(now * 1000.0, 0.0).to_u64()
+    while q.find("quicklink:$n") is .Some { n += 1 }
+    "quicklink:$n"
+}
+
+/// Reads the file. One that cannot be read in full locks them, so that nothing in it gets lost.
+pub fn Quicklinks.read(text: str) -> core.Quicklinks {
+    let out = core.Quicklinks {}
+    let locked = core.Quicklinks { locked: true }
+    let file = std.json.Value.parse(without_mark(text)) ?? return locked
+    let .List { items } = member(file, "quicklinks") ?? return locked else { return locked }
+    for i in 0..items.len() {
+        let name = word(items[i], "name")
+        let link = word(items[i], "link")
+        if name.trim().is_empty() || link.trim().is_empty() { return locked }
+        let id = word(items[i], "id")
+        if id.is_empty() || out.find(id) is .Some { id = out.new_id(i.to_f64() + 1.0) }
+        out.all.push(core.Quicklink { id, name, link, created: number(items[i], "createdAt"), pinned: number(items[i], "pinnedAt"), in_search: yes(items[i], "showsInRootSearch"), enabled: yes(items[i], "isEnabled") })
+    }
+    out.all.sort_by({ a, b => precedes(a, b) })
+    out
+}
+
+priv fn member(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == key { return .Some(values[i].clone()) } }
+    .None
+}
+priv fn word(v: std.json.Value, key: str) -> str { if member(v, key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+priv fn number(v: std.json.Value, key: str) -> f64 { if member(v, key) is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 } }
+priv fn yes(v: std.json.Value, key: str) -> bool { if member(v, key) is .Some(x) { x.as_bool() ?? true } else { true } }
+
+/// The file, for a person to read as well.
+pub fn Quicklinks.written(q: core.Quicklinks) -> str {
+    let out = "{\n  \"version\": 1,\n  \"quicklinks\": ["
+    for i in 0..q.all.len() {
+        let l = q.all[i].clone()
+        out.push("${if i == 0 { "" } else { "," }}\n    { \"id\": ${std.json.encode(l.id)}, \"name\": ${std.json.encode(l.name)}, \"link\": ${std.json.encode(l.link)}, \"createdAt\": ${l.created}")
+        if l.pinned != 0.0 { out.push(", \"pinnedAt\": ${l.pinned}") }
+        if !l.in_search { out.push(", \"showsInRootSearch\": false") }
+        if !l.enabled { out.push(", \"isEnabled\": false") }
+        out.push(" }")
+    }
+    out.push("${if q.all.is_empty() { "" } else { "\n  " }}]\n}\n")
+    out
+}

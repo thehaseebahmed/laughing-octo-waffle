@@ -40,3 +40,10 @@ pub fn Icons.moved(i: app.Icons, from: [core.Entry], to: [core.Entry]) -> app.Ic
     }
     out
 }
+
+/// The same icons for a list that got longer or shorter at its end.
+pub fn Icons.sized(i: app.Icons, n: u64) -> app.Icons {
+    let out = Icons.for_entries(n)
+    for at in 0..std.num.min<u64>(n, i.done.len()) { out.images[at] = i.images[at]; out.done[at] = i.done[at] }
+    out
+}

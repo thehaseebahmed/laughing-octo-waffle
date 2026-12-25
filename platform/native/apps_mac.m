@@ -43,6 +43,10 @@ uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
             [NSWorkspace.sharedWorkspace openURLs:@[file] withApplicationAtURL:editor configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
             return 1;
         }
+        if (len > 1 && what[0] == 1) {
+            NSURL *address = [NSURL URLWithString:text_of(what + 1, len - 1) ?: @""];
+            return address && [NSWorkspace.sharedWorkspace openURL:address];
+        }
         NSString *path = text_of(what, len);
         if (!path) return 0;
         NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];

@@ -5,7 +5,7 @@ struct Desk { scene: ui.Scene<core.Event>, palette: core.Palette, last: core.Out
 
 const LOOK: view.Look = view.Look {}
 
-priv fn Desk.open(move palette: core.Palette) -> Desk {
+fn Desk.open(move palette: core.Palette) -> Desk {
     let d = Desk { scene: ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H), palette: move palette }
     d.scene.prefer(.Instant)
     d.draw()
@@ -18,7 +18,7 @@ priv fn Desk.draw(mut d: Desk) {
     let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], view.LOOK, mut v) }) })
 }
 
-priv fn Desk.send(mut d: Desk, input: ui.Input) {
+fn Desk.send(mut d: Desk, input: ui.Input) {
     let state = (d.palette.clone(), core.Outcome.None)
     d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, [], view.LOOK, mut v) }) }, { mut s, move event, move cmds =>
         let outcome = s.0.on(move event)
@@ -39,13 +39,13 @@ priv fn Desk.focus(mut d: Desk) {
 }
 
 /// Where something was drawn. Nowhere is off every screen, so a test that asks for the wrong thing fails.
-priv fn Desk.place(d: Desk, id: ui.Id) -> ui.Rect { d.scene.rect_of(id) ?? ui.Rect.new(-1.0e6, -1.0e6, 0.0, 0.0) }
+fn Desk.place(d: Desk, id: ui.Id) -> ui.Rect { d.scene.rect_of(id) ?? ui.Rect.new(-1.0e6, -1.0e6, 0.0, 0.0) }
 
-priv fn Desk.key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { d.send(.Key { key, mods }) }
+fn Desk.key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { d.send(.Key { key, mods }) }
 
-priv fn Desk.type(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
+fn Desk.type(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
 
-priv fn Desk.click(mut d: Desk, x: f32, y: f32) {
+fn Desk.click(mut d: Desk, x: f32, y: f32) {
     d.send(.Move { x, y })
     d.send(.Down { x, y })
     d.send(.Up { x, y })
