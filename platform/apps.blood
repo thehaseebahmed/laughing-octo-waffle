@@ -131,6 +131,21 @@ pub fn mac_app(path: str, facts: str, home: str) -> Option<core.App> {
 
 // ---- Windows ----
 
+/// What a file in the Start menu ends with when it is a program.
+priv const PROGRAMS: [str; 7] = [".exe", ".com", ".bat", ".cmd", ".msc", ".lnk", ".appref-ms"]
+
+/// Whether a line of the Start menu is an app. It also lists web pages, manuals, folders and uninstallers.
+/// A Store app's id is a name. A classic program's may be its path.
+priv fn is_app(id: str, title: str) -> bool {
+    let name = title.lower()
+    if name.is_empty() || name == "uninstall" || name.starts_with("uninstall ") { return false }
+    for scheme in ["http:", "https:", "file:"] { if id.starts_with(scheme) { return false } }
+    if !id.contains("\\") { return true }
+    let path = id.lower()
+    for ending in PROGRAMS { if path.ends_with(ending) { return true } }
+    false
+}
+
 /// Reads the system's list: one line per app, its id, a tab and its name.
 pub fn windows_apps(facts: str) -> Vec<core.App> {
     let out: Vec<core.App> = []
@@ -138,8 +153,7 @@ pub fn windows_apps(facts: str) -> Vec<core.App> {
         let at = line.find("\t") ?? continue
         let id = line[0..at].clone()
         let title = line[at + 1..line.len()].trim().clone()
-        // The Start menu also lists web pages and uninstallers, which are not apps.
-        if title.is_empty() || id.starts_with("http:") || id.starts_with("https:") || title.lower().starts_with("uninstall ") { continue }
+        if !is_app(id, title) { continue }
         out.push(core.App { entry: core.Entry { id: id.clone(), title, kind: .Application }, run: .System { id } })
     }
     out

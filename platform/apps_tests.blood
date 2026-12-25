@@ -51,10 +51,21 @@ test "a Mac app is read from what the system says" {
     assert platform.mac_app("/Applications/Broken.app", "", "") is .None
 }
 
-test "the Windows list is read, without web pages and uninstallers" {
-    let apps = platform.windows_apps("Microsoft.Calc!App\tCalculator\n{6D80}\\cmd.exe\tCommand Prompt\nhttps://x.y/\tHelp online\n{1}\\u.exe\tUninstall Thing\nbroken line\n")
-    assert [a.entry.title.clone() for a in apps] == ["Calculator", "Command Prompt"]
-    assert apps[0].run == .System { id: "Microsoft.Calc!App" }
+test "the Windows list is read, without web pages, manuals, folders and uninstallers" {
+    // Lines from a real Windows Start menu.
+    let lines: Vec<str> = [
+        "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App\tTerminal", "MSEdge\tMicrosoft Edge"
+        "{1AC14E77}\\cmd.exe\tCommand Prompt", "{1AC14E77}\\services.msc\tServices", "C:\\perl\\bin\\cpan.BAT\tCPAN Client"
+        "https://x.y/\tHelp online", "file://C:\\pg/doc/index.html\tPostgreSQL documentation"
+        "{6D809377}\\Git\\ReleaseNotes.html\tGit Release Notes", "{6D809377}\\7-Zip\\7-zip.chm\t7-Zip Help"
+        "C:\\perl\\Website.url\tPerl Website", "C:\\perl\\README.txt\tPerl README", "{7C5A40EF}\\Inno Setup 6\\Examples\tExample Scripts"
+        "{6D809377}\\LLVM\\Uninstall.exe\tUninstall", "{1}\\u.exe\tUninstall Thing", "broken line", ""
+    ]
+    let facts = ""
+    for line in lines { facts.push("$line\n") }
+    let apps = platform.windows_apps(facts)
+    assert [a.entry.title.clone() for a in apps] == ["Terminal", "Microsoft Edge", "Command Prompt", "Services", "CPAN Client"]
+    assert apps[0].run == .System { id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App" }
 }
 
 priv const LINUX: [(str, str); 6] = [
