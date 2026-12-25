@@ -143,4 +143,4 @@ The [open issues](https://github.com/thehaseebahmed/laughing-octo-waffle/issues)
 - **Windows, notes and links:** #43, #44, #45, #46, #48, #47
 - **Any time:** #49, #50
 - **Later:** #51, #52, #53, #54, #55, #56, #57, #58, #59
-- **Only after the owner said yes:** #60, #61, #62, #63
+- **Only after the owner said yes:** #60, #61, #62
