@@ -1,2 +1,3 @@
 orlok: ready, press option+space
 orlok: ready, press ctrl+option+k
+orlok: settings: “appearance.theme” has a value Orlok can't use
