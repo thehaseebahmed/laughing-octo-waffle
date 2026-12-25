@@ -49,6 +49,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Window switcher | Native | Native | Native | Partly | Wayland: only compositors that publish a window list |
 | Window management | Native | Native | Native | No | Wayland apps cannot move other apps' windows |
 | Window layouts, rooms | Native | Native | Native | No | Same |
+| Automatic tiling | Native | Native | Native | Partly | Not in Tinycast, see #65. Wayland: only on Hyprland and Sway, through their own commands |
 | Menu bar search | Native | Partly | No | No | Windows: only apps with classic menus |
 | Uninstall an app | Native | Partly | Partly | Partly | Elsewhere, hand over to the system's uninstaller |
 
@@ -62,9 +63,6 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |
 | Widgets | Partly | Partly | Partly | Partly | Card by card; some need calendar or notes first |
 | Calendar and meeting join | Native | No | Partly | Partly | Linux: Evolution Data Server. Windows has no calendar a plain app can read |
-| Camera | Native | Native | Native | Native | |
-| Dictation | Native | Partly | Partly | Partly | Tinycast's models are Core ML; elsewhere needs another engine |
-| Extensions | Partly | Partly | Partly | Partly | A whole platform of its own. Decide before starting |
 | Backup | Yes | Yes | Yes | Yes | |
 | Raycast import | Yes | Yes | Yes | Yes | Needs AES-GCM and scrypt from the system |
 | Updates | Native | Native | Partly | Partly | Linux: the package manager's job |
@@ -73,6 +71,9 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 
 | Feature | Why |
 |---|---|
+| Camera | Costs three native parts and is rarely used. The owner left it out |
+| Dictation | Needs another speech engine and a large download. The owner left it out |
+| Extensions | A platform of its own, about 15,000 lines, and a security risk. The owner left it out |
 | Apple Shortcuts | There is no such library outside macOS. Could return as a macOS-only extra |
 | iCloud Sync | CloudKit needs an Apple developer identity and works only on Apple systems |
 | Support window | It collects money for Tinycast's author. Waffle links to Tinycast in its notices instead |
