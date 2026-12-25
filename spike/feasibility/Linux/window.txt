@@ -1,0 +1,10 @@
+WM_CLASS(STRING) = "spike-bin.exe", "Spike-bin.exe"
+_NET_WM_WINDOW_TYPE:  not found.
+_NET_WM_STATE(ATOM) = 
+_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x2, 0x0, 0x0, 0x0, 0x0
+  Absolute upper-left X:  265
+  Absolute upper-left Y:  120
+  Width: 750
+  Height: 475
+  Depth: 32
+  Override Redirect State: no
