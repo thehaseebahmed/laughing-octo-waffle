@@ -71,8 +71,8 @@ ended 0 Return
 grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did not open what was selected"; }
 
 # Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
-export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache"
-rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME"; mkdir -p "$XDG_DATA_HOME/applications"
+export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" XDG_CONFIG_HOME="$out/config"
+rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications"
 cat > "$XDG_DATA_HOME/applications/proof.desktop" <<END
 [Desktop Entry]
 Type=Application
@@ -237,6 +237,45 @@ xdotool key Return
 until_true 30 gone || fail "copying the payment did not hide it"
 until_true 10 copied "954.8305909" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the payment"
 "$bin" quit; ended 0 quit
+
+# The settings file: written at the first start, and followed from then on while the program runs.
+set="$XDG_CONFIG_HOME/orlok/settings.json"
+[ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
+grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 13 ] || fail "some settings are not in the file"
+# edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
+edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
+said() { grep -q "$1" "$out/log.txt"; }
+"$bin" start > "$out/log.txt" 2>&1 & app=$!
+until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready"; }
+edit 's["general"]["launcherShortcut"] = "ctrl+f8"; s["appearance"]["theme"] = "light"; s["calculator"]["numberStyle"] = "english"; s["applications"]["apps"]["proof.desktop"] = {"alias": "zz"}'
+until_true 30 said "ready, press ctrl+f8" || { cat "$out/log.txt"; fail "it did not notice the new shortcut"; }
+xdotool key alt+space; sleep 0.5; gone || fail "the old shortcut still opens it"
+xdotool key ctrl+F8; until_true 30 on_screen || fail "the new shortcut did not open it"
+until_true 20 front Orlok; sleep 0.3; xdotool type --delay 30 zz
+shot 22-alias
+rm "$out/opened.txt"; xdotool key Return
+until_true 30 grep -q "still here" "$out/opened.txt" || fail "the alias did not open its app"
+# Hidden from inside, it is gone from the search and noted in the file.
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 zither; xdotool key ctrl+shift+h; sleep 0.4
+python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); a = s["applications"]["apps"]; assert a["new.desktop"]["showInLauncher"] is False and a["proof.desktop"]["alias"] == "zz" and s["appearance"]["theme"] == "light"' "$set" || { cat "$set"; fail "hiding an app was not written down"; }
+xdotool key Escape Escape; until_true 30 gone
+# A mistake is said, and costs nothing. An editor that writes in place is noticed as well.
+python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"light\"", "\"blue\""); open(f, "w").write(t)' "$set"
+until_true 30 said "“appearance.theme” has a value" || { cat "$out/log.txt"; fail "it did not say what is wrong in the file"; }
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; xdotool key Down
+shot 23-bad-settings
+xdotool key Escape; until_true 30 gone
+# In a folder of dotfiles, with a link to it.
+mkdir -p "$out/config/dotfiles"; mv "$set" "$out/config/dotfiles/orlok.json"; ln -s ../dotfiles/orlok.json "$set"
+python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"blue\"", "\"dark\"").replace("ctrl+f8", "ctrl+f7"); open(f, "w").write(t)' "$out/config/dotfiles/orlok.json"
+until_true 30 said "ready, press ctrl+f7" || { cat "$out/log.txt"; fail "it did not notice a change behind a link"; }
+xdotool key ctrl+F7; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'files'; xdotool key ctrl+shift+h; sleep 0.4; xdotool key Escape Escape
+[ -L "$set" ] || fail "writing the settings replaced the link"
+"$bin" quit; ended 0 quit
+rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.

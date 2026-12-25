@@ -11,6 +11,7 @@ pub extern service Icons {
 pub fn icon(app: core.App, side: u64) -> Option<image.Image> needs { std.sys.Fs, std.sys.Env, platform.Icons } {
     match app.run {
         .System { id } => drawn(id, side)
+        .File => .None
         .Program => {
             let path = platform.icon_file(app.icon, data_folders()) ?? return .None
             if path.ends_with(".svg") { return drawn(path, side) }

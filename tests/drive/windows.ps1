@@ -3,10 +3,16 @@ param([string]$Bin, [string]$Out)
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path; $Bin = (Resolve-Path $Bin).Path
+# A program of our own for .json files, which copies what it is given. Real ones can take minutes to start here.
+$ours = "HKCU:\Software\Classes\OrlokTest.json", "HKCU:\Software\Classes\.json"
+if (Test-Path $ours[1]) { Write-Output "this account has its own program for .json files, and this test would replace it"; exit 1 }
+$null = New-Item -Force "$($ours[0])\shell\open\command" -Value "$env:ComSpec /c copy /y `"%1`" `"$Out\opened.json`""
+$null = New-Item $ours[1] -Value "OrlokTest.json"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public static class Win {
+    [DllImport("shell32.dll")] public static extern void SHChangeNotify(int what, uint flags, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -19,7 +25,8 @@ public static class Win {
     public struct Rect { public int Left, Top, Right, Bottom; }
 }
 '@
-function Fail($why) { Write-Output "FAILED: $why"; Get-Content "$Out\log.txt" -ErrorAction SilentlyContinue; if (!$app.HasExited) { $app.Kill() }; exit 1 }
+[Win]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero) # Programs for files have changed.
+function Fail($why) { Write-Output "FAILED: $why"; Remove-Item -Recurse $ours -ErrorAction SilentlyContinue; Get-Content "$Out\log.txt" -ErrorAction SilentlyContinue; if (!$app.HasExited) { $app.Kill() }; exit 1 }
 function Press([byte]$vk) { [Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }
 
 function Screen() {
@@ -30,6 +37,9 @@ function Screen() {
 }
 
 $before = Screen
+# A folder of its own, so nothing of the person's is touched.
+$env:APPDATA = "$Out\appdata"
+Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
 
 # Starts the program and waits for its panel.
 function Open-Panel([string[]]$with) {
@@ -222,9 +232,7 @@ $null = Shot "12-tray-menu"
 Press 0x26; Press 0x0D  # up to the last row, Quit
 Ended "Quit in the tray menu"
 
-# It remembers a favorite after a restart. In a folder of its own, so nothing of the person's is touched.
-$env:APPDATA = "$Out\appdata"
-Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
+# It remembers a favorite after a restart.
 Open-To-Type
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero); Press 0x46
@@ -288,6 +296,64 @@ Open-To-Type
 $null = Shot "19-loan"
 Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the payment" }
+& $Bin quit; Ended "quit"
+
+# The settings file: written at the first start, and followed from then on while the program runs.
+$set = & $Bin settings
+if ($set -ne "$env:APPDATA\Orlok\settings.json") { Fail "it looks for its settings in $set" }
+if (-not (Select-String -Quiet '"launcherShortcut": "option\+space"' $set)) { Get-Content $set; Fail "the first start did not write the settings down" }
+function Said($text, $why) {
+    for ($i = 0; $i -lt 50 -and -not (Select-String -Quiet $text "$Out\log.txt" -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
+    if (-not (Select-String -Quiet $text "$Out\log.txt")) { Get-Content $set; Fail $why }
+}
+Open-To-Type
+Press 0x1B; Start-Sleep -Milliseconds 300
+if (On-Screen) { Fail "Escape did not hide it before the settings" }
+$notepad = ((Select-String "^Notepad`t" "$Out\apps.txt")[0].Line -split "`t")[1]
+$s = Get-Content -Raw $set | ConvertFrom-Json
+$s.general.launcherShortcut = "ctrl+f8"; $s.general.showInTray = $false; $s.appearance.theme = "light"
+$s.applications.apps | Add-Member $notepad ([pscustomobject]@{ alias = "zz" })
+# With a new file in the old one's place, as many editors save.
+$s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set
+Said "ready, press ctrl\+f8" "it did not notice the new shortcut"
+Summon; Start-Sleep -Milliseconds 300; if (On-Screen) { Fail "the old shortcut still opens it" }
+Press 0x1B # what Alt+Space opens instead: the menu of the window in front. While that is open, Windows lets nobody take the keyboard
+if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -ne [IntPtr]::Zero) { Fail "the tray icon stayed" }
+function Summon-Again($why) {
+    [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x77; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+    for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
+    if (-not (On-Screen) -or [Win]::GetForegroundWindow() -ne $script:win) { $null = Shot "failed"; Fail $why }
+    Start-Sleep -Milliseconds 200
+}
+Summon-Again "the new shortcut did not open it"
+Press 0x5A; Press 0x5A
+$null = Shot "20-alias"
+$count = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
+Press 0x0D
+for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count; $i++) { Start-Sleep -Milliseconds 100 }
+if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count) { Fail "the alias did not open its app" }
+Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+# A mistake is said, and costs nothing. This time written in place.
+(Get-Content -Raw $set).Replace('"light"', '"blue"').Replace('"showInTray": false', '"showInTray": true') | Set-Content $set
+Said "appearance.theme. has a value" "it did not say what is wrong in the file"
+Start-Sleep -Milliseconds 500; if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -eq [IntPtr]::Zero) { Fail "the tray icon did not come back" }
+Summon-Again "it did not open after a mistake in the file"
+$null = Shot "21-bad-settings"
+# The settings file opens in the program for such files.
+[Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0xBC; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep 3
+if (On-Screen) { Fail "opening the settings did not hide it" }
+$null = Shot "22-settings-opened"
+# Windows may not take our program, and Orlok then uses Notepad.
+function In-Notepad { [Win]::FindWindowW("Notepad", "settings.json - Notepad") -ne [IntPtr]::Zero }
+for ($i = 0; $i -lt 50 -and -not ((Test-Path "$Out\opened.json") -or (In-Notepad)); $i++) { Start-Sleep -Milliseconds 100 }
+if (Test-Path "$Out\opened.json") {
+    if ((Get-FileHash "$Out\opened.json").Hash -ne (Get-FileHash $set).Hash) { Fail "another file than the settings was opened" }
+    Write-Output "the settings opened in the program for such files"
+} elseif (In-Notepad) {
+    Write-Output "the settings opened in Notepad"
+    Get-Process notepad | Where-Object MainWindowTitle -eq "settings.json - Notepad" | Stop-Process
+} else { Fail "the settings did not open in anything" }
+Remove-Item -Recurse $ours
 & $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 uint32_t orlok_tell(uint32_t number);
@@ -28,6 +29,9 @@ enum { HANDLED = 0, NOT_YET_HANDLED = 1, SESSION = 0 };
     X(unsigned, connection_add_filter, (DBusConnection *, Handler, void *, void *)) \
     X(unsigned, connection_send, (DBusConnection *, DBusMessage *, uint32_t *)) \
     X(unsigned, connection_read_write_dispatch, (DBusConnection *, int)) \
+    X(unsigned, connection_get_socket, (DBusConnection *, int *)) \
+    X(void, connection_close, (DBusConnection *)) \
+    X(void, connection_unref, (DBusConnection *)) \
     X(DBusMessage *, message_new_method_call, (const char *, const char *, const char *, const char *)) \
     X(DBusMessage *, message_new_method_return, (DBusMessage *)) \
     X(DBusMessage *, message_new_error, (DBusMessage *, const char *, const char *)) \
@@ -301,6 +305,9 @@ static int handle(DBusConnection *bus, DBusMessage *m, void *nothing) {
     return HANDLED;
 }
 
+static DBusConnection *joined;
+static pthread_t thread;
+
 static void *run(void *bus) {
     while (connection_read_write_dispatch(bus, -1)) { }
     return NULL;
@@ -336,11 +343,22 @@ uint32_t orlok_show_tray(const uint8_t *what, uint64_t len) {
     connection_add_filter(bus, handle, NULL, NULL);
     bus_add_match(bus, "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'", NULL);
     register_icon(bus);
-    pthread_t thread;
     if (pthread_create(&thread, NULL, run, bus) != 0) return 0;
-    pthread_detach(thread);
+    joined = bus;
     return 1;
 }
 
-// The icon goes with the connection, when the program ends.
-void orlok_hide_tray(void) { }
+// The icon goes with the connection. The thread sleeps on its socket, and wakes up when that ends.
+void orlok_hide_tray(void) {
+    int fd;
+    if (joined && connection_get_socket(joined, &fd)) {
+        shutdown(fd, SHUT_RDWR);
+        pthread_join(thread, NULL);
+        connection_close(joined);
+        connection_unref(joined);
+        joined = NULL;
+    }
+    free(words);
+    words = NULL;
+    row_count = 0;
+}

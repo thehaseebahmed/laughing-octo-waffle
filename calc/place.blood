@@ -13,6 +13,7 @@ pub struct Place {
     /// The money used there: "EUR". Empty when nobody said.
     pub money: str = ""
     pub rates: calc.Rates = calc.Rates {}
+    pub numbers: calc.Numbers = calc.Numbers {}
 }
 
 const DAY: f64 = 86400.0

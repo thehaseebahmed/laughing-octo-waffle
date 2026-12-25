@@ -1,6 +1,6 @@
 namespace platform
 
-priv fn some() -> core.Saved { core.Saved { dark: false, favorites: ["a \"quoted\" name", "微信"], visits: [core.Visit { id: "x", anchor: 2000864123.25, opened: 2000000000.5, terms: ["é", "sl"] }] } }
+priv fn some() -> core.Saved { core.Saved { favorites: ["a \"quoted\" name", "微信"], visits: [core.Visit { id: "x", anchor: 2000864123.25, opened: 2000000000.5, terms: ["é", "sl"] }] } }
 
 priv fn recalled(folder: str) -> Option<core.Saved> needs { std.sys.Fs } { if platform.recall(folder) is .Found { saved } { .Some(saved) } else { .None } }
 

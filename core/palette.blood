@@ -67,6 +67,11 @@ pub struct Palette {
     pub hover: bool = false
     priv pointer: core.Spot = core.Spot { x: 0.0, y: 0.0 }
     pub dark: bool = true
+    pub settings: core.Settings = core.Settings {}
+    /// Goes up whenever the person changes a setting in here, so that the file has to follow.
+    pub settings_changes: u64 = 0
+    /// What was wrong in the settings file.
+    pub problems: Vec<str> = []
 }
 
 pub enum Event {
@@ -80,6 +85,8 @@ pub enum Event {
     ToggleAppMenu
     ToggleFavorite
     MoveFavorite { down: bool }
+    HideEntry
+    OpenSettings
     /// The first ten favorites open with a digit.
     OpenFavorite { slot: u64 }
     /// The answer becomes the query, so that the next step goes on from it.
@@ -116,6 +123,17 @@ pub fn Palette.new(move entries: Vec<core.Entry>, move favorites: Vec<str>) -> c
     p
 }
 
+/// Takes the settings, and what was wrong in their file. The search and the selected entry stay where they can.
+pub fn Palette.apply(mut p: core.Palette, settings: core.Settings, problems: [str], system_dark: bool) {
+    p.dark = match settings.theme { .System => system_dark, .Light => false, .Dark => true }
+    if p.settings == settings && p.problems == problems { return }
+    let selected = p.entry_at(p.selected)
+    p.settings = settings.clone()
+    p.problems = problems.to_vec()
+    p.arrange()
+    p.select(if selected is .Some(e) { e.id } else { "" })
+}
+
 /// Takes a new list of entries. The search and the selected entry stay where they can.
 pub fn Palette.set_entries(mut p: core.Palette, move entries: Vec<core.Entry>) {
     let selected = p.entry_at(p.selected)
@@ -134,6 +152,15 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.scroll = 0.0
     p.arrange()
     p.selected = 0
+}
+
+/// Opens again with the last search still there.
+pub fn Palette.resume(mut p: core.Palette) {
+    p.menu = .None
+    p.hover = false
+    let selected = p.entry_at(p.selected)
+    p.arrange()
+    p.select(if selected is .Some(e) { e.id } else { "" })
 }
 
 /// Selects an entry by its id, or the first row when it is not in the list.
@@ -244,10 +271,13 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if at is .Some(i) && i > 0 { items.push(core.MenuItem { title: "Move Favorite Up", action: .FavoriteUp, chord: .Some(core.Chord { key: "↑", main: true, option: true }) }) }
             if at is .Some(i) && i + 1 < p.pinned() { items.push(core.MenuItem { title: "Move Favorite Down", action: .FavoriteDown, chord: .Some(core.Chord { key: "↓", main: true, option: true }) }) }
             for v in p.visits { if v.id == e.id { items.push(core.MenuItem { title: "Reset Ranking", action: .ResetRanking, starts_section: true }) } }
+            // The way back is in the settings, so those cannot be hidden.
+            if e.id != core.SETTINGS { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items.len() == 2 }) }
             .Some(core.Menu { header: e.title.clone(), items })
         }
         .App => .Some(core.Menu { header: "${core.NAME} v${core.VERSION}", items: [
             core.MenuItem { title: if p.dark { "Use Light Theme" } else { "Use Dark Theme" }, action: .ToggleTheme }
+            core.MenuItem { title: "Open Settings File", action: .OpenSettings, chord: .Some(Chord.main(",")) }
             core.MenuItem { title: "Quit ${core.NAME}", action: .Quit, starts_section: true, danger: true }
         ] })
     }
@@ -279,33 +309,42 @@ priv fn Palette.arrange(mut p: core.Palette) {
         let used: Vec<u64> = []
         for id in p.favorites {
             let at = p.place_of(id) ?? continue
-            if !used.contains(at) { used.push(at) }
+            if !used.contains(at) && p.settings.shows(p.entries[at]) { used.push(at) }
         }
         if !used.is_empty() { sections.push(core.Section { title: "Favorites", entries: used.clone() }) }
+        if !p.problems.is_empty() && p.place_of(core.SETTINGS) is .Some(at) && !used.contains(at) {
+            sections.push(core.Section { title: "Settings", entries: [at] })
+            used.push(at)
+        }
         let all = p.candidates()
         // Not the launcher itself, which is open already.
         let offers = [c.clone() for c in all if !used.contains(c.at) && !(p.entries[c.at].kind == .Application && p.entries[c.at].title == core.NAME)]
-        let suggested = core.suggest(offers, p.now)
+        let suggested = if p.settings.suggestions { core.suggest(offers, p.now) } else { [] }
         for at in suggested { used.push(at) }
         if !suggested.is_empty() { sections.push(core.Section { title: "Suggestions", entries: suggested }) }
         for kind in core.KINDS {
-            let found = core.by_use(all, [c.at for c in all if p.entries[c.at].kind == kind && !used.contains(c.at)])
-            if !found.is_empty() { sections.push(core.Section { title: kind.section(), entries: found }) }
+            let found = core.by_use(all, [i for i in 0..all.len() if p.entries[all[i].at].kind == kind && !used.contains(all[i].at)])
+            if !found.is_empty() { sections.push(core.Section { title: kind.section(), entries: [all[i].at for i in found] }) }
         }
     } else {
-        let signals = [c.signals.clone() for c in p.candidates()]
-        let found = core.rank(p.names, signals, query, .Medium)
+        let all = p.candidates()
+        let ranked = core.rank([p.names[c.at].clone() for c in all], [c.signals.clone() for c in all], query, p.settings.sensitivity)
+        let found = [all[i].at for i in ranked]
         if !found.is_empty() { sections.push(core.Section { title: "Results", entries: move found }) }
     }
     p.sections = move sections
 }
 
-/// Every entry with what is known about it, in the palette's own order.
+/// Every entry that is not hidden, with what is known about it, in the palette's own order.
 priv fn Palette.candidates(p: core.Palette) -> Vec<core.Candidate> {
     let out: Vec<core.Candidate> = []
     for i in 0..p.entries.len() {
         let e = p.entries[i].clone()
+        // What is wrong in the settings can always be reached.
+        if !p.settings.shows(e) && e.id != core.SETTINGS { continue }
         let signals = core.Signals { priority: e.kind.priority() }
+        let alias = p.settings.choice(e.id).alias
+        if !alias.is_empty() { signals.alias = .Some(SearchText.of(alias)) }
         for v in p.visits {
             if v.id == e.id {
                 signals.frecency = core.frecency(v.anchor, p.now)
@@ -407,7 +446,20 @@ priv fn Palette.forget(mut p: core.Palette) {
 
 pub fn Palette.switch_theme(mut p: core.Palette) {
     p.dark = !p.dark
-    p.changes += 1
+    p.settings.theme = if p.dark { .Dark } else { .Light }
+    p.settings_changes += 1
+}
+
+/// Takes the selected entry out of every list. The highlight goes to what takes its place.
+priv fn Palette.hide_entry(mut p: core.Palette) {
+    let e = p.entry_at(p.selected) ?? return
+    if e.id == core.SETTINGS { return }
+    p.settings.set_shown(e.id, false)
+    p.settings_changes += 1
+    let row = p.selected
+    p.arrange()
+    p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
+    p.follow()
 }
 
 priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
@@ -421,7 +473,9 @@ priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outc
         .CopyAnswer => if p.chosen_answer() is .Some(a) { return .Copy { text: a.copied.clone() } }
         .UseAnswer => if p.chosen_answer() is .Some(a) && a.chains { p.set_query(a.copied.clone()) }
         .CopyCalculation => if p.chosen_answer() is .Some(a) { return .Copy { text: "${a.question} = ${a.copied}" } }
+        .HideEntry => p.hide_entry()
         .ToggleTheme => p.switch_theme()
+        .OpenSettings => return .Launch { id: core.SETTINGS.clone() }
         .Quit => return .Quit
     }
     .None
@@ -460,7 +514,10 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
                 .ClearMenuQuery => return p.on(.MenuQuery { text: "" })
                 .CloseMenu => p.menu = .None
                 .ClearQuery => p.set_query("")
-                .Hide => return .Hide
+                .Hide => {
+                    if p.settings.escape_forgets { p.reset() }
+                    return .Hide
+                }
             }
         }
         .ToggleActions => p.toggle_menu(.Actions)
@@ -473,6 +530,8 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             p.selected = slot
             return p.run()
         }
+        .HideEntry => return p.do_action(.HideEntry)
+        .OpenSettings => return p.do_action(.OpenSettings)
         .UseAnswer => return p.do_action(.UseAnswer)
         .CopyCalculation => return p.do_action(.CopyCalculation)
         .RefreshRates => if !p.asking { return .FetchRates }

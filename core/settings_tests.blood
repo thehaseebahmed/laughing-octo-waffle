@@ -1,0 +1,150 @@
+// Ports what applies here of Tinycast's SettingsFileTests and LauncherFileFormatTests.
+namespace core
+
+priv fn read(text: str) -> core.Reading { core.Settings {}.read(text) }
+
+/// The settings after a file that has nothing wrong in it.
+priv fn clean(text: str) -> core.Settings {
+    let r = read(text)
+    assert r.problems.is_empty()
+    r.settings
+}
+
+/// Three apps and the launcher's own commands.
+priv fn palette(settings: core.Settings, problems: [str]) -> core.Palette {
+    let entries = core.own_commands()
+    for name in ["Firefox", "Files", "Terminal"] { entries.push(core.Entry { id: "$name.app", title: name.clone(), kind: .Application }) }
+    let p = core.Palette.new(move entries, ["Files.app"])
+    p.apply(settings, problems, true)
+    p
+}
+
+priv fn found(p: core.Palette, query: str) -> Vec<str> {
+    let q = core.Palette.new([e.clone() for e in p.entries], [])
+    q.apply(p.settings, [], true)
+    let _ = q.on(.Query { text: query.clone() })
+    let out: Vec<str> = []
+    for s in q.sections { for e in s.entries { out.push(q.entries[e].title.clone()) } }
+    out
+}
+
+test "what is written is read back the same" {
+    let all = core.Settings {
+        shortcut: "ctrl+space", tray: false, keeps_search: 30, escape_forgets: true, theme: .Light, follows_pointer: false, english_numbers: true, suggestions: false, sensitivity: .High
+        apps: false, commands: false, choices: [core.Choice { id: "Firefox.app", alias: "ff \"quoted\"" }, core.Choice { id: core.QUIT.clone(), shown: false }]
+    }
+    for s in [core.Settings {}, all] {
+        let r = read(s.written())
+        assert r.problems.is_empty()
+        assert r.settings == s
+        assert r.settings.written() == s.written()
+    }
+}
+
+test "every setting is in the file, one to a line" {
+    let text = core.Settings {}.written()
+    assert text.starts_with("{\n  \"general\": {\n    \"launcherShortcut\": \"option+space\",\n")
+    assert text.ends_with("}\n")
+    for (section, key) in KEYS { assert text.contains("\"$section\": {") && text.contains("\"$key\": ") }
+}
+
+test "a file says only what it wants to change" {
+    let s = clean("{ \"appearance\": { \"theme\": \"light\" }, \"general\": { \"launcherShortcut\": \"shift+cmd+k\" } }")
+    assert s == core.Settings { theme: .Light, shortcut: "shift+cmd+k" }
+    assert clean("{}") == core.Settings {}
+    assert clean("\u{FEFF}{ \"general\": { \"showInTray\": false } }") == core.Settings { tray: false }
+    assert clean("{ \"general\": { \"launcherShortcut\": null } }").shortcut == ""
+}
+
+test "a bad edit is said, and costs no setting" {
+    let before = core.Settings { theme: .Light, keeps_search: 5, choices: [core.Choice { id: "a", alias: "x", shown: false }] }
+    for (text, problem) in [
+        ("", "not valid JSON, line 1"), ("{\n  \"general\": {\n    \"showInTray\": tru\n", "not valid JSON, line 3"), ("[]", "the file must hold one JSON object"), ("{ \"general\": 3 }", "“general” must be an object")
+        ("{ \"clipboard\": {} }", "unknown setting “clipboard”"), ("{ \"search\": { \"sensitivty\": \"low\" } }", "unknown setting “search.sensitivty”")
+        ("{ \"appearance\": { \"theme\": \"blue\" } }", "“appearance.theme” has a value Orlok can't use"), ("{ \"general\": { \"popToRootSeconds\": 7 } }", "“general.popToRootSeconds” has a value Orlok can't use")
+        ("{ \"general\": { \"launcherShortcut\": \"k\" } }", "“general.launcherShortcut” has a value Orlok can't use"), ("{ \"general\": { \"showInTray\": null } }", "“general.showInTray” has a value Orlok can't use")
+        ("{ \"applications\": { \"apps\": [] } }", "“applications.apps” must be an object"), ("{ \"applications\": { \"apps\": { \"a\": 1 } } }", "“applications.apps”: “a” needs an object")
+        ("{ \"applications\": { \"apps\": { \"a\": { \"alias\": 5 } } } }", "“applications.apps”: “a”: “alias” needs quotes, or null"), ("{ \"applications\": { \"apps\": { \"a\": { \"showInLauncher\": 0 } } } }", "“applications.apps”: “a”: “showInLauncher” needs true or false")
+        ("{ \"applications\": { \"apps\": { \"a\": { \"shortcut\": \"f5\" } } } }", "“applications.apps”: “a”: unknown field “shortcut”")
+    ] {
+        let r = before.read(text)
+        assert r.problems == [problem.clone()]
+        assert r.settings == before || text.contains("\"apps\": []")
+    }
+    // The rest of a file with a mistake in it still counts.
+    let r = read("{ \"nonsense\": 1, \"appearance\": { \"theme\": \"dark\", \"size\": 2 } }")
+    assert r.problems.len() == 2 && r.settings.theme == .Dark
+}
+
+test "an app that the file no longer names has no alias, and one that is not here keeps its own" {
+    let s = clean("{ \"applications\": { \"apps\": { \"gone.app\": { \"alias\": \" g \" }, \"b\": { \"showInLauncher\": false } } }, \"commands\": { \"builtIn\": { \"orlok.quit\": { \"alias\": \"bye\" } } } }")
+    assert s.choice("gone.app").alias == "g" && !s.choice("b").shown && s.choice("orlok.quit").alias == "bye"
+    let r = s.read("{ \"applications\": { \"apps\": { \"b\": { \"alias\": \"bee\" } } }, \"commands\": { \"builtIn\": {} } }")
+    assert r.settings.choices == [core.Choice { id: "b", alias: "bee", shown: false }]
+}
+
+test "an exact alias comes first, and is a name like any other" {
+    let p = palette(core.Settings { choices: [core.Choice { id: "Terminal.app", alias: "fi" }] }, [])
+    assert found(p, "fi")[0] == "Terminal"
+    assert found(p, "fir") == ["Firefox"]
+}
+
+test "what is hidden is in no list, and a kind can be switched off" {
+    let p = palette(core.Settings { choices: [core.Choice { id: "Files.app", shown: false }] }, [])
+    assert found(p, "files").is_empty()
+    for s in p.sections { assert s.title != "Favorites" }
+    assert palette(core.Settings { apps: false }, []).row_count() == 3
+    // The settings can always be opened, or there would be no way back.
+    let q = palette(core.Settings { commands: false }, [])
+    assert found(q, "quit").is_empty() && found(q, "settings") == ["Open Settings File"]
+}
+
+test "hiding a row writes it down and goes on to the next" {
+    let p = palette(core.Settings {}, [])
+    let _ = p.on(.Query { text: "fi" })
+    let first = p.entry_at(0)
+    let _ = p.on(.HideEntry)
+    assert p.settings_changes == 1 && p.selected == 0 && p.entry_at(0) != first
+    let _ = p.on(.Query { text: "open settings" })
+    let _ = p.on(.HideEntry)
+    assert p.settings_changes == 1
+}
+
+test "the theme follows the system until somebody picks one" {
+    let p = palette(core.Settings {}, [])
+    for dark in [false, true] { p.apply(core.Settings {}, [], dark); assert p.dark == dark }
+    p.switch_theme()
+    assert !p.dark && p.settings.theme == .Light && p.settings_changes == 1
+    p.apply(p.settings.clone(), [], true)
+    assert !p.dark
+}
+
+test "a problem in the file is on the first screen, and leads to the file" {
+    let p = palette(core.Settings {}, ["unknown setting “clipboard.enabeld”", "another"])
+    assert p.sections[0].title == "Favorites" && p.sections[1].title == "Settings"
+    let _ = p.on(.Move { down: true })
+    assert p.on(.Activate) == .Launch { id: core.SETTINGS.clone() }
+    assert core.problem_line(p.problems) == "unknown setting “clipboard.enabeld” (+1 more)"
+    assert core.problem_line([]) == ""
+}
+
+test "suggestions can be off, and new settings keep the selected row" {
+    let p = palette(core.Settings {}, [])
+    core.visit(mut p.visits, "Terminal.app", "", p.now)
+    p.reset()
+    assert p.sections[1].title == "Suggestions"
+    for _ in 0..3 { let _ = p.on(.Move { down: true }) }
+    let before = p.entry_at(p.selected)
+    p.apply(core.Settings { suggestions: false }, [], true)
+    assert p.sections[1].title == "Applications" && p.entry_at(p.selected) == before
+}
+
+test "no file makes reading it fail" (seed: u64, mut t: std.Tape) {
+    let parts = ["{", "}", "\"general\"", "\"applications\"", "\"apps\"", "\"alias\"", ":", ",", "null", "true", "\"x\"", "7", "[", "]", "\"theme\"", "\n"]
+    for _ in 0..20u64 {
+        let text = "{"
+        for _ in 0..t.pick(14) { text.push(parts[t.pick(parts.len())]) }
+        let r = read(text)
+        assert !r.problems.is_empty() || read(r.settings.written()).settings == r.settings
+    }
+}

@@ -1,0 +1,152 @@
+// Tinycast's own cases, from NumberFormatTests.swift.
+namespace calc
+
+/// The ways of writing numbers that the cases are about.
+priv fn written_in(name: str) -> calc.Numbers {
+    let (decimal, group, others): (str, str, u64) = match name {
+        "italian" => (",", ".", 3)
+        "french" => (",", "\u{202F}", 3)
+        "swiss" => (".", "’", 3)
+        "ungrouped" => (",", "", 3)
+        "indian" => (".", ",", 2)
+        "indianComma" => (",", ".", 2)
+        _ => (".", ",", 3)
+    }
+    calc.numbers_of(decimal, group, 3, others) ?? calc.Numbers {}
+}
+
+/// What is checked, the query, what it has to be, and whose numbers.
+const NUMBER_CASES: [(str, str, str, str); 85] = [
+    ("shown", "2,3 + 1,5", "3,8", "italian"),
+    ("shown", "1.234,56 + 0,44", "1.235", "italian"),
+    ("shown", "10/4", "2,5", "italian"),
+    ("copied", "1.234,56 + 0,44", "1235", "italian"),
+    ("copied", "10/4", "2,5", "italian"),
+    ("shown", "2^20", "1.048.576", "italian"),
+    ("shown", "1.000.000 / 3", "333.333,3333", "italian"),
+    ("shown", "1/3", "0,3333333333", "italian"),
+    ("shown", ",5 + 1", "1,5", "italian"),
+    ("shown", "1,5e3", "1.500", "italian"),
+    ("shown", "2,5k", "2.500", "italian"),
+    ("shown", "12.345.678 + 1", "12.345.679", "italian"),
+    ("shown", "-1.234,5 * 2", "-2.469", "italian"),
+    ("shown", "2 + 2 =", "4", "italian"),
+    ("copied", "2^20", "1048576", "italian"),
+    ("copied", "1/3", "0,3333333333", "italian"),
+    ("shown", "max(2,5; 3)", "3", "italian"),
+    ("shown", "max(2,5;3,5)", "3,5", "italian"),
+    ("shown", "hypot(3;4)", "5", "italian"),
+    ("shown", "round(3,14159; 2)", "3,14", "italian"),
+    ("shown", "gcd(12;18;8)", "2", "italian"),
+    ("shown", "log(8;2)", "3", "italian"),
+    ("shown", "max(1.000; 999)", "1.000", "italian"),
+    ("shown", "max(2,3)", "2,3", "italian"),
+    ("shown", "hypot(3m;400cm)", "5 m", "italian"),
+    ("question", "hypot(3m;400cm)", "hypot(3 m; 400 cm)", "italian"),
+    ("question", "max(2,5;3)", "max(2,5; 3)", "italian"),
+    ("shown", "max(2, 3)", "3", "italian"),
+    ("shown", "average of 10; 20; 30", "20", "italian"),
+    ("shown", "average of 10, 20, 30", "20", "italian"),
+    ("shown", "sum of 1,5; 2,5", "4", "italian"),
+    ("none", "1,2,3", "", "italian"),
+    ("none", "1.5 + 1", "", "italian"),
+    ("none", "1.23,4 + 1", "", "italian"),
+    ("none", "1,234.5 + 1", "", "italian"),
+    ("none", "12.34 * 2", "", "italian"),
+    ("none", "1.2345 + 1", "", "italian"),
+    ("shown", "1 + 2,", "3", "italian"),
+    ("shown", "2,5 +", "2,5", "italian"),
+    ("question", "2,5 +", "2,5 +", "italian"),
+    ("question", "1.234,5 *", "1234,5 ×", "italian"),
+    ("shown", "1,5km to m", "1.500 m", "italian"),
+    ("shown", "10kg + 500g", "10.500 g", "italian"),
+    ("shown", "2,5 hours to min", "150 min", "italian"),
+    ("shown", "5feet + 1m", "2,524 m", "italian"),
+    ("copied", "1,5km to m", "1500 m", "italian"),
+    ("shown", "€1.234,50 to usd", "1.341,85 USD", "italian"),
+    ("copied", "€1.234,50 to usd", "1341,85 USD", "italian"),
+    ("shown", "$$10 + 5", "15,00 USD", "italian"),
+    ("shown", "20% off 1.500", "1.200", "italian"),
+    ("shown", "0x1000", "4.096", "italian"),
+    ("shown", "255 to hex", "0xFF", "italian"),
+    ("copied", "0x1000", "4096", "italian"),
+    ("question", "1,5km to m", "1,5 km", "italian"),
+    ("shown", "1970-01-01T00:00:00Z + 1h to unix", "3.600", "italian"),
+    ("shown", "hrs till 9am", "8,7 hours", "italian"),
+    ("shown", "1\u{202F}234,5 + 0,5", "1\u{202F}235", "french"),
+    ("shown", "2^20", "1\u{202F}048\u{202F}576", "french"),
+    ("shown", "max(1,5; 2)", "2", "french"),
+    ("shown", "1.5 + 1", "2,5", "french"),
+    ("shown", "1’234.5 + 0.5", "1’235", "swiss"),
+    ("shown", "max(1,2)", "2", "swiss"),
+    ("shown", "1,000 + 234", "1’234", "swiss"),
+    ("shown", "10/4", "2.5", "swiss"),
+    ("shown", "2000000 + 0", "20,00,000", "indian"),
+    ("shown", "100000 + 0", "1,00,000", "indian"),
+    ("shown", "12345678 + 0", "1,23,45,678", "indian"),
+    ("shown", "123456789 + 0", "12,34,56,789", "indian"),
+    ("shown", "123456.78 * 1", "1,23,456.78", "indian"),
+    ("shown", "20,00,000 + 1", "20,00,001", "indian"),
+    ("shown", "1,23,45,678 / 2", "61,72,839", "indian"),
+    ("shown", "1/3", "0.3333333333", "indian"),
+    ("shown", "2,000,000 + 1", "20,00,001", "indian"),
+    ("copied", "2000000 + 0", "2000000", "indian"),
+    ("shown", "2,3 + 1,5", "38", "indian"),
+    ("shown", "2000000 + 0", "2.000.000", "indianComma"),
+    ("shown", "2.000.000 + 1", "2.000.001", "indianComma"),
+    ("shown", "1234,5 * 2", "2469", "ungrouped"),
+    ("shown", "2^20", "1048576", "ungrouped"),
+    ("shown", "1.234 + 1", "2,234", "ungrouped"),
+    ("shown", "1,000 + 234", "1,234", "english"),
+    ("shown", "max(2,3)", "3", "english"),
+    ("none", "max(2;3)", "", "english"),
+    ("question", "max(1,234)", "max(1,234)", "swiss"),
+    ("shown", "max(1;234)", "234", "italian"),
+]
+
+test "every case of Tinycast's about number formats has Tinycast's answer" {
+    let wrong: Vec<str> = []
+    for (part, query, wanted, form) in NUMBER_CASES {
+        let place = calc.Place { now: 1784852280.0, rates: calc.test_rates(), numbers: calc.written_in(form) }
+        let got = calc.part_of(part, calc.answer(query, place))
+        if got != wanted { wrong.push("$query: $got, not $wanted;") }
+    }
+    assert calc.joined(wrong) == ""
+}
+
+test "a form that could be misread is made simpler or refused" {
+    assert calc.numbers_of(".", ",", 3, 3) == .Some(calc.Numbers {})
+    assert calc.numbers_of("٫", "٬", 3, 3) is .None
+    assert calc.numbers_of("", ".", 3, 3) is .None
+    for group in [",", " ", "::"] { assert calc.numbers_of(",", group, 3, 3) is .Some(n) && n.group == 0 }
+    for (decimal, group) in [(",", ""), (",", "."), (".", "'")] { assert calc.numbers_of(decimal, group, 3, 2) is .Some(n) && n.others == 3 }
+    assert calc.numbers_of(".", ",", 2, 2) is .Some(n) && n.last == 2
+}
+
+test "what has no decimal in it answers as in English" {
+    for (form, query) in [
+        ("italian", "17.2.26 + 100 weekdays"), ("italian", "25.8.27"), ("italian", "25. aug"), ("italian", "25. aug + 3"), ("italian", "time in Tokyo"), ("italian", "1970-01-01T00:00:00.125Z to unix ms")
+        ("italian", "1.2.3 + 1"), ("italian", "7:30 - 13:30"), ("italian", "days until 29.10"), ("italian", "days since 20.7."), ("swiss", "19.2.27"), ("swiss", "1.2.3 + 1"), ("italian", "length of \"1,5\"")
+    ] {
+        let place = calc.Place { now: 1784852280.0 }
+        assert calc.answer(query, calc.Place { numbers: calc.written_in(form), ..place.clone() }) == calc.answer(query, place)
+    }
+}
+
+test "an answer and a question of before are written in the new form" {
+    for (form, answer, wanted) in [
+        ("italian", "1,234.5 kg", "1.234,5 kg"), ("italian", "19.2.27", "19.2.27"), ("italian", "00:18:00.123", "00:18:00.123"), ("italian", "Friday, 24 July 2026", "Friday, 24 July 2026")
+        ("italian", "1.524157875e+16", "1,524157875e+16"), ("english", "1,234.5", "1,234.5")
+    ] { assert calc.written_in(form).write(answer) == wanted }
+    for (form, question, wanted) in [
+        ("italian", "max(1.5, 2)", "max(1,5; 2)"), ("italian", "max(2,3)", "max(2;3)"), ("italian", "max(1,234) + 1,234", "max(1;234) + 1.234"), ("italian", "round(3.14159,2)", "round(3,14159;2)")
+        ("italian", "2max(1, min(2,3))", "2max(1; min(2;3))"), ("swiss", "max(1,234)", "max(1,234)")
+    ] { assert calc.written_in(form).write_question(question) == wanted }
+}
+
+test "an answer in any form can be calculated with again" (seed: u64, mut t: std.Tape) {
+    let n = calc.written_in(["italian", "french", "swiss", "ungrouped", "indian", "indianComma"][t.pick(6)])
+    let value = (t.pick(1000000000)).to_f64() / 1000.0
+    let text = calc.grouped(calc.plain(value))
+    assert n.read(n.write(text)) is .Some(back) && back.replace(",", "") == calc.plain(value)
+}

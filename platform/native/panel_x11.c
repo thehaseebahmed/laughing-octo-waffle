@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <xcb/randr.h>
 #include <xcb/xcb.h>
 
 static xcb_connection_t *conn;
@@ -84,3 +85,21 @@ uint32_t orlok_focus_panel(void) { return on_our_windows(focus); }
 
 // The window manager goes back to the app before when the panel hides.
 int32_t orlok_app_in_front(void) { return 0; }
+
+// The main display in pixels, and nothing about the scale, which ui knows.
+uint32_t orlok_main_display(int32_t out[5], uint64_t room) {
+    if (room < 5 || !connected()) return 0;
+    xcb_window_t root = xcb_setup_roots_iterator(xcb_get_setup(conn)).data->root;
+    xcb_randr_get_monitors_reply_t *all = xcb_randr_get_monitors_reply(conn, xcb_randr_get_monitors(conn, root, 1), NULL);
+    uint32_t found = 0;
+    // The first one counts when nobody chose a main one.
+    for (xcb_randr_monitor_info_iterator_t m = all ? xcb_randr_get_monitors_monitors_iterator(all) : (xcb_randr_monitor_info_iterator_t){0}; m.rem; xcb_randr_monitor_info_next(&m)) {
+        if (found && !m.data->primary) continue;
+        int32_t at[5] = { m.data->x, m.data->y, m.data->width, m.data->height, 0 };
+        memcpy(out, at, sizeof at);
+        found = 1;
+        if (m.data->primary) break;
+    }
+    free(all);
+    return found;
+}

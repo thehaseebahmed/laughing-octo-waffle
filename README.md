@@ -34,9 +34,20 @@ Return puts it back in the search field for the next step.
 an open project that gathers the rates of central banks, for all of today's rates, at most once a day unless you
 press the arrow for newer ones. It never sends what you typed. `--rates URL` takes them from a server or a file of your own, and `orlok rates` prints them.
 
+**Settings** are a file, and a change in it counts as soon as you save: the shortcut, the theme, other names for
+apps, what to leave out of the search, how numbers are written. **Open Settings File** in the launcher opens it, and
+`orlok settings` prints where it is. If something in it is wrong, the launcher says what, and keeps the setting you had.
+
+```json
+{
+  "general": { "launcherShortcut": "ctrl+space" },
+  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } }
+}
+```
+
 Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
 
-On Linux, many desktops use Alt+Space themselves. Orlok then says so, and `--shortcut` picks other keys. On
+On Linux, many desktops use Alt+Space themselves. Orlok then says so, and you pick other keys in the settings. On
 Wayland it cannot take a shortcut yet, so make one in your desktop's settings that runs `orlok toggle`.
 
 - [Plan and order of work](docs/plan.md)

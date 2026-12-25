@@ -1,0 +1,32 @@
+namespace platform
+
+const HOME: str = "/home/sam/.config/orlok"
+
+test "what is written is read back, and the first time there is nothing" {
+    provide { std.sys.MemFs } {
+        assert platform.read_settings(HOME) is .None
+        for text in ["{}\n", "{ \"general\": {} }\n"] {
+            assert platform.write_settings(HOME, text)
+            assert platform.read_settings(HOME) == .Some(text.clone())
+        }
+    }
+}
+
+test "a link to a file elsewhere stays a link" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/sam/dotfiles")?
+        std.sys.Fs.make_dir_all(HOME)?
+        std.sys.Fs.write("/home/sam/dotfiles/orlok.json", std.bytes.of_str("{}"))?
+        std.sys.Fs.symlink("../../dotfiles/orlok.json", platform.settings_file(HOME))?
+        assert platform.write_settings(HOME, "{ }")
+        assert std.sys.Fs.read_link(platform.settings_file(HOME))? == "../../dotfiles/orlok.json"
+        assert std.sys.Fs.read_text("/home/sam/dotfiles/orlok.json")? == "{ }"
+    }
+}
+
+test "a file nobody can read is kept beside the new one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(HOME)?
+        assert std.sys.Fs.read_text(platform.keep_broken(HOME, "{ oops"))? == "{ oops"
+    }
+}

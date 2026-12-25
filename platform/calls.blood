@@ -17,6 +17,8 @@ pub extern service Keys {
     /// Takes the shortcut. `mods` is X11's own mask. Answers something readable when it is pressed, -1 when
     /// another program has it, and -2 where `ui` takes shortcuts itself.
     fn grab(keysym: u32, mods: u32) -> i32 = "orlok_grab_keys"
+    /// Gives the shortcut back.
+    fn release() = "orlok_release_keys"
     /// Presses since the last time this was asked.
     fn presses() -> u32 = "orlok_key_presses"
 }

@@ -55,4 +55,5 @@ int32_t orlok_arrivals(void) { return -1; }
 uint32_t orlok_next_call(void) { return 0; }
 
 int32_t orlok_grab_keys(uint32_t keysym, uint32_t mods) { (void)keysym; (void)mods; return -2; }
+void orlok_release_keys(void) { }
 uint32_t orlok_key_presses(void) { return 0; }

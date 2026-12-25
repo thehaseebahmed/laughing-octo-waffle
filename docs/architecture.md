@@ -47,9 +47,17 @@ One long-lived process owns one hidden panel. Summoning shows it, hiding keeps i
 
 ## What it remembers
 
-`core.Saved` is everything that outlives the program: the theme, the favorites, and what was opened when and
+`core.Saved` is everything that outlives the program without being a setting: the favorites, and what was opened when and
 after typing what. It is one JSON file, written the moment something changes, beside the old one and then in its
 place. A file that cannot be read is kept as `memory.json.broken`.
+
+What a person sets is in a file of its own, `settings.json`, which is theirs to edit, link to or keep with their
+other dotfiles: in `~/.config/orlok` on macOS and Linux, and `%APPDATA%\Orlok` on Windows. The keys are Tinycast's.
+`core/settings.blood` reads it on top of the settings there are, so what is wrong in it is said and costs nothing.
+A thread per system sleeps until the file changes (`inotify`, `kqueue`, `ReadDirectoryChangesW`), waits until the
+editor is done, and sends the same kind of call as another copy of the program would. The launcher also looks
+again whenever it opens, for a folder that cannot be watched. A change made in the launcher rewrites the whole
+file, with a line for every setting.
 
 | System | Folder |
 |---|---|
@@ -71,7 +79,8 @@ to rely on it yet. The question itself never leaves the machine.
 |---|---|---|---|
 | Global shortcut | `ui` | `ui` | X11 key grab; GlobalShortcuts portal on Wayland |
 | Tray icon | `NSStatusItem` | `Shell_NotifyIcon`, on its own thread | StatusNotifierItem and dbusmenu over D-Bus, on its own thread |
-| Time zone, clock, weeks | `NSTimeZone`, `NSCalendar` | ICU, `GetLocaleInfoEx` | the zone link, `nl_langinfo` |
+| Time zone, clock, weeks, number format | `NSTimeZone`, `NSCalendar`, `NSNumberFormatter` | ICU, `GetLocaleInfoEx` | the zone link, `nl_langinfo` |
+| Dark or light | `AppleInterfaceStyle` | `AppsUseLightTheme` | the desktop portal's `color-scheme` over D-Bus |
 | App list | Tinycast's folders, names from `NSFileManager` | the system's `AppsFolder` | `.desktop` files |
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |

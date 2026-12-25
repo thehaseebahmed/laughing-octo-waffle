@@ -5,7 +5,7 @@ pub extern service Apps {
     /// macOS: what is known about the app at `of`. Windows: every app there is. Linux: nothing.
     /// Answers how many bytes it has to say, and writes them only when they all fit.
     fn facts(of: [u8], mut out: [u8]) -> u64 = "orlok_app_facts"
-    /// Answers 1 once the app is open.
+    /// Answers 1 once the app is open. On macOS and Windows a zero in front means the path of a file.
     fn open(what: [u8]) -> u32 = "orlok_open_app"
 }
 
@@ -23,6 +23,10 @@ pub fn find_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env, platform.Ap
 
 pub fn open_app(run: core.Run) -> bool needs { platform.Apps } {
     match run {
+        .File { path } => {
+            let linux = std.os.target_os() != MACOS && std.os.target_os() != WINDOWS
+            platform.Apps.open(std.bytes.of_str(if linux { "\0xdg-open\0$path\0" } else { "\0$path" })) > 0
+        }
         .System { id } => platform.Apps.open(std.bytes.of_str(id)) > 0
         .Program { argv, dir } => {
             let text = "$dir\0"
