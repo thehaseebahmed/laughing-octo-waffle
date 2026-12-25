@@ -51,6 +51,10 @@ priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         return
     }
     if p.menu is .None { v.on_key(ui.KeyIn.Tab, ui.Mods {}, .SwitchScreen) }
+    if p.mode == .Files {
+        v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .CopyPath)
+        v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
+    }
     if p.mode == .Clipboard {
         v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
@@ -97,7 +101,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         }
         v.field("search", p.mode.prompt(), p.query, ui.FieldSpec { h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
         keys(mut v, p, look)
-        if p.mode == .Clipboard { view.filter_button(mut v, p, c) }
+        if p.mode == .Clipboard || p.mode == .Files && p.settings.files { view.filter_button(mut v, p, c) }
     }
 }
 
@@ -105,12 +109,12 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
     let c = look.colors()
     let lines = p.lines()
     if p.row_count() == 0 { empty(mut v, p, look); return }
-    if p.mode == .Clipboard {
+    if p.has_pane() {
         let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
-            view.clip_pane(mut v, p, look)
+            if p.mode == .Files { view.file_pane(mut v, p, look) } else { view.clip_pane(mut v, p, look) }
         }
         return
     }
@@ -130,6 +134,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
             match lines[i].line {
                 .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
+                .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
                 .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
@@ -357,7 +362,7 @@ priv fn fades(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let ground = look.colors().ground
     let above = 1.0 - as_seen(core.fade_alpha(p.scroll, view.FADE_TOP, view.FADE_TOP_LEAST), look.theme)
     let below = 1.0 - as_seen(core.fade_alpha(limit - p.scroll, view.FADE_BOTTOM, view.FADE_BOTTOM_LEAST), look.theme)
-    v.col("fades", ui.Box { w: if p.mode == .Clipboard { .Fixed { pt: view.CLIPS_W } } else { .Fill }, h: .Fill }) { mut v =>
+    v.col("fades", ui.Box { w: if p.has_pane() { .Fixed { pt: view.CLIPS_W } } else { .Fill }, h: .Fill }) { mut v =>
         fade(mut v, "top", view.FADE_TOP / 2.0, ground, 1.0, above)
         fade(mut v, "top-end", view.FADE_TOP / 2.0, ground, above, 0.0)
         v.space()

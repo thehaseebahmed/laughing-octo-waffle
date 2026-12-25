@@ -171,3 +171,24 @@ pub fn form_sign<Msg>(mut v: ui.View<Msg>, key: str, form: core.Form, ink: ui.Co
         }
     }
 }
+
+/// What a file is: a folder, a sheet of paper with something on it, a picture, a note, a triangle to play, a box, or
+/// two brackets.
+pub fn file_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.FileKind, size: f32, ink: ui.Color) {
+    let k = size / 14.0
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 1.5 * k, ink }
+        let lines: Vec<(f32, f32, f32, f32)> = match kind {
+            .Folder => [(1.0, 2.5, 5.5, 2.5), (5.5, 2.5, 7.0, 4.5), (7.0, 4.5, 13.0, 4.5), (13.0, 4.5, 13.0, 12.0), (13.0, 12.0, 1.0, 12.0), (1.0, 12.0, 1.0, 2.5)]
+            .Image => [(1.0, 2.0, 13.0, 2.0), (13.0, 2.0, 13.0, 12.0), (13.0, 12.0, 1.0, 12.0), (1.0, 12.0, 1.0, 2.0), (2.0, 11.0, 5.5, 6.5), (5.5, 6.5, 8.0, 9.5), (8.0, 9.5, 9.8, 7.5), (9.8, 7.5, 12.5, 11.0)]
+            .Audio => [(5.0, 11.0, 5.0, 2.5), (5.0, 2.5, 12.0, 1.5), (12.0, 1.5, 12.0, 9.5)]
+            .Video => [(3.0, 1.5, 12.5, 7.0), (12.5, 7.0, 3.0, 12.5), (3.0, 12.5, 3.0, 1.5)]
+            .Archive => [(1.0, 1.5, 13.0, 1.5), (13.0, 1.5, 13.0, 5.0), (13.0, 5.0, 1.0, 5.0), (1.0, 5.0, 1.0, 1.5), (2.0, 5.0, 2.0, 12.5), (2.0, 12.5, 12.0, 12.5), (12.0, 12.5, 12.0, 5.0), (5.5, 8.0, 8.5, 8.0)]
+            .Code => [(4.5, 3.0, 1.0, 7.0), (1.0, 7.0, 4.5, 11.0), (9.5, 3.0, 13.0, 7.0), (13.0, 7.0, 9.5, 11.0)]
+            _ => [(2.0, 1.0, 8.5, 1.0), (8.5, 1.0, 12.0, 4.5), (12.0, 4.5, 12.0, 13.0), (12.0, 13.0, 2.0, 13.0), (2.0, 13.0, 2.0, 1.0), (8.5, 1.0, 8.5, 4.5), (8.5, 4.5, 12.0, 4.5)]
+        }
+        for (ax, ay, bx, by) in lines { ctx.line(ui.canvas.Pt.new(ax * k, ay * k), ui.canvas.Pt.new(bx * k, by * k), line) }
+        if kind == .Document { for y in [7.5f32, 10.0] { ctx.line(ui.canvas.Pt.new(4.5 * k, y * k), ui.canvas.Pt.new(9.5 * k, y * k), line) } }
+        if kind == .Audio { ctx.arc(ui.canvas.Pt.new(3.4 * k, 11.0 * k), 1.6 * k, 0.0, 6.2832, line); ctx.arc(ui.canvas.Pt.new(10.4 * k, 9.5 * k), 1.6 * k, 0.0, 6.2832, line) }
+    }
+}

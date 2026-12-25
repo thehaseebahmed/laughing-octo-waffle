@@ -1,0 +1,56 @@
+namespace platform
+
+priv fn listed(folders: [str], skips: [str], hidden: bool) -> Vec<str> needs { std.sys.Fs } {
+    let (bytes, count) = platform.list_files(folders, skips, hidden, "/home/sam", 5)
+    let x = core.FileIndex.of(move bytes) ?? return ["not an index"]
+    if x.count != count { return ["another count"] }
+    let out = [f.path.clone() for f in x.search("e", .All)]
+    out.sort()
+    out
+}
+
+test "folders are gone through, without what is hidden or left out" {
+    provide { std.sys.MemFs } {
+        for f in ["/home/sam/letter.txt", "/home/sam/.secret/key", "/home/sam/work/node_modules/one.js", "/home/sam/work/code.rs", "/other/disk/else.txt"] {
+            std.sys.Fs.make_dir_all(folder_of(f))?
+            std.sys.Fs.write(f, std.bytes.of_str("x"))?
+        }
+        assert listed(["~"], core.SKIPPED, false) == ["/home/sam/letter.txt", "/home/sam/work/code.rs"]
+        assert listed(["~"], core.SKIPPED, true).contains("/home/sam/.secret/key")
+        assert listed(["~", "/home/sam/work", "/other", "/nowhere"], core.SKIPPED, false) == ["/home/sam/letter.txt", "/home/sam/work/code.rs", "/other/disk/else.txt"]
+        assert listed(["~/work"], [], false).contains("/home/sam/work/node_modules/one.js")
+    }
+}
+
+test "recent are the files of the person's own folder and of folders they picked, not a whole disk's" {
+    provide { std.sys.MemFs } {
+        for f in ["/home/sam/letter.txt", "/usr/lib/other.so", "/data/photo.jpg"] {
+            std.sys.Fs.make_dir_all(folder_of(f))?
+            std.sys.Fs.write(f, std.bytes.of_str("x"))?
+            std.sys.Fs.set_times(f, .Omit, .At { value: std.time.Timestamp { ns: 1000000000000 } })?
+        }
+        for (folder, want) in [("/", ["/home/sam/letter.txt"].to_vec()), ("~", ["/home/sam/letter.txt"].to_vec()), ("/data", ["/data/photo.jpg"].to_vec())] {
+            let (bytes, _) = platform.list_files([folder.clone()], [], false, "/home/sam", 2000)
+            let x = core.FileIndex.of(move bytes) ?? return
+            assert [f.path.clone() for f in x.recent(.All, 2000.0)] == want
+        }
+    }
+}
+
+test "the list is written, read and thrown away" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/sam/docs")?
+        std.sys.Fs.write("/home/sam/docs/letter.txt", std.bytes.of_str("x"))?
+        let s = core.Settings { files: true }
+        assert platform.load_index("/cache").count == 0
+        assert platform.make_index("/cache", s, "/home/sam", 5.0) == .Some(2) && platform.make_index("/cache", s, "/home/sam", 6.0) == .Some(2)
+        assert platform.load_index("/cache").search("letter", .All).len() == 1
+        platform.drop_index("/cache")
+        assert platform.load_index("/cache").count == 0
+        assert (platform.typed_place("~/docs/letter.txt", "/home/sam") ?? return).name == "letter.txt"
+        assert (platform.typed_place("~/docs/", "/home/sam") ?? return).kind == .Folder
+        assert platform.typed_place("~/nothing", "/home/sam") is .None && platform.typed_place("letter", "/home/sam") is .None
+    }
+}
+
+test "an address of a file" { assert platform.file_url("/home/sam/a b,ü.txt") == "file:///home/sam/a%20b%2C%C3%BC.txt" }

@@ -1,0 +1,83 @@
+// Follows Tinycast's FileSearchIgnoreList.swift.
+/// What a search for one's own files never wants, such as the parts a program was built from.
+namespace core
+
+/// These are never written to the settings, so a better list reaches everybody.
+pub const SKIPPED: [str; 30] = [
+    "node_modules", ".git", ".build", "build", "dist", "target", "DerivedData", "Pods", ".next", ".venv", "__pycache__", "*.photoslibrary"
+    "~/.Trash", "~/.cache", "~/.npm", "~/.local/share", "~/Library/Application Support", "~/Library/Caches", "~/Library/Containers", "~/Library/Developer", "~/Library/Group Containers", "~/Library/Mail"
+    "~/AppData", "~/snap", "~/go/pkg"
+    "$$RECYCLE.BIN", "System Volume Information", "/Library/Caches", "/private/var/folders", "**/conductor/workspaces"
+]
+
+pub struct IgnoreList {
+    /// Names that match as they are, in lower case.
+    priv names: Vec<str>
+    priv shapes: Vec<str>
+    priv paths: Vec<str>
+}
+
+/// `*` stands for anything, `?` for one letter and `[ab]` for one of these. A pattern with a slash is about the whole
+/// path, and any other one about a name.
+pub fn IgnoreList.of(patterns: [str], home: str) -> core.IgnoreList {
+    let out = core.IgnoreList { names: [], shapes: [], paths: [] }
+    for p in patterns {
+        let one = p.trim().lower()
+        if one.is_empty() { continue }
+        if one.starts_with("~/") { out.paths.push("${slashed(home.lower())}${one[1..one.len()]}") } else if one.contains("/") { out.paths.push(one) } else if one.contains("*") || one.contains("?") || one.contains("[") { out.shapes.push(one) } else { out.names.push(one.clone()) }
+    }
+    out
+}
+
+/// Windows writes paths with a backslash.
+priv fn slashed(path: str) -> str { path.replace("\\", "/") }
+
+pub fn IgnoreList.skips(l: core.IgnoreList, folder: str, name: str) -> bool {
+    let small = name.lower()
+    for n in l.names { if n == small { return true } }
+    for s in l.shapes { if core.fits(s, small) { return true } }
+    if l.paths.is_empty() { return false }
+    let path = "${slashed(folder.lower())}/$small"
+    for p in l.paths { if core.fits(p, path) { return true } }
+    false
+}
+
+/// Whether `text` has the shape of `pattern`. A star reaches over slashes too.
+pub fn fits(pattern: str, text: str) -> bool {
+    let (p, t) = (std.bytes.of_str(pattern), std.bytes.of_str(text))
+    let i: u64 = 0
+    let j: u64 = 0
+    // Where the last star is, and how much of the text it has taken.
+    let star: Option<u64> = .None
+    let taken: u64 = 0
+    while j < t.len() {
+        if i < p.len() && p[i] == '*' { star = .Some(i); taken = j; i += 1; continue }
+        let step = one_of(p, i, t[j])
+        if step > 0 { i += step; j += 1; continue }
+        let back = star ?? return false
+        taken += 1
+        i = back + 1
+        j = taken
+    }
+    while i < p.len() && p[i] == '*' { i += 1 }
+    i == p.len()
+}
+
+/// How many letters of the pattern match this one letter, or 0 when they do not.
+priv fn one_of(p: [u8], i: u64, letter: u8) -> u64 {
+    if i >= p.len() { return 0 }
+    if p[i] == '?' { return 1 }
+    if p[i] != '[' { return if p[i] == letter { 1 } else { 0 } }
+    let end = i + 1
+    while end < p.len() && p[end] != ']' { end += 1 }
+    if end >= p.len() { return if letter == '[' { 1 } else { 0 } }
+    for k in i + 1..end { if p[k] == letter { return end - i + 1 } }
+    0
+}
+
+/// Everything to leave out: what is left out for everybody, without what the person wants after all, and their own.
+pub fn Settings.skips(s: core.Settings) -> Vec<str> {
+    let out = [p.clone() for p in core.SKIPPED if !s.file_keeps.contains(p)]
+    for p in s.file_ignores { out.push(p.clone()) }
+    out
+}

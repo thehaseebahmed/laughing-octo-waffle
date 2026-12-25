@@ -12,6 +12,8 @@ enum Msg {
     Call { call: core.Call }
     /// Time to look whether the exchange rates have arrived.
     Rates
+    /// Time to look whether the list of files is done.
+    Files
     /// Time to look whether the app to paste into is in front.
     Paste
     /// Time to look whether the notice has stood long enough.
@@ -44,6 +46,13 @@ struct State {
     pasted_at: Option<f64> = .None
     /// The last text put on the clipboard here, so that it does not count as copied somewhere else.
     own: str = ""
+    /// What to do with a file next: open it, show it in its folder, or move it to the trash.
+    file_wish: core.Outcome = .None
+    /// Whether the list of files was read since the panel opened, when its age was looked at last, and what it was
+    /// made for.
+    listed: bool = false
+    aged_at: f64 = 0.0
+    made_for: str = ""
     /// Whether copies are being watched, and whether some are waiting.
     watching: bool = false
     heard: bool = false
@@ -132,6 +141,9 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
             s.staying = stay
             s.turn = .Hide { give_back: true }
         }
+        .OpenFile { path } => s.file_wish = .OpenFile { path }
+        .ShowFile { path } => s.file_wish = .ShowFile { path }
+        .Trash { path } => s.file_wish = .Trash { path }
         .Launch { id } => {
             if s.demo {
                 s.picked = .Some(move id)
@@ -240,6 +252,7 @@ priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         .Nothing => {}
     }
     s.palette.clips = platform.recall_clips(s.folder)
+    s.palette.home = platform.home_folder()
 }
 
 /// Where the machine is, and how numbers are written there or as the settings want them.
@@ -249,7 +262,7 @@ priv fn State.settle_in(mut s: State) needs { platform.Here } {
 }
 
 /// Reads the settings file when it says something new, and lets the launcher follow it.
-priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Here, platform.Keys, platform.Clipboard, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Here, platform.Keys, platform.Clipboard, platform.FileActs, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if s.demo { return }
     // Missing for a moment is how some editors save.
     let text = platform.read_settings(s.home) ?? s.file.clone()
@@ -261,7 +274,7 @@ priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.Wi
 }
 
 /// Makes everything outside the palette as the settings have it.
-priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, std.sys.Fs, ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, platform.FileActs, std.sys.Fs, ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
     let all = problems.to_vec()
     let keys = if s.keys.is_empty() { settings.shortcut } else { s.keys }
     if keys != s.held && !s.change_shortcut(keys, mut r) {
@@ -281,7 +294,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
 }
 
 /// Follows the settings window: what was changed there, and the keys it waits for.
-priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, std.sys.Fs, std.sys.Env, ui.WindowHost, platform.Chrome, platform.Icons, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, platform.FileActs, std.sys.Fs, std.sys.Env, ui.WindowHost, platform.Chrome, platform.Icons, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
     if s.wanted.take() is .Some(next) {
         s.palette.settings_changes += 1
         s.follow(next, [], mut r)
@@ -384,8 +397,64 @@ priv fn State.settle(mut s: State, how: platform.Arrival) needs { std.sys.Fs } {
     s.palette.reprice(move e)
 }
 
+/// How old the list of files may be before another one is made, in seconds: with the search for files open, and otherwise.
+const FRESH: f64 = 60.0
+const STALE: f64 = 900.0
+
+/// Keeps the list of files as fresh as somebody needs it, and reads it when they look for a file.
+priv fn State.tend_files(mut s: State, move making: Option<platform.Indexing>) -> Option<platform.Indexing> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let set = s.palette.settings.clone()
+    if s.demo || !set.files {
+        if move making is .Some(m) { m.stop() }
+        if !s.demo && !s.made_for.is_empty() { platform.drop_index(s.cache); s.made_for = ""; s.listed = false; s.palette.set_files(core.FileIndex.none()) }
+        s.palette.indexing = false
+        return .None
+    }
+    let looking = s.panel.shown && s.palette.mode == .Files
+    let kept: Option<platform.Indexing> = match move making {
+        .Some(m) => if m.has_ended() { m.end(); s.palette.indexing = false; s.listed = false; .None } else { .Some(move m) }
+        .None => .None
+    }
+    let wanted = "${set.file_folders} ${set.file_ignores} ${set.file_keeps} ${set.file_hidden}"
+    let t = now()
+    let running = kept is .Some
+    let due = false
+    if !running && s.panel.shown && (s.made_for != wanted || t > s.aged_at + 1.0 || t < s.aged_at) {
+        s.aged_at = t
+        let age = platform.index_age(s.cache, t)
+        // Other settings ask for another list at once, but not the first time after a start.
+        due = !s.made_for.is_empty() && s.made_for != wanted || age > (if looking { FRESH } else { STALE }) || age < 0.0
+        s.made_for = wanted
+    }
+    if looking && !s.listed { s.listed = true; s.palette.set_files(platform.load_index(s.cache)) }
+    if looking {
+        if s.palette.direct is .Some || core.is_path(s.palette.query) { s.palette.set_direct(platform.typed_place(s.palette.query, s.palette.home)) }
+        if s.palette.chosen_file() is .Some(f) && !(s.palette.details.clone() is .Some(d) && d.path == f.path) { s.palette.details = platform.file_details(f.path) }
+    }
+    let next: Option<platform.Indexing> = match move kept { .Some(m) => .Some(move m), .None => if due { platform.start_indexing() } else { .None } }
+    s.palette.indexing = next is .Some
+    move next
+}
+
+/// Does what was asked with a file.
+priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.FileActs, platform.Apps, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let wish = s.file_wish.clone()
+    s.file_wish = .None
+    let path = match wish { .OpenFile { path } => path.clone(), .ShowFile { path } => path.clone(), .Trash { path } => path.clone(), _ => return }
+    if platform.file_details(path) is .None { s.tell("That file is not there any more", .Failed, mut r); return }
+    match wish {
+        .Trash { .. } => {
+            let gone = platform.trash_file(path)
+            if gone { s.palette.was_thrown(path) }
+            s.tell(if gone { "Moved to the trash" } else { "It could not be moved to the trash" }, if gone { .Done } else { .Failed }, mut r)
+        }
+        .ShowFile { .. } => { if platform.show_file(path) { s.turn = .Hide { give_back: false } } else { s.tell("It could not be shown", .Failed, mut r) } }
+        _ => { s.opening = .Some(.File { path }); s.turn = .Hide { give_back: false } }
+    }
+}
+
 /// Shows the panel as if for the first time, or with the search of a moment ago.
-priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if !s.demo {
         // Somebody may have travelled since the last time.
         s.settle_in()
@@ -416,10 +485,12 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
     }
     s.panel.set(false)
     s.hidden_at = now()
+    // The list can be large, and it is quickly read again.
+    if s.listed { s.listed = false; s.palette.files = core.FileIndex.none() }
 }
 
 /// Starts putting words into the app that was in front of the panel.
-priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, std.sys.Clock, std.sys.Stdio } {
+priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
     let copied = false
     r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
     if !copied { s.tell("It could not be copied", .Failed, mut r); return }
@@ -432,7 +503,7 @@ priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>)
 const SWALLOWS: f64 = 0.15
 
 /// Takes in what was copied in other apps, and adds it to the file.
-priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Clipboard, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     while s.heard {
         let .Some((app, text)) = platform.next_clip() else { s.heard = false; break }
         s.palette.now = now()
@@ -445,7 +516,7 @@ priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.W
 }
 
 /// Presses the paste keys once the app is in front, or says why not.
-priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, std.sys.Clock, std.sys.Stdio } {
+priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
     let p = s.pasting ?? return
     let permit = core.Permit.numbered(platform.Paste.permit(p.target))
     let step = p.next(platform.Paste.front(), permit, now())
@@ -519,7 +590,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -533,6 +604,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
     if way is .Resident { rates, shortcut, .. } { s.source = rates.clone(); s.keys = shortcut.clone() }
     let download: Option<platform.Download> = .None
     defer if move download is .Some(d) { d.stop() }
+    let making: Option<platform.Indexing> = .None
+    defer if move making is .Some(m) { m.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     while r.next(mut s, { s, mut shell =>
@@ -560,6 +633,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
             shell.every("notice", std.time.millis(100), .Fade)
         }
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
+        if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
@@ -584,7 +658,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
             }
             .Rates => s.palette.now = now()
             // The loop looks at it after every message.
-            .Paste => {}
+            .Paste | .Files => {}
             .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
@@ -631,6 +705,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         s.remember()
         s.save()
         s.collect(mut r)
+        s.act_on_file(mut r)
+        let (had, was) = (s.palette.files.count, s.palette.indexing)
+        making = s.tend_files(move making)
+        if s.palette.files.count != had || s.palette.indexing != was { r.invalidate(.Launcher) }
         if s.pasted_at is .Some(at) && (now() >= at + SWALLOWS || now() < at) && s.turn is .Stay { s.pasted_at = .None; if !s.panel.shown { s.turn = .Show } }
         let asking = s.palette.asking
         download = s.tend(move download)
@@ -670,7 +748,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -694,6 +772,27 @@ priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.
     answer(text.trim_end())
 }
 
+/// Makes the list of files that a search looks in, as the settings have it.
+priv fn index() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let s = core.Settings {}.read(platform.read_settings(platform.settings_folder()) ?? "{}").settings
+    if !s.files { say("${core.SLUG}: file search is off in the settings"); return 1 }
+    match platform.make_index(platform.cache_folder(), s, platform.home_folder(), now()) {
+        .Some(n) => answer("$n files and folders")
+        .None => { say("${core.SLUG}: cannot write in ${platform.cache_folder()}"); 2 }
+    }
+}
+
+/// Prints the files that match, the best one first.
+priv fn list_files(query: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let files = platform.load_index(platform.cache_folder())
+    if files.count == 0 { say("${core.SLUG}: there is no list of files. Turn file search on in the settings"); return 2 }
+    let found = files.search(query, .All)
+    if found.is_empty() { return 1 }
+    let text = ""
+    for f in found { text.push("${f.path}\n") }
+    answer(text.trim_end())
+}
+
 /// Asks for exchange rates, waits for them and prints what one dollar buys.
 priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let file = platform.incoming_rates(platform.cache_folder()) ?? ""
@@ -706,7 +805,7 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -715,6 +814,8 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Ch
         .Apps => return list_apps()
         .Settings => return answer(platform.settings_file(platform.settings_folder()))
         .Rates { from } => return list_rates(from)
+        .Index => return index()
+        .Files { query } => return list_files(query)
         .Ask { call } => return ask(call)
         .Open | .Start | .Demo | .Pictures => {}
     }
@@ -734,5 +835,5 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Ch
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

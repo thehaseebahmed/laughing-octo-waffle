@@ -1,0 +1,88 @@
+// Follows Tinycast's FileSearchFilter.swift.
+/// What a file is, told from its name alone: reading every file would take far too long.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum FileKind { Other, Folder, Document, Image, Audio, Video, Archive, Code }
+
+@derive(Copy, Eq, Show)
+pub enum FileFilter { All, Folders, Documents, Images, Audio, Videos, Archives, Code }
+
+pub const FILE_FILTERS: [core.FileFilter; 8] = [.All, .Folders, .Documents, .Images, .Audio, .Videos, .Archives, .Code]
+
+pub fn FileFilter.title(f: core.FileFilter) -> str {
+    match f {
+        .All => "All Files"
+        .Folders => "Folders"
+        .Documents => "Documents"
+        .Images => "Images"
+        .Audio => "Audio"
+        .Videos => "Videos"
+        .Archives => "Archives"
+        .Code => "Code"
+    }
+}
+
+/// The kind that a filter lets through, as a number in the index. None for all of them.
+fn FileFilter.kind(f: core.FileFilter) -> Option<core.FileKind> {
+    match f {
+        .All => .None
+        .Folders => .Some(.Folder)
+        .Documents => .Some(.Document)
+        .Images => .Some(.Image)
+        .Audio => .Some(.Audio)
+        .Videos => .Some(.Video)
+        .Archives => .Some(.Archive)
+        .Code => .Some(.Code)
+    }
+}
+
+pub fn FileKind.said(k: core.FileKind) -> str {
+    match k {
+        .Other => "File"
+        .Folder => "Folder"
+        .Document => "Document"
+        .Image => "Image"
+        .Audio => "Audio"
+        .Video => "Video"
+        .Archive => "Archive"
+        .Code => "Code"
+    }
+}
+
+const FILE_KINDS: [core.FileKind; 8] = [.Other, .Folder, .Document, .Image, .Audio, .Video, .Archive, .Code]
+
+fn FileKind.number(k: core.FileKind) -> u64 {
+    for i in 0..FILE_KINDS.len() { if FILE_KINDS[i] == k { return i } }
+    0
+}
+
+fn FileKind.numbered(n: u64) -> core.FileKind { if n < FILE_KINDS.len() { FILE_KINDS[n] } else { .Other } }
+
+const ENDS: [(core.FileKind, str); 6] = [
+    (.Document, " pdf doc docx docm dot dotx odt ott rtf txt md markdown tex epub mobi pages numbers key xls xlsx xlsm ods csv tsv ppt pptx odp ppsx vsd vsdx one eml msg log ")
+    (.Image, " png jpg jpeg gif bmp tif tiff webp heic heif avif svg ico icns psd ai eps raw cr2 cr3 nef arw dng xcf sketch fig ")
+    (.Audio, " mp3 m4a aac wav flac ogg oga opus aif aiff wma mid midi ")
+    (.Video, " mp4 m4v mov mkv avi webm wmv flv mpg mpeg 3gp ")
+    (.Archive, " zip tar gz tgz bz2 xz zst 7z rar dmg iso pkg deb rpm jar cab msi ")
+    (.Code, " c h cc cpp hpp cs m mm swift java kt kts scala go rs rb py js jsx mjs ts tsx vue svelte php pl lua r sql sh bash zsh fish ps1 bat cmd html htm css scss sass less json jsonl yaml yml toml xml ini cfg conf gradle cmake dart ex exs erl hs clj blood zig nim ipynb ")
+]
+
+/// The part after the last dot, small, or empty. A name that begins with its only dot has none.
+pub fn ending_of(name: str) -> str {
+    let bytes = std.bytes.of_str(name)
+    let at = bytes.len()
+    while at > 1 {
+        at -= 1
+        if bytes[at] == '.' { return name[at + 1..name.len()].lower() }
+    }
+    ""
+}
+
+pub fn FileKind.of(name: str, folder: bool) -> core.FileKind {
+    if folder { return .Folder }
+    let end = core.ending_of(name)
+    if end.is_empty() || end.contains(" ") { return .Other }
+    for (kind, ends) in ENDS { if ends.contains(" $end ") { return kind } }
+    .Other
+}

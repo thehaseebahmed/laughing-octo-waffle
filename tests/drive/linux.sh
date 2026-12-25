@@ -326,11 +326,11 @@ xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "i
 set="$XDG_CONFIG_HOME/orlok/settings.json"
 [ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 17 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 22 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
-"$bin" start > "$out/log.txt" 2>&1 & app=$!
+PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
 until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready"; }
 edit 's["general"]["launcherShortcut"] = "ctrl+f8"; s["appearance"]["theme"] = "light"; s["calculator"]["numberStyle"] = "english"; s["applications"]["apps"]["proof.desktop"] = {"alias": "zz"}'
 until_true 30 said "ready, press ctrl+f8" || { cat "$out/log.txt"; fail "it did not notice the new shortcut"; }
@@ -346,6 +346,43 @@ printf 'copied while it is off' | xclip -i -selection clipboard; sleep 0.5
 grep -q 'while it is off' "$clips" && fail "a copy was kept although the history is off"
 edit 's["clipboard"]["enabled"] = True'; sleep 0.6
 printf 'copied after that' | xclip -i -selection clipboard; until_true 30 grep -q 'copied after that' "$clips" || fail "switched on again, it does not notice copies"
+# Files: switched on, the list is made, kept fresh and used. This program opens them, and says what.
+mkdir -p "$out/bin" "$out/files/letters" "$out/files/node_modules"
+printf '#!/bin/sh\necho "$1" >> "%s"\n' "$out/xdg.txt" > "$out/bin/xdg-open"; chmod +x "$out/bin/xdg-open"; rm -f "$out/xdg.txt"
+for i in $(seq 200); do echo "$i" > "$out/files/letters/letter $i.txt"; done
+echo quarterly > "$out/files/Quarterly Report.pdf"; echo no > "$out/files/node_modules/quarterly.js"
+"$bin" files quarterly 2>/dev/null && fail "it found files although the search is off"
+index="$XDG_CACHE_HOME/orlok/files.index"
+XDG_CONFIG_HOME="$out/config" "$bin" index 2>/dev/null && fail "it made a list although the search is off"
+edit 's["fileSearch"]["scopes"] = ["'"$out"'/files"]'; sleep 0.6
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return; sleep 0.3; shot 37-files-off
+xdotool key Return; until_true 50 [ -e "$index" ] || fail "Return did not switch the search on"
+grep -q '"enabled": true' "$set" && [ "$(stat -c %a "$index")" = 600 ] || fail "others can read the list, or it is not in the settings"
+sleep 0.5; shot 38-files-recent
+xdotool type --delay 30 'quarterly'; sleep 0.4; shot 39-files
+[ "$("$bin" files quarterly)" = "$out/files/Quarterly Report.pdf" ] || { "$bin" files quarterly; fail "it found something else"; }
+until_true 10 gone && fail "it hid while somebody was looking for a file"
+xdotool key Return; until_true 30 gone || fail "opening a file did not hide it"
+until_true 30 grep -qx "$out/files/Quarterly Report.pdf" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "another file was opened"; }
+# A file that is new since then is found once the list is a minute old, and one goes to the trash after a question.
+echo new > "$out/files/letters/brand new.txt"; touch -d '2 minutes ago' "$index"
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return
+until_true 50 sh -c "\"$bin\" files brand new | grep -q brand" || fail "a new file was not noticed"
+sleep 0.4; xdotool type --delay 30 'brand new'; sleep 0.4; xdotool key ctrl+Return
+until_true 60 grep -qx "$out/files/letters" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "the folder did not open"; }
+until_true 30 gone || fail "showing a file did not hide it"
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 'brand new'; sleep 0.4
+xdotool key ctrl+x; sleep 0.3; shot 40-files-trash; xdotool key Return; sleep 0.3
+[ -e "$out/files/letters/brand new.txt" ] || fail "it went to the trash without a yes"
+xdotool key ctrl+x; sleep 0.2; xdotool key Tab Return
+until_true 30 [ ! -e "$out/files/letters/brand new.txt" ] || fail "it did not go to the trash"
+[ -e "$XDG_DATA_HOME/Trash/files/brand new.txt" ] || { find "$XDG_DATA_HOME" "$out/files" -maxdepth 3 -name '*rash*'; fail "it is gone, and not in the trash"; }
+sleep 0.3; shot 41-files-trashed
+xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the search for files"
+edit 's["fileSearch"]["enabled"] = False'; until_true 30 [ ! -e "$index" ] || fail "switched off, the list is still there"
 # Hidden from inside, it is gone from the search and noted in the file.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 zither; xdotool key ctrl+shift+h; sleep 0.4
@@ -368,7 +405,7 @@ xdotool type --delay 30 'files'; xdotool key ctrl+shift+h; sleep 0.4; xdotool ke
 rm -r "$out/config"
 
 # The settings window: the same things, with the mouse. Everything in it counts at once.
-"$bin" start > "$out/log.txt" 2>&1 & app=$!
+PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
 until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready for the settings window"; }
 xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool key ctrl+comma

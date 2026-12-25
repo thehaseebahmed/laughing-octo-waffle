@@ -37,15 +37,24 @@ pub struct Settings {
     pub clipboard_copies: bool = false
     /// Apps whose copies are not kept, by the names the history shows.
     pub clipboard_ignores: Vec<str> = []
+    /// Whether there is a list of the person's files, of which folders, what else is left out of it, and whether
+    /// hidden files are in it.
+    pub files: bool = false
+    pub file_folders: Vec<str> = ["~"]
+    pub file_ignores: Vec<str> = []
+    /// Which of `core.SKIPPED` are found after all.
+    pub file_keeps: Vec<str> = []
+    pub file_hidden: bool = false
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 17] = [
+const KEYS: [(str, str); 22] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
+    ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -105,6 +114,14 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
     out
 }
 
+/// A list of texts and nothing else.
+priv fn words_of(v: std.json.Value) -> Option<Vec<str>> {
+    let .List { items } = v else { return .None }
+    let out: Vec<str> = []
+    for i in 0..items.len() { out.push(items[i].as_str() ?? return .None) }
+    .Some(out)
+}
+
 @derive(Copy)
 enum Verdict { Taken, Unknown, Useless }
 
@@ -138,12 +155,12 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
             return .Useless
         }
         "clipboard.defaultAction" => s.clipboard_copies = match v.as_str() ?? "" { "paste" => false, "copy" => true, _ => return .Useless }
-        "clipboard.disabledApps" => {
-            let .List { items } = v else { return .Useless }
-            let apps: Vec<str> = []
-            for i in 0..items.len() { apps.push(items[i].as_str() ?? return .Useless) }
-            s.clipboard_ignores = apps
-        }
+        "clipboard.disabledApps" => s.clipboard_ignores = words_of(v) ?? return .Useless
+        "fileSearch.enabled" => s.files = v.as_bool() ?? return .Useless
+        "fileSearch.scopes" => s.file_folders = words_of(v) ?? return .Useless
+        "fileSearch.ignorePatterns" => s.file_ignores = words_of(v) ?? return .Useless
+        "fileSearch.removedDefaultPatterns" => s.file_keeps = words_of(v) ?? return .Useless
+        "fileSearch.includesHiddenFiles" => s.file_hidden = v.as_bool() ?? return .Useless
         _ => return .Unknown
     }
     .Taken
@@ -210,6 +227,11 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "clipboard.retentionDays" => if s.clipboard_days == 0 { "\"forever\"" } else { "${s.clipboard_days}" }
         "clipboard.defaultAction" => if s.clipboard_copies { "\"copy\"" } else { "\"paste\"" }
         "clipboard.disabledApps" => std.json.encode(s.clipboard_ignores)
+        "fileSearch.enabled" => "${s.files}"
+        "fileSearch.scopes" => std.json.encode(s.file_folders)
+        "fileSearch.ignorePatterns" => std.json.encode(s.file_ignores)
+        "fileSearch.removedDefaultPatterns" => std.json.encode(s.file_keeps)
+        "fileSearch.includesHiddenFiles" => "${s.file_hidden}"
         _ => {
             let out = "{"
             for c in s.choices {

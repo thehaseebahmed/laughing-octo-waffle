@@ -1,0 +1,107 @@
+namespace core
+
+/// An index of these paths under /home/sam. One that ends in a slash is a folder.
+priv fn index_of(paths: [str]) -> core.FileIndex {
+    let w = IndexWriter.new()
+    let folders: Vec<(str, u32)> = [("", w.folder(.None, "/home/sam"))]
+    for i in 0..paths.len() {
+        let path = paths[i]
+        let is_folder = path.ends_with("/")
+        let parts = [p.clone() for p in path.split("/") if !p.is_empty()]
+        let above = ""
+        let at: u32 = 0
+        for k in 0..parts.len() - 1 {
+            above = "$above/${parts[k]}"
+            let known: Option<u32> = .None
+            for (name, n) in folders { if name == above { known = .Some(n) } }
+            if known is .None { known = .Some(w.folder(.Some(at), parts[k])); folders.push((above.clone(), known ?? 0)) }
+            at = known ?? 0
+        }
+        w.add(at, parts[parts.len() - 1], is_folder, 1000 + i, true)
+    }
+    FileIndex.of((move w).finish(5000)) ?? FileIndex.none()
+}
+
+priv fn hits(x: core.FileIndex, query: str) -> Vec<str> { [f.path[10..f.path.len()].clone() for f in x.search(query, .All)] }
+
+test "what a file is, from its name" {
+    for (name, kind) in [("a.pdf", core.FileKind.Document), ("Photo.JPG", .Image), ("song.flac", .Audio), ("film.mkv", .Video), ("x.tar.gz", .Archive), ("main.rs", .Code), ("README", .Other), (".bashrc", .Other), ("a.", .Other), ("odd.end with", .Other)] { assert FileKind.of(name, false) == kind }
+    assert FileKind.of("Pictures.zip", true) == .Folder
+    for k in core.FILE_KINDS { assert FileKind.numbered(k.number()) == k }
+    assert FileKind.numbered(99) == .Other
+}
+
+test "patterns that leave things out" {
+    let l = IgnoreList.of(["node_modules", "*.tmp", "~/Movies", "**/[Cc]ache/**", " "], "/home/sam")
+    assert l.skips("/home/sam/x", "node_modules") && l.skips("/any", "NODE_MODULES") && !l.skips("/any", "node_modules2")
+    assert l.skips("/any", "a.TMP") && !l.skips("/any", "a.tmpl")
+    assert l.skips("/home/sam", "Movies") && !l.skips("/home/sam/x", "Movies")
+    assert l.skips("/a/Cache", "x") && l.skips("/a/cache/b", "x") && !l.skips("/a", "cache")
+    assert IgnoreList.of(["~/AppData"], "C:\\Users\\Sam").skips("C:\\Users\\Sam", "AppData")
+    for (p, t, yes) in [("*", "", true), ("a*b*c", "axxbyyc", true), ("a*b*c", "axxbyy", false), ("?", "", false), ("[ab]x", "bx", true), ("[ab]x", "cx", false), ("[", "[", true), ("**", "a/b", true), ("a", "ab", false)] { assert core.fits(p, t) == yes }
+}
+
+test "the best name comes first" {
+    let x = index_of(["old/report draft.txt", "report.pdf", "annualReport.doc", "reporting.txt", "sub/report", "unreported.txt", "x.bin"])
+    assert hits(x, "report") == ["sub/report", "report.pdf", "old/report draft.txt", "reporting.txt", "annualReport.doc", "unreported.txt"]
+    assert hits(x, "REPORT dra") == ["old/report draft.txt"]
+    assert hits(x, "draft report") == ["old/report draft.txt"]
+    assert hits(x, "nothing like it").is_empty() && hits(x, "").is_empty() && hits(x, "  ").is_empty()
+}
+
+test "words can name the folders on the way" {
+    let x = index_of(["work/surge/skill.md", "work/other/skill.md", "surge skill notes.txt", "work/surge/", "insurge/skill.md"])
+    // A hit in the name alone goes before one through folders, and the middle of a folder's name does not count.
+    assert hits(x, "surge skill") == ["surge skill notes.txt", "work/surge/skill.md"]
+    assert hits(x, "surge/skill.md") == ["work/surge/skill.md"]
+    assert hits(x, "~/work/surge") == ["work/surge"]
+    // The folder that the search begins in is in every path, so it says nothing.
+    assert hits(x, "sam skill").is_empty()
+}
+
+test "case, accents and other scripts" {
+    let x = index_of(["Résumé Émile.pdf", "отчёт 2026.docx", "照片.png"])
+    assert hits(x, "resume emile").len() == 1 && hits(x, "ОТЧЁТ") == ["отчёт 2026.docx"] && hits(x, "照片") == ["照片.png"]
+}
+
+test "a filter keeps one kind" {
+    let x = index_of(["trip/", "trip.jpg", "trip.pdf", "trip.zip"])
+    assert [f.name.clone() for f in x.search("trip", .Images)] == ["trip.jpg"]
+    assert [f.name.clone() for f in x.search("trip", .Folders)] == ["trip"]
+    assert x.search("trip", .All).len() == 4
+}
+
+test "recent files are the newest first, without folders" {
+    let x = index_of(["a.txt", "dir/", "b.txt", "c.jpg"])
+    assert [f.name.clone() for f in x.recent(.All, 2000.0)] == ["c.jpg", "b.txt", "a.txt"]
+    assert [f.name.clone() for f in x.recent(.Images, 2000.0)] == ["c.jpg"]
+}
+
+test "at most so many, and the best of them" {
+    let paths: Vec<str> = ["some file $i.txt" for i in 0..700]
+    let x = index_of(paths)
+    assert x.count == 700 && x.search("file", .All).len() == core.FILES_MOST
+    assert hits(x, "699") == ["some file 699.txt"]
+}
+
+test "bytes that are not an index are none" {
+    assert FileIndex.of([]) is .None
+    let good = index_of(["a.txt"]).bytes.clone()
+    assert FileIndex.of(good.clone()) is .Some
+    let short = good.clone()
+    let _ = try short.pop()
+    assert FileIndex.of(move short) is .None
+    let other = good.clone()
+    other[0] = 1
+    assert FileIndex.of(move other) is .None
+}
+
+test "paths of windows keep their backslash" {
+    let w = IndexWriter.new()
+    let root = w.folder(.None, "C:\\Users\\Sam")
+    let docs = w.folder(.Some(root), "Documents")
+    w.add(docs, "Letter.docx", false, 0, true)
+    let x = FileIndex.of((move w).finish(1)) ?? FileIndex.none()
+    assert x.search("letter", .All)[0].path == "C:\\Users\\Sam\\Documents\\Letter.docx"
+    assert core.joined("C:\\", "x") == "C:\\x" && core.joined("/", "x") == "/x"
+}
