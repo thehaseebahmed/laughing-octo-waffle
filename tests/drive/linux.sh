@@ -326,7 +326,7 @@ xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "i
 set="$XDG_CONFIG_HOME/orlok/settings.json"
 [ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 23 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 24 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -405,6 +405,16 @@ printf '{ "quicklinks": [ oops' > "$links"; again; until_true 30 said "quicklink
 xdotool type --delay 30 'search quicklinks'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key ctrl+n; sleep 0.2; xdotool type --delay 20 'x.dev'; xdotool key Tab; xdotool type x; xdotool key Return; sleep 0.4
 [ "$(cat "$links")" = '{ "quicklinks": [ oops' ] || fail "it wrote over a file that it could not read"
 xdotool key ctrl+Escape Escape; until_true 30 gone || fail "it did not hide after the broken file"; rm "$links"
+# The system's own actions, with stand-ins for the programs that do them: a restart only after a yes, the volume at once.
+for tool in systemctl wpctl; do printf '#!/bin/sh\necho "%s $*" >> "%s"\n' $tool "$out/acts.txt" > "$out/bin/$tool"; chmod +x "$out/bin/$tool"; done; : > "$out/acts.txt"
+again; xdotool type --delay 30 'volume 50'; sleep 0.3; xdotool key Return; until_true 30 gone || fail "changing the volume did not hide it"
+until_true 30 grep -qxF 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 50%' "$out/acts.txt" || { cat "$out/acts.txt"; fail "the volume was not set"; }
+sleep 0.3; shot 47-volume
+again; xdotool type --delay 30 'restart'; sleep 0.3; xdotool key Return; sleep 0.3; shot 48-restart
+xdotool key Return; sleep 0.4; grep -q systemctl "$out/acts.txt" && fail "Return restarted the computer without a yes"
+xdotool key Return; sleep 0.2; xdotool key Escape; sleep 0.3; grep -q systemctl "$out/acts.txt" && fail "Escape restarted the computer"
+xdotool key Return; sleep 0.2; xdotool key Tab Return; until_true 30 gone || fail "restarting did not hide it"
+sleep 0.3; [ "$(grep -c systemctl "$out/acts.txt")" = 1 ] && grep -qx 'systemctl reboot' "$out/acts.txt" || { cat "$out/acts.txt"; fail "it did something else than restart once"; }
 # Hidden from inside, it is gone from the search and noted in the file.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 zither; xdotool key ctrl+shift+h; sleep 0.4

@@ -313,5 +313,13 @@ press 'key code 53'; press 'key code 53'; sleep 0.5
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the web search"
 press 'keystroke "orlok b"'; shot 41-web-search; press 'key code 36'; wait_for "the web search did not open" pgrep -qx Safari; sleep 3; shot 42-web-search-opened
 pkill -x Safari || true
+# The volume, and a restart that is only asked about. Nothing here restarts a real computer.
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the volume"
+press 'keystroke "volume 25"'; press 'key code 36'; sleep 1; shot 43-volume
+got=$(osascript -e 'output volume of (get volume settings)' 2>/dev/null || echo none)
+case $got in 2[3-7]) ;; *) echo "NOT CHECKED: this Mac says its volume is '$got'" ;; esac
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the restart"
+press 'keystroke "restart"'; press 'key code 36'; shot 44-restart
+press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

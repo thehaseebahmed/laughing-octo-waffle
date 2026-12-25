@@ -412,6 +412,15 @@ Reopen; [System.Windows.Forms.SendKeys]::SendWait("example page"); Start-Sleep -
 Press 0x0D; Until-True { Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle } "no browser opened"
 Start-Sleep 3; $null = Shot "42-quicklink-opened"
 Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+# The system's own actions: a restart that is only asked about, and the look, there and back. Nothing here restarts a real computer.
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("restart"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; $null = Shot "43-restart"
+1..3 | ForEach-Object { Press 0x1B }
+function Look { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize -ErrorAction SilentlyContinue).AppsUseLightTheme }
+foreach ($step in 1, 2) {
+    $before = Look; Reopen; [System.Windows.Forms.SendKeys]::SendWait("system appearance"); Start-Sleep -Milliseconds 300; Press 0x0D
+    Until-True { (Look) -ne $before } "the look of Windows did not change"
+}
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("volume 25"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 600; $null = Shot "44-volume"
 & $Bin quit; Ended "quit"
 
 # The settings file: written at the first start, and followed from then on while the program runs.
