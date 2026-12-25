@@ -1,0 +1,83 @@
+namespace spike
+
+const REGULAR: str = "JetBrains Mono"
+
+fn face(mut sh: ui.Window, slot: u8, weight: u8) -> bool needs { ui.WindowHost } {
+    if sh.font(slot, REGULAR, weight) { return true }
+    if sh.font(slot, "Menlo", weight) { return true }
+    sh.font(slot, "Consolas", weight)
+}
+
+fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+fn report(mut sh: ui.Window) needs { ui.WindowHost, std.sys.Stdio } {
+    let os = std.os.target_os()
+    say("os ${os.to_u64()}")
+    for c in ui.ALL_HOST_CAPS { if sh.has_cap(c.mask()) { say("cap ${c.name()}") } }
+    say("font ${face(mut sh, FONT, 0u8)} bold ${face(mut sh, FONT_BOLD, 3u8)}")
+    say("blur ${sh.set_glass(ui.GlassKnobs.glass(ui.GlassStyle.Regular, 0.0))}")
+    if sh.panel_origin() is .Some(at) { say("origin ${at.0.to_f64()} ${at.1.to_f64()}") } else { say("origin none") }
+}
+
+/// Draws one frame with the real renderer and no window, and writes it as a PNG.
+fn render(path: str) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    let sh = ui.Window.open(W, H, "spike", .Dark, .Headless { scale: .Retina2x })
+    if !sh.is_open() { say("no renderer"); return 2 }
+    defer sh.close()
+    let _ = face(mut sh, FONT, 0u8)
+    let _ = face(mut sh, FONT_BOLD, 3u8)
+    let w = ui.Scene.open<Msg>(64, W, H)
+    let s = State {}
+    let kind = w.step_host_with(s, mut sh, draw)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    if sh.screenshot(path) { say("wrote $path"); 0 } else { say("no picture"); 3 }
+}
+
+@derive(Copy, Eq) enum Win { Palette }
+
+/// Opens the real panel, takes the shortcut, and logs what happens until `seconds` pass.
+fn window(seconds: u64) -> u8 needs { ui.WindowHost, Hotkey, std.sys.Stdio } {
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    let fd = Hotkey.open(0x20u32, 64u32)
+    say("x11 grab $fd")
+    let s = State {}
+    let ready = false
+    let last = State {}
+    let until = std.perf.now_ns() + seconds * 1_000_000_000
+    while r.next(mut s, { s, mut shell =>
+        shell.window_with(Win.Palette, "spike", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size.new(W, H), origin: .Some(ui.app.Point.new(265.0, 120.0)), focus: .Activating, visible: s.visible }, capacity: 64 })
+        if fd >= 0 { shell.fd(fd, .HotkeyFd) }
+        shell.every("tick", std.time.millis(100), .Typed(0))
+    }, { _, s, mut v => draw(s, mut v) }, { mut s, move msg, mut _cmds =>
+        if msg == .HotkeyFd { for _ in 0..Hotkey.take() { step(mut s, .Summon) } } else { step(mut s, msg) }
+    }) {
+        if !ready && r.is_open(.Palette) {
+            ready = true
+            r.with_window(.Palette) { mut sh =>
+                report(mut sh)
+                say("hotkey ${sh.register_hotkey(SUMMON, if std.os.target_os() == 1u8 { 49u32 } else { 0x20u32 }, ui.Mods { opt: true, shift: true })}")
+            }
+            r.invalidate(.Palette)
+            say("frameless ${Hotkey.frameless()}")
+            step(mut s, .Summon)
+            say("ready")
+        }
+        if s.sel != last.sel { say("sel ${s.sel}") }
+        if s.opened != last.opened { say("opened ${s.sel}") }
+        if s.summons != last.summons || s.visible != last.visible { say("visible ${s.visible} summons ${s.summons}") }
+        last = State { sel: s.sel, opened: s.opened, summons: s.summons, visible: s.visible }
+        if std.perf.now_ns() > until { break }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, Hotkey, std.sys.Host } {
+        let a = std.os.args()
+        if a.len() == 2u64 && a[0] == "render" { return render(a[1]) }
+        if a.len() == 2u64 && a[0] == "window" { return window(std.num.parse_u64(a[1]) ?? 10) }
+        say("usage: spike render OUT.png | spike window SECONDS")
+        1
+    }
+}
