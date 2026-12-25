@@ -13,11 +13,11 @@ static BOOL CALLBACK clear_backdrop(HWND hwnd, LPARAM count) {
     return TRUE;
 }
 
-uint32_t waffle_prepare_panel(void) {
+uint32_t orlok_prepare_panel(void) {
     uint32_t count = 0;
     EnumThreadWindows(GetCurrentThreadId(), clear_backdrop, (LPARAM)&count);
     return count;
 }
 
 // Showing the panel already gives it the keyboard here.
-uint32_t waffle_focus_panel(void) { return 1; }
+uint32_t orlok_focus_panel(void) { return 1; }

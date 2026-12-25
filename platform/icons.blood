@@ -4,7 +4,7 @@ namespace platform
 pub extern service Icons {
     /// Draws an icon into `side` by `side` RGBA pixels. macOS: the app at this path. Windows: the app
     /// with this id. Linux: this SVG file. Answers 1 when it did.
-    fn draw(of: [u8], side: u64, mut out: [u8]) -> u32 = "waffle_draw_icon"
+    fn draw(of: [u8], side: u64, mut out: [u8]) -> u32 = "orlok_draw_icon"
 }
 
 /// The icon of an app, or none when it has none this machine can draw.

@@ -9,14 +9,14 @@
 #include <unistd.h>
 
 // Linux describes its apps in text files, which Blood reads by itself.
-uint64_t waffle_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
+uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
     (void)of; (void)of_len; (void)out; (void)room;
     return 0;
 }
 
 // 'what' is the folder to start in, or nothing, and then the program and its arguments, each ending in
 // a zero byte. Answers 1 once the program itself runs, 0 when it cannot.
-uint32_t waffle_open_app(const uint8_t *what, uint64_t len) {
+uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
     if (len < 2 || what[len - 1] != 0) return 0;
     const char *text = (const char *)what;
     uint64_t parts = 0;
@@ -67,7 +67,7 @@ typedef struct { double x, y, w, h; } Rect;
 
 // Draws the SVG file at 'of' into side * side RGBA pixels. Uses the desktop's own librsvg when it is
 // there, so the launcher does not need it. Answers 0 when it is missing or the file is no picture.
-uint32_t waffle_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
+uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
     if (side == 0 || side > 1024 || room < side * side * 4) return 0;
     static void *rsvg, *cairo, *gobject;
     if (!rsvg) rsvg = dlopen("librsvg-2.so.2", RTLD_LAZY | RTLD_LOCAL);

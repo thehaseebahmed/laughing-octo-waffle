@@ -1,8 +1,8 @@
 /// The launcher's own commands, there before any app is found.
 namespace core
 
-pub const SWITCH_THEME: str = "waffle.theme"
-pub const QUIT: str = "waffle.quit"
+pub const SWITCH_THEME: str = "orlok.theme"
+pub const QUIT: str = "orlok.quit"
 
 pub fn own_commands() -> Vec<core.Entry> {
     [

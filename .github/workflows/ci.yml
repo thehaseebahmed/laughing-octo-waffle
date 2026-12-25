@@ -37,6 +37,16 @@ jobs:
           mkdir -p out/drawn out/driven publish
           cp -R out/drawn out/driven publish/
           ./scripts/publish-pictures.sh publish "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}/$RUNNER_OS"
+      # The app itself, to try by hand. In a tar file, which keeps programs runnable.
+      - name: Pack the app
+        if: always()
+        run: if [ -d out/package ]; then tar -C out/package -czf "orlok-$RUNNER_OS.tar.gz" .; fi
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: orlok-${{ matrix.os }}
+          path: orlok-*.tar.gz
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v5
         if: always()
         with:

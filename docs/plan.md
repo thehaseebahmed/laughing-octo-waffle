@@ -17,8 +17,8 @@ the daily-use core first and the large, optional features last.
 | 1 | Feasibility spike | A window is drawn, tested and screenshotted, with a yes or no per system for each piece below |
 | 2 | Foundation | Scaffold, pinned compiler, gates, and CI on three systems with screenshots as artifacts |
 | 3 | Palette shell | Search field, sections, rows, selection, footer, action menu, dark and light, all on sample data |
-| 4 | App search and launching | Real apps on each system, ranked as Tinycast ranks them, open with Return |
-| 5 | Summoning | Global shortcut, single instance, `waffle toggle`, tray icon, placement, focus return |
+| 4 | App search and launching, then real icons | Real apps on each system, ranked as Tinycast ranks them, open with Return |
+| 5 | Summoning | Global shortcut, single instance, `orlok toggle`, tray icon, placement, focus return |
 | 6 | Favorites, aliases, suggestions, learning | Launcher state survives a restart |
 | 7 | Calculator | Tinycast's arithmetic, unit, date and time-zone cases pass |
 | 8 | Settings window and settings file | Every setting so far can be changed and reloads live |
@@ -62,7 +62,7 @@ These come from reading Blood's source. [The spike](feasibility.md) then ran the
 | Borderless, always-on-top panel | in `ui` | in `ui` | in `ui` | in `ui` where the compositor has layer-shell; not GNOME |
 | See-through window | in `ui` | in `ui` | in `ui`, needs a compositor | in `ui` |
 | Blur behind the window | in `ui` | not in `ui` | not in `ui` | not in `ui` |
-| Global shortcut | in `ui` | in `ui` | **not in `ui`**: we grab the key ourselves | **not in `ui`**: portal, or a desktop shortcut that runs `waffle toggle` |
+| Global shortcut | in `ui` | in `ui` | **not in `ui`**: we grab the key ourselves | **not in `ui`**: portal, or a desktop shortcut that runs `orlok toggle` |
 | Tray icon | not in `ui` | not in `ui` | not in `ui` | not in `ui` |
 
 A missing piece gets a small native file per system behind one Blood service. The look does not depend
@@ -85,7 +85,6 @@ on blur: the panel is almost opaque, as blood-lang.org is, so a system without i
 
 ## Open choices
 
-1. **Name.** "Waffle" is a placeholder.
-2. **License.** The repository started as MIT. A port of AGPL code cannot stay MIT.
-3. **Row 23.** Extensions (about 15,000 lines), dictation and camera cost the most for the least
+1. **License.** The repository started as MIT. A port of AGPL code cannot stay MIT.
+2. **Row 23.** Extensions (about 15,000 lines), dictation and camera cost the most for the least
    everyday use.

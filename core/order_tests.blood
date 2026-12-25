@@ -134,7 +134,7 @@ test "score, then use, then kind break ties, in that order" {
     assert winner("ap", [plain("AirPort Utility"), plain("App Store")]) == "App Store"
     assert winner("dev", [app_named("Desk View"), plain("Device Hub")]) == "Device Hub"
     assert winner("ap", [plain("App Store"), used("AirPort Utility", 200.0, [])]) == "AirPort Utility"
-    assert winner("settings", [plain("Waffle Settings"), app_named("System Settings")]) == "System Settings"
+    assert winner("settings", [plain("Orlok Settings"), app_named("System Settings")]) == "System Settings"
 }
 
 test "names rank and keywords only find" {
@@ -150,7 +150,7 @@ priv fn full_index() -> Vec<Item> {
         known_as("System Settings", ["System Preferences", "Preferences", "Settings"]), known_as("Contacts", ["Address Book"])
         found_by("Visual Studio Code", ["Code"])
     ] { out.push(i.clone().of({ mut i => i.signals.priority = 4 })) }
-    for n in ["Waffle Settings", "Calculator History", "Search Files", "Switch Windows", "Search Notes", "Show Notes", "Set Volume"] { out.push(plain(n)) }
+    for n in ["Orlok Settings", "Calculator History", "Search Files", "Switch Windows", "Search Notes", "Show Notes", "Set Volume"] { out.push(plain(n)) }
     out.push(boosted("AI Chat", 1.0, ["ai", "chat"]))
     out.push(under("Search", "Brew"))
     out.push(under("Upgrade", "Brew"))

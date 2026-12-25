@@ -1,11 +1,11 @@
 // The apps Windows lists in its Start menu, from classic programs to Store apps, and opening one.
 #define COBJMACROS
-#define WIN32_LEAN_AND_MEAN
 #include <initguid.h>
 #include <windows.h>
+#include <ole2.h>
 #include <shellapi.h>
-#include <shlguid.h>
 #include <shlobj.h>
+#include <shlguid.h>
 #include <shobjidl.h>
 #include <stdint.h>
 #include <string.h>
@@ -24,7 +24,7 @@ static void put(Text *t, const WCHAR *words, char end) {
 
 // Writes one line per app: its id, a tab, and its name. Answers how many bytes that is, even when
 // there is no room, so the caller can come back with more.
-uint64_t waffle_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
+uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
     (void)of; (void)of_len;
     HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     Text t = { out, room, 0 };
@@ -52,7 +52,7 @@ uint64_t waffle_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint
 }
 
 // 'what' is an app's id from the list. Answers 1 once Windows has started it.
-uint32_t waffle_open_app(const uint8_t *what, uint64_t len) {
+uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
     WCHAR target[2048] = L"shell:AppsFolder\\";
     int start = (int)wcslen(target);
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)what, (int)len, target + start, 2047 - start);
@@ -67,7 +67,7 @@ uint32_t waffle_open_app(const uint8_t *what, uint64_t len) {
 }
 
 // Draws the icon of the app with this id into side * side RGBA pixels.
-uint32_t waffle_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
+uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
     if (side == 0 || side > 1024 || room < side * side * 4) return 0;
     WCHAR target[2048] = L"shell:AppsFolder\\";
     int start = (int)wcslen(target);

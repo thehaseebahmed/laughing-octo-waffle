@@ -2,7 +2,7 @@
 // shows as grey corners behind the panel's rounded ones, and it keeps the desktop from showing through.
 #import <Cocoa/Cocoa.h>
 
-uint32_t waffle_prepare_panel(void) {
+uint32_t orlok_prepare_panel(void) {
     uint32_t count = 0;
     @autoreleasepool {
         for (NSWindow *w in NSApp.windows) {
@@ -16,4 +16,4 @@ uint32_t waffle_prepare_panel(void) {
 }
 
 // Showing the panel already gives it the keyboard here.
-uint32_t waffle_focus_panel(void) { return 1; }
+uint32_t orlok_focus_panel(void) { return 1; }

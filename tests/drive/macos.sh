@@ -31,7 +31,20 @@ ended Return
 grep -qx app.Calendar "$out/log.txt" || fail "Return did not open what was selected"
 
 # Real apps.
+# Ourselves, as if installed. Only on a Mac made for this run: elsewhere it could replace somebody's own copy.
+if [ -n "${CI:-}" ]; then mkdir -p ~/Applications; cp -R "$(dirname "$bin")/../.." ~/Applications/Orlok.app; fi
 "$bin" apps > "$out/apps.txt"
+[ -z "${CI:-}" ] || grep -q "^Orlok	" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find itself"; }
+# The icon Finder shows for the app.
+osascript -l JavaScript - "$(dirname "$bin")/../.." "$out/icon.png" > /dev/null <<'END' || fail "the app has no icon to read"
+ObjC.import("AppKit")
+function run(argv) {
+    const path = $(argv[0]).stringByStandardizingPath
+    const image = $.NSWorkspace.sharedWorkspace.iconForFile(path)
+    const bitmap = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
+    if (!bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically($(argv[1]), true)) throw "not written"
+}
+END
 for app_name in Safari Finder Calculator "System Settings"; do
     grep -q "^$app_name	" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find $app_name"; }
 done
@@ -44,7 +57,10 @@ n=0; until pgrep -x Calculator >/dev/null; do n=$((n + 1)); [ $n -lt 50 ] || fai
 shot 7-opened
 pkill -x Calculator
 
+# Icons that this Mac draws, our own among them.
 open
-press 'key code 53'
+press 'keystroke "or"'
+shot 8-icon
+press 'key code 53'; press 'key code 53'
 ended Escape
 echo "drove the real window: opens, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"

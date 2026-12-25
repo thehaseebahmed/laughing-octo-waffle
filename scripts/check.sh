@@ -24,18 +24,22 @@ step blood test $ours
 rm -rf out
 mkdir -p out/drawn
 # The .exe ending does no harm elsewhere, and Windows needs it.
-step blood build app.main -o out/waffle.exe
+step blood build app.main -o out/orlok.exe
 step blood build pictures.main -o out/pictures.exe
 mkdir -p out/fonts && cp assets/fonts/*.ttf out/fonts/
 
-step ./out/waffle.exe pictures out/drawn
+step ./out/orlok.exe pictures out/drawn
 bad=0
 step ./out/pictures.exe "tests/pictures/$os" out/drawn || bad=1
 
+# The packaged program is what a person runs, so it is what gets driven.
+printf '\n== package\n'
+app=$(./scripts/package.sh out/orlok.exe out/package)
+echo "$app"
 case $os in
-    linux) step ./tests/drive/linux.sh out/waffle.exe out/driven ;;
-    macos) step ./tests/drive/macos.sh out/waffle.exe out/driven ;;
-    windows) step pwsh -File tests/drive/windows.ps1 -Bin out/waffle.exe -Out out/driven ;;
+    linux) step ./tests/drive/linux.sh "$app" out/driven ;;
+    macos) step ./tests/drive/macos.sh "$app" out/driven ;;
+    windows) step pwsh -File tests/drive/windows.ps1 -Bin "$app" -Out out/driven ;;
 esac
 [ $bad = 0 ] || { echo "a picture is new or changed: see above"; exit 1; }
 printf '\nall checks passed on %s\n' $os
