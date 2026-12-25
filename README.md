@@ -8,12 +8,15 @@ texture take after blood-lang.org.
 
 > "Waffle" is a working name. It lives in one constant, so changing it is a one-line edit.
 
-**Status: planning.** Nothing here runs yet.
+**Status: the foundation.** The app opens an empty panel and closes on Escape. Features arrive one
+pull request at a time, in the order of the [plan](docs/plan.md).
 
 - [Plan and order of work](docs/plan.md)
 - [Feature matrix, per system](docs/features.md)
 - [Architecture](docs/architecture.md)
 - [Visual spec](docs/visual-spec.md)
+- [What the feasibility test found](docs/feasibility.md)
+- [Working on it](docs/development.md)
 
 ## License
 

@@ -1,0 +1,14 @@
+namespace view
+
+/// Opens the launcher's surface. Everything drawn until `v.end` is inside it.
+pub fn open_panel<Msg>(mut v: ui.View<Msg>, theme: ui.tokens.Theme) -> ui.Group {
+    let c = Colors.of(theme)
+    let surface = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(c.ground, c.ground_alpha))
+        radius: view.PANEL_RADIUS
+        border_w: view.HAIRLINE
+        border: .Some(view.solid(c.line))
+        clip_children: true
+    })
+    v.open_col("panel", ui.Box { w: .Fill, h: .Fill, style: surface })
+}

@@ -1,0 +1,60 @@
+/// Colour, sampled from blood-lang.org. `docs/visual-spec.md` says where each one comes from and
+/// which of Tinycast's colours it stands in for.
+namespace view
+
+/// One role per field, as `0xRRGGBB`. Draw code names roles, never numbers.
+@derive(Copy, Eq, Show)
+pub struct Colors {
+    /// The panel. `ground_alpha` lets a little of the desktop through.
+    pub ground: u32
+    pub ground_alpha: f32
+    /// The selected row, menus and footer controls.
+    pub slab: u32
+    pub slab_hover: u32
+    pub line: u32
+    pub ink: u32
+    pub ink_dim: u32
+    pub ink_faint: u32
+    /// The marker, the caret and the primary action: the one thing Return will act on.
+    pub blood: u32
+    /// Text on `blood`. Always bold.
+    pub blood_ink: u32
+    pub blood_text: u32
+}
+
+pub const DARK: view.Colors = view.Colors {
+    ground: 0x0D0D0D
+    ground_alpha: 0.94
+    slab: 0x211E1B
+    slab_hover: 0x161513
+    line: 0x343230
+    ink: 0xF6F6F6
+    ink_dim: 0xA3A3A3
+    ink_faint: 0x8C8982
+    blood: 0xDC1F3A
+    blood_ink: 0x0A0A0A
+    blood_text: 0xFF4258
+}
+
+pub const LIGHT: view.Colors = view.Colors {
+    ground: 0xEDECE7
+    ground_alpha: 0.96
+    slab: 0xDAD8D1
+    slab_hover: 0xE4E2DC
+    line: 0xB9B6AE
+    ink: 0x0A0A0A
+    ink_dim: 0x55524D
+    ink_faint: 0x66635D
+    blood: 0xDC1F3A
+    blood_ink: 0xFFFFFF
+    blood_text: 0xB10D24
+}
+
+pub fn Colors.of(theme: ui.tokens.Theme) -> view.Colors {
+    match theme {
+        .Dark => view.DARK
+        .Light => view.LIGHT
+    }
+}
+
+pub fn solid(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }

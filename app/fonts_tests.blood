@@ -1,0 +1,24 @@
+namespace app
+
+priv fn put(folder: str, f: view.Face) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(std.path.join_in(std.path.host_flavor(), folder, f.file()), std.bytes.of_str("font"))?
+}
+
+test "the folder beside the program comes first and the source tree last" {
+    let dirs = app.font_folders("/opt/waffle/waffle")
+    assert dirs[0].starts_with("/opt/waffle")
+    assert dirs[0].ends_with("fonts")
+    assert !dirs[dirs.len() - 1].starts_with("/opt")
+}
+
+test "a folder counts only when every weight is there" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a")?
+        std.sys.Fs.make_dir_all("/b")?
+        put("/a", .Regular)?
+        for f in view.FACES { put("/b", f)? }
+        assert app.find_fonts(["/a", "/b"]) == .Some("/b")
+        assert app.find_fonts(["/a"]) == .None
+        assert app.find_fonts([]) == .None
+    }
+}

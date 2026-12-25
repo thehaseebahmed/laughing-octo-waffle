@@ -1,0 +1,50 @@
+namespace pictures
+
+priv fn paper(w: u32, h: u32, shade: u8) -> image.Image {
+    let px: Vec<u8> = []
+    for _ in 0..(w * h).to_u64() { px.push(shade); px.push(shade); px.push(shade); px.push(255) }
+    image.Image { w, h, pixels: px }
+}
+
+/// Paints `n` pixels from the top left, along the first row.
+priv fn dirty(move p: image.Image, n: u64) -> image.Image {
+    for i in 0..n { p.pixels[i * 4] = 255 }
+    p
+}
+
+test "a picture is the same as itself" { assert pictures.compare(paper(64, 8, 20), paper(64, 8, 20)) == .Same }
+
+test "small rounding differences are ignored, larger ones are not" {
+    assert pictures.compare(paper(64, 8, 20), paper(64, 8, 20 + TOLERANCE)) == .Same
+    assert pictures.compare(paper(64, 8, 20), paper(64, 8, 21 + TOLERANCE)) is .Changed
+}
+
+test "a handful of stray pixels passes and one more fails, saying where" {
+    assert pictures.compare(paper(64, 8, 20), dirty(paper(64, 8, 20), ALLOWED_PIXELS)) == .Same
+    let v = pictures.compare(paper(64, 8, 20), dirty(paper(64, 8, 20), ALLOWED_PIXELS + 1))
+    assert v == .Changed { pixels: 25, at: image.Rect { x: 0, y: 0, w: 25, h: 1 } }
+}
+
+test "another size is a change" { assert pictures.compare(paper(64, 8, 20), paper(8, 64, 20)) == .Resized }
+
+test "only a match passes" {
+    for v in [Verdict.New, Verdict.Gone, Verdict.Resized, Verdict.Unreadable] { assert !v.passes() }
+    assert Verdict.Same.passes()
+}
+
+test "folders are compared by name, and a missing side is reported" {
+    provide { std.sys.MemFs } {
+        for d in ["/want", "/got"] { std.sys.Fs.make_dir_all(d)? }
+        let same = image.png_encode(paper(16, 16, 20))?
+        for p in ["/want/a.png", "/got/a.png", "/want/old.png", "/got/fresh.png"] { std.sys.Fs.write(p, same)? }
+        std.sys.Fs.write("/want/log.txt", same)?
+        std.sys.Fs.write("/want/torn.png", same)?
+        std.sys.Fs.write("/got/torn.png", [1, 2, 3])?
+        let all = pictures.compare_folders("/want", "/got")
+        assert all.len() == 4
+        assert all[0] == ("a.png", .Same)
+        assert all[1] == ("fresh.png", .New)
+        assert all[2] == ("torn.png", .Unreadable)
+        assert all[3] == ("old.png", .Gone)
+    }
+}

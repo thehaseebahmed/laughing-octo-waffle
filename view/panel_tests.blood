@@ -1,0 +1,29 @@
+namespace view
+
+test "the panel fills its window in both themes" {
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        for s in view.SAMPLES {
+            let w = ui.Scene.open<()>(64, view.PANEL_W, view.PANEL_H)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => s.draw(theme, mut v) })
+            let .Some(r) = w.rect_of(ui.key("panel")) else { assert false; return }
+            assert r.x == 0.0
+            assert r.y == 0.0
+            assert r.w == view.PANEL_W
+            assert r.h == view.PANEL_H
+        }
+    }
+}
+
+test "every sample has its own file name" {
+    for i in 0..view.SAMPLES.len() {
+        for j in 0..i { assert view.SAMPLES[i].name() != view.SAMPLES[j].name() }
+    }
+}
+
+test "every weight has its own slot and file" {
+    for f in view.FACES {
+        assert f.slot() >= ui.FACE_USER
+        for g in view.FACES { assert f == g || (f.slot() != g.slot() && f.file() != g.file()) }
+    }
+}

@@ -1,0 +1,14 @@
+/// The program: reads the command line, opens the window and connects the parts.
+Package {
+    name: "app"
+    src: "."
+    entry: "app.main"
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "platform", allow_ffi: true }
+        Dep { name: "view", allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+    ]
+}

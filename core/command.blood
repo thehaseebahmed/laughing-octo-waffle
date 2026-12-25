@@ -1,0 +1,27 @@
+namespace core
+
+/// What the program was asked to do on its command line.
+@derive(Eq, Show)
+pub enum Command {
+    /// Open the launcher.
+    Open
+    Version
+    Help
+    /// Draw every sample screen to PNG files in `dir`, with no window.
+    Pictures { dir: str }
+    /// Print why the arguments make no sense, and fail.
+    Refused { why: str }
+}
+
+pub const USAGE: str = "usage: waffle [--help | --version | pictures DIR]"
+
+pub fn Command.parse(args: [str]) -> core.Command {
+    if args.len() == 0 { return .Open }
+    let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
+    if args.len() < want { return .Refused { why: "pictures needs a folder" } }
+    if args.len() > want { return .Refused { why: "unexpected '${args[want]}'" } }
+    if args[0] == "--version" { return .Version }
+    if args[0] == "--help" || args[0] == "-h" { return .Help }
+    if args[0] == "pictures" { return .Pictures { dir: args[1].clone() } }
+    .Refused { why: "unknown command '${args[0]}'" }
+}

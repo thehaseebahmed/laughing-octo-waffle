@@ -1,0 +1,8 @@
+/// Compares pictures the app just drew with the reference pictures somebody has looked at.
+Package {
+    name: "pictures"
+    src: "."
+    entry: "pictures.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "image", source: .Blood }]
+}
