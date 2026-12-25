@@ -4,7 +4,7 @@ namespace view
 pub fn open_panel<Msg>(mut v: ui.View<Msg>, theme: ui.tokens.Theme) -> ui.Group {
     let c = Colors.of(theme)
     let surface = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(c.ground, c.ground_alpha))
+        bg: .Some(ui.Color.from_rgb(c.ground, view.GROUND_ALPHA))
         radius: view.PANEL_RADIUS
         border_w: view.HAIRLINE
         border: .Some(view.solid(c.line))

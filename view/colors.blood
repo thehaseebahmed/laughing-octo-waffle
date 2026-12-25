@@ -5,9 +5,7 @@ namespace view
 /// One role per field, as `0xRRGGBB`. Draw code names roles, never numbers.
 @derive(Copy, Eq, Show)
 pub struct Colors {
-    /// The panel. `ground_alpha` lets a little of the desktop through.
     pub ground: u32
-    pub ground_alpha: f32
     /// The selected row, menus and footer controls.
     pub slab: u32
     pub slab_hover: u32
@@ -22,9 +20,12 @@ pub struct Colors {
     pub blood_text: u32
 }
 
+/// How solid the panel is. Text behind it stays readable at 94% unless it is blurred, and only macOS
+/// can blur it.
+pub const GROUND_ALPHA: f32 = 0.98
+
 pub const DARK: view.Colors = view.Colors {
     ground: 0x0D0D0D
-    ground_alpha: 0.94
     slab: 0x211E1B
     slab_hover: 0x161513
     line: 0x343230
@@ -38,7 +39,6 @@ pub const DARK: view.Colors = view.Colors {
 
 pub const LIGHT: view.Colors = view.Colors {
     ground: 0xEDECE7
-    ground_alpha: 0.96
     slab: 0xDAD8D1
     slab_hover: 0xE4E2DC
     line: 0xB9B6AE
