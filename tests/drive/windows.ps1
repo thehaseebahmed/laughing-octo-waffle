@@ -174,20 +174,38 @@ Click-In $other 200 -14
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
 
-# The tray icon. Windows 11 keeps new ones behind the arrow, so open that to see it.
-[Win]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); Press 0x42; [Win]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
-Start-Sleep -Milliseconds 500; Press 0x0D; Start-Sleep 1
+# The tray icon. Windows 11 keeps new ones behind the arrow, so open that and click the icon there.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+# The first button of the taskbar, or of what the arrow opens, whose name begins with $name.
+function Find-Button($class, $name) {
+    for ($i = 0; $i -lt 30; $i++) {
+        $names = @()
+        $holder = [Win]::FindWindowW($class, [NullString]::Value)
+        if ($holder -ne [IntPtr]::Zero) {
+            $all = [System.Windows.Automation.AutomationElement]::FromHandle($holder).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($one in $all) { $names += $one.Current.Name; if ($one.Current.Name -like "$name*" -and $one.Current.BoundingRectangle.Width -gt 0) { return $one.Current.BoundingRectangle } }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    $null = Shot "failed"
+    Fail "there is no $name in $class, only: $(($names | Where-Object { $_ }) -join ', ')"
+}
+function Click-Button($at, $down) {
+    $null = [Win]::SetCursorPos($at.X + $at.Width / 2, $at.Y + $at.Height / 2); Start-Sleep -Milliseconds 200
+    [Win]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event($down * 2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 700
+}
+function Find-Icon {
+    Click-Button (Find-Button "Shell_TrayWnd" "Show Hidden Icons") 2
+    Find-Button "TopLevelWindowForOverflowXamlIsland" "Orlok"
+}
+$at = Find-Icon
 $null = Shot "11-tray"
+Click-Button $at 2
+Sees $true "a click on the tray icon did not open it"
 Press 0x1B; Start-Sleep -Milliseconds 300
-# What the taskbar tells it about a click, and about a right click, which opens the menu.
-$tray = [Win]::FindWindowW("OrlokTray", [NullString]::Value)
-if ($tray -eq [IntPtr]::Zero) { Fail "it has no tray icon" }
-$null = [Win]::PostMessageW($tray, 0x8001, [IntPtr]::Zero, [IntPtr]0x400)
-for ($i = 0; $i -lt 30 -and -not (On-Screen); $i++) { Start-Sleep -Milliseconds 100 }
-if (-not (On-Screen)) { Fail "a click on the tray icon did not open it" }
-Start-Sleep -Milliseconds 500; Press 0x1B; Start-Sleep -Milliseconds 300
-$null = [Win]::PostMessageW($tray, 0x8001, [IntPtr](700 + 500 * 65536), [IntPtr]0x7B)
-Start-Sleep 1
+if (On-Screen) { Fail "Escape did not hide it after the tray icon" }
+Click-Button (Find-Icon) 8
 $null = Shot "12-tray-menu"
 Press 0x26; Press 0x0D  # up to the last row, Quit
 Ended "Quit in the tray menu"
