@@ -68,6 +68,7 @@ On Linux, many desktops use Alt+Space themselves. Orlok then says so, and you pi
 Wayland the desktop decides. KDE, Hyprland and GNOME from 48 should ask you about the shortcut, which nobody has seen working there yet. Elsewhere, make one in the
 desktop's own settings that runs `orlok toggle`. In sway that is `bindsym $mod+space exec orlok toggle`.
 
+- [Install it](docs/install.md)
 - [Plan and order of work](docs/plan.md)
 - [Feature matrix, per system](docs/features.md)
 - [Architecture](docs/architecture.md)

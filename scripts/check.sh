@@ -9,7 +9,7 @@ set -eu
 cd "$(dirname "$0")/.."
 case "$(uname -s)" in
     Linux) os=linux; export BLOOD_CC="${BLOOD_CC:-clang-19}" ;;
-    # The oldest macOS it is built for, which Info.plist says too.
+    # Meant for the C parts. What Blood links asks for more, and Info.plist says what the program itself says.
     Darwin) os=macos; export MACOSX_DEPLOYMENT_TARGET=13.0 ;;
     *) os=windows ;;
 esac

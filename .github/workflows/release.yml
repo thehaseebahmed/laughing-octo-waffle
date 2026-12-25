@@ -1,0 +1,26 @@
+# Runs the whole gate on all three systems, then puts what it built into a draft release.
+# Start it with the button on the Actions page, or by pushing a branch called release/VERSION.
+name: release
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/**']
+permissions:
+  contents: write
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: orlok-*
+          path: release
+          merge-multiple: true
+      - run: ./scripts/draft-release.sh release "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
