@@ -42,6 +42,8 @@ struct State {
     notice_at: Option<core.Spot> = .None
     /// What to put into the app that was in front once the panel is gone, and how far that is.
     handing: Option<str> = .None
+    /// Whether the clipboard took those words.
+    on_clipboard: Option<bool> = .None
     pasting: Option<core.Pasting> = .None
     /// The panel comes back after pasting, and since when it could.
     staying: bool = false
@@ -584,12 +586,19 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
     if s.listed { s.listed = false; s.palette.files = core.FileIndex.none() }
 }
 
-/// Starts putting words into the app that was in front of the panel.
-priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Process, platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
+/// Puts words on the clipboard before the panel hides: Wayland takes them only from the window that has the keyboard.
+priv fn State.write_down(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost } {
+    if s.on_clipboard is .Some { return }
+    let text = if s.copying is .Some(t) { t.clone() } else if s.handing is .Some(t) { t.clone() } else { return }
     let copied = false
-    r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
-    if !copied { s.tell("It could not be copied", .Failed, mut r); return }
-    s.own = text.clone()
+    r.with_window(if s.window.open { .Settings } else { .Launcher }) { mut sh => copied = sh.clipboard_write(text) }
+    if copied { s.own = move text }
+    s.on_clipboard = .Some(copied)
+}
+
+/// Starts putting words into the app that was in front of the panel.
+priv fn State.hand_over(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Process, platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
+    if !(s.on_clipboard.take() ?? false) { s.tell("It could not be copied", .Failed, mut r); return }
     platform.Paste.bring(s.before)
     s.pasting = .Some(core.Pasting { target: s.before, since: now() })
 }
@@ -833,6 +842,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             s.lost_at = .None
             if s.turn is .Stay { s.turn = s.panel.lost_keyboard(s.palette.menu is .Some) }
         }
+        s.write_down(mut r)
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show { s.load_icons(mut r) }
@@ -844,14 +854,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         if demo && turn is .Hide { break }
         if !(turn is .Stay) { r.invalidate(.Launcher); continue }
-        if s.copying.take() is .Some(text) {
-            let copied = false
-            // Wayland takes a copy only from the window that has the keyboard.
-            r.with_window(if s.window.open { .Settings } else { .Launcher }) { mut sh => copied = sh.clipboard_write(text) }
-            if copied { s.own = text.clone() }
-            if copied { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
+        if s.copying.take() is .Some {
+            if s.on_clipboard.take() ?? false { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
         }
-        if s.handing.take() is .Some(text) { s.hand_over(text, mut r) }
+        if s.handing.take() is .Some { s.hand_over(mut r) }
         s.go_on_pasting(mut r)
         if s.acting.take() is .Some(act) {
             let done = platform.perform(act, system(), s.system_dark)

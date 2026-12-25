@@ -71,7 +71,8 @@ which has a connection and a thread of its own, or to `shortcut_portal.c`. A des
 | The shortcut | the portal for global shortcuts. The desktop asks the person, and may pick other keys | meant for KDE, GNOME from 48 and Hyprland, and seen only with a stand-in. KDE 5.27 answered without any keys. Elsewhere, and when the portal does not say which keys, the settings show the command to bind: `orlok toggle` |
 | The shortcut in GNOME before 48 | GNOME's own settings, through `gsettings`: a custom shortcut, and the same keys taken from GNOME's own list. `core/gnome.blood` reads and writes them, only when a person picks keys | GNOME 46, seen running. On X11 too, when GNOME has the keys |
 | Messages | a layer over everything. Where there are none, a notification of the desktop, because a window would take the keyboard | GNOME |
-| What is copied | data-control, under its old or its new name | sway, Hyprland, niri, KDE. Not GNOME |
+| What is copied | data-control, under its old or its new name | sway, Hyprland, niri, KDE |
+| What is copied in GNOME | XWayland: GNOME hands every copy on to X11 for older apps, and there anybody may listen. It keeps XWayland running, about 60 MB | GNOME 46 |
 | The app in front, and pasting | the list of windows and a virtual keyboard, as wlroots has them | sway, Hyprland, niri. Elsewhere it copies, and says so |
 
 A layer with all keys keeps them when somebody clicks elsewhere, so there a click does not close the launcher. Escape
@@ -203,7 +204,7 @@ to rely on it yet. The question itself never leaves the machine.
 | App list | Tinycast's folders, names from `NSFileManager` | the system's `AppsFolder` | `.desktop` files |
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |
-| Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland |
+| Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland, and in GNOME XFixes over XWayland |
 | Paste into another app | Accessibility | `SendInput` | XTest; a virtual keyboard on Wayland |
 
 Each file stays small, exposes a flat C interface, and is tested by a C smoke test as well as through

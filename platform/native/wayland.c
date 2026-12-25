@@ -190,8 +190,9 @@ static void look(Offer *o) {
     // Password managers mark what nobody should keep.
     size_t hint = o->marked ? ask(o, "x-kde-passwordManagerHint", bytes, 64) : 0;
     bool secret = o->marked && (!hint || (hint >= 6 && !memcmp(bytes, "secret", 6)));
-    size_t length = secret ? 0 : ask(o, o->text, bytes, CLIP_MOST + 1);
-    if (length && length <= CLIP_MOST) {
+    size_t length = ask(o, o->text, bytes, CLIP_MOST + 1);
+    if (secret) orlok_clip_secret(bytes, length);
+    else if (length && length <= CLIP_MOST) {
         char app[128] = "";
         pthread_mutex_lock(&lock);
         Window *w = front_window();
@@ -324,7 +325,7 @@ uint64_t orlok_wayland_front(void) {
     return number;
 }
 
-uint32_t orlok_wayland_can_paste(uint64_t target) { return target && keyboards && seat; }
+uint32_t orlok_wayland_can_paste(uint64_t target) { (void)target; return keyboards && seat; }
 
 void orlok_wayland_bring(uint64_t target) {
     pthread_mutex_lock(&lock);
