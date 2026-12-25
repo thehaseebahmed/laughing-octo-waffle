@@ -5,6 +5,7 @@ Package {
     entry: "app.main"
     deps: [
         Dep { name: "core" }
+        Dep { name: "image", source: .Blood }
         Dep { name: "platform", allow_ffi: true }
         Dep { name: "view", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }

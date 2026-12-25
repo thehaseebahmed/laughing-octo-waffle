@@ -61,3 +61,26 @@ pub fn menu_icon<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
         ctx.line(ui.canvas.Pt.new(0.0, 8.0), ui.canvas.Pt.new(9.0, 8.0), line)
     }
 }
+
+/// The sign on an entry that is not an app: a prompt, a pair of sliders or a power button.
+pub fn kind_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.Kind, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+        match kind {
+            .Application | .Command => {
+                ctx.line(ui.canvas.Pt.new(1.5, 3.0), ui.canvas.Pt.new(5.5, 7.0), line)
+                ctx.line(ui.canvas.Pt.new(5.5, 7.0), ui.canvas.Pt.new(1.5, 11.0), line)
+                ctx.line(ui.canvas.Pt.new(7.5, 11.0), ui.canvas.Pt.new(12.5, 11.0), line)
+            }
+            .SystemSetting => for (y, knob) in [(4.0f32, 9.0f32), (10.0, 5.0)] {
+                ctx.line(ui.canvas.Pt.new(1.0, y), ui.canvas.Pt.new(knob - 2.0, y), line)
+                ctx.line(ui.canvas.Pt.new(knob + 2.0, y), ui.canvas.Pt.new(13.0, y), line)
+                ctx.arc(ui.canvas.Pt.new(knob, y), 2.0, 0.0, 6.2832, line)
+            }
+            .SystemAction => {
+                ctx.line(ui.canvas.Pt.new(7.0, 1.0), ui.canvas.Pt.new(7.0, 6.5), line)
+                ctx.arc(ui.canvas.Pt.new(7.0, 7.5), 5.0, -0.9, 4.04, line)
+            }
+        }
+    }
+}

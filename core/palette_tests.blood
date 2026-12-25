@@ -290,3 +290,14 @@ test "new entries keep the search and the selected one" {
     assert p.selected == 0
     assert p.row_count() == 0
 }
+
+test "only entries on the panel are in view, and scrolling changes which" {
+    let p = sample()
+    let first = p.entries_in_view()
+    assert p.entries[first[0]].id == "app.Ghostty"
+    assert first.len() < p.row_count()
+    let _ = p.on(.Scroll { by: 10000.0 })
+    let last = p.entries_in_view()
+    assert last[last.len() - 1] != first[first.len() - 1]
+    assert !last.contains(first[0])
+}

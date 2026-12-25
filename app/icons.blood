@@ -1,0 +1,21 @@
+namespace app
+
+/// The icons on the graphics card, one place per entry, loaded only when their row is on the screen.
+struct Icons {
+    images: Vec<ui.ImageId>
+    /// Whether an entry was looked up already, with or without luck.
+    done: Vec<bool>
+}
+
+pub fn Icons.for_entries(n: u64) -> app.Icons { app.Icons { images: Vec.filled(n, ui.ImageId.none()), done: Vec.filled(n, false) } }
+
+/// The next entry on the screen that still needs its icon.
+pub fn Icons.wanted(i: app.Icons, p: core.Palette) -> Option<u64> {
+    for entry in p.entries_in_view() { if entry < i.done.len() && !i.done[entry] { return .Some(entry) } }
+    .None
+}
+
+pub fn Icons.keep(mut i: app.Icons, entry: u64, picture: Option<image.Image>, mut sh: ui.Window) needs { ui.WindowHost } {
+    i.done[entry] = true
+    if picture is .Some(p) { i.images[entry] = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) }
+}

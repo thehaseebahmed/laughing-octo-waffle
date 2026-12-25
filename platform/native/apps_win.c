@@ -3,8 +3,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <initguid.h>
 #include <windows.h>
-#include <knownfolders.h>
 #include <shellapi.h>
+#include <shlguid.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <stdint.h>
@@ -64,4 +64,40 @@ uint32_t waffle_open_app(const uint8_t *what, uint64_t len) {
     INT_PTR got = (INT_PTR)ShellExecuteW(NULL, NULL, target, NULL, NULL, SW_SHOWNORMAL);
     if (SUCCEEDED(com)) CoUninitialize();
     return got > 32;
+}
+
+// Draws the icon of the app with this id into side * side RGBA pixels.
+uint32_t waffle_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
+    if (side == 0 || side > 1024 || room < side * side * 4) return 0;
+    WCHAR target[2048] = L"shell:AppsFolder\\";
+    int start = (int)wcslen(target);
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)of, (int)of_len, target + start, 2047 - start);
+    if (n <= 0) return 0;
+    target[start + n] = 0;
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    IShellItemImageFactory *icon = NULL;
+    HBITMAP picture = NULL;
+    SIZE size = { (LONG)side, (LONG)side };
+    uint32_t drawn = 0;
+    if (SUCCEEDED(SHCreateItemFromParsingName(target, NULL, &IID_IShellItemImageFactory, (void **)&icon)) &&
+        SUCCEEDED(IShellItemImageFactory_GetImage(icon, size, SIIGBF_ICONONLY, &picture))) {
+        BITMAPINFO want = { .bmiHeader = { .biSize = sizeof(BITMAPINFOHEADER), .biWidth = size.cx, .biHeight = -size.cy, .biPlanes = 1, .biBitCount = 32, .biCompression = BI_RGB } };
+        HDC screen = GetDC(NULL);
+        drawn = GetDIBits(screen, picture, 0, (UINT)side, out, &want, DIB_RGB_COLORS) == (int)side;
+        ReleaseDC(NULL, screen);
+    }
+    // Blue comes first here, and colours are multiplied by their alpha. Ours are neither.
+    for (uint64_t i = 0; drawn && i < side * side * 4; i += 4) {
+        uint32_t a = out[i + 3], b = out[i];
+        out[i] = out[i + 2];
+        out[i + 2] = (uint8_t)b;
+        for (int c = 0; c < 3; c++) {
+            uint32_t v = a ? (out[i + c] * 255 + a / 2) / a : 0;
+            out[i + c] = v > 255 ? 255 : (uint8_t)v;
+        }
+    }
+    if (picture) DeleteObject(picture);
+    if (icon) IShellItemImageFactory_Release(icon);
+    if (SUCCEEDED(com)) CoUninitialize();
+    return drawn;
 }

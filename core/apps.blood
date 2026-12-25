@@ -19,6 +19,8 @@ pub struct App {
     pub family: str = ""
     pub version: str = ""
     pub folder: str = ""
+    /// Linux: the name or path of its icon. The other systems know it by the app itself.
+    pub icon: str = ""
 }
 
 /// Sorts apps by name and says which is which when two look the same: by version, and by folder too
