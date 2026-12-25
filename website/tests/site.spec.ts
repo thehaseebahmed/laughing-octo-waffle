@@ -47,7 +47,7 @@ test("there are no screenshots, and every demo keeps its shape and says what it 
   // The only pictures are the drawn demos' own small icons.
   expect(await page.locator("img:not(.demo-frame img)").count()).toBe(0);
   const demos = await page.locator(".demo-frame").all();
-  expect(demos).toHaveLength(6);
+  expect(demos).toHaveLength(5);
   for (const demo of demos) {
     await expect(demo).toHaveAccessibleName(/\w/);
     const [wide, high] = await demo.evaluate((el) =>
@@ -76,6 +76,19 @@ test("the key hides the stage and brings it back", async ({ page }) => {
   await expect(page.locator("#stage .demo")).toHaveCSS("opacity", "0");
   await key.click();
   await expect(page.locator("#stage .demo")).toHaveCSS("opacity", "1");
+});
+
+test("the header turns sound off and on, and remembers it", async ({ page }) => {
+  await page.getByRole("button", { name: "Sound on" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Sound off" }).click();
+  await expect(page.getByRole("button", { name: "Sound on" })).toBeVisible();
+});
+
+test("the credit links open in a new window", async ({ page }) => {
+  const links = page.locator("#origins a");
+  await expect(links).toHaveCount(2);
+  for (const link of await links.all()) await expect(link).toHaveAttribute("target", "_blank");
 });
 
 test("a pressed key goes down on the page too", async ({ page }) => {

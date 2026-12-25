@@ -11,7 +11,6 @@ import FavoritesDemo from "../demo/FavoritesDemo";
 import LauncherDemo from "../demo/LauncherDemo";
 import SearchDemo from "../demo/SearchDemo";
 import ThemeDemo from "../demo/ThemeDemo";
-import TrayDemo from "../demo/TrayDemo";
 import { keys, layouts, type Layout } from "../data/keys";
 import { checked, next, states, systems, today } from "../data/progress";
 import { site } from "../data/site";
@@ -21,34 +20,16 @@ const poster = torn({ seed: 41, depth: { left: 16, bottom: 16 }, steps: { left: 
 const order = Object.keys(layouts) as Layout[];
 const homes = [
   {
-    id: "macos",
     name: "macOS",
-    keys: ["⌥ Option", "Space"],
-    text: "Orlok lives in the background, with no Dock icon.",
-    points: [
-      "Option+Space opens it from any app.",
-      "Hide it, and the app you came from has the keyboard back.",
-    ],
+    text: "Orlok lives in the background, with no Dock icon. Hide it, and the app you came from has the keyboard back.",
   },
   {
-    id: "windows",
     name: "Windows",
-    keys: ["Alt", "Space"],
-    text: "It finds the apps in your Start menu, with their own icons.",
-    points: [
-      "Alt+Space opens it from any app.",
-      "If another tool has Alt+Space, start Orlok with other keys.",
-    ],
+    text: "It finds the apps in your Start menu. If another tool has Alt+Space, start Orlok with other keys.",
   },
   {
-    id: "linux",
     name: "Linux",
-    keys: ["Alt", "Space"],
-    text: "It reads the same app entries as your desktop does.",
-    points: [
-      "On X11, Alt+Space opens it from any app.",
-      "In GNOME it sets the keys up for you. On other Wayland desktops, you may bind `orlok toggle`.",
-    ],
+    text: "In GNOME it sets the keys up for you. On other Wayland desktops, you may bind `orlok toggle`.",
   },
 ] as const;
 ---
@@ -69,9 +50,11 @@ const homes = [
         <nav aria-label="Main">
           <a href="#today">Today</a>
           <a href="#keys">Keys</a>
-          <a href="#systems">Systems</a>
           <a href="#next">Next</a>
         </nav>
+        <button type="button" class="sound" data-sound-switch data-sound="none" data-plays="toggle" hidden>
+          Sound on
+        </button>
         <a class="link" href={site.repo}>
           GitHub <Arrow />
         </a>
@@ -190,21 +173,6 @@ const homes = [
               <p>Run Switch Theme from the launcher. It remembers your choice.</p>
             </div>
           </article>
-          <article class="feature feature-side">
-            <Demo
-              label="Orlok's icon in the menu bar opens a menu, and Open Orlok brings up the launcher."
-              size={[500, 281]}
-            >
-              <TrayDemo client:visible />
-            </Demo>
-            <div>
-              <h3>Out of sight</h3>
-              <p>
-                While hidden, Orlok is one small icon in the menu bar or tray. GNOME needs an extension to
-                show it.
-              </p>
-            </div>
-          </article>
         </div>
       </section>
 
@@ -225,42 +193,27 @@ const homes = [
             ))}
           </div>
         </div>
-        <dl class="body keys">
-          {keys.map(({ does }, row) => (
-            <div>
-              <dt>{does}</dt>
-              <dd>
-                {order.map((layout) => (
-                  <Keycaps row={row} layout={layout} />
-                ))}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section class="band wrap" id="systems" aria-labelledby="systems-title">
-        <div class="rail">
-          <h2 id="systems-title">Three systems</h2>
-          <p>One program, with the same look and the same keys on each.</p>
-        </div>
-        <div class="body systems">
-          {homes.map(({ name, keys, text, points }) => (
-            <article class="system" data-panel>
-              <p class="summon">
-                {keys.map((key) => (
-                  <kbd class="cap">{key}</kbd>
-                ))}
-              </p>
-              <h3>{name}</h3>
-              <p>{text}</p>
-              <ul>
-                {points.map((point) => (
-                  <li>{point.split("`").map((part, i) => (i % 2 ? <code>{part}</code> : part))}</li>
-                ))}
-              </ul>
-            </article>
-          ))}
+        <div class="body">
+          <dl class="keys">
+            {keys.map(({ does }, row) => (
+              <div>
+                <dt>{does}</dt>
+                <dd>
+                  {order.map((layout) => (
+                    <Keycaps row={row} layout={layout} />
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <div class="systems">
+            {homes.map(({ name, text }) => (
+              <article class="system" data-panel>
+                <h3>{name}</h3>
+                <p>{text.split("`").map((part, i) => (i % 2 ? <code>{part}</code> : part))}</p>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -314,13 +267,25 @@ const homes = [
         </div>
         <div class="body origins">
           <div>
+            <h3>Tinycast</h3>
+            <p>
+              Orlok is a port of Tinycast, the open source Mac launcher by Abue Ammar. Its layout, spacing and
+              keyboard flow come from there. The two projects are not affiliated.
+            </p>
+            <p class="origin-links">
+              <a class="link" href={site.tinycast} target="_blank" rel="noopener">
+                tinycast.dev <Arrow />
+              </a>
+            </p>
+          </div>
+          <div>
             <h3>Blood</h3>
             <p>
               Orlok is written in Blood, a young systems language that is still in early pre-alpha. The
               launcher and this page take their colors from its site.
             </p>
             <p class="origin-links">
-              <a class="link" href={site.blood}>
+              <a class="link" href={site.blood} target="_blank" rel="noopener">
                 blood-lang.org <Arrow />
               </a>
             </p>
@@ -338,7 +303,6 @@ const homes = [
           GitHub <Arrow />
         </a>
       </div>
-      <div class="wrap sound-settings" data-sound-settings />
       <p class="wordmark" aria-hidden="true"></p>
     </footer>
 

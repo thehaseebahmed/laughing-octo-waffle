@@ -213,8 +213,13 @@ h3 {
 .bar nav a:hover {
   color: var(--ink);
 }
-.bar .link {
+.bar .sound {
   margin-left: auto;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.bar .sound:hover {
+  color: var(--ink);
 }
 
 /* Hero */
@@ -326,14 +331,6 @@ h3 {
   display: grid;
 }
 
-/* The switch and volume for the page's sounds. Empty without scripts. */
-.sound-settings {
-  --tonette-accent: var(--blood);
-  max-width: 20rem;
-  margin-inline: auto;
-  color: var(--ink-dim);
-}
-
 /* A drawn demo keeps its design's shape at every width. */
 .demo-frame {
   container-type: inline-size;
@@ -346,6 +343,7 @@ h3 {
 .demo-frame .ss-stage[data-placing][data-layout="wide"] {
   transform: scale(tan(atan2(100cqw, var(--wide) * 1px))) !important;
 }
+
 /* Sections: a rail beside the body, as on Blood's site */
 .band {
   display: grid;
@@ -451,29 +449,15 @@ h3 {
   font-weight: 800;
 }
 
-/* Systems, side by side: each led by the keys that call it */
+/* What differs between the three systems, under the keys they share */
 .systems {
   display: grid;
-  gap: 2.5rem 1.75rem;
+  margin-top: 2.5rem;
+  gap: 1.75rem;
 }
-.summon {
-  display: flex;
-  gap: 0.625rem;
-  margin-bottom: 1.5rem;
-}
-.system p:not(.summon) {
+.system p {
   margin-top: 0.375rem;
   color: var(--ink-dim);
-}
-.system ul {
-  display: grid;
-  margin-top: 0.75rem;
-  color: var(--ink-dim);
-  gap: 0.5rem;
-}
-.system li {
-  padding-left: 1.25rem;
-  background: linear-gradient(var(--blood), var(--blood)) 0 0.6em / 0.5rem 0.375rem no-repeat;
 }
 code {
   color: var(--ink);
@@ -606,13 +590,6 @@ footer {
   }
   .features {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .feature-side {
-    grid-column: 1 / -1;
-  }
-  .feature-side {
-    grid-template-columns: 3fr 2fr;
-    align-items: end;
   }
   .origins {
     grid-template-columns: repeat(2, minmax(0, 1fr));

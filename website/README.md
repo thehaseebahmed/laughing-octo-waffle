@@ -39,4 +39,4 @@ that serves the site from a folder also needs `BASE_PATH=/that-folder`.
 
 [Tonette](https://tonette.maybepratik.com) makes them in `src/scripts/page.ts`. The system tabs sound by
 themselves; the big key and the keyboard picker name theirs in `index.astro`. The demo is silent, as it runs
-on its own. The footer has the switch and the volume. In development, Tonette's panel tunes the sounds.
+on its own. The header has the on/off switch. In development, Tonette's panel tunes the sounds.

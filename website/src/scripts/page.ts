@@ -1,4 +1,4 @@
-import { play, soundSettings, start } from "tonette/vanilla";
+import { isMuted, play, setMuted, start } from "tonette/vanilla";
 
 const all = <T extends HTMLElement>(selector: string, from: ParentNode = document) => [
   ...from.querySelectorAll<T>(selector),
@@ -51,5 +51,16 @@ addEventListener("blur", release);
 // Sounds, made as they play. Nothing is heard until the first press on the page, and nothing from the demo,
 // which runs by itself.
 start();
-const settings = document.querySelector("[data-sound-settings]");
-if (settings) soundSettings(settings);
+
+// The header's switch. The choice is kept in the visitor's browser.
+const sound = document.querySelector<HTMLButtonElement>("[data-sound-switch]");
+if (sound) {
+  const label = () => (sound.textContent = isMuted() ? "Sound off" : "Sound on");
+  sound.addEventListener("click", () => {
+    setMuted(!isMuted());
+    label();
+    play("toggle"); // Silent when it has just been turned off.
+  });
+  label();
+  sound.hidden = false;
+}
