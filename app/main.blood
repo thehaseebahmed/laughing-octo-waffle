@@ -173,6 +173,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
 /// Carries out what somebody did in the settings window.
 priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) {
     let next = s.palette.settings.clone()
+    let welcome = s.window.tab == .Welcome
     match s.window.on(mut next, move wish) {
         .Nothing => {}
         .Changed => s.wanted = .Some(next)
@@ -180,6 +181,8 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .ResetRanking => s.palette.forget_all()
         .ClearClips => s.palette.clear_clips()
     }
+    // The first thing after the welcome is the launcher itself.
+    if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
     if view.settings_focus(s.window) is .Some(id) { cmds.focus(id) }
 }
 
@@ -290,7 +293,7 @@ priv fn State.settle_in(mut s: State) needs { platform.Here } {
 }
 
 /// Reads the settings file when it says something new, and lets the launcher follow it.
-priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Here, platform.Keys, platform.Clipboard, platform.FileActs, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Env, platform.Login, ui.WindowHost, platform.Here, platform.Keys, platform.Clipboard, platform.FileActs, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if s.demo { return }
     // Missing for a moment is how some editors save.
     let text = platform.read_settings(s.home) ?? s.file.clone()
@@ -302,7 +305,7 @@ priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.Wi
 }
 
 /// Makes everything outside the palette as the settings have it.
-priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, platform.FileActs, std.sys.Fs, ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Env, platform.Login, platform.Clipboard, platform.FileActs, std.sys.Fs, ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
     let all = problems.to_vec()
     let keys = if s.keys.is_empty() { settings.shortcut } else { s.keys }
     if keys != s.held && !s.change_shortcut(keys, mut r) {
@@ -314,6 +317,8 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
         s.palette.blind = platform.Clipboard.watch(if settings.clipboard { 1 } else { 0 }) == 0
         if s.palette.blind { say("${core.SLUG}: copies cannot be seen on this desktop, so there is no clipboard history") }
     }
+    let program = std.sys.Process.self_path() ?? ""
+    if !program.is_empty() && settings.login != platform.starts_at_login(program) && !platform.start_at_login(program, settings.login) { all.push("${core.NAME} could not be set to start with the computer") }
     if settings.tray != s.in_tray { s.switch_tray(settings.tray) }
     s.palette.settings.english_numbers = settings.english_numbers
     s.settle_in()
@@ -322,7 +327,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
 }
 
 /// Follows the settings window: what was changed there, and the keys it waits for.
-priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, platform.FileActs, std.sys.Fs, std.sys.Env, ui.WindowHost, platform.Chrome, platform.Icons, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Login, platform.Clipboard, platform.FileActs, std.sys.Fs, std.sys.Env, ui.WindowHost, platform.Chrome, platform.Icons, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
     if s.wanted.take() is .Some(next) {
         s.palette.settings_changes += 1
         s.follow(next, [], mut r)
@@ -337,7 +342,8 @@ priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs {
     if !s.window.recording && s.resting is .Some { s.follow(s.palette.settings.clone(), s.palette.problems.clone(), mut r); s.resting = .None }
     if !r.is_open(.Settings) { return }
     if !s.window.open {
-        if std.os.target_os() == TARGET_MAC { let behind = s.behind; let _ = r.with_window(.Settings) { mut sh => let _ = sh.hide_to_app(behind.to_i32()) } }
+        // After the welcome the launcher comes, and not the app from before.
+        if std.os.target_os() == TARGET_MAC && !(s.turn is .Show) { let behind = s.behind; let _ = r.with_window(.Settings) { mut sh => let _ = sh.hide_to_app(behind.to_i32()) } }
         s.window_icons = Icons.for_entries(0)
         return
     }
@@ -491,7 +497,7 @@ priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { 
 }
 
 /// Shows the panel as if for the first time, or with the search of a moment ago.
-priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Env, platform.Login, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if !s.demo {
         // Somebody may have travelled since the last time.
         s.settle_in()
@@ -629,7 +635,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -735,6 +741,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Acts, 
                 s.system_dark = platform.Here.dark() != 0
                 s.reload(mut r)
                 // With no file there is nothing to reload, and still a shortcut to take.
+                if s.file.is_empty() && way is .Resident { hidden: false, .. } {
+                    s.window = core.Preferences { open: true, tab: .Welcome }
+                    s.window_due = 100
+                    s.turn = .Stay
+                }
                 if s.file.is_empty() { s.follow(core.Settings {}, [], mut r) }
                 s.save()
                 if !platform.watch_settings(s.home) { say("${core.SLUG}: changes in the settings file show when the launcher opens") }
@@ -794,7 +805,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Acts, 
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -851,7 +862,7 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -881,5 +892,5 @@ priv fn run(args: [str]) -> u8 needs { platform.Acts, std.sys.Random, std.sys.Cl
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

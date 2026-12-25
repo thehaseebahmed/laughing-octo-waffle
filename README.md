@@ -12,7 +12,7 @@ a click elsewhere hide it. Features arrive one pull request at a time, in the or
 
 ```sh
 orlok                          # open it, and stay ready
-orlok start                    # only get ready, as at login
+orlok start                    # only get ready, as at login. A switch in the settings does this for you
 orlok start --shortcut ctrl+f9 # with other keys
 orlok toggle                   # open or hide the copy that is running
 orlok quit

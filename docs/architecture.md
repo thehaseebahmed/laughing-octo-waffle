@@ -133,6 +133,14 @@ Windows, and where no program does it, `platform/native/acts_*` asks the system.
 - Linux has no screen saver or "show desktop" that all desktops share, so those two rows are not there. Log Out works on
   GNOME, KDE Plasma, Xfce, Cinnamon and MATE.
 
+## The first start, and every login
+
+- The first time somebody opens Orlok it says welcome in the settings window: the shortcut and three switches. It is there
+  once: a `settings.json` means that it is not shown, and `orlok start` never shows it.
+- **Start with the computer** is off until somebody turns it on. It is a launch agent on macOS, a value under `Run` on
+  Windows and a file in `~/.config/autostart` on Linux, each of which runs `orlok start`. When the program has moved, the
+  next start writes the new place down.
+
 ## What it remembers
 
 `core.Saved` is everything that outlives the program without being a setting: the favorites, the answers that

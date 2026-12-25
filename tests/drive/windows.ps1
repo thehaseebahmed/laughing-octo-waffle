@@ -441,6 +441,14 @@ $s.applications.apps | Add-Member $notepad ([pscustomobject]@{ alias = "zz" })
 # With a new file in the old one's place, as many editors save.
 $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set
 Said "ready, press ctrl\+f8" "it did not notice the new shortcut"
+function At-Login { (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -Name Orlok -ErrorAction SilentlyContinue).Orlok }
+if (At-Login) { Fail "it starts at login although nobody asked for that" }
+foreach ($on in $true, $false) {
+    $s.general.launchAtLogin = $on; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set
+    for ($i = 0; $i -lt 50 -and [bool](At-Login) -ne $on; $i++) { Start-Sleep -Milliseconds 100 }
+    if ([bool](At-Login) -ne $on) { Fail "asked for $on, it has '$(At-Login)' to start at login" }
+    if ($on -and (At-Login) -ne "`"$Bin`" start") { Fail "Windows would start $(At-Login)" }
+}
 Summon; Start-Sleep -Milliseconds 300; if (On-Screen) { Fail "the old shortcut still opens it" }
 Press 0x1B # what Alt+Space opens instead: the menu of the window in front. While that is open, Windows lets nobody take the keyboard
 if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -ne [IntPtr]::Zero) { Fail "the tray icon stayed" }
@@ -482,13 +490,13 @@ Click-Setting 800 97
 $null = Shot "23-settings-recording"
 Chord 0x11, 0x10 0x4B
 Said "ready, press ctrl\+shift\+k" "the recorded shortcut does not work"
-Click-Setting 857 387
-if (-not (Select-String -Quiet '"theme": "dark"' $set)) { Get-Content $set; Fail "the theme picked in the window is not in the file" }
+Click-Setting 857 444
+Until-True { Select-String -Quiet '"theme": "dark"' $set } "the theme picked in the window is not in the file"
 Click-Setting 60 120; Click-Setting 480 155
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 $null = Shot "24-settings-search"
 Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D
-if (-not (Select-String -Quiet '"alias": "qq"' $set)) { Get-Content $set; $null = Shot "failed"; Fail "the name given in the window is not in the file" }
+Until-True { Select-String -Quiet '"alias": "qq"' $set } "the name given in the window is not in the file"
 Press 0x1B; Press 0x1B; Start-Sleep -Milliseconds 500
 if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { Fail "Escape did not close the settings window" }
 Chord 0x11, 0x10 0x4B
@@ -520,4 +528,15 @@ if (-not (On-Screen)) { Fail "started from Explorer, it did not open" }
 $null = Shot "10-from-explorer"
 & $Bin quit
 Ended "quit"
+# The very first start says welcome, and the launcher comes when that is done.
+Remove-Item $set
+$script:app = Start-Process $Bin -PassThru -NoNewWindow; $null = $app.Handle
+for ($i = 0; $i -lt 100 -and [Win]::GetForegroundWindow() -ne [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings"); $i++) { Start-Sleep -Milliseconds 100 }
+$null = Shot "45-welcome"
+if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -eq [IntPtr]::Zero) { Fail "the first start did not say welcome" }
+$script:win = [Win]::FindWindowW("BloodUiWindowClass", "Orlok"); if (On-Screen) { Fail "the launcher is in front of the welcome" }
+Press 0x1B
+for ($i = 0; $i -lt 50 -and -not (On-Screen); $i++) { Start-Sleep -Milliseconds 100; $script:win = [Win]::FindWindowW("BloodUiWindowClass", "Orlok") }
+if (-not (On-Screen)) { $null = Shot "failed"; Fail "the launcher did not come after the welcome" }
+& $Bin quit; Ended "quit"
 Write-Output "drove the real window: opens, takes focus, hovers, scrolls, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

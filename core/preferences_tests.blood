@@ -106,3 +106,14 @@ test "Escape goes back one step at a time" {
     let _ = p.on(mut s, .Escape)
     assert !p.open && s == core.Settings {}
 }
+
+test "the welcome is no tab, and Start closes it" {
+    let p = core.Preferences { open: true, tab: .Welcome }
+    let s = core.Settings {}
+    assert !core.TABS.to_vec().contains(.Welcome)
+    let groups = s.groups(p, false, 0, .Mac)
+    // The keys are recorded in the same place as under General.
+    assert groups[0].rows[0].setting == .Shortcut && groups[1].rows[0].setting == .Login && !s.login
+    assert p.on(mut s, .Flip { setting: .Login }) == .Changed && s.login
+    assert p.on(mut s, .Press { setting: .Begin }) == .Nothing && !p.open
+}

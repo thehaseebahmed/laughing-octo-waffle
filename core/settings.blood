@@ -18,6 +18,8 @@ pub struct Settings {
     /// Empty when no keys open it.
     pub shortcut: str = core.DEFAULT_SHORTCUT
     pub tray: bool = true
+    /// Whether it starts with the computer.
+    pub login: bool = false
     /// How many seconds after closing it still opens with the last search.
     pub keeps_search: i64 = 0
     /// Whether Escape in an empty search field forgets the last search at once.
@@ -51,8 +53,8 @@ pub struct Settings {
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 24] = [
-    ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
+const KEYS: [(str, str); 25] = [
+    ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
@@ -135,6 +137,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
             s.shortcut = wanted.text()
         }
         "general.showInTray" => s.tray = v.as_bool() ?? return .Useless
+        "general.launchAtLogin" => s.login = v.as_bool() ?? return .Useless
         "general.popToRootSeconds" => {
             let seconds = v.as_i64() ?? return .Useless
             for wait in WAITS { if wait == seconds { s.keeps_search = seconds; return .Taken } }
@@ -218,6 +221,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
     match key {
         "general.launcherShortcut" => if s.shortcut.is_empty() { "null" } else { std.json.encode(s.shortcut) }
         "general.showInTray" => "${s.tray}"
+        "general.launchAtLogin" => "${s.login}"
         "general.popToRootSeconds" => "${s.keeps_search}"
         "general.escapeKeyBehavior" => if s.escape_forgets { "\"closeAndPopToRoot\"" } else { "\"navigateBackOrClose\"" }
         "appearance.theme" => match s.theme { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" }
