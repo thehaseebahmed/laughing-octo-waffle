@@ -8,6 +8,8 @@ Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public static class Win {
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
@@ -16,7 +18,7 @@ public static class Win {
 }
 '@
 function Fail($why) { Write-Output "FAILED: $why"; Get-Content "$Out\log.txt" -ErrorAction SilentlyContinue; if (!$app.HasExited) { $app.Kill() }; exit 1 }
-function Press([byte]$vk) { [Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event($vk, 0, 2, [UIntPtr]::Zero) }
+function Press([byte]$vk) { [Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }
 
 function Screen() {
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -26,18 +28,30 @@ function Screen() {
 }
 
 $before = Screen
-$app = Start-Process -FilePath $Bin -RedirectStandardError "$Out\log.txt" -PassThru -NoNewWindow
-$null = $app.Handle  # without this, PowerShell forgets the exit code
-$win = [IntPtr]::Zero
-for ($i = 0; $i -lt 100; $i++) {
-    $win = [Win]::FindWindowW("BloodUiWindowClass", "Waffle")
-    if ($win -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($win)) { break }
-    Start-Sleep -Milliseconds 100
+
+# Starts the program and waits for its panel.
+function Open-Panel([string[]]$with) {
+    $start = @{ FilePath = $Bin; RedirectStandardError = "$Out\log.txt"; RedirectStandardOutput = "$Out\answer.txt"; PassThru = $true; NoNewWindow = $true }
+    if ($with) { $start.ArgumentList = $with }
+    $script:app = Start-Process @start
+    $null = $app.Handle  # without this, PowerShell forgets the exit code
+    $script:win = [IntPtr]::Zero
+    for ($i = 0; $i -lt 100; $i++) {
+        $script:win = [Win]::FindWindowW("BloodUiWindowClass", "Waffle")
+        if ($win -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($win)) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($win -eq [IntPtr]::Zero) { Fail "the panel never appeared" }
+    Start-Sleep 1
 }
-if ($win -eq [IntPtr]::Zero) { Fail "the panel never appeared" }
-Start-Sleep 1
-$shot = Screen
-$shot.Save("$Out\open.png")
+function Ended($how) {
+    if (-not $app.WaitForExit(5000)) { Fail "$how did not close it" }
+    if ($app.ExitCode -ne 0) { Fail "it ended with code $($app.ExitCode)" }
+}
+function Shot($name) { Start-Sleep -Milliseconds 400; $s = Screen; $s.Save("$Out\$name.png"); $s }
+
+Open-Panel demo
+$shot = Shot "1-open"
 $r = New-Object Win+Rect
 $null = [Win]::GetWindowRect($win, [ref]$r)
 "$($r.Right - $r.Left) x $($r.Bottom - $r.Top) at $($r.Left),$($r.Top)" | Tee-Object "$Out\window.txt"
@@ -50,7 +64,24 @@ foreach ($at in @(@(2, 2), @(747, 2), @(2, 472), @(747, 472))) {
     $x = $r.Left + $at[0]; $y = $r.Top + $at[1]
     if ($shot.GetPixel($x, $y) -ne $before.GetPixel($x, $y)) { Fail "something fills the panel's corner at $x,$y" }
 }
+# The mouse: rows light up under it, and the wheel scrolls.
+$null = [Win]::SetCursorPos($r.Left + 300, $r.Top + 180); Start-Sleep -Milliseconds 100
+$null = [Win]::SetCursorPos($r.Left + 320, $r.Top + 186)
+$null = Shot "2-hover"
+for ($i = 0; $i -lt 3; $i++) { [Win]::mouse_event(0x0800, 0, 0, -120, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100 }
+$null = Shot "3-scrolled"
+$null = [Win]::SetCursorPos(5, 5)
+# The keyboard: search, move, open the actions, close them, and open what is selected.
+Press 0x43; Press 0x41; Press 0x28
+$null = Shot "4-search"
+[Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x4B; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+$null = Shot "5-actions"
+Press 0x1B; Press 0x0D
+Ended "Return"
+if ((Get-Content "$Out\answer.txt") -notcontains "app.Calculator") { Get-Content "$Out\answer.txt"; Fail "Return did not open what was selected" }
+
+Open-Panel
+$null = Shot "6-own-commands"
 Press 0x1B
-if (-not $app.WaitForExit(5000)) { Fail "Escape did not close it" }
-if ($app.ExitCode -ne 0) { Fail "it ended with code $($app.ExitCode)" }
-Write-Output "drove the real window: opens, takes focus, closes on Escape"
+Ended "Escape"
+Write-Output "drove the real window: opens, takes focus, hovers, scrolls, searches, opens a menu, runs a row, closes on Escape"

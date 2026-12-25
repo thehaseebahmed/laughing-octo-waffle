@@ -18,7 +18,7 @@ its source in Blood's `site/`, both read on 25 December 2026.
 | Row | 26 icon slot, gap 10, insets 8 across and 6 down, corner 10 |
 | Keycap | 18 square, corner 6, gap 2 |
 | Menu button | 36 circle |
-| Action menu | 276 wide, corner 16, rows corner 10, inset 8 from the panel edge |
+| Action menu | 320 wide, corner 16, rows 36 high with corner 10, inset 8 from the panel edge |
 | Dialog | 420 wide, corner 20, buttons 34 high |
 | Spacing scale | 2, 4, 6, 8, 10, 12, 18, 20 |
 | Edge fade | rows dissolve under both bars: 78 at the top, 80 at the bottom |
@@ -33,19 +33,20 @@ page (`slabHover` is its code block); `slab` is one step lighter so a selected r
 
 | Token | Value | Used for | Tinycast's |
 |---|---|---|---|
-| `ground` | `#0D0D0D` at 94%, 98% without blur | the panel | black 40% over blur |
-| `slab` | `#211E1B` | selected row, footer pill, menus | white 10% |
-| `slabHover` | `#161513` | hovered row | white 5% |
+| `ground` | `#0D0D0D` at 98% | the panel | black 40% over blur |
+| `slab` | `#211E1B` | selected row, footer controls | white 10% |
+| `slabHover` | `#161513` | hovered row, menus | white 5% |
 | `line` | `#343230` | keycap borders, preview hairline | white 20%, 10% |
 | `ink` | `#F6F6F6` | titles, query | white |
 | `inkDim` | `#A3A3A3` | section headers, kind labels | white 60% |
 | `inkFaint` | `#8C8982` | placeholder | white 40% |
-| `blood` | `#DC1F3A` | the marker, the caret, the primary action | none |
+| `blood` | `#DC1F3A` | the marker, the caret | none |
 | `bloodInk` | `#0A0A0A` | text on `blood` | none |
 | `bloodText` | `#FF4258` | red text on the ground, errors | system red |
 
 Red is spent in one place at a time: the thing Return will act on. Text on `blood` is bold, because
-near-black on this red is 4.0:1, enough for bold or large text only.
+near-black on this red is 4.0:1, enough for bold or large text only. When a menu is open the marker is in
+the menu, and the row it is about keeps only its fill.
 
 ## Colour, light
 
@@ -53,7 +54,7 @@ The site has no light version, so this one is ours: the same roles on warm paper
 
 | Token | Value |
 |---|---|
-| `ground` | `#EDECE7` at 96%, 98% without blur |
+| `ground` | `#EDECE7` at 98% |
 | `slab` | `#DAD8D1` |
 | `slabHover` | `#E4E2DC` |
 | `line` | `#B9B6AE` |
@@ -67,14 +68,14 @@ The site has no light version, so this one is ours: the same roles on warm paper
 
 The site sets everything in a monospaced face, labels in capitals, and prose in lower case. Its own fonts
 are not in Blood's repository and carry no license we can use, so the port ships an open-licensed
-monospace instead: JetBrains Mono (SIL Open Font License), unless the spike turns up a closer one.
+monospace instead: JetBrains Mono (SIL Open Font License).
 
 | Role | Size | Style |
 |---|---|---|
 | Query | 20 | regular |
 | Row title | 13 | regular; bold when selected |
 | Section header | 11 | capitals |
-| Kind label | 11 | capitals |
+| Kind label | 11 | regular |
 | Keycap, footer | 12 | medium |
 
 A monospace runs about a fifth wider than Tinycast's system font. Titles truncate with an ellipsis before
@@ -83,10 +84,12 @@ the kind label, never the other way round.
 ## Texture
 
 - **The marker.** The site's signature is a torn-edged red block behind bold, near-black capitals. In the
-  launcher it sits behind the selected row's title and the footer's primary action.
-- **Torn edges** are drawn once into images, at each display scale, rather than as triangles: Blood's
-  Linux renderer does not smooth triangle edges.
-- **Grain.** The ground carries a very faint noise, as the site's does.
+  launcher it sits behind the title Return acts on: the selected row's, or the open menu's.
+- **Torn edges** are drawn as one line per point of height, each a little longer or shorter than the
+  last. Triangles would look rough, because Blood's Linux renderer does not smooth them.
+- **Fading rows.** Blood mixes colours as light and macOS mixes them as numbers, so the fade is
+  corrected to look like Tinycast's in both themes.
+- **Grain.** The site's ground carries a very faint noise. Not drawn yet.
 - **Hatching.** Progress bars use the site's diagonal hatch.
 - **Glass** becomes slab. Tinycast's floating glass controls keep their shape and place, in flat
   `slab` with a `line` border.

@@ -17,6 +17,7 @@ Then `scripts/install-blood.sh` downloads the pinned compiler, checks it and pri
 export BLOOD_CC=clang-19 # Linux only
 blood pkg fetch          # once, and after package.lock changes
 blood run app.main
+blood run app.main demo  # on made-up entries; picking one prints it
 ```
 
 ## The gate
@@ -47,5 +48,7 @@ a hundred.
 - `core.NAME` is the only place the app's name is written.
 - Colours come from `view.Colors` by role. Sizes come from `view/sizes.blood`. Draw code holds no numbers
   of its own.
+- `core/fold_table.blood` is never edited by hand. `scripts/make-fold-table.py` makes it.
+- Blood calls the main key `cmd` on every system: Command on a Mac, Control on Windows and Linux.
 - `pkg/` is never edited by hand. `scripts/vendor-ui.sh` makes it.
 - A file that follows a Tinycast file says so on its first line.

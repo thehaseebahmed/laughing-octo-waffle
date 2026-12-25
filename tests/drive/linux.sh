@@ -21,11 +21,23 @@ sleep 0.5
 feh -F "$out/wall.png" >/dev/null 2>&1 & kids="$kids $!"
 until_true 50 xdotool search --name wall.png || fail "no other window to appear over"
 
-"$bin" > "$out/log.txt" 2>&1 & app=$!
-until_true 100 xdotool search --onlyvisible --name '^Waffle$' || { cat "$out/log.txt"; fail "the panel never appeared"; }
-win=$(xdotool search --onlyvisible --name '^Waffle$' | head -1)
-sleep 0.7
-import -window root "$out/open.png"
+# open ARGS...: starts the program and waits for its panel.
+open() {
+    "$bin" "$@" > "$out/log.txt" 2>&1 & app=$!
+    until_true 100 xdotool search --onlyvisible --name '^Waffle$' || { cat "$out/log.txt"; fail "the panel never appeared"; }
+    win=$(xdotool search --onlyvisible --name '^Waffle$' | head -1)
+    sleep 0.7
+}
+# ended CODE WHAT: the program has to end by itself, with that code.
+ended() {
+    until_true 30 sh -c "! kill -0 $app" || fail "$2 did not close it"
+    code=0; wait $app || code=$?; app=
+    [ $code = "$1" ] || fail "it ended with code $code"
+}
+shot() { sleep 0.3; import -window root "$out/$1.png"; }
+
+open demo
+shot 1-open
 xprop -id "$win" _NET_WM_STATE _MOTIF_WM_HINTS _NET_FRAME_EXTENTS > "$out/window.txt"
 xwininfo -id "$win" | grep -E 'Depth|Width|Height' >> "$out/window.txt"
 grep -q 'Width: 750' "$out/window.txt" || fail "wrong width"
@@ -37,12 +49,28 @@ grep -q '_NET_WM_STATE_ABOVE' "$out/window.txt" || fail "not kept above other wi
 # The wallpaper shows at the panel's square corner, so the corner is round.
 eval "$(xdotool getwindowgeometry --shell "$win")"
 [ "$X" = 265 ] && [ "$Y" = 144 ] || fail "opened at $X,$Y, not centred and 18% down"
-pixel=$(convert "$out/open.png" -format "%[fx:int(255*p{$((X + 2)),$((Y + 2))}.r)]" info:)
+pixel=$(convert "$out/1-open.png" -format "%[fx:int(255*p{$((X + 2)),$((Y + 2))}.r)]" info:)
 [ "$pixel" -gt 100 ] || fail "something fills the panel's corner (red $pixel)"
 
+# The mouse: rows light up under it, and the wheel scrolls.
+xdotool mousemove $((X + 300)) $((Y + 180)); sleep 0.1; xdotool mousemove $((X + 320)) $((Y + 186))
+shot 2-hover
+xdotool click 5 click 5 click 5
+shot 3-scrolled
+cmp -s "$out/2-hover.png" "$out/3-scrolled.png" && fail "the wheel did nothing"
+xdotool mousemove 5 5
+# The keyboard: search, move, open the actions, close them, and open what is selected.
+xdotool type --delay 30 ca; xdotool key Down
+shot 4-search
+xdotool key ctrl+k
+shot 5-actions
+xdotool key Escape; sleep 0.2; xdotool key Return
+ended 0 Return
+grep -qx app.Calculator "$out/log.txt" || { cat "$out/log.txt"; fail "Return did not open what was selected"; }
+
+open
+shot 6-own-commands
 xdotool key Escape
-until_true 30 sh -c "! kill -0 $app" || fail "Escape did not close it"
-code=0; wait $app || code=$?; app=
-[ $code = 0 ] || fail "it ended with code $code"
+ended 0 Escape
 xdotool getactivewindow getwindowname | grep -q wall.png || fail "focus did not go back to the other window"
-echo "drove the real window: opens over other apps, takes focus, closes on Escape"
+echo "drove the real window: opens over other apps, hovers, scrolls, searches, opens a menu, runs a row, closes on Escape"
