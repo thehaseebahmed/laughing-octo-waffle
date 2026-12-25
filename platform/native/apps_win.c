@@ -8,7 +8,9 @@
 #include <shlobj.h>
 #include <shlguid.h>
 #include <shobjidl.h>
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct { uint8_t *out; uint64_t room, used; } Text;
@@ -23,10 +25,7 @@ static void put(Text *t, const WCHAR *words, char end) {
     t->used += n;
 }
 
-// Writes one line per app: its id, a tab, and its name. Answers how many bytes that is, even when
-// there is no room, so the caller can come back with more.
-uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
-    (void)of; (void)of_len;
+static uint64_t list(uint8_t *out, uint64_t room) {
     HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     Text t = { out, room, 0 };
     IShellItem *folder = NULL;
@@ -50,6 +49,59 @@ uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint6
     if (folder) IShellItem_Release(folder);
     if (SUCCEEDED(com)) CoUninitialize();
     return t.used;
+}
+
+// What a thread of its own found. Windows can take seconds to answer, and nobody should have to wait for that to type.
+static SRWLOCK found_lock = SRWLOCK_INIT;
+static uint8_t *found;
+static uint64_t found_length;
+static bool looking;
+
+static DWORD WINAPI look(void *unused) {
+    (void)unused;
+    uint8_t *bytes = NULL;
+    uint64_t room = 1 << 16, length;
+    for (;;) {
+        bytes = malloc(room);
+        length = bytes ? list(bytes, room) : 0;
+        if (length <= room) break;
+        free(bytes);
+        room = length + 4096;
+    }
+    AcquireSRWLockExclusive(&found_lock);
+    found = bytes; found_length = length; looking = false;
+    ReleaseSRWLockExclusive(&found_lock);
+    return 0;
+}
+
+void orlok_begin_apps(void) {
+    AcquireSRWLockExclusive(&found_lock);
+    if (!looking) {
+        free(found);
+        found = NULL;
+        HANDLE thread = CreateThread(NULL, 0, look, NULL, 0, NULL);
+        looking = thread != NULL;
+        if (thread) CloseHandle(thread);
+    }
+    ReleaseSRWLockExclusive(&found_lock);
+}
+
+uint32_t orlok_apps_ready(void) {
+    AcquireSRWLockExclusive(&found_lock);
+    bool ready = !looking;
+    ReleaseSRWLockExclusive(&found_lock);
+    return ready;
+}
+
+// Writes one line per app: its id, a tab, and its name. Answers how many bytes that is, even when
+// there is no room, so the caller can come back with more.
+uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
+    (void)of; (void)of_len;
+    AcquireSRWLockExclusive(&found_lock);
+    uint64_t length = found ? found_length : 0;
+    if (length && length <= room) { memcpy(out, found, length); free(found); found = NULL; }
+    ReleaseSRWLockExclusive(&found_lock);
+    return length ? length : list(out, room);
 }
 
 // 'what' is an app's id from the list. Answers 1 once Windows has started it.
