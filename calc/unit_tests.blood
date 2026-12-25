@@ -38,6 +38,6 @@ test "a power after a unit is the unit's" {
         ("9.81 m/s^2 * 70 kg", "686.7 N"), ("9.81 m/s^2 to ft/s2", "32.18503937 ft/s²"), ("6 km/h^2 * 2 h to km/h", "12 km/h"),
         ("(5 m)^2", "25 m²"), ("(3 m/s)^2 * 2 kg", "18 J"), ("5 m²/2", "2.5 m²"), ("4 kg*m^2/s^2 in j", "4 J"), ("5 m^x", ""),
     ] {
-        assert match calc.answer(query) { .Some(a) => "$query: ${a.shown}${a.problem}", .None => "$query: " } == "$query: $shown"
+        assert match calc.answer(query, calc.Place {}) { .Some(a) => "$query: ${a.shown}${a.problem}", .None => "$query: " } == "$query: $shown"
     }
 }

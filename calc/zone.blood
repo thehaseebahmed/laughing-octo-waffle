@@ -1,0 +1,66 @@
+// Time zones, read from the table that scripts/make-zone-table.py writes.
+namespace calc
+
+/// A place's clock: a zone of the table, or a fixed number of minutes from Greenwich.
+@derive(Eq, Show)
+pub struct Zone {
+    pub name: str = "UTC"
+    pub row: Option<u64> = .None
+    pub fixed: i64 = 0
+}
+
+/// The zone that systems call "Europe/Amsterdam".
+pub fn zone(name: str) -> Option<calc.Zone> {
+    let own = name.clone()
+    for (other, stands_for) in ZONE_LINKS { if other == name { own = stands_for.clone() } }
+    for i in 0..ZONES.len() { if ZONES[i].0 == own { return .Some(calc.Zone { name: name.clone(), row: .Some(i) }) } }
+    .None
+}
+
+/// Minutes east of Greenwich at a minute since 1970. Before 1970 it is what it was then.
+priv fn Zone.minutes(z: calc.Zone, minute: i64) -> i64 {
+    let .Some(row) = z.row else { return z.fixed }
+    let (_, rule, first, count) = ZONES[row]
+    let low = first
+    let high = first + count
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        if CHANGES[middle] / 4096 <= minute { low = middle } else { high = middle }
+    }
+    if low + 1 < first + count || count > 1 && minute < CHANGES[low] / 4096 { CHANGES[low] % 4096 - 2048 } else { calc.by_rule(rule, minute) }
+}
+
+/// Seconds east of Greenwich at a moment.
+pub fn Zone.offset(z: calc.Zone, at: f64) -> f64 { z.minutes(std.f64.floor(at / 60.0).to_i64()).to_f64() * 60.0 }
+
+priv fn by_rule(row: u64, minute: i64) -> i64 {
+    let (winter, summer, month, week, weekday, from, end_month, end_week, end_weekday, to) = ZONE_RULES[row]
+    if month == 0 { return winter }
+    let year = calc.civil(std.i64.div_floor(minute + winter, 1440)).year.to_i64()
+    let begin = calc.nth_weekday(year, month, week, weekday) * 1440 + from - winter
+    let end = calc.nth_weekday(year, end_month, end_week, end_weekday) * 1440 + to - summer
+    // South of the equator, summer runs over the new year.
+    let on = if begin < end { minute >= begin && minute < end } else { minute >= begin || minute < end }
+    if on { summer } else { winter }
+}
+
+/// The moment at which clocks there show this many seconds since 1970. When they show it twice, the first one.
+/// When they skip it, as much later as they skip.
+pub fn Zone.moment(z: calc.Zone, local: f64) -> f64 {
+    let before = local - z.offset(local - 86400.0)
+    let after = local - z.offset(local + 86400.0)
+    if before + z.offset(before) != local && after + z.offset(after) == local { after } else { before }
+}
+
+/// "Amsterdam" for "Europe/Amsterdam".
+pub fn Zone.city(z: calc.Zone) -> str {
+    let at = z.name.rfind("/") ?? return if z.name == "GMT" { "UTC" } else { z.name.clone() }
+    z.name[at + 1..z.name.len()].clone().replace("_", " ")
+}
+
+/// A place that is always this many minutes from Greenwich: "UTC+5:30".
+pub fn Zone.fixed(minutes: i64) -> calc.Zone {
+    let size = std.i64.abs(minutes)
+    let name = if minutes == 0 { "UTC" } else { "UTC${if minutes < 0 { "-" } else { "+" }}${size / 60}${if size % 60 == 0 { "" } else { ":${calc.two_digits(size % 60)}" }}" }
+    calc.Zone { name, fixed: minutes }
+}

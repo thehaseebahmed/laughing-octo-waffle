@@ -10,7 +10,7 @@ leans on it.
 app/        the program: command line, window loop, wiring
 view/       everything drawn: colours, sizes, type, draw functions. State in, view out
 core/       every decision: matching, ranking, parsing, placement, state. No files, clock or window
-calc/       the calculator: a query in, an answer out
+calc/       the calculator: a query and a place's clock in, an answer out
 platform/   Blood services for the operating system, over small C or Objective-C files in native/
 tools/      programs for the checks, not shipped
 pkg/        Blood's ui package, copied
@@ -63,6 +63,7 @@ place. A file that cannot be read is kept as `memory.json.broken`.
 |---|---|---|---|
 | Global shortcut | `ui` | `ui` | X11 key grab; GlobalShortcuts portal on Wayland |
 | Tray icon | `NSStatusItem` | `Shell_NotifyIcon`, on its own thread | StatusNotifierItem and dbusmenu over D-Bus, on its own thread |
+| Time zone, clock, weeks | `NSTimeZone`, `NSCalendar` | ICU, `GetLocaleInfoEx` | the zone link, `nl_langinfo` |
 | App list | Tinycast's folders, names from `NSFileManager` | the system's `AppsFolder` | `.desktop` files |
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |

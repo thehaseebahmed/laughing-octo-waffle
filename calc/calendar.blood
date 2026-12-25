@@ -1,0 +1,98 @@
+// Days as numbers: day 0 is the first of January 1970.
+namespace calc
+
+const LAST_YEAR: i64 = 9999
+
+pub fn civil(day: i64) -> std.time.Date { std.time.civil_from_days(std.num.clamp(day, -800000, 3000000)) }
+
+/// The day's number, or none when no calendar has it, as with 30 February.
+pub fn day_of(year: i64, month: i64, day: i64) -> Option<i64> {
+    if year < 1 || year > LAST_YEAR || month < 1 || month > 12 || day < 1 { return .None }
+    let m = std.time.Month(month.to_u8())
+    if day > std.time.days_in_month(year.to_i32(), m).to_i64() { return .None }
+    .Some(std.time.days_from_civil(std.time.Date { year: year.to_i32(), month: m, day: std.time.Day(day.to_u8()) }))
+}
+
+/// 0 for Sunday, 6 for Saturday.
+pub fn weekday(day: i64) -> i64 { std.i64.rem_floor(day + 4, 7) }
+
+pub fn is_weekend(day: i64) -> bool { calc.weekday(day) == 0 || calc.weekday(day) == 6 }
+
+/// The number of a month's first, second, ... or last (5) Sunday, Monday and so on.
+pub fn nth_weekday(year: i64, month: i64, week: i64, weekday: i64) -> i64 {
+    let first = calc.day_of(year, month, 1) ?? return 0
+    let day = first + std.i64.rem_floor(weekday - calc.weekday(first), 7) + (week - 1) * 7
+    if calc.civil(day).month.to_i64() == month { day } else { day - 7 }
+}
+
+/// The same day some months on, or that month's last day when it is shorter.
+pub fn add_months(day: i64, months: i64) -> Option<i64> {
+    let moved = std.time.add_months_checked(calc.civil(day), months)?
+    calc.day_of(moved.year.to_i64(), moved.month.to_i64(), moved.day.to_i64())
+}
+
+/// The workday `count` workdays on. Weekends do not count.
+pub fn add_workdays(day: i64, count: i64) -> Option<i64> {
+    if count > 10000 || count < -10000 { return .None }
+    let step: i64 = if count < 0 { -1 } else { 1 }
+    let left = std.i64.abs(count)
+    let at = day
+    while left > 0 && calc.is_weekend(at) {
+        at += step
+        if !calc.is_weekend(at) { left -= 1 }
+    }
+    at += left / 5 * 7 * step
+    left %= 5
+    while left > 0 {
+        at += step
+        if !calc.is_weekend(at) { left -= 1 }
+    }
+    .Some(at)
+}
+
+/// The workdays from one day up to another, less than none when it is earlier.
+pub fn workdays(from: i64, to: i64) -> Option<i64> {
+    let (first, last) = (std.num.min(from, to), std.num.max(from, to))
+    if last - first > 10000 { return .None }
+    let count = (last - first) / 7 * 5
+    for day in last - (last - first) % 7..last { if !calc.is_weekend(day) { count += 1 } }
+    .Some(if from <= to { count } else { -count })
+}
+
+/// How a place counts weeks: the weekday they begin on (0 is Sunday), and how many of its days a year's first
+/// week must have in that year.
+@derive(Copy, Eq, Show)
+pub struct Weeks {
+    pub first: i64 = 0
+    pub least: i64 = 1
+}
+
+/// The first day of the week that this day is in.
+pub fn Weeks.start(w: calc.Weeks, day: i64) -> i64 { day - std.i64.rem_floor(calc.weekday(day) - w.first, 7) }
+
+/// The first day of week one, of the year or month that begins on this day.
+priv fn Weeks.opening(w: calc.Weeks, first: i64) -> i64 {
+    let start = w.start(first)
+    if start + 7 - first >= w.least { start } else { start + 7 }
+}
+
+/// The first day of a week of a year.
+pub fn Weeks.nth(w: calc.Weeks, year: i64, week: i64) -> Option<i64> {
+    let start = w.opening(calc.day_of(year, 1, 1)?) + (week - 1) * 7
+    if w.of_year(start) == (year, week) { .Some(start) } else { .None }
+}
+
+/// The year and the week a day belongs to. In some places the first days of January are in the last year's.
+pub fn Weeks.of_year(w: calc.Weeks, day: i64) -> (i64, i64) {
+    let year = calc.civil(day).year.to_i64()
+    for y in [year + 1, year, year - 1] {
+        let opening = w.opening(calc.day_of(y, 1, 1) ?? continue)
+        if day >= opening { return (y, (day - opening) / 7 + 1) }
+    }
+    (year, 1)
+}
+
+pub fn Weeks.of_month(w: calc.Weeks, day: i64) -> i64 {
+    let first = day - calc.civil(day).day.to_i64() + 1
+    std.i64.div_floor(day - w.opening(first), 7) + 1
+}

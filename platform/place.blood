@@ -1,0 +1,23 @@
+namespace platform
+
+pub extern service Here {
+    /// The zone's name, its minutes east of Greenwich now, 1 for a 24-hour clock, the first day of the week
+    /// (0 is Sunday), and how many days a year's first week needs, with tabs between. Answers how many bytes.
+    fn place(mut out: [u8]) -> u64 = "orlok_place"
+}
+
+/// The time zone, clock and weeks this machine is set to.
+pub fn place() -> calc.Place needs { platform.Here } {
+    let out: Vec<u8> = Vec.filled(256, 0)
+    let used = platform.Here.place(mut out)
+    platform.place_from(if used <= out.len() { std.text.from_utf8_lossy(out[0..used]) } else { "" })
+}
+
+/// A zone that nobody knows by name keeps the offset it has now.
+pub fn place_from(words: str) -> calc.Place {
+    let fields = [f.clone() for f in words.split("\t")]
+    if fields.len() != 5 { return calc.Place {} }
+    let numbers = [f.parse_i64() ?? 0 for f in fields]
+    let zone = calc.zone(fields[0]) ?? calc.Zone.fixed(numbers[1])
+    calc.Place { zone, whole_day_clock: numbers[2] > 0, weeks: calc.Weeks { first: std.i64.rem_floor(numbers[3], 7), least: std.num.clamp(numbers[4], 1, 7) } }
+}

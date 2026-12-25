@@ -1,1104 +1,1175 @@
 // Tinycast's own cases, from ArithmeticTests.swift, WordingTests.swift, PhrasesTests.swift and UnitsTests.swift.
-// The ones about dates, zones and money, and the longer phrases, join as those arrive.
+// The ones about zones and money, and the longer phrases, join as those arrive.
 namespace calc
 
 /// What is checked, the query, and what it has to be. "none" is a query that gets no card, "words" are the two
 /// words under the question and the answer, and "wrong" is what a mistake is told.
-const CASES: [(str, str, str); 1001] = [
+const CASES: [(str, str, str); 1069] = [
     // arithmetic reads every operator spelling
-    ("shown", "2+2", "4")
-    ("shown", "5*7", "35")
-    ("shown", "100/4", "25")
-    ("shown", "2^10", "1,024")
-    ("shown", "2^3^2", "512")
-    ("shown", "2 square root of 9", "6")
-    ("shown", "square root of 25m2", "5 m")
-    ("shown", "cube root of -8m3", "-2 m")
-    ("shown", "cube root of 8%", "0.430886938")
-    ("shown", "cube root of -8%", "-0.430886938")
-    ("shown", "2 * (3 + 4) << 1", "28")
-    ("shown", "1 ≤ 2", "true")
-    ("shown", "2 ≠ 3", "true")
-    ("shown", "2 ⊻ 3", "1")
-    ("shown", "1µs to ns", "1,000 ns")
-    ("shown", "1μs to ns", "1,000 ns")
-    ("shown", "2 + 2", "4")
-    ("copied", "-9007199254740992 + 0", "-9007199254740992")
-    ("copied", "-0 * 1234", "0")
-    ("question", "10k +", "10k +")
-    ("question", "45+", "45+")
-    ("question", "(2)+", "(2)+")
-    ("shown", "2m / 2m to hex", "0x1")
-    ("shown", "2**2", "4")
-    ("shown", "2**10", "1,024")
-    ("shown", "2**3**2", "512")
-    ("shown", "(5+2)*3", "21")
-    ("shown", "5!", "120")
-    ("shown", "3!!", "720")
-    ("shown", "-5+3", "-2")
-    ("shown", "-2^2", "-4")
-    ("shown", "10/4", "2.5")
-    ("shown", "1/3", "0.3333333333")
-    ("shown", "2.5 * 4", "10")
-    ("shown", "1,000 + 234", "1,234")
+    ("shown", "2+2", "4"),
+    ("shown", "5*7", "35"),
+    ("shown", "100/4", "25"),
+    ("shown", "2^10", "1,024"),
+    ("shown", "2^3^2", "512"),
+    ("shown", "2 square root of 9", "6"),
+    ("shown", "square root of 25m2", "5 m"),
+    ("shown", "cube root of -8m3", "-2 m"),
+    ("shown", "cube root of 8%", "0.430886938"),
+    ("shown", "cube root of -8%", "-0.430886938"),
+    ("shown", "2 * (3 + 4) << 1", "28"),
+    ("shown", "1 ≤ 2", "true"),
+    ("shown", "2 ≠ 3", "true"),
+    ("shown", "2 ⊻ 3", "1"),
+    ("shown", "1µs to ns", "1,000 ns"),
+    ("shown", "1μs to ns", "1,000 ns"),
+    ("shown", "2\u{A0}+ 2", "4"),
+    ("copied", "-9007199254740992 + 0", "-9007199254740992"),
+    ("copied", "-0 * 1234", "0"),
+    ("question", "10k +", "10k +"),
+    ("question", "45+", "45+"),
+    ("question", "(2)+", "(2)+"),
+    ("shown", "2m / 2m to hex", "0x1"),
+    ("shown", "2**2", "4"),
+    ("shown", "2**10", "1,024"),
+    ("shown", "2**3**2", "512"),
+    ("shown", "(5+2)*3", "21"),
+    ("shown", "5!", "120"),
+    ("shown", "3!!", "720"),
+    ("shown", "-5+3", "-2"),
+    ("shown", "-2^2", "-4"),
+    ("shown", "10/4", "2.5"),
+    ("shown", "1/3", "0.3333333333"),
+    ("shown", "2.5 * 4", "10"),
+    ("shown", "1,000 + 234", "1,234"),
     // an attached k is a thousands suffix
-    ("shown", "10k", "10,000")
-    ("copied", "10k", "10000")
-    ("shown", "2.5K", "2,500")
-    ("shown", "10k + 500", "10,500")
-    ("shown", "10k * 2", "20,000")
-    ("words", "10k", "Expression to Result")
+    ("shown", "10k", "10,000"),
+    ("copied", "10k", "10000"),
+    ("shown", "2.5K", "2,500"),
+    ("shown", "10k + 500", "10,500"),
+    ("shown", "10k * 2", "20,000"),
+    ("words", "10k", "Expression to Result"),
     // magnitude words scale the number before them
-    ("shown", "13 million", "13,000,000")
-    ("copied", "1.5 billion", "1500000000")
-    ("shown", "2 Thousand + 1", "2,001")
-    ("shown", "3million / 2", "1,500,000")
-    ("shown", "10% of 2 million", "200,000")
-    ("question", "13 million +", "13 million +")
-    ("words", "13 million", "Expression to Result")
-    ("none", "million", "")
-    ("none", "2 * million", "")
-    ("none", "(2 + 3) million", "")
-    ("none", "13 millions", "")
-    ("none", "13 million2", "")
-    ("none", "1e308 billion", "")
-    ("shown", "10 milliseconds to s", "0.01 s")
+    ("shown", "13 million", "13,000,000"),
+    ("copied", "1.5 billion", "1500000000"),
+    ("shown", "2 Thousand + 1", "2,001"),
+    ("shown", "3million / 2", "1,500,000"),
+    ("shown", "10% of 2 million", "200,000"),
+    ("question", "13 million +", "13 million +"),
+    ("words", "13 million", "Expression to Result"),
+    ("none", "million", ""),
+    ("none", "2 * million", ""),
+    ("none", "(2 + 3) million", ""),
+    ("none", "13 millions", ""),
+    ("none", "13 million2", ""),
+    ("none", "1e308 billion", ""),
+    ("shown", "10 milliseconds to s", "0.01 s"),
     // exponent shorthand is a number
-    ("shown", "1e6 + 1", "1,000,001")
-    ("shown", "1.5e-3 * 2", "0.003")
-    ("shown", "2.5e8 / 2", "125,000,000")
-    ("shown", "1E6 + 1", "1,000,001")
-    ("shown", "1e6", "1,000,000")
-    ("shown", "10em", "160 px")
-    ("shown", "1e3k + 1", "1,000,001")
+    ("shown", "1e6 + 1", "1,000,001"),
+    ("shown", "1.5e-3 * 2", "0.003"),
+    ("shown", "2.5e8 / 2", "125,000,000"),
+    ("shown", "1E6 + 1", "1,000,001"),
+    ("shown", "1e6", "1,000,000"),
+    ("shown", "10em", "160 px"),
+    ("shown", "1e3k + 1", "1,000,001"),
     // integers stay exact up to two to the fifty third
-    ("shown", "2^49", "562,949,953,421,312")
-    ("shown", "2^50", "1,125,899,906,842,624")
-    ("copied", "2^50", "1125899906842624")
-    ("shown", "999999999999999 + 1", "1,000,000,000,000,000")
-    ("shown", "123456789 * 123456789", "1.524157875e+16")
+    ("shown", "2^49", "562,949,953,421,312"),
+    ("shown", "2^50", "1,125,899,906,842,624"),
+    ("copied", "2^50", "1125899906842624"),
+    ("shown", "999999999999999 + 1", "1,000,000,000,000,000"),
+    ("shown", "123456789 * 123456789", "1.524157875e+16"),
     // functions and constants evaluate
-    ("shown", "sqrt(64)", "8")
-    ("shown", "sqrt 64", "8")
-    ("shown", "sqrt 64 + 36", "44")
-    ("shown", "log(1000)", "3")
-    ("shown", "ln(e)", "1")
-    ("shown", "sin(30deg)", "0.5")
-    ("shown", "cos(60deg)", "0.5")
-    ("shown", "tan(45deg)", "1")
-    ("shown", "sin(pi/2)", "1")
-    ("shown", "abs(-4)", "4")
-    ("shown", "floor(2.7)", "2")
-    ("shown", "ceil(2.1)", "3")
-    ("shown", "round(2.5)", "3")
-    ("shown", "SQRT(64)", "8")
-    ("shown", "2*pi", "6.283185307")
-    ("shown", "π*2", "6.283185307")
-    ("shown", "e^2", "7.389056099")
+    ("shown", "sqrt(64)", "8"),
+    ("shown", "sqrt 64", "8"),
+    ("shown", "sqrt 64 + 36", "44"),
+    ("shown", "log(1000)", "3"),
+    ("shown", "ln(e)", "1"),
+    ("shown", "sin(30deg)", "0.5"),
+    ("shown", "cos(60deg)", "0.5"),
+    ("shown", "tan(45deg)", "1"),
+    ("shown", "sin(pi/2)", "1"),
+    ("shown", "abs(-4)", "4"),
+    ("shown", "floor(2.7)", "2"),
+    ("shown", "ceil(2.1)", "3"),
+    ("shown", "round(2.5)", "3"),
+    ("shown", "SQRT(64)", "8"),
+    ("shown", "2*pi", "6.283185307"),
+    ("shown", "π*2", "6.283185307"),
+    ("shown", "e^2", "7.389056099"),
     // juxtaposition multiplies like an explicit times
-    ("shown", "4(2+3)", "20")
-    ("shown", "(2+3)(2+3)", "25")
-    ("shown", "2pi", "6.283185307")
-    ("shown", "2π", "6.283185307")
-    ("shown", "2sqrt(9)", "6")
-    ("shown", "2(3+1)+1", "9")
-    ("shown", "10π ^e", "224.5915772")
-    ("shown", "3x3", "9")
-    ("shown", "3 x 3", "9")
-    ("shown", "3X3", "9")
-    ("shown", "3 x -2", "-6")
-    ("shown", "2xpi", "6.283185307")
-    ("shown", "2xsin(pi/2)", "2")
-    ("shown", "6/2x(1+2)", "9")
-    ("shown", "10 x", "10")
-    ("none", "x", "")
-    ("none", "x3", "")
-    ("none", "3x", "")
-    ("shown", "2(3)kg", "6 kg")
-    ("shown", "2*(3)kg", "6 kg")
-    ("shown", "2(3)kg x 2", "12 kg")
+    ("shown", "4(2+3)", "20"),
+    ("shown", "(2+3)(2+3)", "25"),
+    ("shown", "2pi", "6.283185307"),
+    ("shown", "2π", "6.283185307"),
+    ("shown", "2sqrt(9)", "6"),
+    ("shown", "2(3+1)+1", "9"),
+    ("shown", "10π ^e", "224.5915772"),
+    ("shown", "3x3", "9"),
+    ("shown", "3 x 3", "9"),
+    ("shown", "3X3", "9"),
+    ("shown", "3 x -2", "-6"),
+    ("shown", "2xpi", "6.283185307"),
+    ("shown", "2xsin(pi/2)", "2"),
+    ("shown", "6/2x(1+2)", "9"),
+    ("shown", "10 x", "10"),
+    ("none", "x", ""),
+    ("none", "x3", ""),
+    ("none", "3x", ""),
+    ("shown", "2(3)kg", "6 kg"),
+    ("shown", "2*(3)kg", "6 kg"),
+    ("shown", "2(3)kg x 2", "12 kg"),
     // scientific notation only when the exponent hugs the mantissa
-    ("shown", "1e5", "100,000")
-    ("shown", "2e10", "20,000,000,000")
-    ("shown", "1E5", "100,000")
-    ("shown", "1.5e3", "1,500")
-    ("shown", "3e+2", "300")
-    ("copied", "1e-5", "1e-05")
-    ("shown", "2e10/2", "10,000,000,000")
-    ("shown", "1e5 to hex", "0x186A0")
-    ("shown", "5e-3km", "0.003106855961 mi")
-    ("shown", "2e", "5.436563657")
-    ("shown", "1 e", "2.718281828")
-    ("none", "1e400", "")
-    ("none", "1e308k", "")
-    ("none", "-1e308k", "")
-    ("none", "1e308k to hex", "")
-    ("none", "1e308 * 2 > 1", "")
-    ("none", "1e308m + 1e308m > 0m", "")
-    ("none", "1e308m == 1e308km", "")
-    ("none", "(1e308 * 2) ^ 0", "")
-    ("shown", "1e305k", "1e+308")
-    ("none", "1e5e5", "")
+    ("shown", "1e5", "100,000"),
+    ("shown", "2e10", "20,000,000,000"),
+    ("shown", "1E5", "100,000"),
+    ("shown", "1.5e3", "1,500"),
+    ("shown", "3e+2", "300"),
+    ("copied", "1e-5", "1e-05"),
+    ("shown", "2e10/2", "10,000,000,000"),
+    ("shown", "1e5 to hex", "0x186A0"),
+    ("shown", "5e-3km", "0.003106855961 mi"),
+    ("shown", "2e", "5.436563657"),
+    ("shown", "1 e", "2.718281828"),
+    ("none", "1e400", ""),
+    ("none", "1e308k", ""),
+    ("none", "-1e308k", ""),
+    ("none", "1e308k to hex", ""),
+    ("none", "1e308 * 2 > 1", ""),
+    ("none", "1e308m + 1e308m > 0m", ""),
+    ("none", "1e308m == 1e308km", ""),
+    ("none", "(1e308 * 2) ^ 0", ""),
+    ("shown", "1e305k", "1e+308"),
+    ("none", "1e5e5", ""),
     // a percent applies
-    ("shown", "20% of 450", "90")
-    ("shown", "450 + 20%", "540")
-    ("shown", "450 - 15%", "382.5")
-    ("shown", "20%", "0.2")
+    ("shown", "20% of 450", "90"),
+    ("shown", "450 + 20%", "540"),
+    ("shown", "450 - 15%", "382.5"),
+    ("shown", "20%", "0.2"),
     // a remainder is spelled out or spaced
-    ("shown", "10 mod 3", "1")
-    ("shown", "17 mod 5", "2")
-    ("shown", "10k mod 3", "1")
-    ("shown", "-10 mod 3", "-1")
-    ("shown", "2 + 10 mod 3", "3")
-    ("none", "10 mod 0", "")
-    ("shown", "10 % 3", "1")
-    ("shown", "12 % 5", "2")
-    ("shown", "2 + 10 % 3", "3")
-    ("shown", "(2 + 3) % 2", "1")
-    ("shown", "12%(2+3)", "0.6")
-    ("none", "15% 80", "")
-    ("none", "10%3", "")
-    ("none", "10 % 3%", "")
-    ("none", "10% 20%", "")
-    ("none", "molar mass of cococococococococococococococococococococococococococococococox", "")
-    ("none", "molar mass of H99999999999999999999", "")
+    ("shown", "10 mod 3", "1"),
+    ("shown", "17 mod 5", "2"),
+    ("shown", "10k mod 3", "1"),
+    ("shown", "-10 mod 3", "-1"),
+    ("shown", "2 + 10 mod 3", "3"),
+    ("none", "10 mod 0", ""),
+    ("shown", "10 % 3", "1"),
+    ("shown", "12 % 5", "2"),
+    ("shown", "2 + 10 % 3", "3"),
+    ("shown", "(2 + 3) % 2", "1"),
+    ("shown", "12%(2+3)", "0.6"),
+    ("none", "15% 80", ""),
+    ("none", "10%3", ""),
+    ("none", "10 % 3%", ""),
+    ("none", "10% 20%", ""),
+    ("none", "molar mass of cococococococococococococococococococococococococococococococox", ""),
+    ("none", "molar mass of H99999999999999999999", ""),
     // a parenthesized phrase is an operand
-    ("shown", "15% decrease from 813", "691.05")
-    ("shown", "((15% off 80) + 2) * 2", "140")
-    ("shown", "(2m)", "2 m")
-    ("shown", "(pi)", "3.141592654")
-    ("none", "(µs)", "")
-    ("none", "1000 usd in eur / (2 +)", "")
-    ("shown", "15% increase on 813", "934.95")
-    ("shown", "450 + 20% - 5", "535")
+    ("shown", "15% decrease from 813", "691.05"),
+    ("shown", "((15% off 80) + 2) * 2", "140"),
+    ("shown", "(2m)", "2 m"),
+    ("shown", "(pi)", "3.141592654"),
+    ("none", "(µs)", ""),
+    ("none", "1000 usd in eur / (2 +)", ""),
+    ("shown", "15% increase on 813", "934.95"),
+    ("shown", "450 + 20% - 5", "535"),
     // number bases convert
-    ("words", "0b1010", "Binary to Decimal")
-    ("words", "0o17", "Octal to Decimal")
-    ("words", "0B1010 +", "Binary to Decimal")
-    ("words", "0O17 +", "Octal to Decimal")
-    ("copied", "1.00000000004m to pm +", "1000000000040 pm")
-    ("copied", "1.00000000004m to pm **", "1000000000040 pm")
-    ("copied", "1.00000000004m to pm + =", "1000000000040 pm")
-    ("copied", "1.00000000004m to pm + +", "1000000000040 pm")
-    ("copied", "1.00000000004 * 1e12 to hex +", "0xE8D4A51028")
-    ("shown", "255 to hex", "0xFF")
-    ("shown", "255 to binary", "0b11111111")
-    ("shown", "0xff to decimal", "255")
-    ("shown", "0b1010 to decimal", "10")
-    ("shown", "255 to octal", "0o377")
-    ("shown", "0xff", "255")
+    ("words", "0b1010", "Binary to Decimal"),
+    ("words", "0o17", "Octal to Decimal"),
+    ("words", "0B1010 +", "Binary to Decimal"),
+    ("words", "0O17 +", "Octal to Decimal"),
+    ("copied", "1.00000000004m to pm +", "1000000000040 pm"),
+    ("copied", "1.00000000004m to pm **", "1000000000040 pm"),
+    ("copied", "1.00000000004m to pm + =", "1000000000040 pm"),
+    ("copied", "1.00000000004m to pm + +", "1000000000040 pm"),
+    ("copied", "1.00000000004 * 1e12 to hex +", "0xE8D4A51028"),
+    ("shown", "255 to hex", "0xFF"),
+    ("shown", "255 to binary", "0b11111111"),
+    ("shown", "0xff to decimal", "255"),
+    ("shown", "0b1010 to decimal", "10"),
+    ("shown", "255 to octal", "0o377"),
+    ("shown", "0xff", "255"),
     // words bare numbers and half typed input have no result
-    ("none", "safari", "")
-    ("none", "1password", "")
-    ("none", "45", "")
-    ("none", "3.14", "")
-    ("none", "pi", "")
-    ("none", "e", "")
-    ("none", "10km to", "")
-    ("none", "10 to mi", "")
-    ("shown", "45+", "45")
-    ("none", "sqrt()", "")
-    ("none", "2.5!", "")
-    ("none", "", "")
+    ("none", "safari", ""),
+    ("none", "1password", ""),
+    ("none", "45", ""),
+    ("none", "3.14", ""),
+    ("none", "pi", ""),
+    ("none", "e", ""),
+    ("none", "10km to", ""),
+    ("none", "10 to mi", ""),
+    ("shown", "45+", "45"),
+    ("none", "sqrt()", ""),
+    ("none", "2.5!", ""),
+    ("none", "", ""),
     // multi argument functions bitwise operators and comparisons
-    ("shown", "hypot(3,4)", "5")
-    ("shown", "2hypot(3,4)", "10")
-    ("shown", "round(3.14159,2)", "3.14")
-    ("shown", "round(1234,-2)", "1,200")
-    ("shown", "log(8,2)", "3")
-    ("shown", "gcd(12,18,8)", "2")
-    ("shown", "lcm(4,6)", "12")
-    ("shown", "atan2(1,1)*4", "3.141592654")
-    ("shown", "root(-8,3)", "-2")
-    ("shown", "hypot(3m,400cm)", "5 m")
-    ("shown", "min(1km,999m)", "0.999 km")
-    ("shown", "sum(1km,500m)", "1.5 km")
-    ("shown", "round(2.567km,1)", "2.6 km")
-    ("wrong", "min(1km,1hr)", "Cannot compare values with different dimensions.")
-    ("none", "gcd(1.5,2)", "")
-    ("none", "lcm(9223372036854775807,2)", "")
-    ("none", "round(1,9999)", "")
-    ("shown", "1 << 8", "256")
-    ("shown", "256 >> 2", "64")
-    ("shown", "6 & 3", "2")
-    ("shown", "5 xor 3", "6")
-    ("shown", "5 XOR 3", "6")
-    ("shown", "~1", "-2")
-    ("shown", "1 | 2 == 3", "true")
-    ("shown", "~1 == -2", "true")
-    ("shown", "1km == 1000m", "true")
-    ("shown", "30min >= 1hr", "false")
-    ("none", "1 << 64", "")
-    ("none", "1 << -1", "")
-    ("none", "1 << 63", "")
-    ("none", "9007199254740993 & 1", "")
-    ("none", "0x20000000000001 & 1", "")
-    ("shown", "5 mod 2 == 1", "true")
-    ("question", "1 << 8 == 256", "1 << 8 == 256")
-    ("none", "(1 == 1)kg", "")
-    ("none", "-(1 == 1)", "")
-    ("none", "sqrt(1 == 1)", "")
+    ("shown", "hypot(3,4)", "5"),
+    ("shown", "2hypot(3,4)", "10"),
+    ("shown", "round(3.14159,2)", "3.14"),
+    ("shown", "round(1234,-2)", "1,200"),
+    ("shown", "log(8,2)", "3"),
+    ("shown", "gcd(12,18,8)", "2"),
+    ("shown", "lcm(4,6)", "12"),
+    ("shown", "atan2(1,1)*4", "3.141592654"),
+    ("shown", "root(-8,3)", "-2"),
+    ("shown", "hypot(3m,400cm)", "5 m"),
+    ("shown", "min(1km,999m)", "0.999 km"),
+    ("shown", "sum(1km,500m)", "1.5 km"),
+    ("shown", "round(2.567km,1)", "2.6 km"),
+    ("wrong", "min(1km,1hr)", "Cannot compare values with different dimensions."),
+    ("none", "gcd(1.5,2)", ""),
+    ("none", "lcm(9223372036854775807,2)", ""),
+    ("none", "round(1,9999)", ""),
+    ("shown", "1 << 8", "256"),
+    ("shown", "256 >> 2", "64"),
+    ("shown", "6 & 3", "2"),
+    ("shown", "5 xor 3", "6"),
+    ("shown", "5 XOR 3", "6"),
+    ("shown", "~1", "-2"),
+    ("shown", "1 | 2 == 3", "true"),
+    ("shown", "~1 == -2", "true"),
+    ("shown", "1km == 1000m", "true"),
+    ("shown", "30min >= 1hr", "false"),
+    ("none", "1 << 64", ""),
+    ("none", "1 << -1", ""),
+    ("none", "1 << 63", ""),
+    ("none", "9007199254740993 & 1", ""),
+    ("none", "0x20000000000001 & 1", ""),
+    ("shown", "5 mod 2 == 1", "true"),
+    ("question", "1 << 8 == 256", "1 << 8 == 256"),
+    ("none", "(1 == 1)kg", ""),
+    ("none", "-(1 == 1)", ""),
+    ("none", "sqrt(1 == 1)", ""),
     // the copy is ungrouped and the expression is echoed
-    ("shown", "1234567*1", "1,234,567")
-    ("copied", "1234567*1", "1234567")
-    ("copied", "10km to mi", "6.213711922 mi")
-    ("shown", "-1234.5-0.25", "-1,234.75")
-    ("question", "3*3", "3×3")
-    ("question", "10km to mi", "10 km")
-    ("words", "10km to mi", "Kilometers to Miles")
-    ("words", "100 C to F", "Celsius to Fahrenheit")
+    ("shown", "1234567*1", "1,234,567"),
+    ("copied", "1234567*1", "1234567"),
+    ("copied", "10km to mi", "6.213711922 mi"),
+    ("shown", "-1234.5-0.25", "-1,234.75"),
+    ("question", "3*3", "3×3"),
+    ("question", "10km to mi", "10 km"),
+    ("words", "10km to mi", "Kilometers to Miles"),
+    ("words", "100 C to F", "Celsius to Fahrenheit"),
     // a trailing operator keeps the last result
-    ("shown", "10 +", "10")
-    ("shown", "10 -", "10")
-    ("shown", "10 *", "10")
-    ("shown", "10 /", "10")
-    ("shown", "10 ^", "10")
-    ("shown", "10k +", "10,000")
-    ("copied", "10k +", "10000")
-    ("shown", "10kg *", "10 kg")
-    ("shown", "10kg + 500g +", "10,500 g")
-    ("shown", "(10kg + 500g) *", "10,500 g")
-    ("shown", "10kg * 3% +", "0.3 kg")
-    ("shown", "20% of 450 +", "90")
-    ("words", "10 +", "Expression to Result")
-    ("words", "10kg *", "Expression to Kilograms")
-    ("none", "+", "")
-    ("none", "10 + nonsense", "")
-    ("none", "10 + (", "")
-    ("none", "10 of", "")
+    ("shown", "10 +", "10"),
+    ("shown", "10 -", "10"),
+    ("shown", "10 *", "10"),
+    ("shown", "10 /", "10"),
+    ("shown", "10 ^", "10"),
+    ("shown", "10k +", "10,000"),
+    ("copied", "10k +", "10000"),
+    ("shown", "10kg *", "10 kg"),
+    ("shown", "10kg + 500g +", "10,500 g"),
+    ("shown", "(10kg + 500g) *", "10,500 g"),
+    ("shown", "10kg * 3% +", "0.3 kg"),
+    ("shown", "20% of 450 +", "90"),
+    ("words", "10 +", "Expression to Result"),
+    ("words", "10kg *", "Expression to Kilograms"),
+    ("none", "+", ""),
+    ("none", "10 + nonsense", ""),
+    ("none", "10 + (", ""),
+    ("none", "10 of", ""),
     // splitting shares the unrounded whole
-    ("shown", "85 + 20% split 3", "34")
-    ("shown", "split 120 between 4", "30")
-    ("shown", "120 split 4 ways", "30")
-    ("shown", "120 / 4 people", "30")
-    ("shown", "20% tip on 85 split 3", "5.666666667")
-    ("shown", "10 kg split 4", "2.5 kg")
-    ("shown", "150 min to timespan split 2", "1 hr 15 min")
-    ("words", "85 + 20% split 3", "Expression to Per Person")
-    ("none", "split screen", "")
-    ("none", "120 split 0", "")
-    ("none", "split", "")
+    ("shown", "85 + 20% split 3", "34"),
+    ("shown", "split 120 between 4", "30"),
+    ("shown", "120 split 4 ways", "30"),
+    ("shown", "120 / 4 people", "30"),
+    ("shown", "20% tip on 85 split 3", "5.666666667"),
+    ("shown", "10 kg split 4", "2.5 kg"),
+    ("shown", "150 min to timespan split 2", "1 hr 15 min"),
+    ("words", "85 + 20% split 3", "Expression to Per Person"),
+    ("none", "split screen", ""),
+    ("none", "120 split 0", ""),
+    ("none", "split", ""),
     // the badges name what was calculated
-    ("shown", "2*128 to hex", "0x100")
-    ("shown", "10*5 to hex", "0x32")
-    ("shown", "20% off 500", "400")
-    ("shown", "50 as % of 200", "25%")
-    ("words", "255 to hex", "Decimal to Hexadecimal")
-    ("words", "0xff to decimal", "Hexadecimal to Decimal")
-    ("words", "3*3", "Expression to Result")
-    ("words", "20% off 500", "Expression to Discounted")
+    ("shown", "2*128 to hex", "0x100"),
+    ("shown", "10*5 to hex", "0x32"),
+    ("shown", "20% off 500", "400"),
+    ("shown", "50 as % of 200", "25%"),
+    ("words", "255 to hex", "Decimal to Hexadecimal"),
+    ("words", "0xff to decimal", "Hexadecimal to Decimal"),
+    ("words", "3*3", "Expression to Result"),
+    ("words", "20% off 500", "Expression to Discounted"),
     // more functions and constants evaluate
-    ("shown", "cot(1)", "0.6420926159")
-    ("shown", "sec(1)", "1.850815718")
-    ("shown", "csc(1)", "1.188395106")
-    ("shown", "asin(1)", "1.570796327")
-    ("shown", "acos(1)", "0")
-    ("shown", "arctan(1)", "0.7853981634")
-    ("shown", "sinh(1)", "1.175201194")
-    ("shown", "tanh(0)", "0")
-    ("shown", "cbrt(27)", "3")
-    ("shown", "log2(1024)", "10")
-    ("shown", "exp(0)", "1")
-    ("shown", "sign(-5)", "-1")
-    ("shown", "trunc(3.7)", "3")
-    ("shown", "2 tau", "12.56637061")
-    ("shown", "phi * 2", "3.236067977")
-    ("shown", "10 sec to min", "0.1666666667 min")
-    ("shown", "30 sec + 1 min", "1.5 min")
+    ("shown", "cot(1)", "0.6420926159"),
+    ("shown", "sec(1)", "1.850815718"),
+    ("shown", "csc(1)", "1.188395106"),
+    ("shown", "asin(1)", "1.570796327"),
+    ("shown", "acos(1)", "0"),
+    ("shown", "arctan(1)", "0.7853981634"),
+    ("shown", "sinh(1)", "1.175201194"),
+    ("shown", "tanh(0)", "0"),
+    ("shown", "cbrt(27)", "3"),
+    ("shown", "log2(1024)", "10"),
+    ("shown", "exp(0)", "1"),
+    ("shown", "sign(-5)", "-1"),
+    ("shown", "trunc(3.7)", "3"),
+    ("shown", "2 tau", "12.56637061"),
+    ("shown", "phi * 2", "3.236067977"),
+    ("shown", "10 sec to min", "0.1666666667 min"),
+    ("shown", "30 sec + 1 min", "1.5 min"),
     // tips and ratios
-    ("shown", "15% tip on 42", "6.3")
-    ("shown", "20% tip of 80", "16")
-    ("shown", "50 is what % of 200", "25%")
-    ("shown", "30 is 20% of what", "150")
-    ("shown", "ratio of 3 to 5", "3 : 5")
-    ("shown", "ratio of 4 to 6", "2 : 3")
-    ("shown", "ratio of 1920 to 1080", "16 : 9")
-    ("words", "15% tip on 42", "Expression to Tip")
+    ("shown", "15% tip on 42", "6.3"),
+    ("shown", "20% tip of 80", "16"),
+    ("shown", "50 is what % of 200", "25%"),
+    ("shown", "30 is 20% of what", "150"),
+    ("shown", "ratio of 3 to 5", "3 : 5"),
+    ("shown", "ratio of 4 to 6", "2 : 3"),
+    ("shown", "ratio of 1920 to 1080", "16 : 9"),
+    ("words", "15% tip on 42", "Expression to Tip"),
     // list aggregates and snapping
-    ("shown", "average of 10, 20, 30", "20")
-    ("shown", "avg of 1 and 2 and 3", "2")
-    ("shown", "sum of 10, 20, 30", "60")
-    ("shown", "max of 4, 9, 2", "9")
-    ("shown", "min of 4, 9, 2", "2")
-    ("shown", "sum of 2*3, 4", "10")
-    ("shown", "round 47 to nearest 5", "45")
-    ("shown", "round 12.3 to nearest 0.5", "12.5")
-    ("none", "average of 5", "")
-    ("none", "10,5", "")
+    ("shown", "average of 10, 20, 30", "20"),
+    ("shown", "avg of 1 and 2 and 3", "2"),
+    ("shown", "sum of 10, 20, 30", "60"),
+    ("shown", "max of 4, 9, 2", "9"),
+    ("shown", "min of 4, 9, 2", "2"),
+    ("shown", "sum of 2*3, 4", "10"),
+    ("shown", "round 47 to nearest 5", "45"),
+    ("shown", "round 12.3 to nearest 0.5", "12.5"),
+    ("none", "average of 5", ""),
+    ("none", "10,5", ""),
     // malformed input a fuzzer found has no result
-    ("none", "round is next round to", "")
-    ("none", ": from to at sf", "")
-    ("none", "round to", "")
-    ("none", "round 5 to", "")
-    ("none", ": at sf", "")
-    ("none", "is what % of", "")
-    ("none", "tip on", "")
+    ("none", "round is next round to", ""),
+    ("none", ": from to at sf", ""),
+    ("none", "round to", ""),
+    ("none", "round 5 to", ""),
+    ("none", ": at sf", ""),
+    ("none", "is what % of", ""),
+    ("none", "tip on", ""),
     // spoken roots and powers
-    ("shown", "square root of 625", "25")
-    ("shown", "square root of 64", "8")
-    ("shown", "cube root of 27", "3")
-    ("shown", "2 power 10", "1,024")
-    ("shown", "2 power 3 power 2", "512")
+    ("shown", "square root of 625", "25"),
+    ("shown", "square root of 64", "8"),
+    ("shown", "cube root of 27", "3"),
+    ("shown", "2 power 10", "1,024"),
+    ("shown", "2 power 3 power 2", "512"),
     // spoken operators and magnitudes
-    ("shown", "20 percent of 50", "10")
-    ("shown", "20 per cent of 50", "10")
-    ("shown", "3 raised to 4", "81")
-    ("shown", "3 raised to the power of 4", "81")
-    ("shown", "2 exponent 10", "1,024")
-    ("shown", "3 to the 4", "81")
-    ("shown", "56 to the nearest 10", "60")
-    ("shown", "squared root of 81", "9")
-    ("shown", "cubed root of 27", "3")
-    ("shown", "2 trillion", "2,000,000,000,000")
-    ("copied", "1.5 quadrillion", "1500000000000000")
-    ("none", "1 to the moon", "")
+    ("shown", "20 percent of 50", "10"),
+    ("shown", "20 per cent of 50", "10"),
+    ("shown", "3 raised to 4", "81"),
+    ("shown", "3 raised to the power of 4", "81"),
+    ("shown", "2 exponent 10", "1,024"),
+    ("shown", "3 to the 4", "81"),
+    ("shown", "56 to the nearest 10", "60"),
+    ("shown", "squared root of 81", "9"),
+    ("shown", "cubed root of 27", "3"),
+    ("shown", "2 trillion", "2,000,000,000,000"),
+    ("copied", "1.5 quadrillion", "1500000000000000"),
+    ("none", "1 to the moon", ""),
     // a question asks about what follows
-    ("shown", "what is 20% of 50", "10")
-    ("shown", "20% of 50?", "10")
-    ("shown", "calculate 2 + 3", "5")
-    ("shown", "what is 5 km in miles", "3.106855961 mi")
-    ("none", "what is", "")
-    ("none", "calculate", "")
+    ("shown", "what is 20% of 50", "10"),
+    ("shown", "20% of 50?", "10"),
+    ("shown", "calculate 2 + 3", "5"),
+    ("shown", "what is 5 km in miles", "3.106855961 mi"),
+    ("none", "what is", ""),
+    ("none", "calculate", ""),
     // conversions asked in words
-    ("shown", "convert 5 km into miles", "3.106855961 mi")
-    ("shown", "convert 10 kg to lb", "22.04622622 lb")
-    ("none", "convert usd eur", "")
-    ("shown", "5 km is what in miles", "3.106855961 mi")
-    ("shown", "5 km is how many miles", "3.106855961 mi")
-    ("shown", "how many feet in a mile", "5,280 ft")
-    ("shown", "how many seconds are in a day", "86,400 s")
-    ("shown", "seconds in 3 days", "259,200 s")
-    ("shown", "cm in 5 inches", "12.7 cm")
-    ("words", "how many feet in a mile", "Miles to Feet")
-    ("shown", "m in ft", "3.280839895 ft")
-    ("shown", "feet in mile", "0.0001893939394 mi")
-    ("none", "how many", "")
-    ("none", "convert", "")
-    ("none", "xyz in a mile", "")
-    ("none", "rate my app", "")
+    ("shown", "convert 5 km into miles", "3.106855961 mi"),
+    ("shown", "convert 10 kg to lb", "22.04622622 lb"),
+    ("none", "convert usd eur", ""),
+    ("shown", "5 km is what in miles", "3.106855961 mi"),
+    ("shown", "5 km is how many miles", "3.106855961 mi"),
+    ("shown", "how many feet in a mile", "5,280 ft"),
+    ("shown", "how many seconds are in a day", "86,400 s"),
+    ("shown", "seconds in 3 days", "259,200 s"),
+    ("shown", "cm in 5 inches", "12.7 cm"),
+    ("words", "how many feet in a mile", "Miles to Feet"),
+    ("shown", "m in ft", "3.280839895 ft"),
+    ("shown", "feet in mile", "0.0001893939394 mi"),
+    ("none", "how many", ""),
+    ("none", "convert", ""),
+    ("none", "xyz in a mile", ""),
+    ("none", "rate my app", ""),
     // spoken math
-    ("none", "is 2.5 prime", "")
-    ("none", "is prime", "")
-    ("none", "prime video", "")
-    ("none", "clamp 20 between 15 and 5", "")
-    ("none", "clamp", "")
-    ("none", "3 choose 5", "")
-    ("none", "10 to 20", "")
+    ("none", "is 2.5 prime", ""),
+    ("none", "is prime", ""),
+    ("none", "prime video", ""),
+    ("none", "clamp 20 between 15 and 5", ""),
+    ("none", "clamp", ""),
+    ("none", "3 choose 5", ""),
+    ("none", "10 to 20", ""),
     // statistics keep their units
-    ("shown", "median of 3, 1, 2", "2")
-    ("shown", "median of 1, 2, 3 and 4", "2.5")
-    ("shown", "count of 4, 8, 15, 16, 23, 42", "6")
-    ("shown", "standard deviation of 2, 4, 4, 4, 5, 5, 7, 9", "2.138089935")
-    ("shown", "std dev of 1, 2", "0.7071067812")
-    ("shown", "sum of 1 km and 500 m", "1.5 km")
-    ("shown", "midpoint of 2 and 32", "17")
-    ("shown", "halfway between 2 and 32", "17")
-    ("shown", "gcf of 20 and 30", "10")
-    ("shown", "greatest common divisor of 20 and 30", "10")
-    ("shown", "lowest common multiple of 4 and 6", "12")
-    ("shown", "median(1, 5, 2, 8)", "3.5")
-    ("shown", "median(3 km, 1 km, 2 km)", "2 km")
-    ("words", "median of 3, 1, 2", "Expression to Median")
-    ("none", "median", "")
-    ("none", "sum of", "")
+    ("shown", "median of 3, 1, 2", "2"),
+    ("shown", "median of 1, 2, 3 and 4", "2.5"),
+    ("shown", "count of 4, 8, 15, 16, 23, 42", "6"),
+    ("shown", "standard deviation of 2, 4, 4, 4, 5, 5, 7, 9", "2.138089935"),
+    ("shown", "std dev of 1, 2", "0.7071067812"),
+    ("shown", "sum of 1 km and 500 m", "1.5 km"),
+    ("shown", "midpoint of 2 and 32", "17"),
+    ("shown", "halfway between 2 and 32", "17"),
+    ("shown", "gcf of 20 and 30", "10"),
+    ("shown", "greatest common divisor of 20 and 30", "10"),
+    ("shown", "lowest common multiple of 4 and 6", "12"),
+    ("shown", "median(1, 5, 2, 8)", "3.5"),
+    ("shown", "median(3 km, 1 km, 2 km)", "2 km"),
+    ("words", "median of 3, 1, 2", "Expression to Median"),
+    ("none", "median", ""),
+    ("none", "sum of", ""),
     // percent phrasings
-    ("shown", "20% from 100", "20")
-    ("shown", "take 20% off 100", "80")
-    ("shown", "20% off of 100", "80")
-    ("shown", "20% markup on 50", "60")
-    ("shown", "20% of what is 30", "150")
-    ("shown", "20% off what is 30", "37.5")
-    ("shown", "20% on what is 30", "25")
-    ("shown", "what % is 25 of 100", "25%")
-    ("shown", "10 is % of 20", "50%")
-    ("shown", "10 is what % 20", "50%")
-    ("shown", "10 as % 20", "50%")
-    ("shown", "10 is what % with 20", "33.33333333%")
-    ("shown", "10 as discount off 20", "50%")
-    ("shown", "% change from 10 to 20", "100%")
-    ("shown", "% increase from 10 to 20", "100%")
-    ("shown", "% decrease from 20 to 10", "-50%")
-    ("shown", "what % change is 10 to 20", "100%")
-    ("shown", "15 as % after adding 3", "25%")
-    ("shown", "15 is what % after +3", "25%")
-    ("shown", "if 30 is 20%, what is 50%", "75")
-    ("shown", "if 30 is 20% what is 60", "40%")
-    ("shown", "if 20% is 30, what is 50%", "75")
-    ("shown", "4 out of 10", "40%")
-    ("shown", "10% tax on 100", "110")
-    ("shown", "10% tax of 110", "11")
-    ("shown", "10% tax in 110", "10")
-    ("shown", "20% vat in 120", "20")
-    ("shown", "10% sales tax on 100", "110")
-    ("words", "20% vat in 120", "Expression to Tax")
+    ("shown", "20% from 100", "20"),
+    ("shown", "take 20% off 100", "80"),
+    ("shown", "20% off of 100", "80"),
+    ("shown", "20% markup on 50", "60"),
+    ("shown", "20% of what is 30", "150"),
+    ("shown", "20% off what is 30", "37.5"),
+    ("shown", "20% on what is 30", "25"),
+    ("shown", "what % is 25 of 100", "25%"),
+    ("shown", "10 is % of 20", "50%"),
+    ("shown", "10 is what % 20", "50%"),
+    ("shown", "10 as % 20", "50%"),
+    ("shown", "10 is what % with 20", "33.33333333%"),
+    ("shown", "10 as discount off 20", "50%"),
+    ("shown", "% change from 10 to 20", "100%"),
+    ("shown", "% increase from 10 to 20", "100%"),
+    ("shown", "% decrease from 20 to 10", "-50%"),
+    ("shown", "what % change is 10 to 20", "100%"),
+    ("shown", "15 as % after adding 3", "25%"),
+    ("shown", "15 is what % after +3", "25%"),
+    ("shown", "if 30 is 20%, what is 50%", "75"),
+    ("shown", "if 30 is 20% what is 60", "40%"),
+    ("shown", "if 20% is 30, what is 50%", "75"),
+    ("shown", "4 out of 10", "40%"),
+    ("shown", "10% tax on 100", "110"),
+    ("shown", "10% tax of 110", "11"),
+    ("shown", "10% tax in 110", "10"),
+    ("shown", "20% vat in 120", "20"),
+    ("shown", "10% sales tax on 100", "110"),
+    ("words", "20% vat in 120", "Expression to Tax"),
     // rounding phrasings
-    ("shown", "round 56.2 up", "57")
-    ("shown", "round 56.8 down", "56")
-    ("shown", "round 56 up to nearest 10", "60")
-    ("shown", "round 51 to next 10", "60")
-    ("shown", "round 59 down to last 10", "50")
-    ("shown", "round 56 up to 10", "60")
-    ("shown", "round 56.789 to 1 digit", "56.8")
-    ("shown", "round 3.14159 to 2 decimal points", "3.14")
-    ("shown", "3.3 to nearest quarter", "3.25")
-    ("shown", "round 3.14159 to nearest 8th", "3.125")
-    ("shown", "0.75 to fraction", "3/4")
-    ("shown", "0.375 as frac", "3/8")
-    ("none", "round 56 to 10", "")
-    ("none", "round up", "")
+    ("shown", "round 56.2 up", "57"),
+    ("shown", "round 56.8 down", "56"),
+    ("shown", "round 56 up to nearest 10", "60"),
+    ("shown", "round 51 to next 10", "60"),
+    ("shown", "round 59 down to last 10", "50"),
+    ("shown", "round 56 up to 10", "60"),
+    ("shown", "round 56.789 to 1 digit", "56.8"),
+    ("shown", "round 3.14159 to 2 decimal points", "3.14"),
+    ("shown", "3.3 to nearest quarter", "3.25"),
+    ("shown", "round 3.14159 to nearest 8th", "3.125"),
+    ("shown", "0.75 to fraction", "3/4"),
+    ("shown", "0.375 as frac", "3/8"),
+    ("none", "round 56 to 10", ""),
+    ("none", "round up", ""),
     // number forms and radixes
-    ("shown", "255 to base 7", "513")
-    ("shown", "35 to base 36", "Z")
-    ("shown", "255 to base 16", "0xFF")
-    ("words", "255 to base 7", "Decimal to Base 7")
-    ("shown", "4° in nautical miles", "240 nmi")
-    ("shown", "60 arcsec in nmi", "1 nmi")
-    ("shown", "240 nmi in degrees", "4 deg")
-    ("none", "a4 paper", "")
-    ("shown", "1.75 as improper", "7/4")
-    ("shown", "1.75 as mixed number", "1 3/4")
-    ("shown", "0.5 as mixed", "1/2")
+    ("shown", "255 to base 7", "513"),
+    ("shown", "35 to base 36", "Z"),
+    ("shown", "255 to base 16", "0xFF"),
+    ("words", "255 to base 7", "Decimal to Base 7"),
+    ("shown", "4° in nautical miles", "240 nmi"),
+    ("shown", "60 arcsec in nmi", "1 nmi"),
+    ("shown", "240 nmi in degrees", "4 deg"),
+    ("none", "a4 paper", ""),
+    ("shown", "1.75 as improper", "7/4"),
+    ("shown", "1.75 as mixed number", "1 3/4"),
+    ("shown", "0.5 as mixed", "1/2"),
     // constants chemistry and text
-    ("none", "gravity falls", "")
-    ("none", "molar mass of", "")
-    ("none", "molar mass of co2", "")
-    ("none", "molar mass of caco3", "")
-    ("none", "molar mass of sio2", "")
-    ("none", "molar mass of Xx2", "")
-    ("none", "molar mass of water", "")
-    ("none", "iron molar mass", "")
-    ("none", "molar mass of Carbon", "")
-    ("none", "100 gr to g", "")
-    ("shown", "100 grains to g", "6.479891 g")
-    ("shown", "5:00 min/km in km/h", "12 km/h")
-    ("shown", "4:30 min/mi to km/h", "21.45792 km/h")
-    ("shown", "5\" to cm", "12.7 cm")
-    ("none", "5\" + 3\"x", "")
-    ("shown", "100 eV to J", "1.602176634e-17 J")
-    ("shown", "1 angstrom to nm", "0.1 nm")
-    ("shown", "1 therm to kWh", "29.30011111 kWh")
-    ("shown", "1 decade to years", "10 yr")
+    ("none", "gravity falls", ""),
+    ("none", "molar mass of", ""),
+    ("none", "molar mass of co2", ""),
+    ("none", "molar mass of caco3", ""),
+    ("none", "molar mass of sio2", ""),
+    ("none", "molar mass of Xx2", ""),
+    ("none", "molar mass of water", ""),
+    ("none", "iron molar mass", ""),
+    ("none", "molar mass of Carbon", ""),
+    ("none", "100 gr to g", ""),
+    ("shown", "100 grains to g", "6.479891 g"),
+    ("shown", "5:00 min/km in km/h", "12 km/h"),
+    ("shown", "4:30 min/mi to km/h", "21.45792 km/h"),
+    ("shown", "5\" to cm", "12.7 cm"),
+    ("none", "5\" + 3\"x", ""),
+    ("shown", "100 eV to J", "1.602176634e-17 J"),
+    ("shown", "1 angstrom to nm", "0.1 nm"),
+    ("shown", "1 therm to kWh", "29.30011111 kWh"),
+    ("shown", "1 decade to years", "10 yr"),
     // pixels against physical size
-    ("none", "10 kg to lb at 300 ppi", "")
+    ("none", "10 kg to lb at 300 ppi", ""),
     // two units of one kind
-    ("shown", "1.75 m to feet and inches", "5 ft 8.897637795 in")
-    ("shown", "1.75 m to ft in", "5 ft 8.897637795 in")
-    ("shown", "2.5 kg to lb & oz", "5 lb 8.184904874 oz")
-    ("shown", "100 months to years and months", "8 yr 4 mo")
-    ("shown", "-1.5 ft to ft and in", "-1 ft 6 in")
-    ("words", "1.75 m to feet and inches", "Meters to Feet and Inches")
-    ("none", "5 km to kg and g", "")
+    ("shown", "1.75 m to feet and inches", "5 ft 8.897637795 in"),
+    ("shown", "1.75 m to ft in", "5 ft 8.897637795 in"),
+    ("shown", "2.5 kg to lb & oz", "5 lb 8.184904874 oz"),
+    ("shown", "100 months to years and months", "8 yr 4 mo"),
+    ("shown", "-1.5 ft to ft and in", "-1 ft 6 in"),
+    ("words", "1.75 m to feet and inches", "Meters to Feet and Inches"),
+    ("none", "5 km to kg and g", ""),
     // rates transfers and playback speeds
-    ("none", "10 kg for 3 hours", "")
-    ("none", "download music", "")
-    ("none", "1 hour at 2", "")
+    ("none", "10 kg for 3 hours", ""),
+    ("none", "download music", ""),
+    ("none", "1 hour at 2", ""),
     // growth and finance
-    ("none", "100 for 5 years", "")
+    ("none", "100 for 5 years", ""),
     // ingredients between weight and volume
-    ("shown", "1 cup to ml", "236.5882365 mL")
-    ("none", "1 cup of unicorn in grams", "")
-    ("none", "honey", "")
+    ("shown", "1 cup to ml", "236.5882365 mL"),
+    ("none", "1 cup of unicorn in grams", ""),
+    ("none", "honey", ""),
     // counts over a period
-    ("none", "days left in 2025", "")
-    ("none", "days left", "")
+    ("shown", "days left in the year", "160 days"),
+    ("shown", "days left in 2026", "160 days"),
+    ("shown", "days remaining in this month", "7 days"),
+    ("shown", "hours left in today", "23.7 hours"),
+    ("shown", "workdays left in this month", "5 workdays"),
+    ("shown", "days in 2028", "366 days"),
+    ("shown", "weeks in 2026", "52.14285714 weeks"),
+    ("shown", "workdays in march", "22 workdays"),
+    ("shown", "days left in 2027", "365 days"),
+    ("words", "days left in 2026", "2026 to Remaining"),
+    ("none", "days left in 2025", ""),
+    ("none", "days left", ""),
+    ("shown", "week of month", "4"),
+    ("shown", "day of the month on dec 25", "25"),
     // spans and named days
-    ("none", "eid", "")
-    ("none", "easter", "")
-    ("none", "easter egg", "")
-    ("none", "good friday", "")
+    ("shown", "whole weeks between jan 1 and mar 1", "8 weeks"),
+    ("shown", "from jan 1 through jan 31", "31 days"),
+    ("shown", "week of year", "30"),
+    ("shown", "halfway between jan 1 and mar 1", "31 January"),
+    ("shown", "midpoint between jan 1 2026 and dec 31 2026", "2 July"),
+    ("shown", "halfway between 9am and 5pm", "24 July at 1:00 PM"),
+    ("shown", "previous friday", "17 July"),
+    ("shown", "this friday", "24 July"),
+    ("shown", "this sunday", "26 July"),
+    ("shown", "tomorrow at midday", "25 July at 12:00 PM"),
+    ("shown", "5 p.m. + 2 hours", "24 July at 7:00 PM"),
+    ("shown", "days until xmas", "154 days"),
+    ("shown", "days until nye", "160 days"),
+    ("shown", "easter 2027", "28 March, 2027"),
+    ("shown", "easter 2038", "25 April, 2038"),
+    ("shown", "good friday 2027", "26 March, 2027"),
+    ("shown", "easter monday 2027", "29 March, 2027"),
+    ("shown", "orthodox easter 2027", "2 May, 2027"),
+    ("shown", "chinese new year 2027", "6 February, 2027"),
+    ("shown", "ramadan 2027", "8 February, 2027 (±1 day)"),
+    ("copied", "ramadan 2027", "8 February, 2027"),
+    ("shown", "end of ramadan 2027", "8 March, 2027 (±1 day)"),
+    ("shown", "eid al-fitr 2027", "9 March, 2027 (±1 day)"),
+    ("shown", "eid ul fitr 2027", "9 March, 2027 (±1 day)"),
+    ("shown", "eid al-adha 2027", "16 May, 2027 (±1 day)"),
+    ("shown", "eid-ul-azha 2027", "16 May, 2027 (±1 day)"),
+    ("shown", "eid al-fitr 2033", "3 January, 2033 (±1 day)"),
+    ("shown", "days until eid al-adha", "296 days (±1 day)"),
+    ("copied", "days until eid al-adha", "296 days"),
+    ("shown", "weekday on eid al-adha 2027", "Sunday (±1 day)"),
+    ("words", "eid al-adha 2027", "Friday, 24 July to Sunday"),
+    ("none", "eid", ""),
+    ("shown", "hanukkah 2026", "4 December"),
+    ("shown", "end of hanukkah 2026", "12 December"),
+    ("shown", "days until easter", "247 days"),
+    ("shown", "days until boxing day", "155 days"),
+    ("none", "easter", ""),
+    ("none", "easter egg", ""),
+    ("none", "good friday", ""),
+    ("shown", "new timestamp", "1,784,852,280"),
+    ("shown", "now to iso", "2026-07-24T00:18:00+00:00"),
+    ("shown", "today + 3 days to iso8601", "2026-07-27T00:00:00+00:00"),
     // zones asked in words
-    ("none", "local time", "")
-    ("none", "when it's 5pm", "")
+    ("none", "local time", ""),
+    ("none", "when it's 5pm", ""),
     // worded units
-    ("shown", "1 parsec to light years", "3.261563777 ly")
-    ("shown", "1 au to km", "149,597,870.7 km")
-    ("shown", "10 fathoms to m", "18.288 m")
-    ("shown", "1 furlong to m", "201.168 m")
-    ("shown", "1 metric cup to ml", "250 mL")
-    ("shown", "5 microliters to ml", "0.005 mL")
-    ("shown", "1 cubic mile to cubic km", "4.168181825 km³")
-    ("shown", "1 barrel to l", "158.9872949 L")
-    ("shown", "1 imperial tablespoon to ml", "17.75816406 mL")
-    ("shown", "1 troy ounce to g", "31.1034768 g")
-    ("shown", "1 carat to g", "0.2 g")
-    ("shown", "1 twh to gwh", "1,000 GWh")
-    ("shown", "1 ksi to psi", "1,000 psi")
-    ("shown", "100 rpm to rad/s", "10.47197551 rad/s")
-    ("shown", "1 farad to microfarads", "1,000,000 µF")
-    ("shown", "1 tesla to gauss", "10,000 G")
-    ("shown", "10 newton meters to pound feet", "7.375621493 lb·ft")
-    ("shown", "2 mol + 500 mmol", "2,500 mmol")
-    ("shown", "12 V * 2 s", "24 Wb")
-    ("shown", "1 microfarad * 1 kiloohm", "0.001 s")
-    ("shown", "1 exabyte to petabytes", "1,000 PB")
-    ("wrong", "10 Nm to J", "Cannot convert Torque to Energy.")
-    ("shown", "100 F to C", "37.77777778 °C")
-    ("shown", "5 H to hours", "5 hr")
-    ("shown", "10 nm to m", "1e-08 m")
-    ("shown", "5 lb in kg", "2.26796185 kg")
+    ("shown", "1 parsec to light years", "3.261563777 ly"),
+    ("shown", "1 au to km", "149,597,870.7 km"),
+    ("shown", "10 fathoms to m", "18.288 m"),
+    ("shown", "1 furlong to m", "201.168 m"),
+    ("shown", "1 metric cup to ml", "250 mL"),
+    ("shown", "5 microliters to ml", "0.005 mL"),
+    ("shown", "1 cubic mile to cubic km", "4.168181825 km³"),
+    ("shown", "1 barrel to l", "158.9872949 L"),
+    ("shown", "1 imperial tablespoon to ml", "17.75816406 mL"),
+    ("shown", "1 troy ounce to g", "31.1034768 g"),
+    ("shown", "1 carat to g", "0.2 g"),
+    ("shown", "1 twh to gwh", "1,000 GWh"),
+    ("shown", "1 ksi to psi", "1,000 psi"),
+    ("shown", "100 rpm to rad/s", "10.47197551 rad/s"),
+    ("shown", "1 farad to microfarads", "1,000,000 µF"),
+    ("shown", "1 tesla to gauss", "10,000 G"),
+    ("shown", "10 newton meters to pound feet", "7.375621493 lb·ft"),
+    ("shown", "2 mol + 500 mmol", "2,500 mmol"),
+    ("shown", "12 V * 2 s", "24 Wb"),
+    ("shown", "1 microfarad * 1 kiloohm", "0.001 s"),
+    ("shown", "1 exabyte to petabytes", "1,000 PB"),
+    ("wrong", "10 Nm to J", "Cannot convert Torque to Energy."),
+    ("shown", "100 F to C", "37.77777778 °C"),
+    ("shown", "5 H to hours", "5 hr"),
+    ("shown", "10 nm to m", "1e-08 m"),
+    ("shown", "5 lb in kg", "2.26796185 kg"),
     // a tight fraction before a unit is one amount
-    ("shown", "5/16\" in mm", "7.9375 mm")
-    ("shown", "5/16 inch in mm", "7.9375 mm")
-    ("shown", "5/16 in to cm", "0.79375 cm")
-    ("shown", "3/8 in to mm", "9.525 mm")
-    ("shown", "1 1/2 cups to ml", "354.8823548 mL")
-    ("shown", "2 1/4 lb to g", "1,020.582833 g")
-    ("shown", "5'10\" in cm", "177.8 cm")
-    ("shown", "6′2″ to m", "1.8796 m")
-    ("shown", "1 / 20ms to hz", "50 Hz")
-    ("shown", "1 / 1kg", "1 kg^-1")
-    ("shown", "5/2 - 1/2", "2")
-    ("none", "1 1/2", "")
-    ("none", "5 3", "")
+    ("shown", "5/16\" in mm", "7.9375 mm"),
+    ("shown", "5/16 inch in mm", "7.9375 mm"),
+    ("shown", "5/16 in to cm", "0.79375 cm"),
+    ("shown", "3/8 in to mm", "9.525 mm"),
+    ("shown", "1 1/2 cups to ml", "354.8823548 mL"),
+    ("shown", "2 1/4 lb to g", "1,020.582833 g"),
+    ("shown", "5'10\" in cm", "177.8 cm"),
+    ("shown", "6′2″ to m", "1.8796 m"),
+    ("shown", "1 / 20ms to hz", "50 Hz"),
+    ("shown", "1 / 1kg", "1 kg^-1"),
+    ("shown", "5/2 - 1/2", "2"),
+    ("none", "1 1/2", ""),
+    ("none", "5 3", ""),
     // spoken powers and conversions
-    ("shown", "4 squared", "16")
-    ("shown", "3 cubed + 1", "28")
-    ("shown", "(2+1) squared", "9")
-    ("shown", "2 to the power of 10", "1,024")
-    ("shown", "10 km to m", "10,000 m")
+    ("shown", "4 squared", "16"),
+    ("shown", "3 cubed + 1", "28"),
+    ("shown", "(2+1) squared", "9"),
+    ("shown", "2 to the power of 10", "1,024"),
+    ("shown", "10 km to m", "10,000 m"),
     // a magnitude letter only scales money
-    ("none", "$$5mb", "")
+    ("none", "$$5mb", ""),
     // worded roots logs and units
-    ("shown", "root 4 of 81", "3")
-    ("shown", "root 3 of -27", "-3")
-    ("none", "root 2 of -4", "")
-    ("shown", "log 81 base 3", "4")
-    ("shown", "cos(60°)", "0.5")
-    ("shown", "2 nautical miles to km", "3.704 km")
-    ("shown", "250 sq ft to m2", "23.22576 m²")
-    ("shown", "3 cubic feet to l", "84.95053978 L")
+    ("shown", "root 4 of 81", "3"),
+    ("shown", "root 3 of -27", "-3"),
+    ("none", "root 2 of -4", ""),
+    ("shown", "log 81 base 3", "4"),
+    ("shown", "cos(60°)", "0.5"),
+    ("shown", "2 nautical miles to km", "3.704 km"),
+    ("shown", "250 sq ft to m2", "23.22576 m²"),
+    ("shown", "3 cubic feet to l", "84.95053978 L"),
     // a rate over time answers in its numerator
-    ("shown", "60 mph * 2.5 hours", "150 mi")
-    ("shown", "90km/h * 20min", "30 km")
-    ("shown", "10 l/min * 30 s", "5 L")
-    ("shown", "12 kg/day * 1 week", "84 kg")
+    ("shown", "60 mph * 2.5 hours", "150 mi"),
+    ("shown", "90km/h * 20min", "30 km"),
+    ("shown", "10 l/min * 30 s", "5 L"),
+    ("shown", "12 kg/day * 1 week", "84 kg"),
     // as converts like to
-    ("shown", "256 as hex", "0x100")
-    ("shown", "10 km as m", "10,000 m")
-    ("shown", "150 min as timespan", "2 hr 30 min")
+    ("shown", "256 as hex", "0x100"),
+    ("shown", "10 km as m", "10,000 m"),
+    ("shown", "150 min as timespan", "2 hr 30 min"),
     // percent phrases keep the amounts unit
-    ("shown", "15% on 80", "92")
-    ("words", "15% on 80", "Expression to Increased")
-    ("shown", "90 is 10% off what", "100")
-    ("shown", "30 as a % of 120", "25%")
-    ("shown", "45 is what % off 50", "10%")
-    ("shown", "66 is what % on 60", "10%")
-    ("shown", "80 to 100 is what %", "25%")
-    ("shown", "80 to 60 as %", "-25%")
-    ("words", "80 to 100 is what %", "Expression to Percent Change")
-    ("shown", "0.125 as %", "12.5%")
-    ("shown", "3/8 as percent", "37.5%")
-    ("shown", "1/8 is what %", "12.5%")
-    ("shown", "750 m as % of 3 km", "25%")
-    ("shown", "half of 90", "45")
+    ("shown", "15% on 80", "92"),
+    ("words", "15% on 80", "Expression to Increased"),
+    ("shown", "90 is 10% off what", "100"),
+    ("shown", "30 as a % of 120", "25%"),
+    ("shown", "45 is what % off 50", "10%"),
+    ("shown", "66 is what % on 60", "10%"),
+    ("shown", "80 to 100 is what %", "25%"),
+    ("shown", "80 to 60 as %", "-25%"),
+    ("words", "80 to 100 is what %", "Expression to Percent Change"),
+    ("shown", "0.125 as %", "12.5%"),
+    ("shown", "3/8 as percent", "37.5%"),
+    ("shown", "1/8 is what %", "12.5%"),
+    ("shown", "750 m as % of 3 km", "25%"),
+    ("shown", "half of 90", "45"),
     // worded comparisons
-    ("shown", "gcd of 12 and 18", "6")
-    ("shown", "lcm of 4 and 6", "12")
-    ("shown", "larger of 3 and 7", "7")
-    ("shown", "smaller of 3 and 7", "3")
-    ("shown", "midpoint between 10 and 30", "20")
+    ("shown", "gcd of 12 and 18", "6"),
+    ("shown", "lcm of 4 and 6", "12"),
+    ("shown", "larger of 3 and 7", "7"),
+    ("shown", "smaller of 3 and 7", "3"),
+    ("shown", "midpoint between 10 and 30", "20"),
     // rounding and fraction phrases
-    ("shown", "2/3 to 3 dp", "0.667")
-    ("shown", "pi to 2 decimal places", "3.14")
-    ("shown", "2.5 rounded", "3")
-    ("shown", "2.5 rounded down", "2")
-    ("shown", "2.1 rounded up", "3")
-    ("shown", "44 to nearest 10", "40")
-    ("shown", "44 rounded up to nearest 10", "50")
-    ("words", "2.5 rounded", "Expression to Rounded")
-    ("shown", "0.625 as fraction", "5/8")
-    ("shown", "6/8 as a fraction", "3/4")
-    ("shown", "25% as fraction", "1/4")
-    ("none", "pi as fraction", "")
-    ("words", "0.625 as fraction", "Expression to Fraction")
+    ("shown", "2/3 to 3 dp", "0.667"),
+    ("shown", "pi to 2 decimal places", "3.14"),
+    ("shown", "2.5 rounded", "3"),
+    ("shown", "2.5 rounded down", "2"),
+    ("shown", "2.1 rounded up", "3"),
+    ("shown", "44 to nearest 10", "40"),
+    ("shown", "44 rounded up to nearest 10", "50"),
+    ("words", "2.5 rounded", "Expression to Rounded"),
+    ("shown", "0.625 as fraction", "5/8"),
+    ("shown", "6/8 as a fraction", "3/4"),
+    ("shown", "25% as fraction", "1/4"),
+    ("none", "pi as fraction", ""),
+    ("words", "0.625 as fraction", "Expression to Fraction"),
     // a duration breaks into two units
-    ("shown", "2.75 hours in hours and minutes", "2 hr 45 min")
-    ("shown", "1.5 weeks in days and hours", "10 day 12 hr")
-    ("shown", "200 s in minutes and seconds", "3 min 20 s")
-    ("none", "5 km in hours and minutes", "")
+    ("shown", "2.75 hours in hours and minutes", "2 hr 45 min"),
+    ("shown", "1.5 weeks in days and hours", "10 day 12 hr"),
+    ("shown", "200 s in minutes and seconds", "3 min 20 s"),
+    ("none", "5 km in hours and minutes", ""),
     // a span between two moments
-    ("none", "5/2 to 1/2", "")
+    ("shown", "may 1 to may 31", "30 days"),
+    ("shown", "may 1 through may 31", "31 days"),
+    ("shown", "weeks between june 1 and june 29", "4 weeks"),
+    ("shown", "from 9:15 to 17:45", "8 hr 30 min"),
+    ("shown", "10pm to 2am", "4 hr"),
+    ("words", "10pm to 2am", "Friday, 24 July at 10:00 PM to Saturday, 25 July at 2:00 AM"),
+    ("shown", "hours from 8am to 6pm", "10 hours"),
+    ("shown", "workdays between july 27 and august 7", "9 workdays"),
+    ("shown", "august 3 to august 14 in workdays", "9 workdays"),
+    ("none", "5/2 to 1/2", ""),
+    ("shown", "2 weeks after august 3", "17 August"),
+    ("shown", "3 days before christmas", "22 December"),
+    ("shown", "weekday on 1 january 2030", "Tuesday"),
+    ("words", "weekday on 1 january 2030", "1 January, 2030 to Day of the Week"),
+    ("shown", "days in february 2028", "29 days"),
+    ("shown", "days in april", "30 days"),
+    ("shown", "current timestamp", "1,784,852,280"),
+    ("shown", "1800000000 to date", "15 January, 2027 at 8:00 AM"),
+    ("shown", "1800000000000 to date", "15 January, 2027 at 8:00 AM"),
     // units convert
-    ("shown", "10km to mi", "6.213711922 mi")
-    ("shown", "10 km in miles", "6.213711922 mi")
-    ("shown", "5ft in cm", "152.4 cm")
-    ("shown", "1 m to ft", "3.280839895 ft")
-    ("shown", "10 cm in in", "3.937007874 in")
-    ("shown", "10 in in cm", "25.4 cm")
-    ("shown", "16 oz to lb", "1 lb")
-    ("shown", "2.2 lbs to kg", "0.997903214 kg")
-    ("shown", "100 C to F", "212 °F")
-    ("shown", "32F to C", "0 °C")
-    ("shown", "273.15K to C", "0 °C")
-    ("shown", "273.15 K to C", "0 °C")
-    ("shown", "10 k to c", "-263.15 °C")
-    ("shown", "0 F to C", "-17.77777778 °C")
-    ("shown", "300 K to C", "26.85 °C")
-    ("shown", "90min to hr", "1.5 hr")
-    ("shown", "2hr to min", "120 min")
-    ("shown", "1day to sec", "86,400 s")
-    ("shown", "1 week to hr", "168 hr")
-    ("shown", "3 months to days", "91.310625 day")
-    ("shown", "3.5 years to days", "1,278.34875 day")
-    ("copied", "3.5 years to days", "1278.34875 day")
-    ("shown", "1month in days", "30.436875 day")
-    ("shown", "1mo -> s", "2,629,746 s")
-    ("shown", "1YEAR to s", "31,556,952 s")
-    ("shown", "1yr to months", "12 mo")
-    ("shown", "12 months to years", "1 yr")
-    ("shown", "365.2425 days to year", "1 yr")
-    ("shown", "-0.5 years to months", "-6 mo")
-    ("shown", "0 months to days", "0 day")
-    ("shown", "(1 year + 6 months) to days", "547.86375 day")
-    ("words", "3.5 years to days", "Years to Days")
-    ("shown", "2 acre to m2", "8,093.712845 m²")
-    ("shown", "1 m² to ft²", "10.76391042 ft²")
-    ("shown", "2L -> mL", "2,000 mL")
-    ("shown", "1 cup to tbsp", "16 tbsp")
-    ("shown", "1 gal to L", "3.785411784 L")
-    ("shown", "1 GiB to MB", "1,073.741824 MB")
-    ("shown", "1 GB to MiB", "953.6743164 MiB")
-    ("shown", "8 bit to byte", "1 B")
-    ("shown", "2*5 km to mi", "6.213711922 mi")
+    ("shown", "10km to mi", "6.213711922 mi"),
+    ("shown", "10 km in miles", "6.213711922 mi"),
+    ("shown", "5ft in cm", "152.4 cm"),
+    ("shown", "1 m to ft", "3.280839895 ft"),
+    ("shown", "10 cm in in", "3.937007874 in"),
+    ("shown", "10 in in cm", "25.4 cm"),
+    ("shown", "16 oz to lb", "1 lb"),
+    ("shown", "2.2 lbs to kg", "0.997903214 kg"),
+    ("shown", "100 C to F", "212 °F"),
+    ("shown", "32F to C", "0 °C"),
+    ("shown", "273.15K to C", "0 °C"),
+    ("shown", "273.15 K to C", "0 °C"),
+    ("shown", "10 k to c", "-263.15 °C"),
+    ("shown", "0 F to C", "-17.77777778 °C"),
+    ("shown", "300 K to C", "26.85 °C"),
+    ("shown", "90min to hr", "1.5 hr"),
+    ("shown", "2hr to min", "120 min"),
+    ("shown", "1day to sec", "86,400 s"),
+    ("shown", "1 week to hr", "168 hr"),
+    ("shown", "3 months to days", "91.310625 day"),
+    ("shown", "3.5 years to days", "1,278.34875 day"),
+    ("copied", "3.5 years to days", "1278.34875 day"),
+    ("shown", "1month in days", "30.436875 day"),
+    ("shown", "1mo -> s", "2,629,746 s"),
+    ("shown", "1YEAR to s", "31,556,952 s"),
+    ("shown", "1yr to months", "12 mo"),
+    ("shown", "12 months to years", "1 yr"),
+    ("shown", "365.2425 days to year", "1 yr"),
+    ("shown", "-0.5 years to months", "-6 mo"),
+    ("shown", "0 months to days", "0 day"),
+    ("shown", "(1 year + 6 months) to days", "547.86375 day"),
+    ("words", "3.5 years to days", "Years to Days"),
+    ("shown", "2 acre to m2", "8,093.712845 m²"),
+    ("shown", "1 m² to ft²", "10.76391042 ft²"),
+    ("shown", "2L -> mL", "2,000 mL"),
+    ("shown", "1 cup to tbsp", "16 tbsp"),
+    ("shown", "1 gal to L", "3.785411784 L"),
+    ("shown", "1 GiB to MB", "1,073.741824 MB"),
+    ("shown", "1 GB to MiB", "953.6743164 MiB"),
+    ("shown", "8 bit to byte", "1 B"),
+    ("shown", "2*5 km to mi", "6.213711922 mi"),
     // converting across dimensions is an error
-    ("wrong", "10kg to sec", "Cannot convert Weight to Time.")
-    ("wrong", "100 mL to km", "Cannot convert Volume to Length.")
-    ("wrong", "1 GB to hr", "Cannot convert Digital Storage to Time.")
-    ("wrong", "1 year to kg", "Cannot convert Time to Weight.")
+    ("wrong", "10kg to sec", "Cannot convert Weight to Time."),
+    ("wrong", "100 mL to km", "Cannot convert Volume to Length."),
+    ("wrong", "1 GB to hr", "Cannot convert Digital Storage to Time."),
+    ("wrong", "1 year to kg", "Cannot convert Time to Weight."),
     // a bare quantity answers in its companion unit
-    ("shown", "1m", "3 feet 3.37007874 inches")
-    ("question", "1m", "1 m")
-    ("words", "1m", "Meters to Feet")
-    ("shown", "1hr", "60 min")
-    ("words", "1hr", "Hours to Minutes")
-    ("shown", "3 weeks", "21 day")
-    ("shown", "3 days", "72 hr")
-    ("shown", "3 months", "91.310625 day")
-    ("shown", "3.5 years", "1,278.34875 day")
-    ("words", "3 months", "Months to Days")
-    ("words", "3.5 years", "Years to Days")
-    ("shown", "5ft", "1.524 m")
-    ("shown", "100g", "3.527396195 oz")
-    ("shown", "2*3 kg", "6 kg")
-    ("shown", "20 celsius", "68 °F")
-    ("shown", "50cm", "19.68503937 in")
-    ("shown", "100 c", "212 °F")
-    ("shown", "32f", "0 °C")
-    ("shown", "10C", "50 °F")
-    ("shown", "10ºC", "50 °F")
-    ("shown", "50 ºf", "10 °C")
-    ("none", "5 k", "")
+    ("shown", "1m", "3 feet 3.37007874 inches"),
+    ("question", "1m", "1 m"),
+    ("words", "1m", "Meters to Feet"),
+    ("shown", "1hr", "60 min"),
+    ("words", "1hr", "Hours to Minutes"),
+    ("shown", "3 weeks", "21 day"),
+    ("shown", "3 days", "72 hr"),
+    ("shown", "3 months", "91.310625 day"),
+    ("shown", "3.5 years", "1,278.34875 day"),
+    ("words", "3 months", "Months to Days"),
+    ("words", "3.5 years", "Years to Days"),
+    ("shown", "5ft", "1.524 m"),
+    ("shown", "100g", "3.527396195 oz"),
+    ("shown", "2*3 kg", "6 kg"),
+    ("shown", "20 celsius", "68 °F"),
+    ("shown", "50cm", "19.68503937 in"),
+    ("shown", "100 c", "212 °F"),
+    ("shown", "32f", "0 °C"),
+    ("shown", "10C", "50 °F"),
+    ("shown", "10ºC", "50 °F"),
+    ("shown", "50 ºf", "10 °C"),
+    ("none", "5 k", ""),
     // adding quantities answers in the last unit typed
-    ("shown", "10kg + 5kg", "15 kg")
-    ("copied", "10kg + 5kg", "15 kg")
-    ("question", "10kg + 5kg", "10 kg + 5 kg")
-    ("question", "10kg * 3%", "10 kg × 3%")
-    ("question", "(10kg + 5kg) * 3%", "(10 kg + 5 kg) × 3%")
-    ("question", "-5kg + 2kg", "-5 kg + 2 kg")
-    ("question", "5 feet 3 inches", "5 ft 3 in")
-    ("question", "hypot(3m,400cm)", "hypot(3 m, 400 cm)")
-    ("question", "min(1km,999m)", "min(1 km, 999 m)")
-    ("question", "round(2.567km,1)", "round(2.567 km, 1)")
-    ("question", "2*sqrt(9)m", "2 × sqrt(9) m")
-    ("question", "cube root of -8m3", "cube root of -8 m³")
-    ("question", "15% of -2kg", "15% of -2 kg")
-    ("question", "10kg - 5kg", "10 kg - 5 kg")
-    ("question", "2 * 5feet 3inches", "2 × 5 ft 3 in")
-    ("words", "10kg + 5kg", "Expression to Kilograms")
-    ("shown", "10kg + 10g", "10,010 g")
-    ("shown", "10kg + 500g", "10,500 g")
-    ("shown", "500g + 1kg", "1.5 kg")
-    ("copied", "500g + 1kg", "1.5 kg")
-    ("shown", "10lb + 5kg", "9.5359237 kg")
-    ("shown", "1m + 50cm", "150 cm")
-    ("shown", "2hr + 30min", "150 min")
-    ("shown", "1GiB + 512MiB", "1,536 MiB")
-    ("shown", "1L - 250mL", "750 mL")
-    ("shown", "-5kg + 2kg", "-3 kg")
-    ("shown", "-(2kg + 500g)", "-2,500 g")
-    ("shown", "10 pounds + 5 pounds", "15 lb")
-    ("shown", "1m² + 10ft²", "20.76391042 ft²")
-    ("shown", "1L + 1cup", "5.226752838 cup")
-    ("shown", "1GB + 1GiB", "1.931322575 GiB")
-    ("shown", "90deg + 1rad", "2.570796327 rad")
-    ("shown", "60mph + 10kmh", "106.56064 km/h")
-    ("shown", "1bar + 10psi", "24.50377377 psi")
-    ("shown", "1Gbps + 500Mbps", "1,500 Mbps")
+    ("shown", "10kg + 5kg", "15 kg"),
+    ("copied", "10kg + 5kg", "15 kg"),
+    ("question", "10kg + 5kg", "10 kg + 5 kg"),
+    ("question", "10kg * 3%", "10 kg × 3%"),
+    ("question", "(10kg + 5kg) * 3%", "(10 kg + 5 kg) × 3%"),
+    ("question", "-5kg + 2kg", "-5 kg + 2 kg"),
+    ("question", "5 feet 3 inches", "5 ft 3 in"),
+    ("question", "hypot(3m,400cm)", "hypot(3 m, 400 cm)"),
+    ("question", "min(1km,999m)", "min(1 km, 999 m)"),
+    ("question", "round(2.567km,1)", "round(2.567 km, 1)"),
+    ("question", "2*sqrt(9)m", "2 × sqrt(9) m"),
+    ("question", "cube root of -8m3", "cube root of -8 m³"),
+    ("question", "15% of -2kg", "15% of -2 kg"),
+    ("question", "10kg - 5kg", "10 kg - 5 kg"),
+    ("question", "2 * 5feet 3inches", "2 × 5 ft 3 in"),
+    ("words", "10kg + 5kg", "Expression to Kilograms"),
+    ("shown", "10kg + 10g", "10,010 g"),
+    ("shown", "10kg + 500g", "10,500 g"),
+    ("shown", "500g + 1kg", "1.5 kg"),
+    ("copied", "500g + 1kg", "1.5 kg"),
+    ("shown", "10lb + 5kg", "9.5359237 kg"),
+    ("shown", "1m + 50cm", "150 cm"),
+    ("shown", "2hr + 30min", "150 min"),
+    ("shown", "1GiB + 512MiB", "1,536 MiB"),
+    ("shown", "1L - 250mL", "750 mL"),
+    ("shown", "-5kg + 2kg", "-3 kg"),
+    ("shown", "-(2kg + 500g)", "-2,500 g"),
+    ("shown", "10 pounds + 5 pounds", "15 lb"),
+    ("shown", "1m² + 10ft²", "20.76391042 ft²"),
+    ("shown", "1L + 1cup", "5.226752838 cup"),
+    ("shown", "1GB + 1GiB", "1.931322575 GiB"),
+    ("shown", "90deg + 1rad", "2.570796327 rad"),
+    ("shown", "60mph + 10kmh", "106.56064 km/h"),
+    ("shown", "1bar + 10psi", "24.50377377 psi"),
+    ("shown", "1Gbps + 500Mbps", "1,500 Mbps"),
     // scalar arithmetic keeps the unit
-    ("shown", "10kg + 2 * 5kg", "20 kg")
-    ("shown", "(10kg + 5kg) * 2", "30 kg")
-    ("shown", "2 * (3kg + 500g)", "7,000 g")
-    ("shown", "20kg / 2 + 3kg", "13 kg")
-    ("shown", "20kg / (2 + 3)", "4 kg")
-    ("shown", "5kg * 3", "15 kg")
-    ("shown", "10kg / 4", "2.5 kg")
-    ("shown", "5kg / 2kg", "2.5")
-    ("words", "5kg / 2kg", "Expression to Result")
-    ("shown", "5kg / 500g", "10")
-    ("shown", "1kg / 3", "0.3333333333 kg")
-    ("shown", "10kg * (2 + 3)", "50 kg")
-    ("shown", "10kg / (2 * 5)", "1 kg")
-    ("shown", "(10kg * 3) / 5kg", "6")
-    ("shown", "10kg / (5kg / 2)", "4")
-    ("shown", "(2kg + 500g) * 4", "10,000 g")
-    ("shown", "(20kg - 5kg) / 3", "5 kg")
+    ("shown", "10kg + 2 * 5kg", "20 kg"),
+    ("shown", "(10kg + 5kg) * 2", "30 kg"),
+    ("shown", "2 * (3kg + 500g)", "7,000 g"),
+    ("shown", "20kg / 2 + 3kg", "13 kg"),
+    ("shown", "20kg / (2 + 3)", "4 kg"),
+    ("shown", "5kg * 3", "15 kg"),
+    ("shown", "10kg / 4", "2.5 kg"),
+    ("shown", "5kg / 2kg", "2.5"),
+    ("words", "5kg / 2kg", "Expression to Result"),
+    ("shown", "5kg / 500g", "10"),
+    ("shown", "1kg / 3", "0.3333333333 kg"),
+    ("shown", "10kg * (2 + 3)", "50 kg"),
+    ("shown", "10kg / (2 * 5)", "1 kg"),
+    ("shown", "(10kg * 3) / 5kg", "6"),
+    ("shown", "10kg / (5kg / 2)", "4"),
+    ("shown", "(2kg + 500g) * 4", "10,000 g"),
+    ("shown", "(20kg - 5kg) / 3", "5 kg"),
     // a percent scales a quantity
-    ("shown", "10kg + 20%", "12 kg")
-    ("shown", "10kg - 20%", "8 kg")
-    ("shown", "10kg * 20%", "2 kg")
-    ("shown", "10kg * 3%", "0.3 kg")
-    ("shown", "3% * 10kg", "0.3 kg")
-    ("shown", "10kg * 0%", "0 kg")
-    ("shown", "10kg * -3%", "-0.3 kg")
-    ("shown", "10kg / 25%", "40 kg")
-    ("shown", "10kg / 200%", "5 kg")
-    ("shown", "10kg * 3% + 1kg", "1.3 kg")
-    ("shown", "(10kg + 5kg) * 3%", "0.45 kg")
-    ("shown", "10kg * 3% to g", "300 g")
-    ("copied", "10kg * 3% to g", "300 g")
-    ("shown", "20% of (10kg + 5kg)", "3 kg")
-    ("shown", "3% of 10kg", "0.3 kg")
-    ("none", "10kg / 0%", "")
-    ("shown", "19m + 47%", "27.93 m")
+    ("shown", "10kg + 20%", "12 kg"),
+    ("shown", "10kg - 20%", "8 kg"),
+    ("shown", "10kg * 20%", "2 kg"),
+    ("shown", "10kg * 3%", "0.3 kg"),
+    ("shown", "3% * 10kg", "0.3 kg"),
+    ("shown", "10kg * 0%", "0 kg"),
+    ("shown", "10kg * -3%", "-0.3 kg"),
+    ("shown", "10kg / 25%", "40 kg"),
+    ("shown", "10kg / 200%", "5 kg"),
+    ("shown", "10kg * 3% + 1kg", "1.3 kg"),
+    ("shown", "(10kg + 5kg) * 3%", "0.45 kg"),
+    ("shown", "10kg * 3% to g", "300 g"),
+    ("copied", "10kg * 3% to g", "300 g"),
+    ("shown", "20% of (10kg + 5kg)", "3 kg"),
+    ("shown", "3% of 10kg", "0.3 kg"),
+    ("none", "10kg / 0%", ""),
+    ("shown", "19m + 47%", "27.93 m"),
     // a partial after a conversion echoes the typed text
-    ("question", "10km to mi *", "10km to mi ×")
-    ("shown", "10km to mi *", "6.213711922 mi")
-    ("question", "255 to hex +", "255 to hex +")
-    ("words", "0xff -", "Hexadecimal to Decimal")
-    ("shown", "0xff -", "255")
+    ("question", "10km to mi *", "10km to mi ×"),
+    ("shown", "10km to mi *", "6.213711922 mi"),
+    ("question", "255 to hex +", "255 to hex +"),
+    ("words", "0xff -", "Hexadecimal to Decimal"),
+    ("shown", "0xff -", "255"),
     // a conversion suffix applies to the whole expression
-    ("shown", "(1kg + 500g) to lb", "3.306933933 lb")
-    ("shown", "10kg + 500g to lb", "23.14853753 lb")
-    ("shown", "(10lb + 5kg) to kg", "9.5359237 kg")
-    ("shown", "(1m + 50cm) to ft", "4.921259843 ft")
-    ("words", "(1kg + 500g) to lb", "Expression to Pounds")
-    ("wrong", "(1kg + 500g) to m", "Cannot convert Weight to Length.")
+    ("shown", "(1kg + 500g) to lb", "3.306933933 lb"),
+    ("shown", "10kg + 500g to lb", "23.14853753 lb"),
+    ("shown", "(10lb + 5kg) to kg", "9.5359237 kg"),
+    ("shown", "(1m + 50cm) to ft", "4.921259843 ft"),
+    ("words", "(1kg + 500g) to lb", "Expression to Pounds"),
+    ("wrong", "(1kg + 500g) to m", "Cannot convert Weight to Length."),
     // a composite reads as one quantity
-    ("shown", "5 feet 3 inches to cm", "160.02 cm")
-    ("shown", "5 feet 3 inches", "5.25 ft")
-    ("shown", "1hr 30min", "1.5 hr")
-    ("shown", "5feet + 1m", "2.524 m")
-    ("words", "5feet + 1m", "Expression to Meters")
-    ("shown", "1kg + 500g + 2lb", "5.306933933 lb")
-    ("shown", "2 * 5kg", "10 kg")
-    ("shown", "3 * 2m", "6 m")
+    ("shown", "5 feet 3 inches to cm", "160.02 cm"),
+    ("shown", "5 feet 3 inches", "5.25 ft"),
+    ("shown", "1hr 30min", "1.5 hr"),
+    ("shown", "5feet + 1m", "2.524 m"),
+    ("words", "5feet + 1m", "Expression to Meters"),
+    ("shown", "1kg + 500g + 2lb", "5.306933933 lb"),
+    ("shown", "2 * 5kg", "10 kg"),
+    ("shown", "3 * 2m", "6 m"),
     // temperatures only combine in one unit
-    ("shown", "20 celsius + 10 celsius", "30 °C")
-    ("shown", "68 fahrenheit - 32 fahrenheit", "36 °F")
-    ("wrong", "20 celsius + 50 fahrenheit", "Cannot combine temperatures with different units.")
+    ("shown", "20 celsius + 10 celsius", "30 °C"),
+    ("shown", "68 fahrenheit - 32 fahrenheit", "36 °F"),
+    ("wrong", "20 celsius + 50 fahrenheit", "Cannot combine temperatures with different units."),
     // a bare number against a quantity takes its unit
-    ("wrong", "1kg + 1m", "Cannot add Weight and Length.")
-    ("wrong", "1kg + 1hr", "Cannot add Weight and Time.")
-    ("shown", "1kg + 1", "2 kg")
-    ("shown", "10kg + 5", "15 kg")
-    ("shown", "5kg+5", "10 kg")
-    ("shown", "5 + 10kg", "15 kg")
-    ("words", "5kg+5", "Expression to Kilograms")
-    ("shown", "10kg + -20%", "9.8 kg")
+    ("wrong", "1kg + 1m", "Cannot add Weight and Length."),
+    ("wrong", "1kg + 1hr", "Cannot add Weight and Time."),
+    ("shown", "1kg + 1", "2 kg"),
+    ("shown", "10kg + 5", "15 kg"),
+    ("shown", "5kg+5", "10 kg"),
+    ("shown", "5 + 10kg", "15 kg"),
+    ("words", "5kg+5", "Expression to Kilograms"),
+    ("shown", "10kg + -20%", "9.8 kg"),
     // compound units multiply and divide
-    ("none", "1hr 30", "")
-    ("none", "5 feet 3", "")
-    ("shown", "1kg * 1m", "1 kg·m")
-    ("shown", "1cm/m", "0.01")
-    ("shown", "sqrt(4m) to cm^0.5", "20 cm^0.5")
-    ("shown", "1 kg/m3 to g/cm3", "0.001 g/cm³")
-    ("shown", "10m * 2s to cm*s", "2,000 cm·s")
-    ("shown", "2kg / 4m3", "0.5 kg/m³")
-    ("shown", "1kg/m3 + 1g/cm3", "1.001 g/cm³")
+    ("none", "1hr 30", ""),
+    ("none", "5 feet 3", ""),
+    ("shown", "1kg * 1m", "1 kg·m"),
+    ("shown", "1cm/m", "0.01"),
+    ("shown", "sqrt(4m) to cm^0.5", "20 cm^0.5"),
+    ("shown", "1 kg/m3 to g/cm3", "0.001 g/cm³"),
+    ("shown", "10m * 2s to cm*s", "2,000 cm·s"),
+    ("shown", "2kg / 4m3", "0.5 kg/m³"),
+    ("shown", "1kg/m3 + 1g/cm3", "1.001 g/cm³"),
     // per and arithmetic words are spoken operators
-    ("shown", "60 miles per hour to km/h", "96.56064 km/h")
-    ("shown", "10 divided by 2", "5")
-    ("shown", "10 plus 5", "15")
-    ("shown", "10 minus 3", "7")
-    ("shown", "6 times 7", "42")
-    ("shown", "10 multiplied by 3", "30")
-    ("none", "pages per", "")
-    ("none", "world times 5", "")
+    ("shown", "60 miles per hour to km/h", "96.56064 km/h"),
+    ("shown", "10 divided by 2", "5"),
+    ("shown", "10 plus 5", "15"),
+    ("shown", "10 minus 3", "7"),
+    ("shown", "6 times 7", "42"),
+    ("shown", "10 multiplied by 3", "30"),
+    ("none", "pages per", ""),
+    ("none", "world times 5", ""),
     // volumes and flow rates derive
-    ("wrong", "2 celsius * 3m", "Multiplication of these unit values is not supported.")
-    ("shown", "(2m)^2", "4 m²")
-    ("shown", "5m * 4m to ft2", "215.2782083 ft²")
-    ("shown", "2m * 30cm", "0.6 m²")
-    ("shown", "2m * 3m * 4m to l", "24,000 L")
-    ("shown", "1 ft³ to l", "28.31684659 L")
-    ("shown", "1m3", "1,000 L")
-    ("shown", "1cm3", "1 mL")
-    ("shown", "1dm³ to l", "1 L")
-    ("shown", "(2dm)^3 to l", "8 L")
-    ("shown", "1dL to cl", "10 cL")
-    ("shown", "3 * 2cl 5ml to ml", "75 mL")
-    ("shown", "1 fl oz to ml", "29.57352956 mL")
-    ("shown", "250ml to fl oz", "8.453505675 fl oz")
-    ("shown", "2m * 30cm * 40cm to l", "240 L")
-    ("shown", "pi * (10cm)^2 * 30cm to l", "9.424777961 L")
-    ("shown", "4/3 * pi * (10cm)^3 to l", "4.188790205 L")
-    ("shown", "500l / (2m * 1m) to cm", "25 cm")
-    ("shown", "cbrt(8l) to cm", "20 cm")
-    ("shown", "10l / 2min to l/min", "5 L/min")
-    ("shown", "10l/min * 30s to l", "5 L")
-    ("shown", "150l / 10l/min to duration", "15 min")
-    ("shown", "1m³/h to l/min", "16.66666667 L/min")
-    ("shown", "60l/min to m3/h", "3.6 m³/h")
-    ("shown", "2gpm to l/min", "7.570823568 L/min")
-    ("wrong", "10l + 2l/min", "Cannot add Volume and Volume Flow Rate.")
-    ("none", "1m3/x", "")
+    ("wrong", "2 celsius * 3m", "Multiplication of these unit values is not supported."),
+    ("shown", "(2m)^2", "4 m²"),
+    ("shown", "5m * 4m to ft2", "215.2782083 ft²"),
+    ("shown", "2m * 30cm", "0.6 m²"),
+    ("shown", "2m * 3m * 4m to l", "24,000 L"),
+    ("shown", "1 ft³ to l", "28.31684659 L"),
+    ("shown", "1m3", "1,000 L"),
+    ("shown", "1cm3", "1 mL"),
+    ("shown", "1dm³ to l", "1 L"),
+    ("shown", "(2dm)^3 to l", "8 L"),
+    ("shown", "1dL to cl", "10 cL"),
+    ("shown", "3 * 2cl 5ml to ml", "75 mL"),
+    ("shown", "1 fl oz to ml", "29.57352956 mL"),
+    ("shown", "250ml to fl oz", "8.453505675 fl oz"),
+    ("shown", "2m * 30cm * 40cm to l", "240 L"),
+    ("shown", "pi * (10cm)^2 * 30cm to l", "9.424777961 L"),
+    ("shown", "4/3 * pi * (10cm)^3 to l", "4.188790205 L"),
+    ("shown", "500l / (2m * 1m) to cm", "25 cm"),
+    ("shown", "cbrt(8l) to cm", "20 cm"),
+    ("shown", "10l / 2min to l/min", "5 L/min"),
+    ("shown", "10l/min * 30s to l", "5 L"),
+    ("shown", "150l / 10l/min to duration", "15 min"),
+    ("shown", "1m³/h to l/min", "16.66666667 L/min"),
+    ("shown", "60l/min to m3/h", "3.6 m³/h"),
+    ("shown", "2gpm to l/min", "7.570823568 L/min"),
+    ("wrong", "10l + 2l/min", "Cannot add Volume and Volume Flow Rate."),
+    ("none", "1m3/x", ""),
     // bit and byte rates convert
-    ("shown", "100 Mbps to MB/s", "12.5 MB/s")
-    ("shown", "1 MiB/s to Mbps", "8.388608 Mbps")
-    ("shown", "1GB / 10MB/s to s", "100 s")
-    ("shown", "500 Mbps in MBps", "62.5 MBps")
-    ("copied", "500 Mbps in MBps", "62.5 MBps")
-    ("question", "500 Mbps in MBps", "500 Mbps")
-    ("words", "500 Mbps in MBps", "Megabits per Second to Megabytes per Second")
-    ("shown", "62.5 MBps to Mbps", "500 Mbps")
-    ("shown", "500Mbps -> MBps", "62.5 MBps")
-    ("shown", "500 Mbps → MBps", "62.5 MBps")
-    ("shown", "8 bps to Bps", "1 Bps")
-    ("shown", "8 Kbps to kBps", "1 kBps")
-    ("shown", "1 KBps to kbps", "8 Kbps")
-    ("shown", "1 Gbps to GBps", "0.125 GBps")
-    ("shown", "1 TBps to Tbps", "8 Tbps")
-    ("shown", "1 MBps to kBps", "1,000 kBps")
-    ("shown", "1 GBps to MBps", "1,000 MBps")
-    ("shown", "1 TBps to GBps", "1,000 GBps")
-    ("shown", "1 MBps to MB/s", "1 MB/s")
-    ("shown", "8 Mb/s to MBps", "1 MBps")
-    ("shown", "1 MiB/s to MBps", "1.048576 MBps")
-    ("shown", "MBps Mbps", "8 Mbps")
-    ("shown", "1 Bps", "8 bps")
-    ("shown", "1 kBps", "8 Kbps")
-    ("shown", "1 MBps", "8 Mbps")
-    ("shown", "1 GBps", "8 Gbps")
-    ("shown", "1 TBps", "8 Tbps")
-    ("shown", "500 Mbps + 62.5 MBps", "125 MBps")
-    ("shown", "1GB / 10MBps to s", "100 s")
+    ("shown", "100 Mbps to MB/s", "12.5 MB/s"),
+    ("shown", "1 MiB/s to Mbps", "8.388608 Mbps"),
+    ("shown", "1GB / 10MB/s to s", "100 s"),
+    ("shown", "500 Mbps in MBps", "62.5 MBps"),
+    ("copied", "500 Mbps in MBps", "62.5 MBps"),
+    ("question", "500 Mbps in MBps", "500 Mbps"),
+    ("words", "500 Mbps in MBps", "Megabits per Second to Megabytes per Second"),
+    ("shown", "62.5 MBps to Mbps", "500 Mbps"),
+    ("shown", "500Mbps -> MBps", "62.5 MBps"),
+    ("shown", "500 Mbps → MBps", "62.5 MBps"),
+    ("shown", "8 bps to Bps", "1 Bps"),
+    ("shown", "8 Kbps to kBps", "1 kBps"),
+    ("shown", "1 KBps to kbps", "8 Kbps"),
+    ("shown", "1 Gbps to GBps", "0.125 GBps"),
+    ("shown", "1 TBps to Tbps", "8 Tbps"),
+    ("shown", "1 MBps to kBps", "1,000 kBps"),
+    ("shown", "1 GBps to MBps", "1,000 MBps"),
+    ("shown", "1 TBps to GBps", "1,000 GBps"),
+    ("shown", "1 MBps to MB/s", "1 MB/s"),
+    ("shown", "8 Mb/s to MBps", "1 MBps"),
+    ("shown", "1 MiB/s to MBps", "1.048576 MBps"),
+    ("shown", "MBps Mbps", "8 Mbps"),
+    ("shown", "1 Bps", "8 bps"),
+    ("shown", "1 kBps", "8 Kbps"),
+    ("shown", "1 MBps", "8 Mbps"),
+    ("shown", "1 GBps", "8 Gbps"),
+    ("shown", "1 TBps", "8 Tbps"),
+    ("shown", "500 Mbps + 62.5 MBps", "125 MBps"),
+    ("shown", "1GB / 10MBps to s", "100 s"),
     // less common units convert
-    ("shown", "8kbit to B", "1,000 B")
-    ("shown", "1um to nm", "1,000 nm")
-    ("shown", "1 GHz to MHz", "1,000 MHz")
-    ("shown", "500 microseconds to ms", "0.5 ms")
-    ("shown", "1ton to kg", "1,000 kg")
-    ("shown", "1stone to kg", "6.35029318 kg")
-    ("shown", "1nmi to km", "1.852 km")
-    ("shown", "1ukgal to l", "4.54609 L")
-    ("shown", "1ukpint to ml", "568.26125 mL")
-    ("shown", "100hp to kw", "74.56998716 kW")
-    ("shown", "3000rpm to hz", "50 Hz")
-    ("shown", "1btu to kj", "1.055055853 kJ")
-    ("shown", "1lbf to n", "4.448221615 N")
+    ("shown", "8kbit to B", "1,000 B"),
+    ("shown", "1um to nm", "1,000 nm"),
+    ("shown", "1 GHz to MHz", "1,000 MHz"),
+    ("shown", "500 microseconds to ms", "0.5 ms"),
+    ("shown", "1ton to kg", "1,000 kg"),
+    ("shown", "1stone to kg", "6.35029318 kg"),
+    ("shown", "1nmi to km", "1.852 km"),
+    ("shown", "1ukgal to l", "4.54609 L"),
+    ("shown", "1ukpint to ml", "568.26125 mL"),
+    ("shown", "100hp to kw", "74.56998716 kW"),
+    ("shown", "3000rpm to hz", "50 Hz"),
+    ("shown", "1btu to kj", "1.055055853 kJ"),
+    ("shown", "1lbf to n", "4.448221615 N"),
     // pixel density relates pixels to length
-    ("shown", "3000px / 300ppi to inches", "10 in")
-    ("shown", "5in * 300PPI", "1,500 px")
-    ("copied", "5in * 300ppi", "1500px")
-    ("shown", "300ppi * 5in", "1,500 px")
-    ("shown", "3000 pixels / 10in to ppi", "300 ppi")
-    ("words", "3000px / 10in", "Expression to Pixels per Inch")
-    ("shown", "3000px / 300px/in to cm", "25.4 cm")
-    ("shown", "300ppi to px/cm", "118.1102362 px/cm")
-    ("shown", "100px/cm to ppi", "254 ppi")
-    ("shown", "1px/mm to ppi", "25.4 ppi")
-    ("shown", "100px/m * 1m", "100 px")
-    ("shown", "300ppi", "118.1102362 px/cm")
-    ("shown", "1920px * 1080px", "2,073,600 px²")
-    ("shown", "sqrt(9px²)", "3 px")
-    ("shown", "sqrt((3840px)^2 + (2160px)^2) / 27in", "163.1783089 ppi")
-    ("shown", "(300ppi * 2.54cm) / 300px", "1")
-    ("wrong", "3000px to cm", "Cannot convert Pixels to Length.")
-    ("wrong", "10px + 1in", "Cannot add Pixels and Length.")
-    ("none", "3000px / 0ppi", "")
-    ("none", "pixels", "")
+    ("shown", "3000px / 300ppi to inches", "10 in"),
+    ("shown", "5in * 300PPI", "1,500 px"),
+    ("copied", "5in * 300ppi", "1500px"),
+    ("shown", "300ppi * 5in", "1,500 px"),
+    ("shown", "3000 pixels / 10in to ppi", "300 ppi"),
+    ("words", "3000px / 10in", "Expression to Pixels per Inch"),
+    ("shown", "3000px / 300px/in to cm", "25.4 cm"),
+    ("shown", "300ppi to px/cm", "118.1102362 px/cm"),
+    ("shown", "100px/cm to ppi", "254 ppi"),
+    ("shown", "1px/mm to ppi", "25.4 ppi"),
+    ("shown", "100px/m * 1m", "100 px"),
+    ("shown", "300ppi", "118.1102362 px/cm"),
+    ("shown", "1920px * 1080px", "2,073,600 px²"),
+    ("shown", "sqrt(9px²)", "3 px"),
+    ("shown", "sqrt((3840px)^2 + (2160px)^2) / 27in", "163.1783089 ppi"),
+    ("shown", "(300ppi * 2.54cm) / 300px", "1"),
+    ("wrong", "3000px to cm", "Cannot convert Pixels to Length."),
+    ("wrong", "10px + 1in", "Cannot add Pixels and Length."),
+    ("none", "3000px / 0ppi", ""),
+    ("none", "pixels", ""),
     // a rem is sixteen pixels
-    ("shown", "16px to rem", "1 rem")
-    ("shown", "1.5rem to px", "24 px")
-    ("copied", "1.5rem to px", "24px")
-    ("copied", "24px", "1.5rem")
-    ("copied", "2000rem", "32000px")
-    ("copied", "1rem + 8px", "24px")
-    ("copied", "300ppi to px/cm", "118.1102362 px/cm")
-    ("shown", "rem to px", "16 px")
-    ("shown", "rem px", "16 px")
-    ("shown", "24px", "1.5 rem")
-    ("words", "24px", "Pixels to REM")
-    ("shown", "2rem", "32 px")
-    ("shown", "2em", "32 px")
-    ("shown", "0.875 rems", "14 px")
-    ("shown", "1em to rem", "1 rem")
-    ("shown", "1rem + 8px", "24 px")
-    ("shown", "8px + 1rem", "1.5 rem")
-    ("shown", "2rem * 3", "6 rem")
-    ("shown", "32px / 1rem", "2")
-    ("shown", "48rem / 96ppi to in", "8 in")
-    ("wrong", "1rem to cm", "Cannot convert Pixels to Length.")
-    ("none", "rem", "")
+    ("shown", "16px to rem", "1 rem"),
+    ("shown", "1.5rem to px", "24 px"),
+    ("copied", "1.5rem to px", "24px"),
+    ("copied", "24px", "1.5rem"),
+    ("copied", "2000rem", "32000px"),
+    ("copied", "1rem + 8px", "24px"),
+    ("copied", "300ppi to px/cm", "118.1102362 px/cm"),
+    ("shown", "rem to px", "16 px"),
+    ("shown", "rem px", "16 px"),
+    ("shown", "24px", "1.5 rem"),
+    ("words", "24px", "Pixels to REM"),
+    ("shown", "2rem", "32 px"),
+    ("shown", "2em", "32 px"),
+    ("shown", "0.875 rems", "14 px"),
+    ("shown", "1em to rem", "1 rem"),
+    ("shown", "1rem + 8px", "24 px"),
+    ("shown", "8px + 1rem", "1.5 rem"),
+    ("shown", "2rem * 3", "6 rem"),
+    ("shown", "32px / 1rem", "2"),
+    ("shown", "48rem / 96ppi to in", "8 in"),
+    ("wrong", "1rem to cm", "Cannot convert Pixels to Length."),
+    ("none", "rem", ""),
     // powers and rates derive units
-    ("shown", "20m2 / 4m", "5 m")
-    ("shown", "sqrt(25m2)", "5 m")
-    ("shown", "cbrt(-8m3)", "-2 m")
-    ("shown", "pi * (2m)^2 to m2", "12.56637061 m²")
-    ("shown", "sin(30deg) * 10m", "5 m")
-    ("shown", "100km / 2h to km/h", "50 km/h")
-    ("shown", "90km/h * 20min to km", "30 km")
-    ("shown", "100km / 50km/h to h", "2 hr")
-    ("shown", "1GB / 100mbps to s", "80 s")
+    ("shown", "20m2 / 4m", "5 m"),
+    ("shown", "sqrt(25m2)", "5 m"),
+    ("shown", "cbrt(-8m3)", "-2 m"),
+    ("shown", "pi * (2m)^2 to m2", "12.56637061 m²"),
+    ("shown", "sin(30deg) * 10m", "5 m"),
+    ("shown", "100km / 2h to km/h", "50 km/h"),
+    ("shown", "90km/h * 20min to km", "30 km"),
+    ("shown", "100km / 50km/h to h", "2 hr"),
+    ("shown", "1GB / 100mbps to s", "80 s"),
     // energy power and electricity derive
-    ("shown", "1500w * 2h to kwh", "3 kWh")
-    ("shown", "5 watt * 3h 30min", "17.5 Wh")
-    ("shown", "3h 30min * 5 watt", "17.5 Wh")
-    ("shown", "5 watt * 3h 30min to kwh", "0.0175 kWh")
-    ("shown", "5 watt * 3h 30min to j", "63,000 J")
-    ("copied", "5 watt * 3h 30min", "17.5 Wh")
-    ("shown", "5w * 3h 30min + 2wh", "19.5 Wh")
-    ("shown", "2kw * 3h 30min", "7 kWh")
-    ("shown", "5w * 30s", "150 J")
-    ("shown", "12V * 2A", "24 W")
-    ("shown", "12V / 6ohm", "2 A")
-    ("shown", "12V / 2A", "6 Ω")
-    ("shown", "2A * 6Ω", "12 V")
-    ("shown", "24W / 12V", "2 A")
-    ("shown", "500mA * 3h 30min", "1,750 mAh")
-    ("shown", "2000mAh / 500mA to hours", "4 hr")
-    ("shown", "12V * 2Ah to wh", "24 Wh")
-    ("shown", "10Wh / 5V to mah", "2,000 mAh")
-    ("shown", "3600 coulombs to ah", "1 Ah")
-    ("shown", "1mW to W", "0.001 W")
-    ("shown", "500mA", "0.5 A")
-    ("shown", "1MW to W", "1,000,000 W")
-    ("shown", "1MWh to kwh", "1,000 kWh")
-    ("shown", "1mΩ to ohm", "0.001 Ω")
-    ("shown", "1MΩ to ohm", "1,000,000 Ω")
-    ("shown", "2 * 5feet 3inches", "10.5 ft")
-    ("shown", "90km / 1h 30min to km/h", "60 km/h")
-    ("shown", "2 * 1h 30min 15s to s", "10,830 s")
-    ("wrong", "5w * 3h + 30min", "Cannot add Energy and Time.")
-    ("none", "5w * 3h 30", "")
+    ("shown", "1500w * 2h to kwh", "3 kWh"),
+    ("shown", "5 watt * 3h 30min", "17.5 Wh"),
+    ("shown", "3h 30min * 5 watt", "17.5 Wh"),
+    ("shown", "5 watt * 3h 30min to kwh", "0.0175 kWh"),
+    ("shown", "5 watt * 3h 30min to j", "63,000 J"),
+    ("copied", "5 watt * 3h 30min", "17.5 Wh"),
+    ("shown", "5w * 3h 30min + 2wh", "19.5 Wh"),
+    ("shown", "2kw * 3h 30min", "7 kWh"),
+    ("shown", "5w * 30s", "150 J"),
+    ("shown", "12V * 2A", "24 W"),
+    ("shown", "12V / 6ohm", "2 A"),
+    ("shown", "12V / 2A", "6 Ω"),
+    ("shown", "2A * 6Ω", "12 V"),
+    ("shown", "24W / 12V", "2 A"),
+    ("shown", "500mA * 3h 30min", "1,750 mAh"),
+    ("shown", "2000mAh / 500mA to hours", "4 hr"),
+    ("shown", "12V * 2Ah to wh", "24 Wh"),
+    ("shown", "10Wh / 5V to mah", "2,000 mAh"),
+    ("shown", "3600 coulombs to ah", "1 Ah"),
+    ("shown", "1mW to W", "0.001 W"),
+    ("shown", "500mA", "0.5 A"),
+    ("shown", "1MW to W", "1,000,000 W"),
+    ("shown", "1MWh to kwh", "1,000 kWh"),
+    ("shown", "1mΩ to ohm", "0.001 Ω"),
+    ("shown", "1MΩ to ohm", "1,000,000 Ω"),
+    ("shown", "2 * 5feet 3inches", "10.5 ft"),
+    ("shown", "90km / 1h 30min to km/h", "60 km/h"),
+    ("shown", "2 * 1h 30min 15s to s", "10,830 s"),
+    ("wrong", "5w * 3h + 30min", "Cannot add Energy and Time."),
+    ("none", "5w * 3h 30", ""),
     // mechanics and frequency derive
-    ("shown", "10n / 2m2 to pa", "5 Pa")
-    ("shown", "10m/s / 2s", "5 m/s²")
-    ("shown", "2kg * 3m/s²", "6 N")
-    ("shown", "100 / s to hz", "100 Hz")
-    ("shown", "1000 / (3/s)", "333.3333333 s")
-    ("shown", "65535 / (100/s) to minutes", "10.9225 min")
-    ("shown", "1000 / 3 / s", "333.3333333 Hz")
-    ("none", "100 / sec", "")
-    ("shown", "(1hr + 30min) to timespan", "1 hr 30 min")
-    ("shown", "100km / 40km/h to duration", "2 hr 30 min")
-    ("none", "1m / 0s", "")
-    ("shown", "(2m)^0.5", "1.414213562 m^0.5")
-    ("shown", "sqrt(4kg)", "2 kg^0.5")
-    ("none", "1kg!", "")
+    ("shown", "10n / 2m2 to pa", "5 Pa"),
+    ("shown", "10m/s / 2s", "5 m/s²"),
+    ("shown", "2kg * 3m/s²", "6 N"),
+    ("shown", "100 / s to hz", "100 Hz"),
+    ("shown", "1000 / (3/s)", "333.3333333 s"),
+    ("shown", "65535 / (100/s) to minutes", "10.9225 min"),
+    ("shown", "1000 / 3 / s", "333.3333333 Hz"),
+    ("none", "100 / sec", ""),
+    ("shown", "(1hr + 30min) to timespan", "1 hr 30 min"),
+    ("shown", "100km / 40km/h to duration", "2 hr 30 min"),
+    ("none", "1m / 0s", ""),
+    ("shown", "(2m)^0.5", "1.414213562 m^0.5"),
+    ("shown", "sqrt(4kg)", "2 kg^0.5"),
+    ("none", "1kg!", ""),
     // a partial unit expression keeps its unit
-    ("shown", "10kg +", "10 kg")
-    ("copied", "10kg +", "10 kg")
-    ("question", "10kg +", "10 kg +")
-    ("words", "10kg +", "Expression to Kilograms")
-    ("none", "10kg + nonsense", "")
-    ("none", "10unknown + 5unknown", "")
-    ("none", "10kg / 0", "")
-    ("shown", "1234kg + 1kg", "1,235 kg")
-    ("copied", "1234kg + 1kg", "1235 kg")
+    ("shown", "10kg +", "10 kg"),
+    ("copied", "10kg +", "10 kg"),
+    ("question", "10kg +", "10 kg +"),
+    ("words", "10kg +", "Expression to Kilograms"),
+    ("none", "10kg + nonsense", ""),
+    ("none", "10unknown + 5unknown", ""),
+    ("none", "10kg / 0", ""),
+    ("shown", "1234kg + 1kg", "1,235 kg"),
+    ("copied", "1234kg + 1kg", "1235 kg"),
     // angles convert
-    ("shown", "1 deg", "0.01745329252 rad")
-    ("question", "1 deg", "1 deg")
-    ("words", "1 deg", "Degrees to Radians")
-    ("shown", "90 deg to rad", "1.570796327 rad")
-    ("shown", "1 rad to deg", "57.29577951 deg")
-    ("shown", "1 turn to deg", "360 deg")
-    ("shown", "200 grad to deg", "180 deg")
+    ("shown", "1 deg", "0.01745329252 rad"),
+    ("question", "1 deg", "1 deg"),
+    ("words", "1 deg", "Degrees to Radians"),
+    ("shown", "90 deg to rad", "1.570796327 rad"),
+    ("shown", "1 rad to deg", "57.29577951 deg"),
+    ("shown", "1 turn to deg", "360 deg"),
+    ("shown", "200 grad to deg", "180 deg"),
     // a numberless conversion implies one
-    ("shown", "day to s", "86,400 s")
-    ("shown", "deg to rad", "0.01745329252 rad")
-    ("shown", "m to ft", "3.280839895 ft")
-    ("shown", "day s", "86,400 s")
-    ("words", "day s", "Days to Seconds")
-    ("shown", "days s", "86,400 s")
-    ("shown", "hr min", "60 min")
-    ("none", "m s", "")
+    ("shown", "day to s", "86,400 s"),
+    ("shown", "deg to rad", "0.01745329252 rad"),
+    ("shown", "m to ft", "3.280839895 ft"),
+    ("shown", "day s", "86,400 s"),
+    ("words", "day s", "Days to Seconds"),
+    ("shown", "days s", "86,400 s"),
+    ("shown", "hr min", "60 min"),
+    ("none", "m s", ""),
     // speeds and data rates convert
-    ("shown", "100 kmh to mph", "62.13711922 mph")
-    ("shown", "60 mph to kmh", "96.56064 km/h")
-    ("shown", "100 mbps to kbps", "100,000 Kbps")
-    ("words", "100 kmh to mph", "Kilometers per Hour to Miles per Hour")
+    ("shown", "100 kmh to mph", "62.13711922 mph"),
+    ("shown", "60 mph to kmh", "96.56064 km/h"),
+    ("shown", "100 mbps to kbps", "100,000 Kbps"),
+    ("words", "100 kmh to mph", "Kilometers per Hour to Miles per Hour"),
     // fuel economy and pace invert
-    ("shown", "36 mpg", "15.30517347 km/L")
-    ("words", "36 mpg", "Miles per Gallon to Kilometers per Liter")
-    ("shown", "15 km/l to mpg", "35.2821875 mpg")
-    ("shown", "100 mi / 4 gal to mpg", "25 mpg")
-    ("shown", "24.5 l / 350 km to l/100km", "7 L/100km")
-    ("shown", "1 / 36 mpg to l/100km", "6.533738426 L/100km")
-    ("shown", "30 mpg to l/100km", "7.840486111 L/100km")
-    ("shown", "6.5 l/100km to mpg", "36.18685897 mpg")
-    ("shown", "8 l/100km to km/l", "12.5 km/L")
-    ("shown", "10 km/h to min/km", "6 min/km")
-    ("shown", "6 min/km to km/h", "10 km/h")
-    ("shown", "10 mph to min/mi", "6 min/mi")
-    ("none", "0 mpg to l/100km", "")
-    ("wrong", "1 hz to s", "Cannot convert Frequency to Time.")
-    ("wrong", "10 km to min/km", "Cannot convert Length to Compound Units.")
-    ("wrong", "10 mpg to kg", "Cannot convert Fuel Economy to Weight.")
-    ("wrong", "1 m2 to mpg", "Cannot convert Area to Fuel Economy.")
-    ("wrong", "10 mpg to m2", "Cannot convert Fuel Economy to Area.")
-    ("wrong", "10 m2 to m^-2", "Cannot convert Area to Compound Units.")
-    ("wrong", "1 ha to mpg", "Cannot convert Area to Fuel Economy.")
-    ("wrong", "5m * 4m to mpg", "Cannot convert Area to Fuel Economy.")
-    ("shown", "100 mi / 4 gal to l/100km", "9.408583333 L/100km")
-    ("shown", "24.5 l / 350 km to mpg", "33.60208333 mpg")
-    ("shown", "(24.5 l / 350 km) to km/l", "14.28571429 km/L")
-    ("none", "0 mi / 4 gal to l/100km", "")
+    ("shown", "36 mpg", "15.30517347 km/L"),
+    ("words", "36 mpg", "Miles per Gallon to Kilometers per Liter"),
+    ("shown", "15 km/l to mpg", "35.2821875 mpg"),
+    ("shown", "100 mi / 4 gal to mpg", "25 mpg"),
+    ("shown", "24.5 l / 350 km to l/100km", "7 L/100km"),
+    ("shown", "1 / 36 mpg to l/100km", "6.533738426 L/100km"),
+    ("shown", "30 mpg to l/100km", "7.840486111 L/100km"),
+    ("shown", "6.5 l/100km to mpg", "36.18685897 mpg"),
+    ("shown", "8 l/100km to km/l", "12.5 km/L"),
+    ("shown", "10 km/h to min/km", "6 min/km"),
+    ("shown", "6 min/km to km/h", "10 km/h"),
+    ("shown", "10 mph to min/mi", "6 min/mi"),
+    ("none", "0 mpg to l/100km", ""),
+    ("wrong", "1 hz to s", "Cannot convert Frequency to Time."),
+    ("wrong", "10 km to min/km", "Cannot convert Length to Compound Units."),
+    ("wrong", "10 mpg to kg", "Cannot convert Fuel Economy to Weight."),
+    ("wrong", "1 m2 to mpg", "Cannot convert Area to Fuel Economy."),
+    ("wrong", "10 mpg to m2", "Cannot convert Fuel Economy to Area."),
+    ("wrong", "10 m2 to m^-2", "Cannot convert Area to Compound Units."),
+    ("wrong", "1 ha to mpg", "Cannot convert Area to Fuel Economy."),
+    ("wrong", "5m * 4m to mpg", "Cannot convert Area to Fuel Economy."),
+    ("shown", "100 mi / 4 gal to l/100km", "9.408583333 L/100km"),
+    ("shown", "24.5 l / 350 km to mpg", "33.60208333 mpg"),
+    ("shown", "(24.5 l / 350 km) to km/l", "14.28571429 km/L"),
+    ("none", "0 mi / 4 gal to l/100km", ""),
     // pressure and data rates pick a target
-    ("shown", "5 mbar", "0.07251886887 psi")
-    ("shown", "5 kPa", "0.7251886887 psi")
-    ("shown", "5 hPa", "0.07251886887 psi")
-    ("shown", "5 mmHg", "0.0966838873 psi")
-    ("shown", "5 Torr", "0.09668387352 psi")
-    ("shown", "100 bps", "0.1 Kbps")
-    ("shown", "1 Tbps", "1,000 Gbps")
+    ("shown", "5 mbar", "0.07251886887 psi"),
+    ("shown", "5 kPa", "0.7251886887 psi"),
+    ("shown", "5 hPa", "0.07251886887 psi"),
+    ("shown", "5 mmHg", "0.0966838873 psi"),
+    ("shown", "5 Torr", "0.09668387352 psi"),
+    ("shown", "100 bps", "0.1 Kbps"),
+    ("shown", "1 Tbps", "1,000 Gbps"),
     // a known slashed rate stays whole
-    ("shown", "100 km/h to mph", "62.13711922 mph")
-    ("shown", "60 mph in km/h", "96.56064 km/h")
-    ("shown", "5 m/s to km/h", "18 km/h")
-    ("shown", "100 km/h", "62.13711922 mph")
-    ("question", "100 km/h to mph", "100 km/h")
-    ("words", "5 m/s to km/h", "Meters per Second to Kilometers per Hour")
-    ("shown", "100 mbit/s to mbps", "100 Mbps")
-    ("shown", "10/2", "5")
-    ("shown", "6/2(1+2)", "9")
-    ("shown", "10 m / 2", "5 m")
-    ("none", "1 km/x", "")
+    ("shown", "100 km/h to mph", "62.13711922 mph"),
+    ("shown", "60 mph in km/h", "96.56064 km/h"),
+    ("shown", "5 m/s to km/h", "18 km/h"),
+    ("shown", "100 km/h", "62.13711922 mph"),
+    ("question", "100 km/h to mph", "100 km/h"),
+    ("words", "5 m/s to km/h", "Meters per Second to Kilometers per Hour"),
+    ("shown", "100 mbit/s to mbps", "100 Mbps"),
+    ("shown", "10/2", "5"),
+    ("shown", "6/2(1+2)", "9"),
+    ("shown", "10 m / 2", "5 m"),
+    ("none", "1 km/x", ""),
     // a workday is eight hours
-    ("shown", "55h in workdays", "6.875 workdays")
-    ("shown", "3 workdays in hours", "24 hr")
-    ("shown", "2 businessdays to hours", "16 hr")
-    ("words", "55h in workdays", "Hours to Workdays")
+    ("shown", "55h in workdays", "6.875 workdays"),
+    ("shown", "3 workdays in hours", "24 hr"),
+    ("shown", "2 businessdays to hours", "16 hr"),
+    ("words", "55h in workdays", "Hours to Workdays"),
     // a timespan breaks a duration
-    ("shown", "145 mins to timespan", "2 hr 25 min")
-    ("shown", "1 month to timespan", "4 wk 2 day 10 hr 29 min 6 s")
-    ("shown", "8700 s to timespan", "2 hr 25 min")
-    ("shown", "90000 s to timespan", "1 day 1 hr")
-    ("shown", "55 h to timespan", "2 day 7 hr")
-    ("shown", "1000000 s to timespan", "1 wk 4 day 13 hr 46 min 40 s")
-    ("words", "145 mins to timespan", "Minutes to Timespan")
-    ("none", "10 km to timespan", "")
+    ("shown", "145 mins to timespan", "2 hr 25 min"),
+    ("shown", "1 month to timespan", "4 wk 2 day 10 hr 29 min 6 s"),
+    ("shown", "8700 s to timespan", "2 hr 25 min"),
+    ("shown", "90000 s to timespan", "1 day 1 hr"),
+    ("shown", "55 h to timespan", "2 day 7 hr"),
+    ("shown", "1000000 s to timespan", "1 wk 4 day 13 hr 46 min 40 s"),
+    ("words", "145 mins to timespan", "Minutes to Timespan"),
+    ("none", "10 km to timespan", ""),
     // a trailing to converts the whole expression
-    ("shown", "10kg to lb + 3lb", "25.04622622 lb")
-    ("shown", "10kg to lb - 1lb", "21.04622622 lb")
-    ("shown", "100 km/h to mph + 3mph", "65.13711922 mph")
-    ("shown", "10km to mi + 3mi", "9.213711922 mi")
-    ("shown", "10kg to lb + 3lb + 1lb", "26.04622622 lb")
-    ("shown", "10km to mi + 3mi to km", "14.828032 km")
-    ("shown", "10kg to lb + 3", "25.04622622 lb")
-    ("wrong", "1kg to m + 3", "Cannot convert Weight to Length.")
-    ("shown", "1kg + 1kg to g", "2,000 g")
-    ("shown", "2hr + 30min to min", "150 min")
+    ("shown", "10kg to lb + 3lb", "25.04622622 lb"),
+    ("shown", "10kg to lb - 1lb", "21.04622622 lb"),
+    ("shown", "100 km/h to mph + 3mph", "65.13711922 mph"),
+    ("shown", "10km to mi + 3mi", "9.213711922 mi"),
+    ("shown", "10kg to lb + 3lb + 1lb", "26.04622622 lb"),
+    ("shown", "10km to mi + 3mi to km", "14.828032 km"),
+    ("shown", "10kg to lb + 3", "25.04622622 lb"),
+    ("wrong", "1kg to m + 3", "Cannot convert Weight to Length."),
+    ("shown", "1kg + 1kg to g", "2,000 g"),
+    ("shown", "2hr + 30min to min", "150 min"),
 ]
+
+/// The part of an answer that a case checks.
+fn part_of(part: str, a: Option<calc.Answer>) -> str {
+    let .Some(x) = a else { return "" }
+    match part { "shown" | "none" => "${x.shown}${x.problem}", "copied" => x.copied.clone(), "wrong" => x.problem.clone(), "question" => x.question.clone(), _ => "${x.source} to ${x.target}" }
+}
 
 test "every case of Tinycast's has Tinycast's answer" {
     let wrong: Vec<str> = []
     for (part, query, wanted) in CASES {
-        let a = calc.answer(query)
-        let got = if a is .Some(x) {
-            match part { "shown" | "none" => "${x.shown}${x.problem}", "copied" => x.copied.clone(), "wrong" => x.problem.clone(), "question" => x.question.clone(), _ => "${x.source} to ${x.target}" }
-        } else { "" }
+        let got = calc.part_of(part, calc.answer(query, calc.Place { now: 1784852280.0 }))
         if got != wanted { wrong.push("$query: $got, not $wanted") }
     }
-    assert wrong == []
+    assert calc.joined(wrong) == ""
 }

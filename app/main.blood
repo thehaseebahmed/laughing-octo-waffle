@@ -134,8 +134,12 @@ priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
 }
 
 /// Shows the panel as if for the first time, where the pointer is.
-priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome } {
-    if !s.demo { s.palette.now = now() }
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Here } {
+    if !s.demo {
+        // Somebody may have travelled since the last time.
+        s.palette.place = platform.place()
+        s.palette.now = now()
+    }
     s.palette.reset()
     s.before = platform.Chrome.app_in_front()
     let _ = platform.Chrome.prepare_panel()
@@ -207,7 +211,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -240,7 +244,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
                 s.field_due = false
                 cmds.focus(view.focus_target(s.palette))
             }
-            .Palette { event } => s.take(move event, mut cmds)
+            .Palette { event } => {
+                if !s.demo { s.palette.now = now() }
+                s.take(move event, mut cmds)
+            }
             .Keyboard { has } => {
                 if has { s.panel.got_keyboard() }
                 let turn = if has { core.Turn.Stay } else { s.panel.lost_keyboard(s.palette.menu is .Some) }
@@ -295,7 +302,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -303,7 +310,7 @@ priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 nee
     open(move fonts, .Resident { shortcut: shortcut.clone(), hidden })
 }
 
-priv fn ask(call: core.Call) -> u8 needs { platform.Calls, std.sys.Stdio } {
+priv fn ask(call: core.Call) -> u8 needs { platform.Calls, platform.Here, std.sys.Stdio } {
     if platform.Calls.tell(call.number()) > 0 { return 0 }
     say("${core.SLUG}: it is not running")
     1
@@ -319,7 +326,7 @@ priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -345,5 +352,5 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Ch
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

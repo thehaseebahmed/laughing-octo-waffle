@@ -1,0 +1,123 @@
+// Follows CalcDateFacts.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+@derive(Copy, Eq, Show)
+enum Fact { Week, YearDay, Age, Weekday, MonthWeek, MonthDay }
+
+/// The longest first, so that "what week number is it" is not read as "what week".
+const FACTS: [(str, calc.Fact); 21] = [
+    ("what day of the year is it", .YearDay), ("what day of year is it", .YearDay), ("what week number is it", .Week),
+    ("what week of the year is it", .Week), ("what week is it", .Week), ("current week number", .Week), ("week of the year", .Week),
+    ("week of year", .Week), ("week of the month", .MonthWeek), ("week of month", .MonthWeek), ("day of the month", .MonthDay),
+    ("day of month", .MonthDay), ("day of the year", .YearDay), ("day of the week", .Weekday), ("week number", .Week),
+    ("day of year", .YearDay), ("day number", .YearDay), ("weekday", .Weekday), ("born on", .Age), ("born", .Age), ("age", .Age),
+]
+
+/// "week number", "day of the year for dec 31", "age 1990-05-03", "days left in this month", "week 44 2026".
+pub fn date_fact(p: calc.Place, text: str) -> Option<calc.Answer> {
+    if !text.contains(" ") || text.len() > 64 { return .None }
+    let q = calc.squeezed(text.lower())
+    if calc.days_in_period(p, q) is .Some(a) { return .Some(a) }
+    if q.starts_with("week ") && calc.week_named(p, q) is .Some(a) { return .Some(a) }
+    for (phrase, fact) in FACTS {
+        if q != phrase && !q.starts_with("$phrase ") { continue }
+        let rest = q[phrase.len()..q.len()].trim()
+        for lead in ["of ", "for ", "on "] { if rest.starts_with(lead) && (fact != .Age || lead == "of ") { rest = rest[lead.len()..rest.len()].clone() } }
+        if rest.is_empty() && fact == .Age { return .None }
+        let day = if rest.is_empty() { p.today() } else { p.day(calc.moment(p, rest, .Nearest)?.at) }
+        let d = calc.civil(day)
+        let first = calc.day_of(d.year.to_i64(), 1, 1)?
+        let long = "${calc.weekday_name(day)}, ${calc.day_month(day)}, ${d.year}"
+        return match fact {
+            .Week => .Some(calc.fact(q, long, "Week of the Year", p.weeks.of_year(day).1.to_f64(), ""))
+            .YearDay => .Some(calc.fact(q, long, "Day of the Year", (day - first + 1).to_f64(), ""))
+            .MonthWeek => .Some(calc.fact(q, long, "Week of the Month", p.weeks.of_month(day).to_f64(), ""))
+            .MonthDay => .Some(calc.fact(q, long, "Day of the Month", d.day.to_f64(), ""))
+            .Weekday => .Some(calc.dated_answer(q, calc.weekday_name(day), ("${calc.day_month(day)}, ${d.year}", "Day of the Week")))
+            .Age => {
+                // "3 may" could be in any year, so the year has to be written.
+                if !calc.has_year(rest) || day > p.today() { return .None }
+                let today = calc.civil(p.today())
+                let years = today.year.to_i64() - d.year.to_i64()
+                if (today.month.to_i64(), today.day.to_i64()) < (d.month.to_i64(), d.day.to_i64()) { years -= 1 }
+                .Some(calc.fact(q, long, "Age", years.to_f64(), "year"))
+            }
+        }
+    }
+    .None
+}
+
+priv fn fact(q: str, source: str, target: str, value: f64, name: str) -> calc.Answer {
+    let words = if name.is_empty() { "" } else { " ${calc.counted(value, name)}" }
+    let plain = calc.plain(value)
+    calc.Answer { shown: "${calc.grouped(plain)}$words", copied: "$plain$words", ..calc.dated_answer(q, "", (source.clone(), target.clone())) }
+}
+
+priv fn has_year(text: str) -> bool {
+    let run: u64 = 0
+    for c in text.chars() {
+        run = if calc.is_digit(c) { run + 1 } else { 0 }
+        if run == 4 { return true }
+    }
+    false
+}
+
+/// "week 44 2026": from which day to which.
+priv fn week_named(p: calc.Place, q: str) -> Option<calc.Answer> {
+    let words = calc.pieces(q, " ")
+    if words.len() > 3 { return .None }
+    let week = calc.whole(words[1])?
+    let year = if words.len() == 3 { calc.whole(words[2])? } else { p.weeks.of_year(p.today()).0 }
+    if week < 1 || week > 53 { return .None }
+    let start = p.weeks.nth(year, week)?
+    .Some(calc.dated_answer(q, "${calc.short(start)} – ${calc.short(start + 6)}, ${calc.civil(start + 6).year}", ("$year", "Week of the Year")))
+}
+
+/// "Sun, 25 Oct".
+priv fn short(day: i64) -> str {
+    let d = calc.civil(day)
+    "${std.time.weekday_short(std.time.weekday(d))}, ${d.day.to_i64()} ${std.time.month_short(d.month)}"
+}
+
+/// "days in february 2028", "workdays left in this month".
+priv fn days_in_period(p: calc.Place, q: str) -> Option<calc.Answer> {
+    let (word, rest) = calc.cut(q, " ")?
+    let unit: str = match word {
+        "seconds" | "second" => "second"
+        "minutes" | "minute" | "mins" => "minute"
+        "hours" | "hour" | "hrs" => "hour"
+        "days" | "day" => "day"
+        "weeks" | "week" => "week"
+        "workdays" | "workday" | "weekdays" | "businessdays" => "workday"
+        _ => return .None
+    }
+    let left = false
+    for lead in ["left ", "remaining "] { if rest.starts_with(lead) { left = true; rest = rest[lead.len()..rest.len()].clone() } }
+    if !rest.starts_with("in ") { return .None }
+    let (from, to, label) = calc.named_period(p, rest[3..rest.len()])?
+    let clock = unit == "second" || unit == "minute" || unit == "hour"
+    let start = p.moment(from, 0.0)
+    let end = p.moment(to, 0.0)
+    if left && start < p.now {
+        if p.now >= end { return .None }
+        // What is left of today is no whole day.
+        start = if clock { p.now } else { p.moment(p.today() + 1, 0.0) }
+        from = p.today() + 1
+    }
+    let value = if unit == "workday" { calc.workdays(from, to)?.to_f64() } else { calc.time_between(p, start, end, calc.length(unit)?) }
+    .Some(calc.fact(q, label, if left { "Remaining" } else { "Total" }, value, unit))
+}
+
+/// A year, a month or a day by name: its first day, the day after it, and what the card calls it.
+priv fn named_period(p: calc.Place, phrase: str) -> Option<(i64, i64, str)> {
+    let today = p.today()
+    let (day, kind): (i64, str) = match phrase {
+        "the year" | "this year" | "year" => (today, "year")
+        "the month" | "this month" | "month" => (today, "month")
+        "today" | "the day" => return .Some((today, today + 1, "${calc.weekday_name(today)}, ${calc.day_month(today)}"))
+        _ => if phrase.len() == 4 && calc.whole(phrase) is .Some(year) { (calc.day_of(year, 1, 1)?, "year") } else { (p.day(calc.moment(p, "1 $phrase", .Nearest)?.at), "month") }
+    }
+    let (from, to) = calc.period(day, kind == "year")?
+    let d = calc.civil(from)
+    .Some((from, to, if kind == "year" { "${d.year}" } else { "${std.time.month_long(d.month)} ${d.year}" }))
+}
