@@ -497,8 +497,9 @@ foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 $null = Shot "24-settings-search"
 Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D
 Until-True { Select-String -Quiet '"alias": "qq"' $set } "the name given in the window is not in the file"
-Press 0x1B; Press 0x1B; Start-Sleep -Milliseconds 500
-if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { Fail "Escape did not close the settings window" }
+Press 0x1B; Press 0x1B
+for ($i = 0; $i -lt 30 -and [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
+if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { $null = Shot "failed"; Fail "Escape did not close the settings window" }
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }
