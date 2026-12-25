@@ -138,9 +138,8 @@ Objective-C can only be checked by the Mac in CI.
 
 The [open issues](https://github.com/thehaseebahmed/laughing-octo-waffle/issues) are written so that one is enough to start from. Each says what it needs first. This is the order that makes sense:
 
-- **First, one after the other:** #23, #24, #25, #26, #27, #28
-- **Then the daily features:** #29, #30, #31, #34, #35, #36, #37, #38, #40, #32, #33, #41, #42, #39
+- **What every day needs:** #39, #31, #30, #37, #40, #41, #42, and what is left of #27, #33, #36, #38 and #50
 - **Windows, notes and links:** #43, #44, #65, #45, #46, #48, #47
-- **Any time:** #49, #50
-- **Later:** #51, #52, #53, #54, #55, #56, #57, #58, #59
+- **Any time:** #49
+- **Later:** #51, #52, #53, #54, #55, #56, #57, #58
 - **Only after the owner said yes:** #60, #61, #62
