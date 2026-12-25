@@ -1,0 +1,66 @@
+name: website
+on:
+  pull_request:
+    paths: [website/**, .github/workflows/website.yml]
+  push:
+    branches: [main]
+    paths: [website/**, .github/workflows/website.yml]
+permissions: {}
+concurrency:
+  group: website-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # only to publish pictures to the website-screenshots branch
+    env:
+      SITE_URL: https://orlok.dev
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm test
+      # Only what the tests just drove goes online, and only from main.
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: website/dist
+      # A pull request from a fork cannot write here, so its pictures are not published.
+      - name: Publish the pictures
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          [ -d pictures ] || exit 0
+          cd pictures
+          echo "Pictures of the website, taken by its checks. Pull requests link to them." > README.md
+          auth=$(git -C "$GITHUB_WORKSPACE" config --includes --get http.https://github.com/.extraheader)
+          git init -q -b website-screenshots
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Pictures of ${{ github.event.pull_request.head.sha }}"
+          git -c http.https://github.com/.extraheader="$auth" push -qf "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" website-screenshots
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: pages

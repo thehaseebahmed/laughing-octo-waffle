@@ -36,7 +36,8 @@ the daily-use core first and the large, optional features last.
 | 20 | Widgets, calendar, dictionary | |
 | 21 | AI chat, quick actions, MCP | |
 | 22 | Uninstall, backup, Raycast import, updates, onboarding | |
-| 23 | Camera, dictation, extensions | Decide first whether to port these at all |
+| 23 | Camera, dictation, extensions | Not ported, see "Open choices" |
+| 24 | Automatic tiling in the spirit of Hyprland | Not in Tinycast. Asked for by the owner, for later: #65 |
 
 Pull requests stack: each branch starts from the one before, so work goes on while earlier ones wait for
 review. Merge from the bottom up.
@@ -90,3 +91,4 @@ on blur: the panel is almost opaque, as blood-lang.org is, so a system without i
 1. **License.** The repository started as MIT. A port of AGPL code cannot stay MIT.
 2. **Row 23.** Extensions (about 15,000 lines), dictation and camera cost the most for the least
    everyday use.
+   **Settled on 25 December 2026:** the owner left out all three.

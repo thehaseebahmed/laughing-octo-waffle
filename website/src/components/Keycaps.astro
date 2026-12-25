@@ -1,0 +1,25 @@
+---
+import { keys, type Layout } from "../data/keys";
+
+interface Props {
+  row: number;
+  layout: Layout;
+}
+const { row, layout } = Astro.props;
+const caps = keys[row]![layout];
+---
+
+<span class="caps" data-layout={layout}>
+  {caps.map(({ label, code, name }) => (
+    <kbd class="cap" data-code={code}>
+      {name ? (
+        <>
+          <span aria-hidden="true">{label}</span>
+          <span class="sr">{name}</span>
+        </>
+      ) : (
+        label
+      )}
+    </kbd>
+  ))}
+</span>

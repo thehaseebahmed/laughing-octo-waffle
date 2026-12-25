@@ -1,0 +1,758 @@
+/* Colors are the launcher's own, from the port's visual spec. */
+:root {
+  --ground: #0d0d0d;
+  --slab: #211e1b;
+  --slab-low: #161513;
+  --line: #343230;
+  --ink: #f6f6f6;
+  --ink-dim: #a3a3a3;
+  --blood: #dc1f3a;
+  --blood-ink: #0a0a0a;
+  --blood-text: #ff4258;
+  --bone: #edece7;
+  --bone-edge: #a39f95;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --poster: "League Gothic", "Haettenschweiler", "Arial Narrow", sans-serif;
+  --gap: clamp(1.25rem, 4vw, 2.5rem);
+  --bar: 3.5rem;
+  color-scheme: dark;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+* {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html {
+  scroll-padding-top: calc(var(--bar) + 1rem);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  overflow-x: clip;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 0.9375rem/1.65 var(--mono);
+  font-variant-ligatures: none;
+}
+/* A faint grain, drawn once into a tile. */
+body::before {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .11 0 0 0 -.043'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  content: "";
+}
+a {
+  color: inherit;
+}
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+img,
+video,
+svg {
+  display: block;
+  max-width: 100%;
+}
+button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+::selection {
+  background: var(--blood);
+  color: var(--blood-ink);
+}
+
+.wrap {
+  width: min(100% - 2 * var(--gap), 72.5rem);
+  margin-inline: auto;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: fixed;
+  z-index: 3;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--bone);
+  color: var(--blood-ink);
+  translate: 0 -200%;
+}
+.skip:focus {
+  translate: 0;
+}
+
+h1,
+h2,
+h3,
+.wordmark,
+.brand,
+.poster-word {
+  font-family: var(--poster);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+h1 {
+  font-size: clamp(5.25rem, 26vw, 12.5rem);
+  line-height: 0.84;
+  letter-spacing: -0.005em;
+}
+h2 {
+  font-size: clamp(2.75rem, 5vw, 3.75rem);
+  line-height: 0.95;
+}
+h3 {
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.stamp {
+  display: inline-block;
+  padding: 0.1em 0.65em;
+  background: var(--blood);
+  color: var(--blood-ink);
+  font-size: 1.1875rem;
+  font-weight: 800;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--blood-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+.arrow {
+  flex: none;
+}
+.button {
+  display: inline-block;
+  padding: 0.75rem 1.375rem;
+  border-radius: 0.625rem;
+  background: var(--bone);
+  box-shadow: 0 5px 0 var(--bone-edge);
+  color: var(--blood-ink);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    translate 0.08s,
+    box-shadow 0.08s;
+}
+.button:hover {
+  translate: 0 1px;
+  box-shadow: 0 4px 0 var(--bone-edge);
+}
+.button:active {
+  translate: 0 5px;
+  box-shadow: 0 0 0 var(--bone-edge);
+}
+
+/* Header */
+.bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--ground);
+}
+.bar-in {
+  display: flex;
+  align-items: center;
+  height: var(--bar);
+  gap: 1.75rem;
+  font-size: 0.875rem;
+}
+.brand {
+  color: var(--blood);
+  font-size: 2rem;
+  line-height: 1;
+  text-decoration: none;
+}
+.bar nav {
+  display: none;
+  gap: 1.75rem;
+}
+.bar nav a {
+  color: var(--ink-dim);
+  text-decoration: none;
+}
+.bar nav a:hover {
+  color: var(--ink);
+}
+.bar .link {
+  margin-left: auto;
+}
+
+/* Hero */
+.hero {
+  display: grid;
+}
+.hero-text {
+  padding: clamp(2.25rem, 6vw, 4.5rem) var(--gap);
+}
+.lead {
+  max-width: 34rem;
+  margin-top: 1.75rem;
+  font-size: clamp(1rem, 1.3vw, 1.125rem);
+}
+.status {
+  max-width: 34rem;
+  margin-top: 1.5rem;
+  color: var(--ink-dim);
+}
+.status .stamp {
+  display: block;
+  width: fit-content;
+  margin-bottom: 0.625rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 2.25rem;
+  gap: 1.25rem 2rem;
+}
+.poster {
+  position: relative;
+  display: block;
+  width: 86%;
+  margin-left: auto;
+  padding: 0;
+}
+.poster:focus-visible {
+  outline-offset: -10px;
+  outline-color: var(--blood-ink);
+}
+.poster-red {
+  display: block;
+  padding-bottom: 1.25rem;
+  background: var(--blood);
+}
+.poster-word {
+  fill: var(--blood-ink);
+  font-size: 84px;
+  text-anchor: middle;
+}
+.hand {
+  width: 100%;
+  overflow: visible;
+}
+.hand-base {
+  fill: var(--bone-edge);
+}
+.hand-cap {
+  fill: var(--bone);
+}
+.hand-shadow {
+  fill: var(--ground);
+}
+.hand-cap,
+.hand-shadow {
+  transition: translate 0.12s ease-out;
+}
+/* The hand hangs a little above the key and comes down with the press. */
+.poster .hand-shadow {
+  translate: 0 -34px;
+}
+.poster:hover .hand-shadow {
+  translate: 0 -14px;
+}
+.poster:active .hand-shadow {
+  translate: 0 22px;
+}
+.poster:active .hand-cap {
+  translate: 0 22px;
+}
+
+/* The stage */
+.stage {
+  padding-block: clamp(3rem, 5vw, 4.5rem) clamp(2rem, 5vw, 4rem);
+}
+.stage .wrap {
+  position: relative;
+}
+.stage .shot {
+  transition:
+    opacity 0.16s,
+    scale 0.16s;
+}
+.stage[data-hidden] .shot {
+  opacity: 0;
+  scale: 0.985;
+}
+.stage-hidden {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-content: center;
+  color: var(--ink-dim);
+  text-align: center;
+}
+.stage[data-hidden] .stage-hidden {
+  display: grid;
+}
+
+/* A launcher shot, or the space for one */
+.shot-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.875rem;
+  background: var(--slab-low);
+}
+.shot-frame :is(picture, img, video) {
+  width: 100%;
+  height: 100%;
+}
+.shot-frame :is(img, video) {
+  object-fit: cover;
+}
+/* The launcher's corner is 26 of its 750 by 475. */
+.shot-window .shot-frame {
+  border-radius: 3.6% / 5.68%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.shot figcaption {
+  margin-top: 0.75rem;
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+}
+.shot-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 1.25rem;
+  gap: 0.5rem;
+  border: 1px dashed #5c5852;
+  border-radius: inherit;
+  background: repeating-linear-gradient(-45deg, transparent 0 7px, #1d1b19 7px 8px);
+  text-align: center;
+}
+.shot-empty .hand {
+  position: absolute;
+  top: 0;
+  left: 6%;
+  width: auto;
+  height: 112%;
+}
+.shot-empty .hand-shadow {
+  fill: #0a0a0a;
+  opacity: 0.75;
+}
+.shot-empty p {
+  position: relative;
+}
+.shot-capture {
+  max-width: 24rem;
+  font-size: clamp(0.8125rem, 1.2vw, 0.9375rem);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+.shot-size {
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+}
+
+/* Sections: a rail beside the body, as on Blood's site */
+.band {
+  display: grid;
+  padding-block: clamp(3.5rem, 8vw, 6.5rem);
+  gap: 2.25rem;
+}
+.band > * {
+  min-width: 0;
+}
+.rail p {
+  max-width: 26rem;
+  margin-top: 1rem;
+  color: var(--ink-dim);
+}
+.rail .link {
+  margin-top: 1.25rem;
+}
+
+.features {
+  display: grid;
+  gap: 3.5rem 1.75rem;
+}
+.feature {
+  display: grid;
+  align-content: start;
+  gap: 1.25rem;
+  min-width: 0;
+}
+.feature p {
+  max-width: 34rem;
+  margin-top: 0.375rem;
+  color: var(--ink-dim);
+}
+/* Two windows, one over the other, cut to the part that has something in it. */
+.themes {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+.themes .shot:first-child {
+  grid-area: 1 / 1 / 2 / 10;
+}
+.themes .shot:last-child {
+  grid-area: 1 / 4 / 2 / 13;
+  margin-top: 22%;
+}
+.themes .shot:last-child .shot-frame {
+  box-shadow: 0 1.5rem 3rem #000a;
+}
+
+/* Keys */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+.rail .tabs {
+  margin-top: 1.5rem;
+}
+.tabs button {
+  padding: 0.375rem 0;
+  border-bottom: 2px solid var(--line);
+  color: var(--ink-dim);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tabs button:hover {
+  color: var(--ink);
+}
+.tabs button:is([aria-selected="true"], [aria-pressed="true"]) {
+  border-bottom-color: var(--blood);
+  color: var(--ink);
+}
+.keys > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--line);
+  gap: 0.875rem 1.5rem;
+}
+.keys > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.keys dd {
+  display: grid;
+  gap: 0.75rem;
+}
+.caps {
+  display: flex;
+  gap: 0.625rem;
+}
+.cap {
+  display: grid;
+  place-content: center;
+  min-width: 3rem;
+  height: 2.875rem;
+  padding-inline: 0.875rem;
+  border-radius: 0.5rem;
+  background: var(--bone);
+  box-shadow: 0 6px 0 var(--bone-edge);
+  color: var(--blood-ink);
+  font: 700 0.9375rem/1 var(--mono);
+  white-space: nowrap;
+  transition:
+    translate 0.06s,
+    box-shadow 0.06s;
+}
+.cap [aria-hidden] {
+  font-size: 1.25rem;
+}
+.cap[data-code="Space"] {
+  min-width: 8.5rem;
+}
+.cap[data-down] {
+  translate: 0 5px;
+  background: var(--blood);
+  box-shadow: 0 1px 0 #7d0f20;
+  font-weight: 800;
+}
+
+/* Systems */
+.system {
+  display: grid;
+  margin-top: 1.75rem;
+  gap: 1.75rem;
+}
+.system-text p {
+  margin-top: 0.375rem;
+  color: var(--ink-dim);
+}
+.system-text ul {
+  display: grid;
+  margin-top: 0.75rem;
+  color: var(--ink-dim);
+  gap: 0.5rem;
+}
+.system-text li {
+  padding-left: 1.25rem;
+  background: linear-gradient(var(--blood), var(--blood)) 0 0.6em / 0.5rem 0.375rem no-repeat;
+}
+code {
+  color: var(--ink);
+  font: inherit;
+}
+
+/* What runs where: a full bar works, a hatched one does not yet */
+.state {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.state caption {
+  padding-bottom: 1rem;
+  color: var(--ink-dim);
+  text-align: left;
+}
+.state th {
+  font-weight: 400;
+  text-align: left;
+  vertical-align: bottom;
+}
+.state thead :is(th, td) {
+  padding: 0 0.5rem 0.625rem 0;
+  color: var(--ink-dim);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+.state tbody :is(th, td) {
+  padding: 0.5rem 0.5rem 0.5rem 0;
+}
+.state tbody th {
+  line-height: 1.1;
+  vertical-align: top;
+}
+.state td span {
+  display: block;
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.state td span::before {
+  display: block;
+  height: 0.875rem;
+  margin-bottom: 0.25rem;
+  background: repeating-linear-gradient(-45deg, #2b2826 0 1px, transparent 1px 5px);
+  content: "";
+}
+.state [data-state="works"] span {
+  color: var(--ink);
+}
+.state [data-state="works"] span::before {
+  background: repeating-linear-gradient(-45deg, #a81229 0 1px, var(--blood) 1px 5px);
+}
+.state :is([data-state="testing"], [data-state="partly"]) span::before {
+  background:
+    linear-gradient(90deg, var(--blood) 50%, transparent 50%),
+    repeating-linear-gradient(-45deg, #2b2826 0 1px, transparent 1px 5px);
+}
+.queue-title {
+  margin-top: 3.5rem;
+}
+.queue {
+  counter-reset: n;
+  margin-top: 1rem;
+  columns: 15rem 2;
+  column-gap: 1.75rem;
+}
+.queue li {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr;
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--line);
+  break-inside: avoid;
+  counter-increment: n;
+}
+.queue li::before {
+  color: var(--blood-text);
+  content: counter(n);
+}
+.queue small {
+  grid-column: 2;
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+}
+
+.origins {
+  display: grid;
+  gap: 2.25rem 1.75rem;
+}
+.origins p {
+  margin-top: 0.375rem;
+  color: var(--ink-dim);
+}
+.origins .origin-links {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+  gap: 0.5rem 1.75rem;
+}
+
+footer {
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: 2rem 1rem;
+  color: var(--ink-dim);
+  font-size: 0.8125rem;
+  gap: 1rem 2rem;
+}
+.wordmark {
+  height: 0.55em;
+  color: var(--slab);
+  font-size: 46vw;
+  line-height: 0.92;
+  text-align: center;
+}
+
+.wordmark::before {
+  content: "Orlok";
+}
+
+@media (min-width: 40rem) {
+  .bar nav {
+    display: flex;
+  }
+  .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :is(.feature-wide, .feature-themes, .feature-side) {
+    grid-column: 1 / -1;
+  }
+  .feature-side {
+    grid-template-columns: 3fr 2fr;
+    align-items: end;
+  }
+  .origins {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .state col:first-child,
+  .state thead td {
+    width: 34%;
+  }
+  .poster {
+    width: 60%;
+  }
+}
+
+/* On a phone the feature's name gets its own line above its four bars. */
+@media (max-width: 39.99rem) {
+  .state tbody tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding-block: 0.5rem;
+  }
+  .state tbody th {
+    grid-column: 1 / -1;
+    padding-bottom: 0.125rem;
+    line-height: 1.4;
+  }
+  .state thead tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .state thead td {
+    display: none;
+  }
+}
+
+@media (min-width: 48rem) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+  }
+  h1 {
+    font-size: clamp(7rem, 15.5vw, 14rem);
+  }
+  .poster {
+    align-self: start;
+    width: 100%;
+  }
+}
+
+@media (min-width: 62rem) {
+  .hero-text {
+    align-self: center;
+    padding-left: max(var(--gap), (100vw - 72.5rem) / 2);
+  }
+  .poster {
+    width: 100%;
+    height: clamp(34rem, 100svh - 13.5rem, 46rem);
+  }
+  .poster-red {
+    height: 100%;
+    padding-bottom: 1.75rem;
+  }
+  .hand {
+    height: 100%;
+  }
+  .band {
+    grid-template-columns: 17.5rem minmax(0, 1fr);
+    column-gap: 3.5rem;
+  }
+  .rail {
+    position: sticky;
+    top: calc(var(--bar) + 2rem);
+    align-self: start;
+  }
+  .system {
+    grid-template-columns: 5fr 3fr;
+    align-items: start;
+  }
+  .queue {
+    columns: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
