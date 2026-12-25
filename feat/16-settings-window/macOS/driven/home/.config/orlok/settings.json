@@ -1,0 +1,31 @@
+{
+  "general": {
+    "launcherShortcut": "ctrl+option+k",
+    "showInTray": true,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "blue",
+    "followCursorAcrossDisplays": true
+  },
+  "calculator": {
+    "numberStyle": "system"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {
+      "/System/Applications/Calculator.app": {
+        "alias": "zz"
+      }
+    }
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {}
+  }
+}
