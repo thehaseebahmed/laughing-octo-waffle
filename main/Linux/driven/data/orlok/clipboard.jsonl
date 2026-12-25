@@ -1,16 +1,15 @@
-{"id":1,"text":"1498.8","app":"Orlok","at":1798230081.5991895,"pinned":0.0,"gone":false}
-{"id":2,"text":"187.96 cm","app":"Orlok","at":1798230082.6082196,"pinned":0.0,"gone":false}
-{"id":3,"text":"15 January, 2027","app":"Orlok","at":1798230083.627327,"pinned":0.0,"gone":false}
-{"id":4,"text":"02:00","app":"Orlok","at":1798230084.7059054,"pinned":0.0,"gone":false}
-{"id":5,"text":"18.75 GBP","app":"Orlok","at":1798230091.05759,"pinned":0.0,"gone":false}
-{"id":6,"text":"954.8305909","app":"Orlok","at":1798230099.7765877,"pinned":0.0,"gone":false}
-{"id":7,"text":"42","app":"Orlok","at":1798230100.4264116,"pinned":0.0,"gone":false}
-{"id":8,"text":"48","app":"Orlok","at":1798230112.0866594,"pinned":0.0,"gone":false}
-{"id":9,"text":"54","app":"Orlok","at":1798230113.0375597,"pinned":0.0,"gone":false}
-{"id":10,"text":"30","app":"Orlok","at":1798230113.8307998,"pinned":0.0,"gone":false}
-{"id":11,"text":"first from outside","app":"feh","at":1798230114.9257138,"pinned":0.0,"gone":false}
-{"id":12,"text":"https://example.com/second","app":"feh","at":1798230115.0305507,"pinned":0.0,"gone":false}
-{"id":13,"text":"a long text that comes in parts","app":"feh","at":1798230115.7350905,"pinned":0.0,"gone":false}
-{"id":11,"text":"first from outside","app":"feh","at":1798230117.5208201,"pinned":0.0,"gone":false}
-{"id":12,"text":"https://example.com/second","app":"feh","at":1798230115.0305507,"pinned":1798230118.5154107,"gone":false}
-{"id":14,"text":"copied after that","app":"feh","at":1798230134.8904989,"pinned":0.0,"gone":false}
+{"id":1,"text":"1498.8","app":"Orlok","at":1798232424.2574422,"pinned":0.0,"gone":false}
+{"id":2,"text":"187.96 cm","app":"Orlok","at":1798232425.216064,"pinned":0.0,"gone":false}
+{"id":3,"text":"15 January, 2027","app":"Orlok","at":1798232426.1879337,"pinned":0.0,"gone":false}
+{"id":4,"text":"02:00","app":"Orlok","at":1798232427.2232735,"pinned":0.0,"gone":false}
+{"id":5,"text":"18.75 GBP","app":"Orlok","at":1798232433.4768565,"pinned":0.0,"gone":false}
+{"id":6,"text":"954.8305909","app":"Orlok","at":1798232441.9369652,"pinned":0.0,"gone":false}
+{"id":7,"text":"42","app":"Orlok","at":1798232442.5727077,"pinned":0.0,"gone":false}
+{"id":8,"text":"48","app":"Orlok","at":1798232453.9505415,"pinned":0.0,"gone":false}
+{"id":9,"text":"54","app":"Orlok","at":1798232454.8543515,"pinned":0.0,"gone":false}
+{"id":10,"text":"30","app":"Orlok","at":1798232455.6207023,"pinned":0.0,"gone":false}
+{"id":11,"text":"first from outside","app":"feh","at":1798232456.6262078,"pinned":0.0,"gone":false}
+{"id":12,"text":"https://example.com/second","app":"feh","at":1798232456.6293159,"pinned":0.0,"gone":false}
+{"id":13,"text":"a long text that comes in parts","app":"feh","at":1798232457.3046904,"pinned":0.0,"gone":false}
+{"id":11,"text":"first from outside","app":"feh","at":1798232459.0247693,"pinned":0.0,"gone":false}
+{"id":12,"text":"https://example.com/second","app":"feh","at":1798232456.6293159,"pinned":1798232460.0183582,"gone":false}
