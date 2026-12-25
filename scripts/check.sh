@@ -15,6 +15,7 @@ esac
 ours="core view platform app pictures"
 step() { printf '\n== %s\n' "$*"; "$@"; }
 
+step blood pkg fetch # the packages in package.lock, checked against their hashes
 step blood check
 step blood lint $ours
 step blood test $ours

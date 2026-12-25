@@ -15,6 +15,7 @@ Then `scripts/install-blood.sh` downloads the pinned compiler, checks it and pri
 
 ```sh
 export BLOOD_CC=clang-19 # Linux only
+blood pkg fetch          # once, and after package.lock changes
 blood run app.main
 ```
 
