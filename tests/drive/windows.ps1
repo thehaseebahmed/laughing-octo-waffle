@@ -263,7 +263,7 @@ $day = (Get-Date).AddDays(21)
 $want = $day.ToString($(if ($day.Year -eq (Get-Date).Year) { "d MMMM" } else { "d MMMM, yyyy" }), [cultureinfo]::InvariantCulture)
 if ((Get-Clipboard) -ne $want) { Fail "the clipboard has '$(Get-Clipboard)' and not $want" }
 & $Bin quit; Ended "quit"
-Open-Panel
+Open-To-Type
 [System.Windows.Forms.SendKeys]::SendWait("5pm london in tokyo"); Start-Sleep -Milliseconds 300
 $null = Shot "17-world"
 Press 0x0D; Start-Sleep -Milliseconds 500
