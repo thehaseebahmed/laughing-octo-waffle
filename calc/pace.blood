@@ -1,0 +1,49 @@
+// Follows CalcRatePhrases.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// Something that goes on for a while: "$50/hr for 3 hours", "download 20 GB at 10 MB/s", "1 hour at 1.5x".
+pub fn pace(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    if !calc.mentions(tokens, "for at is as") { return .None }
+    if calc.transfer(tokens) is .Some(seconds) { return .Some(calc.Answer { chains: true, ..calc.Answer.words(query, calc.timespan(seconds), "Duration") }) }
+    if calc.played(tokens) is .Some((v, saved)) { return .Some(calc.Answer.value(query, v, if saved { "Time Saved" } else { "Duration" })) }
+    if calc.per_unit(tokens, query) is .Some(a) { return .Some(a) }
+    let p = calc.blanks(tokens, "_ for _")?
+    if !calc.is_pace(calc.read(p[0])?) || calc.seconds(calc.read(p[1])?) is .None { return .None }
+    .Some(calc.Answer.value(query, calc.read(calc.between(p[0], .Multiply, p[1]))?, "Total"))
+}
+
+/// Whether it is so much for each length of time.
+priv fn is_pace(v: calc.Value) -> bool { v.unit.clone() is .Some(u) && u.size() is .Some(size) && size.time < 0.0 }
+
+/// How many seconds it takes to move so much data.
+priv fn transfer(tokens: [calc.Token]) -> Option<f64> {
+    if tokens.len() < 2 || !tokens[0].is_one_of("download downloading upload uploading transfer transferring send sending") { return .None }
+    let p = calc.blanks(tokens[1..tokens.len()], "_ at _")?
+    let seconds = calc.seconds(calc.read(calc.between(p[0], .Divide, p[1]))?)?
+    if seconds >= 0.0 { .Some(seconds) } else { .None }
+}
+
+/// "90 min at 1.5x speed" and "time saved 1 hour at 1.5x". Answers the time, and whether it is the time saved.
+priv fn played(tokens: [calc.Token]) -> Option<(calc.Value, bool)> {
+    let rest = if calc.blanks(tokens, "_ speed") is .Some(p) { p[0].clone() } else { tokens.to_vec() }
+    let n = rest.len()
+    // The x after a number is a word at the end of a query, and a times sign before another word.
+    if n < 4 || !rest[n - 3].is_word("at") || !(rest[n - 1].is_word("x") || rest[n - 1].is_sign(.Multiply)) { return .None }
+    let speed = rest[n - 2].decimal()?
+    let lead = rest[0..n - 3].to_vec()
+    let saved = for words in ["time saved for", "time saved on", "time saved"] { if calc.after_words(lead, words) is .Some(after) { lead = after; break true } } else { false }
+    let v = calc.read(lead)?
+    if speed <= 0.0 || calc.seconds(v) is .None { return .None }
+    let amount = v.amount * if saved { 1.0 - 1.0 / speed } else { 1.0 / speed }
+    if amount.is_finite() { .Some((calc.Value { amount, ..v }, saved)) } else { .None }
+}
+
+/// "$50/hr is what per day" and "$50/hr as per week".
+priv fn per_unit(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    let p = calc.first_fit(tokens, ["_ is what / _", "_ is how much / _", "_ as / _"])?
+    if p[1].len() != 1 || !calc.is_pace(calc.read(p[0])?) { return .None }
+    let per = calc.unit_word(p[1], 0)?
+    if per.measure != .Time { return .None }
+    let a = calc.Answer.value(query, calc.read(calc.between(p[0], .Multiply, p[1]))?, "Rate")
+    .Some(calc.Answer { shown: "${a.shown}/${per.symbol}", copied: "${a.copied}/${per.symbol}", chains: false, ..a })
+}

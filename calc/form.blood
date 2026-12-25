@@ -1,0 +1,67 @@
+// Follows CalcNumberForm.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// An answer written another way: "1234567 to sci", "51.4772° to dms", "90 min to lap time".
+pub fn formed(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    let at = tokens.len()
+    while at > 0 && !tokens[at - 1].joins() { at -= 1 }
+    if at < 2 { return .None }
+    let name = calc.joined([if t is .Word { text } { text.clone() } else { "?" } for t in tokens[at..tokens.len()]])
+    let known = match name {
+        "scientific notation" | "sci not" | "scientific" | "sci" | "dms" | "hms" | "laptime" | "lap time" | "multiplier" | "multiple" | "plain number" | "number" | "num" => true
+        _ => false
+    }
+    if !known { return .None }
+    let v = calc.read(tokens[0..at - 1])?
+    match name {
+        "dms" => .Some(calc.Answer.words(query, calc.in_sixtieths(calc.degrees(v)?, "° ", "′ ", "″"), "Degrees, Minutes, Seconds"))
+        "hms" => .Some(calc.Answer.words(query, calc.in_sixtieths(calc.seconds(v)? / 3600.0, "h ", "m ", "s"), "Hours, Minutes, Seconds"))
+        "laptime" | "lap time" => .Some(calc.Answer.words(query, calc.lap_time(calc.seconds(v)?)?, "Lap Time"))
+        _ => {
+            if v.unit is .Some { return .None }
+            match name {
+                "multiplier" | "multiple" => calc.Answer.times(query, v.number())
+                "plain number" | "number" | "num" => .Some(calc.Answer.number(query, v.number(), "Result"))
+                _ => .Some(calc.Answer { chains: true, ..calc.Answer.words(query, calc.scientific(v.number()), "Scientific") })
+            }
+        }
+    }
+}
+
+/// A plain number is degrees already.
+priv fn degrees(v: calc.Value) -> Option<f64> {
+    let .Some(u) = v.unit.clone() else { return .Some(v.number()) }
+    if u.measure == .Angle { .Some(v.amount * u.factor / calc.unit("deg")?.factor) } else { .None }
+}
+
+/// The seconds in a length of time.
+pub fn seconds(v: calc.Value) -> Option<f64> { let u = v.unit.clone()?; if u.measure == .Time { .Some(v.amount * u.factor) } else { .None } }
+
+/// "1.234567e6": at most ten digits that count.
+priv fn scientific(value: f64) -> str {
+    let parts = calc.pieces(std.text.fmt_f64_sci(value, 9), "e")
+    let digits = parts[0].clone()
+    while digits.ends_with("0") { digits = digits[0..digits.len() - 1].clone() }
+    if digits.ends_with(".") { digits = digits[0..digits.len() - 1].clone() }
+    if value == 0.0 { "0e0" } else { "${digits}e${std.num.parse_i64(parts[1].replace("+", "")) ?? 0}" }
+}
+
+/// Whole ones, sixtieths, and sixtieths of those with two decimals.
+priv fn in_sixtieths(value: f64, one: str, sixtieth: str, last: str) -> str {
+    let hundredths = std.f64.round(std.f64.abs(value) * 360000.0)
+    let whole = std.f64.floor(hundredths / 360000.0)
+    let minutes = std.f64.floor((hundredths - whole * 360000.0) / 6000.0)
+    let seconds = (hundredths - whole * 360000.0 - minutes * 6000.0) / 100.0
+    "${if value < 0.0 { "-" } else { "" }}${calc.grouped(calc.plain(whole))}$one${calc.plain(minutes)}$sixtieth${calc.plain(seconds)}$last"
+}
+
+/// "01:30:00", with thousandths of a second only when there are any.
+priv fn lap_time(seconds: f64) -> Option<str> {
+    let thousandths = std.f64.round(seconds * 1000.0)
+    if seconds < 0.0 || thousandths > EXACT { return .None }
+    let all = thousandths.to_i64()
+    let whole = all / 1000
+    let rest = "${1000 + all % 1000}"
+    while rest.ends_with("0") { rest = rest[0..rest.len() - 1].clone() }
+    .Some("${calc.two_digits(whole / 3600)}:${calc.two_digits(whole / 60 % 60)}:${calc.two_digits(whole % 60)}${if all % 1000 > 0 { ".${rest[1..rest.len()]}" } else { "" }}")
+}

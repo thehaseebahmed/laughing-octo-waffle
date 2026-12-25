@@ -229,6 +229,14 @@ xdotool type --delay 30 '20 eur to pounds'
 until_true 40 grep -q '"retry_at":1' "$XDG_CACHE_HOME/orlok/rates.json" || { cat "$XDG_CACHE_HOME/orlok/rates.json"; fail "it did not notice that nobody answers"; }
 shot 20-old-rates
 "$bin" quit; ended 0 quit
+# A question in words.
+open
+xdotool type --delay 30 'monthly payment on 200000 over 30 years at 4%'; sleep 0.4
+shot 21-loan
+xdotool key Return
+until_true 30 gone || fail "copying the payment did not hide it"
+until_true 10 copied "954.8305909" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the payment"
+"$bin" quit; ended 0 quit
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.

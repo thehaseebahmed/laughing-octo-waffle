@@ -95,7 +95,7 @@ const SHARES: [(str, Ask, str); 28] = [
 ]
 
 /// An amount with or without a unit, and not a percentage.
-priv fn amount(tokens: [calc.Token]) -> Option<calc.Value> { let v = calc.read(tokens)?; if v.percent { .None } else { .Some(v) } }
+pub fn amount(tokens: [calc.Token]) -> Option<calc.Value> { let v = calc.read(tokens)?; if v.percent { .None } else { .Some(v) } }
 
 /// Words that name a percentage without changing it: "20% markup on 50" is "20% on 50".
 priv fn without_names(tokens: [calc.Token]) -> Vec<calc.Token> {
@@ -142,13 +142,18 @@ priv fn with_tax(tokens: [calc.Token]) -> Option<calc.Found> {
     calc.found(calc.amount(tokens[0..n - 1])?, 1.0, "Total")
 }
 
-/// Two expressions in brackets with a sign between them.
-priv fn between(a: [calc.Token], op: calc.Op, b: [calc.Token]) -> Vec<calc.Token> {
+pub fn in_brackets(tokens: [calc.Token]) -> Vec<calc.Token> {
     let out: Vec<calc.Token> = [.Sign { op: .Open }]
-    for t in a { out.push(t.clone()) }
-    for sign in [calc.Op.Close, op, calc.Op.Open] { out.push(.Sign { op: sign }) }
-    for t in b { out.push(t.clone()) }
+    for t in tokens { out.push(t.clone()) }
     out.push(.Sign { op: .Close })
+    out
+}
+
+/// Two expressions in brackets with a sign between them.
+pub fn between(a: [calc.Token], op: calc.Op, b: [calc.Token]) -> Vec<calc.Token> {
+    let out = calc.in_brackets(a)
+    out.push(.Sign { op })
+    for t in calc.in_brackets(b) { out.push(t.clone()) }
     out
 }
 
@@ -209,8 +214,7 @@ pub fn percent_phrase(all: [calc.Token], query: str) -> Option<calc.Answer> {
     let share = calc.percentage(tokens)
     if share is .None { share = calc.proportional_share(tokens) }
     if share is .Some((value, badge)) {
-        let text = calc.plain(value)
-        return .Some(calc.Answer { shown: "${calc.grouped(text)}%", copied: "$text%", ..calc.Answer.phrase(query, badge) })
+        return calc.Answer.share(query, value, badge)
     }
     calc.ratio(tokens, query)
 }

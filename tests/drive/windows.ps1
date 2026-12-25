@@ -283,6 +283,12 @@ if ((Get-Clipboard) -ne "18.75 GBP") { Fail "the clipboard has '$(Get-Clipboard)
 if (-not (Test-Path "$env:LOCALAPPDATA\Orlok\rates.json")) { Fail "the rates were not kept" }
 & $Bin quit; Ended "quit"
 $env:LOCALAPPDATA = $own
+Open-To-Type
+[System.Windows.Forms.SendKeys]::SendWait("monthly payment on 200000 over 30 years at 4{%}"); Start-Sleep -Milliseconds 400
+$null = Shot "19-loan"
+Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the payment" }
+& $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru

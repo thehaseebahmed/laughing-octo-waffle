@@ -1,0 +1,193 @@
+// Follows CalcScience.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// Names that are a number, and that number as it is typed.
+const CONSTANTS: [(str, str); 24] = [
+    ("speed of light", "299792458 m/s"), ("light speed", "299792458 m/s")
+    ("speed of sound", "343 m/s"), ("standard gravity", "9.80665 m/s2")
+    ("gravity", "9.80665 m/s2"), ("gravitational constant", "6.6743e-11 m³/(kg·s²)")
+    ("planck constant", "6.62607015e-34 J*s"), ("planck's constant", "6.62607015e-34 J*s")
+    ("boltzmann constant", "1.380649e-23 J/K"), ("avogadro constant", "6.02214076e23 /mol")
+    ("avogadro number", "6.02214076e23"), ("avogadro's number", "6.02214076e23")
+    ("gas constant", "8.314462618 J/(mol·K)"), ("elementary charge", "1.602176634e-19 coulomb")
+    ("electron mass", "9.1093837015e-31 kg"), ("proton mass", "1.67262192369e-27 kg")
+    ("neutron mass", "1.67492749804e-27 kg"), ("earth mass", "5.9722e24 kg")
+    ("mass of earth", "5.9722e24 kg"), ("earth radius", "6371 km")
+    ("radius of earth", "6371 km"), ("solar mass", "1.98847e30 kg")
+    ("mass of the sun", "1.98847e30 kg"), ("absolute zero", "-273.15 °C")
+]
+
+/// A query about a constant or a molecule. Answers none when it is about neither, and an empty answer when it
+/// is and there is still nothing to say, so that nobody goes on reading it as something else.
+pub fn science(query: str, p: calc.Place) -> Option<Option<calc.Answer>> {
+    let low = query.lower()
+    // Only then is every letter still at its own place.
+    if low.len() != query.len() { return .None }
+    if calc.formula_in(query, low) is .Some(formula) { return .Some(calc.molar_mass(query, formula)) }
+    if !calc.names_a_constant(low) { return .None }
+    for (name, literal) in CONSTANTS {
+        let (left, right) = calc.cut(low, name) ?? continue
+        if calc.touches(left, right) { continue }
+        // "the speed of light" is only the speed of light.
+        if left == "the " || left.ends_with(" the ") { left = left[0..left.len() - 4].clone() }
+        let rest = "${query[0..left.len()]}($literal)${query[query.len() - right.len()..query.len()]}"
+        let source = calc.titled(name)
+        if left.trim().is_empty() && right.trim().is_empty() {
+            let (number, unit) = calc.cut(literal, " ") ?? (literal.clone(), "")
+            let copied = calc.plain(std.num.parse_f64(number) ?? 0.0)
+            let after = if unit.is_empty() { "" } else { " $unit" }
+            return .Some(.Some(calc.Answer { source, shown: "${calc.grouped(copied)}$after", copied: "$copied$after", ..calc.Answer.phrase(query, "Value") }))
+        }
+        let .Some(a) = calc.answer(rest, p) else { return .Some(.None) }
+        return .Some(if a.problem.is_empty() || a.priced { .Some(calc.Answer { question: calc.echoed(query), source, ..a }) } else { .None })
+    }
+    .None
+}
+
+/// Whether a word is there that every constant's name has one of. Nearly every query ends here.
+priv fn names_a_constant(low: str) -> bool {
+    let word = ""
+    for c in "$low ".chars() {
+        if calc.is_letter(c) { word.push_char(c); continue }
+        match word {
+            "light" | "sound" | "gravity" | "gravitational" | "planck" | "boltzmann" | "avogadro" | "gas" | "elementary" | "electron" | "proton" | "neutron" | "earth" | "solar" | "sun" | "absolute" => return true
+            _ => word = ""
+        }
+    }
+    false
+}
+
+/// Whether a letter stands right before or after, so that it is only a part of a longer word.
+priv fn touches(left: str, right: str) -> bool {
+    let before = calc.letters(left)
+    (!before.is_empty() && calc.is_letter(before[before.len() - 1])) || calc.is_letter(calc.letter_at(calc.letters(right), 0))
+}
+
+/// The weights of the elements, in grams of a mole.
+const ELEMENTS: [(str, f64); 103] = [
+    ("H", 1.008), ("He", 4.0026), ("Li", 6.94), ("Be", 9.0122), ("B", 10.81), ("C", 12.011), ("N", 14.007), ("O", 15.999), ("F", 18.998), ("Ne", 20.18)
+    ("Na", 22.99), ("Mg", 24.305), ("Al", 26.982), ("Si", 28.085), ("P", 30.974), ("S", 32.06), ("Cl", 35.45), ("Ar", 39.95), ("K", 39.098), ("Ca", 40.078)
+    ("Sc", 44.956), ("Ti", 47.867), ("V", 50.942), ("Cr", 51.996), ("Mn", 54.938), ("Fe", 55.845), ("Co", 58.933), ("Ni", 58.693), ("Cu", 63.546), ("Zn", 65.38)
+    ("Ga", 69.723), ("Ge", 72.63), ("As", 74.922), ("Se", 78.971), ("Br", 79.904), ("Kr", 83.798), ("Rb", 85.468), ("Sr", 87.62), ("Y", 88.906), ("Zr", 91.224)
+    ("Nb", 92.906), ("Mo", 95.95), ("Tc", 98.0), ("Ru", 101.07), ("Rh", 102.91), ("Pd", 106.42), ("Ag", 107.87), ("Cd", 112.41), ("In", 114.82), ("Sn", 118.71)
+    ("Sb", 121.76), ("Te", 127.6), ("I", 126.9), ("Xe", 131.29), ("Cs", 132.91), ("Ba", 137.33), ("La", 138.91), ("Ce", 140.12), ("Pr", 140.91), ("Nd", 144.24)
+    ("Pm", 145.0), ("Sm", 150.36), ("Eu", 151.96), ("Gd", 157.25), ("Tb", 158.93), ("Dy", 162.5), ("Ho", 164.93), ("Er", 167.26), ("Tm", 168.93), ("Yb", 173.05)
+    ("Lu", 174.97), ("Hf", 178.49), ("Ta", 180.95), ("W", 183.84), ("Re", 186.21), ("Os", 190.23), ("Ir", 192.22), ("Pt", 195.08), ("Au", 196.97), ("Hg", 200.59)
+    ("Tl", 204.38), ("Pb", 207.2), ("Bi", 208.98), ("Po", 209.0), ("At", 210.0), ("Rn", 222.0), ("Fr", 223.0), ("Ra", 226.0), ("Ac", 227.0), ("Th", 232.04)
+    ("Pa", 231.04), ("U", 238.03), ("Np", 237.0), ("Pu", 244.0), ("Am", 243.0), ("Cm", 247.0), ("Bk", 247.0), ("Cf", 251.0), ("Es", 252.0), ("Fm", 257.0)
+    ("Md", 258.0), ("No", 259.0), ("Lr", 266.0)
+]
+
+priv fn element(symbol: str) -> Option<f64> {
+    for (own, grams) in ELEMENTS { if own == symbol { return .Some(grams) } }
+    .None
+}
+
+/// The formula in "molar mass of CO2", as it is typed.
+priv fn formula_in(query: str, low: str) -> Option<str> {
+    for lead in ["molar mass of ", "molar mass ", "molecular weight of ", "molecular mass of "] { if low.starts_with(lead) { return .Some(query[lead.len()..query.len()].trim().clone()) } }
+    let tail = " molar mass"
+    if low.ends_with(tail) { .Some(query[0..query.len() - tail.len()].trim().clone()) } else { .None }
+}
+
+priv fn molar_mass(query: str, formula: str) -> Option<calc.Answer> {
+    if formula.is_empty() || formula.len() > 64 { return .None }
+    let grams = std.f64.round(calc.weighed(formula)? * 1000.0) / 1000.0
+    let text = calc.plain(grams)
+    .Some(calc.Answer { source: formula.clone(), shown: "${calc.grouped(text)} g/mol", copied: "$text g/mol", chains: false, ..calc.Answer.phrase(query, "Molar Mass") })
+}
+
+/// The grams in a mole of it. A dot parts what is only bound loosely: "CuSO4·5H2O".
+priv fn weighed(formula: str) -> Option<f64> {
+    let cased = false
+    let figures = false
+    for c in formula.chars() {
+        cased = cased || (c >= 0x41 && c <= 0x5A)
+        figures = figures || calc.is_digit(c)
+    }
+    // Without a figure "water" would be tungsten, astatine and erbium.
+    if !cased && !figures { return .None }
+    let written = if cased { formula.clone() } else { calc.capitals(formula)? }
+    let total = 0.0
+    for part in written.replace("•", "·").replace("*", "·").replace(".", "·").split("·") {
+        let q = calc.letters(part)
+        let end = calc.skip_digits(q, 0)
+        if end > 5 { return .None }
+        let f = Formula { q, at: end }
+        let grams = f.group(0)?
+        if f.at != f.q.len() { return .None }
+        total += grams * if end == 0 { 1.0 } else { f.count_in(0, end) }
+    }
+    .Some(total)
+}
+
+struct Formula {
+    q: Vec<std.text.Char>
+    at: u64
+}
+
+priv fn Formula.count_in(f: Formula, from: u64, end: u64) -> f64 { std.num.parse_f64(calc.spell(f.q[from..end])) ?? 1.0 }
+
+/// Reads elements and groups in brackets until something else comes.
+priv fn Formula.group(mut f: Formula, depth: u64) -> Option<f64> {
+    if depth > 8 { return .None }
+    let total: f64 = 0.0
+    while true {
+        let c = calc.letter_at(f.q, f.at)
+        let part: f64 = 0.0
+        if c == '(' || c == '[' {
+            f.at += 1
+            part = f.group(depth + 1)?
+            if calc.letter_at(f.q, f.at) != if c == '(' { ')' } else { ']' } { return .None }
+            f.at += 1
+        } else if c >= 0x41 && c <= 0x5A {
+            let next = calc.letter_at(f.q, f.at + 1)
+            let end = f.at + if next >= 0x61 && next <= 0x7A { 2u64 } else { 1 }
+            part = calc.element(calc.spell(f.q[f.at..end]))?
+            f.at = end
+        } else {
+            return if total > 0.0 { .Some(total) } else { .None }
+        }
+        let end = calc.skip_digits(f.q, f.at)
+        if end - f.at > 6 { return .None }
+        total += part * if end == f.at { 1.0 } else { f.count_in(f.at, end) }
+        f.at = end
+    }
+    .None
+}
+
+/// "h2so4" with its capitals. None where a run of letters can be read in more than one way, as in "co2".
+priv fn capitals(formula: str) -> Option<str> {
+    let q = calc.letters(formula)
+    let out = ""
+    let at: u64 = 0
+    while at < q.len() {
+        let end = calc.word_end(q, at)
+        if end == at { out.push_char(q[at]); at += 1; continue }
+        let ways = calc.readings(q[at..end])
+        if ways.len() != 1 { return .None }
+        out.push(ways[0])
+        at = end
+    }
+    .Some(out)
+}
+
+/// The ways to read letters as elements. Two are enough to know that it is not clear.
+fn readings(letters: [std.text.Char]) -> Vec<str> {
+    // What can be made of the letters from each place on.
+    let from: Vec<Vec<str>> = [[] for _ in 0..letters.len()]
+    from.push([""])
+    let at = letters.len()
+    while at > 0 {
+        at -= 1
+        let ways: Vec<str> = []
+        for length in [2u64, 1] {
+            if at + length > letters.len() { continue }
+            let symbol = calc.titled(calc.spell(letters[at..at + length]))
+            if calc.element(symbol) is .None { continue }
+            for rest in from[at + length] { if ways.len() < 2 { ways.push("$symbol$rest") } }
+        }
+        from[at] = ways
+    }
+    from[0].clone()
+}

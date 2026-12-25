@@ -166,5 +166,11 @@ shot 18-money
 press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = "18.75 GBP" ] || fail "the clipboard has '$(pbpaste)' and not the pounds"
 [ -s "$out/home/Library/Caches/Orlok/rates.json" ] || fail "the rates were not kept"
+summon; sees "shown Orlok" "the shortcut did not open it for a loan"
+# In parts: Blood's window keeps 16 letters while it draws, and a script that types faster than a person loses the rest.
+for part in "monthly payment on " "200000 over 30 " "years at 4%"; do press "keystroke \"$part\""; done; sleep 0.3
+shot 19-loan
+press 'key code 36'; sleep 0.5
+[ "$(pbpaste)" = "954.8305909" ] || fail "the clipboard has '$(pbpaste)' and not the payment"
 "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

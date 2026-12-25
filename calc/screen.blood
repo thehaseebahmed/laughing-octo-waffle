@@ -1,0 +1,77 @@
+// Follows CalcPixelDensity.swift and CalcPitch.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// Pixels and what they are on a screen: "3000 px to inches at 300 ppi", "ppi of 27 inch display at 3840x2160".
+pub fn on_screen(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    let at = tokens.len()
+    while at > 0 && !tokens[at - 1].is_one_of("at with") { at -= 1 }
+    if at < 3 { return .None }
+    let after = tokens[at..tokens.len()].to_vec()
+    let before = tokens[0..at - 1].to_vec()
+    let a = calc.at_density(before, after, query)
+    if a is .Some { a } else { calc.density_of(before, after, query) }
+}
+
+/// Pixels are divided by the density, and lengths multiplied by it.
+priv fn at_density(before: [calc.Token], after: [calc.Token], query: str) -> Option<calc.Answer> {
+    let n = before.len()
+    if n < 3 || !before[n - 2].joins() || calc.read(after)?.unit?.measure != .PixelDensity { return .None }
+    let source = before[0..n - 2].to_vec()
+    let op: calc.Op = match calc.read(source)?.unit?.measure { .Pixels => .Divide, .Length => .Multiply, _ => return .None }
+    let all = calc.between(source, op, after)
+    for t in before[n - 2..n] { all.push(t.clone()) }
+    calc.quantity(all, query, false, calc.Place {})
+}
+
+/// A display with that many inches from corner to corner, and "3840x2160" pixels.
+priv fn density_of(before: [calc.Token], size: [calc.Token], query: str) -> Option<calc.Answer> {
+    let across = calc.first_fit(before, ["ppi of _", "density of _"])?[0].clone()
+    if size.len() != 3 || !(size[1].is_sign(.Multiply) || size[1].is_word("x")) { return .None }
+    let wide = size[0].decimal()?
+    let high = size[2].decimal()?
+    let n = across.len()
+    if n > 1 && across[n - 1].is_one_of("display screen monitor device") { across.truncate(n - 1) }
+    let v = calc.read(across)?
+    let inches = v.amount
+    if v.unit.clone() is .Some(u) {
+        if u.measure != .Length { return .None }
+        inches = v.amount * u.factor / calc.unit("in")?.factor
+    }
+    let ppi = calc.unit("ppi")?
+    let name = ppi.name.clone()
+    let density = std.f64.hypot(wide, high) / inches
+    if inches > 0.0 && density.is_finite() { .Some(calc.Answer.value(query, calc.Value { amount: density, unit: .Some(ppi) }, name)) } else { .None }
+}
+
+const NOTES: [str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+/// Notes and frequencies, with the A above middle C at 440 Hz: "440 hz to pitch" is A4.
+pub fn pitch(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    let n = tokens.len()
+    if n < 3 || !tokens[n - 2].joins() { return .None }
+    if tokens[n - 1].is_one_of("pitch note") {
+        let v = calc.read(tokens[0..n - 2])?
+        let u = v.unit.clone()?
+        if u.measure != .Frequency || v.amount <= 0.0 { return .None }
+        let key = std.f64.round(69.0 + 12.0 * std.f64.log2(v.amount * u.factor / 440.0))
+        if !(key >= 0.0 && key <= 127.0) { return .None }
+        let at = key.to_i64()
+        return .Some(calc.Answer.words(query, "${NOTES[(at % 12).to_u64()]}${at / 12 - 1}", "Pitch"))
+    }
+    let .Word { text } = tokens[0].clone() else { return .None }
+    let to = calc.unit_word(tokens, n - 1)?
+    if n != 3 || to.measure != .Frequency { return .None }
+    let hertz = 440.0 * std.f64.pow(2.0, (calc.key_of(text)?.to_f64() - 69.0) / 12.0)
+    let name = to.name.clone()
+    .Some(calc.Answer.value(query, calc.Value { amount: hertz / to.factor, unit: .Some(to) }, name))
+}
+
+/// "a4" and "bb3" as the number of a key, where the lowest C is 0.
+priv fn key_of(name: str) -> Option<i64> {
+    let q = calc.letters(name)
+    let n = q.len()
+    if n < 2 || n > 3 || !calc.is_digit(q[n - 1]) || (n == 3 && q[1] != 'b') { return .None }
+    let step: i64 = match q[0] { 'c' => 0, 'd' => 2, 'e' => 4, 'f' => 5, 'g' => 7, 'a' => 9, 'b' => 11, _ => return .None }
+    let key = (q[n - 1].to_i64() - 0x30 + 1) * 12 + step - if n == 3 { 1 } else { 0 }
+    if key <= 127 { .Some(key) } else { .None }
+}

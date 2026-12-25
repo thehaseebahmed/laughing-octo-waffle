@@ -1,0 +1,59 @@
+// Follows CalcSubstance.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// Grams in a US cup, from the household measures of USDA FoodData Central.
+const GRAMS: [(str, f64); 52] = [
+    ("water", 236.5882365), ("milk", 244.0), ("buttermilk", 245.0), ("heavy cream", 238.0), ("cream", 238.0)
+    ("sour cream", 230.0), ("yogurt", 245.0), ("yoghurt", 245.0), ("cream cheese", 232.0), ("flour", 125.0)
+    ("all purpose flour", 125.0), ("bread flour", 137.0), ("whole wheat flour", 120.0), ("sugar", 200.0), ("granulated sugar", 200.0)
+    ("white sugar", 200.0), ("brown sugar", 220.0), ("powdered sugar", 120.0), ("icing sugar", 120.0), ("butter", 227.0)
+    ("honey", 339.0), ("maple syrup", 315.0), ("molasses", 337.0), ("corn syrup", 328.0), ("oil", 218.0)
+    ("vegetable oil", 218.0), ("olive oil", 216.0), ("coconut oil", 218.0), ("shortening", 205.0), ("lard", 205.0)
+    ("salt", 292.0), ("baking soda", 220.8), ("baking powder", 220.8), ("cocoa", 86.0), ("cocoa powder", 86.0)
+    ("cornstarch", 128.0), ("oats", 81.0), ("rolled oats", 81.0), ("rice", 185.0), ("white rice", 185.0)
+    ("brown rice", 190.0), ("quinoa", 170.0), ("lentils", 192.0), ("peanut butter", 258.0), ("chocolate chips", 168.0)
+    ("raisins", 145.0), ("almonds", 143.0), ("walnuts", 117.0), ("shredded cheese", 113.0), ("parmesan", 100.0)
+    ("mayonnaise", 220.0), ("ketchup", 240.0)
+]
+
+/// Millilitres in a US cup.
+const CUP: f64 = 236.5882365
+
+/// The food that these tokens end in, how many grams a cup of it is, and where its name starts.
+priv fn food_at_end(tokens: [calc.Token]) -> Option<(str, f64, u64)> {
+    let n = tokens.len()
+    for length in [3u64, 2, 1] {
+        if n < length { continue }
+        let name = calc.joined([if t is .Word { text } { text.clone() } else { "?" } for t in tokens[n - length..n]])
+        for (food, grams) in GRAMS { if food == name { return .Some((name, grams, n - length)) } }
+    }
+    .None
+}
+
+/// Between weight and volume in a kitchen: "1 cup of flour in grams", "density of honey".
+pub fn ingredient_phrase(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    if calc.first_fit(tokens, ["density of _", "_ density"]) is .Some(p) {
+        let (food, grams, start) = calc.food_at_end(p[0])?
+        if start > 0 { return .None }
+        return .Some(calc.Answer { source: calc.titled(food), ..calc.Answer.words(query, "${calc.grouped(calc.plain(grams / CUP))} g/cm³", "Density") })
+    }
+    let n = tokens.len()
+    if n < 4 || !tokens[n - 2].joins() { return .None }
+    let to = calc.unit_word(tokens, n - 1)?
+    let (food, grams, start) = calc.food_at_end(tokens[0..n - 2])?
+    let end = if start > 0 && tokens[start - 1].is_word("of") { start - 1 } else { start }
+    let v = calc.read(tokens[0..end])?
+    let from = v.unit.clone()?
+    // Cubic metres of volume, and kilograms of weight.
+    let density = grams / CUP * 1000.0
+    let own = v.amount * from.factor
+    let out = match (from.measure, to.measure) {
+        (.Volume, .Weight) => own * density / to.factor
+        (.Weight, .Volume) => own / density / to.factor
+        (.Volume, .Volume) | (.Weight, .Weight) => own / to.factor
+        _ => return .None
+    }
+    let question = "${calc.grouped(calc.plain(v.amount))} ${from.symbol} $food"
+    let name = to.name.clone()
+    if out.is_finite() { .Some(calc.Answer { question, source: calc.titled(food), ..calc.Answer.value(query, calc.Value { amount: out, unit: .Some(to) }, name) }) } else { .None }
+}
