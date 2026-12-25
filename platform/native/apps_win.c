@@ -3,8 +3,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <initguid.h>
 #include <windows.h>
-#include <knownfolders.h>
 #include <shellapi.h>
+#include <shlguid.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <stdint.h>
