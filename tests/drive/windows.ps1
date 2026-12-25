@@ -78,10 +78,25 @@ $null = Shot "4-search"
 $null = Shot "5-actions"
 Press 0x1B; Press 0x0D
 Ended "Return"
-if ((Get-Content "$Out\answer.txt") -notcontains "app.Calculator") { Get-Content "$Out\answer.txt"; Fail "Return did not open what was selected" }
+if ((Get-Content "$Out\answer.txt") -notcontains "app.Calendar") { Get-Content "$Out\answer.txt"; Fail "Return did not open what was selected" }
+
+# Real apps.
+& $Bin apps | Out-File -Encoding utf8 "$Out\apps.txt"
+Get-Content "$Out\apps.txt" | Select-Object -First 60
+if (-not (Select-String -Quiet "^Notepad`t" "$Out\apps.txt")) { Fail "it did not find Notepad" }
+$running = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
+Open-Panel
+foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
+$null = Shot "6-apps"
+Press 0x0D
+Ended "Opening an app"
+for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $running; $i++) { Start-Sleep -Milliseconds 100 }
+if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $running) { Fail "Notepad did not open" }
+Start-Sleep 1
+$null = Shot "7-opened"
+Stop-Process -Name notepad -ErrorAction SilentlyContinue
 
 Open-Panel
-$null = Shot "6-own-commands"
 Press 0x1B
 Ended "Escape"
-Write-Output "drove the real window: opens, takes focus, hovers, scrolls, searches, opens a menu, runs a row, closes on Escape"
+Write-Output "drove the real window: opens, takes focus, hovers, scrolls, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"

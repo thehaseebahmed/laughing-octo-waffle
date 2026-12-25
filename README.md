@@ -8,8 +8,8 @@ texture take after blood-lang.org.
 
 > "Waffle" is a working name. It lives in one constant, so changing it is a one-line edit.
 
-**Status: the launcher's window.** It searches, scrolls, takes the mouse and the keyboard, and has its
-menus and both themes. It does not know about your apps yet, only two commands of its own. `waffle demo`
+**Status: it finds and opens your apps.** Run it, type part of a name, press Return. It has no global
+shortcut yet, so it starts, opens one thing and ends. `waffle apps` prints what it finds, and `waffle demo`
 opens it on made-up entries. Features arrive one pull request at a time, in the order of the
 [plan](docs/plan.md).
 

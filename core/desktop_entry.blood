@@ -1,0 +1,176 @@
+/// Reads the `.desktop` files Linux describes its apps with, by the freedesktop.org specification,
+/// version 1.5. Tinycast has nothing to follow here.
+namespace core
+
+@derive(Eq, Show)
+pub struct DesktopEntry {
+    /// In the person's language when the file has it.
+    pub name: str
+    /// The name as the file writes it for everyone, and what kind of app it is.
+    pub others: Vec<str>
+    pub keywords: Vec<str>
+    pub argv: Vec<str>
+    pub dir: str
+    pub terminal: bool
+    pub icon: str
+    /// The app is only there when this program is. Empty when it does not say.
+    pub needs: str
+}
+
+/// The `[xx]` endings to look for, best first, for a locale such as `nl_NL.UTF-8` or `sr_RS@latin`.
+pub fn locale_names(locale: str) -> Vec<str> {
+    let (rest, modifier) = split_at(locale, "@")
+    let (place, _) = split_at(rest, ".")
+    let (language, _) = split_at(place, "_")
+    if language.is_empty() || language == "C" || language == "POSIX" { return [] }
+    let out: Vec<str> = []
+    for name in [place, language] {
+        if !modifier.is_empty() { out.push("$name@$modifier") }
+        if !out.contains(name) { out.push(name.clone()) }
+    }
+    out
+}
+
+/// None for anything a person should not see in a list of apps. `desktops` is `XDG_CURRENT_DESKTOP`, split.
+pub fn DesktopEntry.parse(text: str, path: str, locales: [str], desktops: [str]) -> Option<core.DesktopEntry> {
+    let keys: Vec<(str, str)> = []
+    let inside = false
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        if line.starts_with("[") {
+            // Everything after the first section describes extra actions, not the app.
+            if inside { break }
+            inside = line == "[Desktop Entry]"
+            continue
+        }
+        if !inside || !line.contains("=") { continue }
+        let (key, value) = split_at(line, "=")
+        keys.push((key.trim(), value.trim()))
+    }
+    if lookup(keys, "Type") != "Application" || lookup(keys, "NoDisplay") == "true" || lookup(keys, "Hidden") == "true" { return .None }
+    let only = list_of(lookup(keys, "OnlyShowIn"))
+    if !only.is_empty() && !shares(only, desktops) { return .None }
+    if shares(list_of(lookup(keys, "NotShowIn")), desktops) { return .None }
+
+    let name = localized(keys, "Name", locales)
+    let argv = core.command_line(unescape(lookup(keys, "Exec")), core.Codes { name: name.clone(), path: path.clone(), icon: unescape(lookup(keys, "Icon")) })
+    if name.is_empty() || argv.is_empty() { return .None }
+    let others: Vec<str> = []
+    for other in [unescape(lookup(keys, "Name")), localized(keys, "GenericName", locales)] {
+        if !other.is_empty() && other != name && !others.contains(other) { others.push(other.clone()) }
+    }
+    .Some(core.DesktopEntry {
+        name
+        others
+        keywords: list_of(localized(keys, "Keywords", locales))
+        argv
+        dir: unescape(lookup(keys, "Path"))
+        terminal: lookup(keys, "Terminal") == "true"
+        icon: unescape(lookup(keys, "Icon"))
+        needs: unescape(lookup(keys, "TryExec"))
+    })
+}
+
+/// What stands before and after the first `mark`. All of it stands before when there is none.
+priv fn split_at(text: str, mark: str) -> (str, str) {
+    let at = text.find(mark) ?? return (text.clone(), "")
+    (text[0..at].clone(), text[at + mark.len()..text.len()].clone())
+}
+
+priv fn lookup(keys: [(str, str)], key: str) -> str {
+    for (k, v) in keys { if k == key { return v.clone() } }
+    ""
+}
+
+priv fn localized(keys: [(str, str)], key: str, locales: [str]) -> str {
+    for l in locales {
+        let value = lookup(keys, "$key[$l]")
+        if !value.is_empty() { return unescape(value) }
+    }
+    unescape(lookup(keys, key))
+}
+
+priv fn list_of(text: str) -> Vec<str> { [part.trim() for part in text.split(";") if !part.trim().is_empty()] }
+
+priv fn shares(a: [str], b: [str]) -> bool {
+    for x in a { for y in b { if x == y { return true } } }
+    false
+}
+
+priv fn unescape(text: str) -> str {
+    if !text.contains("\\") { return text.clone() }
+    let out = std.text.with_capacity(text.len())
+    let escaped = false
+    for c in text.chars() {
+        if escaped {
+            escaped = false
+            match c {
+                's' => out.push(" ")
+                'n' => out.push("\n")
+                't' => out.push("\t")
+                'r' => out.push("\r")
+                '\\' => out.push("\\")
+                _ => {
+                    out.push("\\")
+                    std.text.push_char(mut out, c)
+                }
+            }
+        } else if c == '\\' {
+            escaped = true
+        } else {
+            std.text.push_char(mut out, c)
+        }
+    }
+    out
+}
+
+/// What the `%` codes of an `Exec` line stand for.
+pub struct Codes { pub name: str = "", pub path: str = "", pub icon: str = "" }
+
+/// Splits an `Exec` line into the program and its arguments, as the specification says to: double
+/// quotes keep spaces, and `%` codes ask for things this launcher has, or for files it does not have.
+pub fn command_line(exec: str, codes: core.Codes) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let begun = false
+    let quoted = false
+    let escaped = false
+    let code = false
+    for c in exec.chars() {
+        if escaped {
+            std.text.push_char(mut word, c)
+            escaped = false
+        } else if code {
+            code = false
+            match c {
+                '%' => { word.push("%"); begun = true }
+                'c' => { word.push(codes.name); begun = true }
+                'k' => { word.push(codes.path); begun = true }
+                'i' => if !codes.icon.is_empty() {
+                    out.push("--icon")
+                    word.push(codes.icon)
+                    begun = true
+                }
+                // Files, addresses and codes nobody uses any more: nothing to pass.
+                _ => {}
+            }
+        } else if c == '%' {
+            code = true
+        } else if quoted {
+            if c == '\\' { escaped = true } else if c == '"' { quoted = false } else { std.text.push_char(mut word, c) }
+        } else if c == '"' {
+            quoted = true
+            begun = true
+        } else if c == ' ' || c == '\t' || c == '\n' {
+            if begun { out.push(word.clone()) }
+            word = ""
+            begun = false
+        } else {
+            std.text.push_char(mut word, c)
+            begun = true
+        }
+    }
+    if begun { out.push(word) }
+    out
+}

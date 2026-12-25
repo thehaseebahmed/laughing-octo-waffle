@@ -35,6 +35,8 @@ pub struct OpenMenu {
 /// Everything the palette shows, and nothing about how.
 pub struct Palette {
     pub entries: Vec<core.Entry>
+    /// What each entry can be found by, in the same order.
+    priv names: Vec<core.Names>
     /// Ids, in the person's own order.
     pub favorites: Vec<str>
     pub suggestions: Vec<str>
@@ -81,9 +83,28 @@ pub enum Outcome {
 }
 
 pub fn Palette.new(move entries: Vec<core.Entry>, move favorites: Vec<str>, move suggestions: Vec<str>) -> core.Palette {
-    let p = core.Palette { entries: move entries, favorites: move favorites, suggestions: move suggestions }
+    let names = [e.names() for e in entries]
+    let p = core.Palette { entries: move entries, names, favorites: move favorites, suggestions: move suggestions }
     p.arrange()
     p
+}
+
+/// Takes a new list of entries. The search and the selected entry stay where they can.
+pub fn Palette.set_entries(mut p: core.Palette, move entries: Vec<core.Entry>) {
+    let selected = p.entry_at(p.selected)
+    p.names = [e.names() for e in entries]
+    p.entries = move entries
+    p.arrange()
+    p.select(if selected is .Some(e) { e.id } else { "" })
+}
+
+/// Selects an entry by its id, or the first row when it is not in the list.
+priv fn Palette.select(mut p: core.Palette, id: str) {
+    p.selected = 0
+    for placed in p.lines() {
+        if placed.line is .Row { row, entry } && p.entries[entry].id == id { p.selected = row; break }
+    }
+    p.follow()
 }
 
 pub fn Palette.row_count(p: core.Palette) -> u64 {
@@ -158,7 +179,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 priv fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    let query = core.fold_letters(p.query.trim())
+    let query = SearchText.of(p.query.trim())
     if query.is_empty() {
         let used: Vec<u64> = []
         for (title, ids) in [("Favorites", p.favorites.clone()), ("Suggestions", p.suggestions.clone())] {
@@ -175,14 +196,9 @@ priv fn Palette.arrange(mut p: core.Palette) {
             if !found.is_empty() { sections.push(core.Section { title: kind.section(), entries: move found }) }
         }
     } else {
-        let scored: Vec<(i64, u64)> = []
-        for i in 0..p.entries.len() {
-            let found = core.Fuzzy.find(query, core.fold_letters(p.entries[i].title)) ?? continue
-            // The place breaks a tie, so equal names never swap from one key press to the next.
-            scored.push((0 - found.score(), i))
-        }
-        scored.sort()
-        if !scored.is_empty() { sections.push(core.Section { title: "Results", entries: [at for (_, at) in scored] }) }
+        let signals = [core.Signals { priority: e.kind.priority() } for e in p.entries]
+        let found = core.rank(p.names, signals, query, .Medium)
+        if !found.is_empty() { sections.push(core.Section { title: "Results", entries: move found }) }
     }
     p.sections = move sections
 }
@@ -229,10 +245,7 @@ priv fn Palette.toggle_favorite(mut p: core.Palette) {
     if p.is_favorite(e.id) { p.favorites = [id.clone() for id in p.favorites if id != e.id] } else { p.favorites.push(e.id.clone()) }
     p.arrange()
     // The highlight stays on the entry, wherever it went.
-    for placed in p.lines() {
-        if placed.line is .Row { row, entry } && p.entries[entry].id == e.id { p.selected = row }
-    }
-    p.follow()
+    p.select(e.id)
 }
 
 priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {

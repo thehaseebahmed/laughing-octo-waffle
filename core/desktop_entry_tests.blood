@@ -1,0 +1,97 @@
+namespace core
+
+const FILES: str = """
+    # A comment
+    [Desktop Entry]
+    Type=Application
+    Name=Files
+    Name[nl]=Bestanden
+    GenericName=File Manager
+    GenericName[nl]=Bestandsbeheer
+    Keywords=folder;manager;
+    Keywords[nl]=map;beheerder;
+    Exec=nautilus --new-window %U
+    Icon=org.gnome.Nautilus
+
+    [Desktop Action new-window]
+    Name=New Window
+    Exec=nautilus --new-window
+    """
+
+priv fn parse(text: str) -> Option<core.DesktopEntry> { core.DesktopEntry.parse(text, "/a/b.desktop", [], ["GNOME"]) }
+
+priv fn with(line: str) -> Option<core.DesktopEntry> { parse("[Desktop Entry]\nType=Application\nName=A\nExec=a\n$line\n") }
+
+test "an app is read, and its extra actions are not" {
+    let .Some(d) = parse(FILES) else { assert false; return }
+    assert d.name == "Files"
+    assert d.others == ["File Manager"]
+    assert d.keywords == ["folder", "manager"]
+    assert d.argv == ["nautilus", "--new-window"]
+    assert d.icon == "org.gnome.Nautilus"
+    assert !d.terminal
+}
+
+test "the person's language comes first and the plain name still finds it" {
+    let .Some(d) = core.DesktopEntry.parse(FILES, "", core.locale_names("nl_NL.UTF-8"), []) else { assert false; return }
+    assert d.name == "Bestanden"
+    assert d.others == ["Files", "Bestandsbeheer"]
+    assert d.keywords == ["map", "beheerder"]
+}
+
+test "locales are tried from exact to general" {
+    assert core.locale_names("nl_NL.UTF-8") == ["nl_NL", "nl"]
+    assert core.locale_names("sr_RS.UTF-8@latin") == ["sr_RS@latin", "sr_RS", "sr@latin", "sr"]
+    assert core.locale_names("nl") == ["nl"]
+    assert core.locale_names("C.UTF-8") == []
+    assert core.locale_names("") == []
+}
+
+test "what a person should not see is left out" {
+    assert with("") is .Some
+    assert with("NoDisplay=false") is .Some
+    assert with("NoDisplay=true") is .None
+    assert with("Hidden=true") is .None
+    assert parse("[Desktop Entry]\nType=Link\nName=A\nURL=x\n") is .None
+    assert parse("[Desktop Entry]\nType=Application\nName=A\n") is .None
+    assert parse("") is .None
+}
+
+test "an app for another desktop is left out" {
+    assert with("OnlyShowIn=KDE;XFCE;") is .None
+    assert with("OnlyShowIn=GNOME;Unity;") is .Some
+    assert with("NotShowIn=GNOME;") is .None
+    assert with("NotShowIn=KDE;") is .Some
+}
+
+priv fn words(line: str) -> Vec<str> { core.command_line(line, core.Codes { name: "My App", path: "/a.desktop", icon: "pic" }) }
+
+test "command lines split as the specification says" {
+    assert words("a b  c") == ["a", "b", "c"]
+    assert words("\"/opt/My App/run\" --x") == ["/opt/My App/run", "--x"]
+    assert words("a \"b \\\"c\\\" \\$ \\\\\"") == ["a", "b \"c\" $ \\"]
+    assert words("a \"\"") == ["a", ""]
+    assert words("").is_empty()
+}
+
+test "codes for things the launcher has are filled in, and codes for files are dropped" {
+    assert words("a %f %F %u %U") == ["a"]
+    assert words("a 100%%") == ["a", "100%"]
+    assert words("a --name %c") == ["a", "--name", "My App"]
+    assert words("a %k") == ["a", "/a.desktop"]
+    assert words("a %i") == ["a", "--icon", "pic"]
+    assert core.command_line("a %i", core.Codes {}) == ["a"]
+}
+
+test "escapes in values are read" {
+    let .Some(d) = with("Path=/a\\sb\\\\c") else { assert false; return }
+    assert d.dir == "/a b\\c"
+}
+
+test "no text makes the reader fail" (seed: u64, mut t: std.Tape) {
+    let parts = ["[Desktop Entry]", "\n", "Type=Application", "Name=", "Exec=", "%", "\\", "\"", "=", ";", "[", "]", "é", " ", "Name[nl]=x"]
+    let text = ""
+    for _ in 0..t.pick(24) { text.push(parts[t.pick(parts.len())]) }
+    let whole = if core.DesktopEntry.parse(text, "", ["nl"], []) is .Some(d) { !d.name.is_empty() && !d.argv.is_empty() } else { true }
+    assert whole
+}

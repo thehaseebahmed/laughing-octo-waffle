@@ -103,13 +103,16 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, row: u64, p: c
     let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(view.ROW_PAD_X, view.ROW_PAD_Y) })
     let title = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
     let kind = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let note = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
     let kind_w = std.f32.ceil(v.measure_text(e.kind.label(), Face.Regular.font(11.0)))
-    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w
+    let note_w = if e.subtitle.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(e.subtitle, Face.Regular.font(11.0))) + 2.0 * view.ROW_GAP }
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w
     // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
         tile(mut v, e, c)
         // An open menu has the marker: Return acts on its row, not on this one.
         if selected && p.menu is .None { view.marker(mut v, "marker", e.title, 13.0, most, c) } else { title_text(mut v, e.title, most, title) }
+        if !e.subtitle.is_empty() { v.text("subtitle", e.subtitle, note) }
         v.space()
         v.text("kind", e.kind.label(), kind)
     }

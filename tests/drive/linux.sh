@@ -66,11 +66,31 @@ xdotool key ctrl+k
 shot 5-actions
 xdotool key Escape; sleep 0.2; xdotool key Return
 ended 0 Return
-grep -qx app.Calculator "$out/log.txt" || { cat "$out/log.txt"; fail "Return did not open what was selected"; }
+grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did not open what was selected"; }
+
+# Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
+export XDG_DATA_HOME="$out/data"
+rm -rf "$XDG_DATA_HOME"; mkdir -p "$XDG_DATA_HOME/applications"
+cat > "$XDG_DATA_HOME/applications/proof.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Quite Unlikely Notes
+GenericName=Proof Keeper
+Exec=sh -c "pwd > '$out/opened.txt'; sleep 1; echo still here >> '$out/opened.txt'"
+Path=/usr
+END
+"$bin" apps > "$out/apps.txt"
+grep -q '^Quite Unlikely Notes.proof.desktop$' "$out/apps.txt" || fail "it did not find the app"
+open
+xdotool type --delay 30 qun
+shot 6-apps
+xdotool key Return
+ended 0 "Opening an app"
+until_true 30 grep -q "still here" "$out/opened.txt" || fail "the app did not open, or ended with the launcher"
+grep -qx /usr "$out/opened.txt" || fail "the app did not start in its own folder"
 
 open
-shot 6-own-commands
 xdotool key Escape
 ended 0 Escape
 xdotool getactivewindow getwindowname | grep -q wall.png || fail "focus did not go back to the other window"
-echo "drove the real window: opens over other apps, hovers, scrolls, searches, opens a menu, runs a row, closes on Escape"
+echo "drove the real window: opens over other apps, hovers, scrolls, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"

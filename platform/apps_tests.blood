@@ -1,0 +1,89 @@
+// The Mac folder cases follow Tinycast's ScopesTests.swift.
+namespace platform
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent_in(.Posix, path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn bundle(path: str) needs { std.sys.Fs } fails { std.sys.IoError } { put("$path/Contents/Info.plist", "")? }
+
+priv fn desktop(name: str, more: str) -> str { "[Desktop Entry]\nType=Application\nName=$name\nExec=run\n$more\n" }
+
+test "apps are found in a folder and one folder further down, never deeper" {
+    provide { std.sys.MemFs } {
+        bundle("/Applications/Zed.app")?
+        bundle("/Applications/Vendor/Resolve.app")?
+        bundle("/Applications/Vendor/Old/Too Deep.app")?
+        put("/Applications/notes.txt", "")?
+        let found = platform.bundles_in(["/Applications", "/missing"])
+        found.sort()
+        assert found == ["/Applications/Vendor/Resolve.app", "/Applications/Zed.app"]
+    }
+}
+
+test "an app's own apps are found, and nothing else inside it" {
+    provide { std.sys.MemFs } {
+        bundle("/A/Xcode.app")?
+        bundle("/A/Xcode.app/Contents/Developer/Applications/Simulator.app")?
+        bundle("/A/Xcode.app/Contents/Library/Helper.app")?
+        assert platform.bundles_in(["/A"]) == ["/A/Xcode.app", "/A/Xcode.app/Contents/Developer/Applications/Simulator.app"]
+    }
+}
+
+test "a scope can be one app, and an app in two scopes shows once" {
+    provide { std.sys.MemFs } {
+        bundle("/Core/Finder.app")?
+        bundle("/Core/Agent.app")?
+        assert platform.bundles_in(["/Core/Finder.app", "/Core/Finder.app"]) == ["/Core/Finder.app"]
+    }
+}
+
+test "a Mac app is read from what the system says" {
+    let .Some(app) = platform.mac_app("/Users/sam/Applications/Mail.app", "Post\tcom.x.mail\t2.1\tMailDeclared\tE-mail\tInbox", "/Users/sam") else { assert false; return }
+    assert app.entry.title == "Post"
+    assert app.entry.others == ["Mail", "E-mail", "Inbox"]
+    assert app.entry.keywords == ["MailDeclared"]
+    assert app.family == "com.x.mail"
+    assert app.version == "2.1"
+    assert app.folder == "~/Applications"
+    assert app.run == .System { id: "/Users/sam/Applications/Mail.app" }
+    assert platform.mac_app("/Applications/Broken.app", "", "") is .None
+}
+
+test "the Windows list is read, without web pages and uninstallers" {
+    let apps = platform.windows_apps("Microsoft.Calc!App\tCalculator\n{6D80}\\cmd.exe\tCommand Prompt\nhttps://x.y/\tHelp online\n{1}\\u.exe\tUninstall Thing\nbroken line\n")
+    assert [a.entry.title.clone() for a in apps] == ["Calculator", "Command Prompt"]
+    assert apps[0].run == .System { id: "Microsoft.Calc!App" }
+}
+
+priv const LINUX: [(str, str); 6] = [
+    ("HOME", "/home/sam"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+    ("PATH", "/bin:/usr/bin"), ("LANG", "nl_NL.UTF-8"), ("XDG_DATA_HOME", "")
+]
+
+test "Linux apps come from every data folder, and an earlier file replaces a later one" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX)?) } {
+        put("/usr/share/applications/a.desktop", desktop("System A", ""))?
+        put("/usr/share/applications/kde/b.desktop", desktop("B", "Name[nl]=Bee"))?
+        put("/usr/share/applications/c.desktop", desktop("C", ""))?
+        put("/home/sam/.local/share/applications/a.desktop", desktop("My A", ""))?
+        put("/home/sam/.local/share/applications/c.desktop", desktop("C", "Hidden=true"))?
+        let apps = platform.linux_apps()
+        assert [a.entry.title.clone() for a in apps] == ["My A", "Bee"]
+        assert [a.entry.id.clone() for a in apps] == ["a.desktop", "kde-b.desktop"]
+        assert apps[0].folder == "~/.local/share/applications"
+        assert apps[0].run == .Program { argv: ["run"], dir: "" }
+    }
+}
+
+test "an app that needs a missing program is left out, and a terminal app gets a terminal" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX)?) } {
+        put("/usr/bin/xterm", "")?
+        put("/usr/share/applications/gone.desktop", desktop("Gone", "TryExec=not-here"))?
+        put("/usr/share/applications/top.desktop", desktop("Top", "Terminal=true\nTryExec=xterm"))?
+        let apps = platform.linux_apps()
+        assert [a.entry.title.clone() for a in apps] == ["Top"]
+        assert apps[0].run == .Program { argv: ["xterm", "-e", "run"], dir: "" }
+    }
+}
