@@ -18,6 +18,19 @@ uint32_t orlok_prepare_panel(void) {
 // Showing the panel already gives it the keyboard here.
 uint32_t orlok_focus_panel(void) { return 1; }
 
+// A program without a Dock icon does not come to the front by itself.
+uint32_t orlok_focus_settings(void) {
+    @autoreleasepool {
+        for (NSWindow *w in NSApp.windows) {
+            if ([w isKindOfClass:NSPanel.class] || !w.visible || ![w.title hasSuffix:@" Settings"]) continue;
+            [NSApp activateIgnoringOtherApps:YES];
+            [w makeKeyAndOrderFront:nil];
+            return 1;
+        }
+        return 0;
+    }
+}
+
 int32_t orlok_app_in_front(void) {
     @autoreleasepool {
         NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;

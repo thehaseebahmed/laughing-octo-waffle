@@ -29,11 +29,11 @@ pub fn marker<Msg>(mut v: ui.View<Msg>, key: str, words: str, size: f32, most: f
 }
 
 /// A shortcut as keycaps. `strong` is for caps next to the marker.
-pub fn keycaps<Msg>(mut v: ui.View<Msg>, key: str, chord: core.Chord, look: view.Look) {
-    let c = look.colors()
+pub fn keycaps<Msg>(mut v: ui.View<Msg>, key: str, chord: core.Chord, look: view.Look) { view.caps(mut v, key, chord.caps(look.mac), look.colors()) }
+
+pub fn caps<Msg>(mut v: ui.View<Msg>, key: str, caps: [str], c: view.Colors) {
     let cap = v.style(ui.Style { radius: view.KEYCAP_RADIUS, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), pad: ui.Insets.xy(4.0, 0.0) })
     let ink = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
-    let caps = chord.caps(look.mac)
     v.row(key, ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
         for i in 0..caps.len() {
             v.row_ix(i, ui.Box { w: .Hug, h: .Fixed { pt: view.KEYCAP }, min_w: view.KEYCAP, align: .Center, justify: .Center, style: cap }) { mut v =>

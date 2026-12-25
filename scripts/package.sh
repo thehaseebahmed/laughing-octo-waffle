@@ -13,6 +13,11 @@ Linux) # copy its contents into /usr/local or ~/.local
     cp assets/fonts/* "$out/share/orlok/fonts/"
     cp LICENSE NOTICE.md "$out/share/orlok/"
     cp -r assets/icon/linux/hicolor "$out/share/icons/"
+    # No Linux system brings this library, so the app does, and looks for it beside itself.
+    mkdir -p "$out/lib/orlok"
+    cp "$(ldconfig -p | sed -n 's/.*libwgpu_native.so .*=> //p' | head -1)" "$out/lib/orlok/"
+    cp assets/licenses/Apache-2.0.txt "$out/share/orlok/"
+    patchelf --set-rpath '$ORIGIN/../lib/orlok' "$out/bin/orlok"
     cat > "$out/share/applications/orlok.desktop" <<END
 [Desktop Entry]
 Type=Application

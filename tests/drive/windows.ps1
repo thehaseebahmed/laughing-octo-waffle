@@ -22,7 +22,9 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr w, ref Spot p);
     public struct Rect { public int Left, Top, Right, Bottom; }
+    public struct Spot { public int X, Y; }
 }
 '@
 [Win]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero) # Programs for files have changed.
@@ -339,10 +341,41 @@ Said "appearance.theme. has a value" "it did not say what is wrong in the file"
 Start-Sleep -Milliseconds 500; if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -eq [IntPtr]::Zero) { Fail "the tray icon did not come back" }
 Summon-Again "it did not open after a mistake in the file"
 $null = Shot "21-bad-settings"
+# The settings window: the same things, with the mouse.
+function Chord([byte[]]$hold, [byte]$key) { foreach ($h in $hold) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }; Press $key; foreach ($h in $hold) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 200 }
+Chord 0x11 0xBC
+$window = [IntPtr]::Zero
+for ($i = 0; $i -lt 50; $i++) { $window = [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings"); if ($window -ne [IntPtr]::Zero -and [Win]::GetForegroundWindow() -eq $window) { break }; Start-Sleep -Milliseconds 100 }
+if ($window -eq [IntPtr]::Zero -or [Win]::GetForegroundWindow() -ne $window) { $null = Shot "failed"; Fail "the settings window did not open in front" }
+if (On-Screen) { Fail "the launcher stayed open over the settings" }
+Start-Sleep -Milliseconds 500
+$null = Shot "22-settings-general"
+# Places are counted from under the title bar.
+function Click-Setting($x, $y) {
+    $r = New-Object Win+Rect; $null = [Win]::GetWindowRect($window, [ref]$r)
+    $p = New-Object Win+Spot; $null = [Win]::ClientToScreen($window, [ref]$p)
+    Click-In $window ($p.X - $r.Left + $x) ($p.Y - $r.Top + $y)
+}
+Click-Setting 800 97
+$null = Shot "23-settings-recording"
+Chord 0x11, 0x10 0x4B
+Said "ready, press ctrl\+shift\+k" "the recorded shortcut does not work"
+Click-Setting 857 387
+if (-not (Select-String -Quiet '"theme": "dark"' $set)) { Get-Content $set; Fail "the theme picked in the window is not in the file" }
+Click-Setting 60 120; Click-Setting 480 155
+foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
+$null = Shot "24-settings-search"
+Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D
+if (-not (Select-String -Quiet '"alias": "qq"' $set)) { Get-Content $set; $null = Shot "failed"; Fail "the name given in the window is not in the file" }
+Press 0x1B; Press 0x1B; Start-Sleep -Milliseconds 500
+if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { Fail "Escape did not close the settings window" }
+Chord 0x11, 0x10 0x4B
+for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
+if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }
 # The settings file opens in the program for such files.
-[Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0xBC; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep 3
-if (On-Screen) { Fail "opening the settings did not hide it" }
-$null = Shot "22-settings-opened"
+[System.Windows.Forms.SendKeys]::SendWait("settings file"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep 3
+if (On-Screen) { Fail "opening the settings file did not hide it" }
+$null = Shot "25-settings-file"
 # Windows may not take our program, and Orlok then uses Notepad.
 function In-Notepad { [Win]::FindWindowW("Notepad", "settings.json - Notepad") -ne [IntPtr]::Zero }
 for ($i = 0; $i -lt 50 -and -not ((Test-Path "$Out\opened.json") -or (In-Notepad)); $i++) { Start-Sleep -Milliseconds 100 }

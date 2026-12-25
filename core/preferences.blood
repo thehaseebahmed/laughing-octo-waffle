@@ -1,0 +1,191 @@
+// Follows Tinycast's GeneralSettingsView.swift and LauncherItemsSection.swift.
+/// The settings window: what it shows, and what a person does in it. It draws nothing.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Tab { General, Applications, Commands }
+
+pub const TABS: [core.Tab; 3] = [.General, .Applications, .Commands]
+
+pub fn Tab.title(t: core.Tab) -> str {
+    match t {
+        .General => "General"
+        .Applications => "Applications"
+        .Commands => "Commands"
+    }
+}
+
+/// Whether an entry is in a tab's list.
+pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
+    match t {
+        .General => false
+        .Applications => e.kind == .Application
+        .Commands => e.kind == .Command
+    }
+}
+
+/// Everything in the window that is not a row of the launcher.
+@derive(Copy, Eq, Show)
+pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands }
+
+@derive(Eq, Show)
+pub enum Control {
+    Switch { on: bool }
+    /// One of a few, all in sight.
+    Pick { options: Vec<str>, at: u64 }
+    /// A shortcut to record. No keys where none is set.
+    Keys { caps: Vec<str> }
+    Press { label: str, able: bool }
+}
+
+@derive(Eq, Show)
+pub struct Row {
+    pub setting: core.Setting
+    pub title: str
+    pub note: str = ""
+    pub control: core.Control
+}
+
+@derive(Eq, Show)
+pub struct Group {
+    pub title: str
+    pub rows: Vec<core.Row>
+}
+
+/// Where a person is in the window.
+@derive(Eq, Show)
+pub struct Preferences {
+    pub open: bool = false
+    pub tab: core.Tab = .General
+    /// What the list of apps or commands is searched for.
+    pub filter: str = ""
+    /// Waiting for the keys of a new shortcut.
+    pub recording: bool = false
+    /// The row whose other name is being typed, and what is typed so far.
+    pub naming: Option<(str, str)> = .None
+    /// The second press on Reset is the one that counts.
+    pub sure: bool = false
+}
+
+@derive(Eq, Show)
+pub enum Wish {
+    Go { tab: core.Tab }
+    Flip { setting: core.Setting }
+    Pick { setting: core.Setting, at: u64 }
+    Press { setting: core.Setting }
+    /// Starts to wait for new keys, or stops.
+    Record
+    /// Keys pressed while it waits, as `core.Shortcut` reads them.
+    Keys { keys: str }
+    NoKeys
+    Filter { text: str }
+    Show { id: str }
+    /// Starts to change a row's other name.
+    Name { id: str }
+    Rename { text: str }
+    /// Return, or a click elsewhere, keeps the name. Escape does not.
+    Named
+    Escape
+    Close
+}
+
+/// What the app has to do after a wish.
+@derive(Copy, Eq, Show)
+pub enum Then { Nothing, Changed, OpenFile, ResetRanking }
+
+const WAIT_NAMES: [str; 6] = ["At once", "5 s", "15 s", "30 s", "60 s", "90 s"]
+
+/// The rows of the tab that is open. `learned` says whether there is any ranking to reset.
+pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, on: core.System) -> Vec<core.Group> {
+    let bar: str = if on == .Mac { "Show in menu bar" } else { "Show in tray" }
+    match p.tab {
+        .General => [
+            core.Group { title: "Global shortcut", rows: [
+                core.Row { setting: .Shortcut, title: "Show launcher", control: .Keys { caps: if core.Shortcut.parse(s.shortcut) is .Some(k) { k.caps(on) } else { [] } } }
+            ] }
+            core.Group { title: "General", rows: [
+                core.Row { setting: .Tray, title: bar, note: "The shortcut still works when the icon is hidden.", control: .Switch { on: s.tray } }
+                core.Row { setting: .KeepsSearch, title: "Forget the last search", note: "After the launcher closes.", control: .Pick { options: WAIT_NAMES.to_vec(), at: wait_at(s.keeps_search) } }
+                core.Row { setting: .Escape, title: "Escape", note: "When the search field is empty.", control: .Pick { options: ["Close", "Close and forget"], at: if s.escape_forgets { 1 } else { 0 } } }
+            ] }
+            core.Group { title: "Appearance", rows: [
+                core.Row { setting: .Theme, title: "Theme", control: .Pick { options: ["System", "Light", "Dark"], at: match s.theme { .System => 0, .Light => 1, .Dark => 2 } } }
+                core.Row { setting: .Pointer, title: "Follow the pointer across displays", control: .Switch { on: s.follows_pointer } }
+            ] }
+            core.Group { title: "Calculator", rows: [
+                core.Row { setting: .Numbers, title: "Number format", note: "With a decimal comma, use ; between arguments.", control: .Pick { options: ["System", "1,234.5"], at: if s.english_numbers { 1 } else { 0 } } }
+            ] }
+            core.Group { title: "Search", rows: [
+                core.Row { setting: .Suggestions, title: "Show suggestions", note: "What you use most, when the search field is empty.", control: .Switch { on: s.suggestions } }
+                core.Row { setting: .Sensitivity, title: "Search sensitivity", note: "A lower one allows less exact matches.", control: .Pick { options: ["Low", "Medium", "High"], at: match s.sensitivity { .Low => 0, .Medium => 1, .High => 2 } } }
+                core.Row { setting: .Ranking, title: "Learned ranking", note: "Learned on this machine from what you pick.", control: .Press { label: if p.sure { "Really reset?" } else { "Reset…" }, able: learned } }
+            ] }
+            core.Group { title: "Settings file", rows: [
+                core.Row { setting: .File, title: "settings.json", note: "Everything here, in a file that applies as you save it.", control: .Press { label: "Open", able: true } }
+            ] }
+        ]
+        .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
+        .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }] }]
+    }
+}
+
+priv fn wait_at(seconds: i64) -> u64 {
+    for i in 0..core.WAITS.len() { if core.WAITS[i] == seconds { return i } }
+    0
+}
+
+/// Carries out a wish on the settings. Answers what is left for the app to do.
+pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: core.Wish) -> core.Then {
+    let sure = p.sure
+    p.sure = false
+    let before = s.clone()
+    // Doing anything else keeps the name that was being typed.
+    if !(wish is .Rename) && !(wish is .Escape) { p.finish_naming(mut s) }
+    match move wish {
+        .Go { tab } => { p.tab = tab; p.filter = ""; p.recording = false }
+        .Flip { setting } => s.flip(setting)
+        .Pick { setting, at } => s.pick(setting, at)
+        .Press { setting } => match setting {
+            .Ranking => if sure { return .ResetRanking } else { p.sure = true }
+            .File => return .OpenFile
+            _ => {}
+        }
+        .Record => p.recording = !p.recording
+        .Keys { keys } => if p.recording && core.Shortcut.parse(keys) is .Some(k) { s.shortcut = k.text(); p.recording = false }
+        .NoKeys => { s.shortcut = ""; p.recording = false }
+        .Filter { text } => p.filter = text
+        .Show { id } => s.set_shown(id, !s.choice(id).shown)
+        .Name { id } => p.naming = .Some((id.clone(), s.choice(id).alias))
+        .Rename { text } => if p.naming.clone() is .Some((id, _)) { p.naming = .Some((id, text)) }
+        .Named => {}
+        .Escape => if p.recording { p.recording = false } else if p.naming is .Some { p.naming = .None } else if !p.filter.is_empty() { p.filter = "" } else { p.open = false }
+        .Close => { p.open = false; p.recording = false; p.filter = "" }
+    }
+    if s == before { .Nothing } else { .Changed }
+}
+
+priv fn Preferences.finish_naming(mut p: core.Preferences, mut s: core.Settings) {
+    if p.naming.take() is .Some((id, text)) { s.set_alias(id, text.trim()) }
+}
+
+priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
+    match setting {
+        .Tray => s.tray = !s.tray
+        .Pointer => s.follows_pointer = !s.follows_pointer
+        .Suggestions => s.suggestions = !s.suggestions
+        .Apps => s.apps = !s.apps
+        .Commands => s.commands = !s.commands
+        _ => {}
+    }
+}
+
+priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
+    match setting {
+        .KeepsSearch => if at < core.WAITS.len() { s.keeps_search = core.WAITS[at] }
+        .Escape => s.escape_forgets = at == 1
+        .Theme => s.theme = match at { 0 => .System, 1 => .Light, _ => .Dark }
+        .Numbers => s.english_numbers = at == 1
+        .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
+        _ => {}
+    }
+}

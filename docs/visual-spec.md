@@ -96,6 +96,21 @@ the kind label, never the other way round.
 - **Glass** becomes slab. Tinycast's floating glass controls keep their shape and place, in flat
   `slab` with a `line` border.
 
+## Settings window
+
+| Part | Value |
+|---|---|
+| Window | 900 × 700, at least 760 × 440, with the system's own frame |
+| Sidebar | 232 wide, tabs 34 high with corner 10, a hairline to the pane; 28 lower on a Mac, under the window buttons |
+| Card | corner 10, inset 20, `slab_hover` with a `line` border and hairlines between rows |
+| Row | 44 high, 56 with a note, 40 in a list of apps |
+| Switch | 36 × 20, red and right when on, hollow and left when off |
+| Choices | all in sight in one frame of 24, the picked one bold on `line` |
+| Tick | 18 square, without red: a list has too many of them |
+
+Tinycast draws this window with macOS's own controls. Blood has none, so they are drawn here, the same on all three
+systems. Its popup menus became choices that are all in sight.
+
 ## Accessibility
 
 Every text colour meets 4.5:1 on its ground, except bold text on `blood` in dark, which meets 3:1.

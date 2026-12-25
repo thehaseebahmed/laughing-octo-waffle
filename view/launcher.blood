@@ -120,7 +120,7 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: view.KEYCAP_RADIUS, pad: ui.Insets.xy(6.0, 2.0) })
     let alias_w = if alias.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(alias, Face.Regular.font(11.0))) + 12.0 + view.ROW_GAP }
     // The row that opens the settings says what is wrong in them.
-    let words = if e.id == core.SETTINGS { core.problem_line(p.problems) } else { e.subtitle.clone() }
+    let words = if e.id == core.SETTINGS_FILE { core.problem_line(p.problems) } else { e.subtitle.clone() }
     let note_w = if words.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(words, Face.Regular.font(11.0))) + 2.0 * view.ROW_GAP }
     let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w
     // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
@@ -272,7 +272,7 @@ priv fn calculation(mut v: ui.View<core.Event>, words: str, most: f32, c: view.C
 }
 
 /// What an entry without a picture gets: a drawn sign for its kind, or an app's first letter.
-priv fn tile(mut v: ui.View<core.Event>, e: core.Entry, c: view.Colors) {
+pub fn tile<Msg>(mut v: ui.View<Msg>, e: core.Entry, c: view.Colors) {
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
     let ink = v.style(ui.Style { font: Face.Bold.font(12.0), color: .Some(view.solid(c.ink)) })
     let letters = e.title.chars()

@@ -1,0 +1,108 @@
+namespace core
+
+priv fn control_of(s: core.Settings, tab: core.Tab, setting: core.Setting) -> core.Control {
+    for g in s.groups(core.Preferences { tab }, true, .Linux) { for r in g.rows { if r.setting == setting { return r.control.clone() } } }
+    .Press { label: "not there", able: false }
+}
+
+priv fn listed_titles(p: core.Palette, at: [u64]) -> Vec<str> { [p.entries[i].title.clone() for i in at] }
+
+priv fn three_apps() -> core.Palette {
+    let entries = core.own_commands()
+    for name in ["Files", "Firefox", "Terminal"] { entries.push(core.Entry { id: "$name.app", title: name.clone(), kind: .Application }) }
+    core.Palette.new(move entries, [])
+}
+
+test "every setting of the file is in the window, and changing it there changes what is written" {
+    let p = core.Preferences { open: true }
+    let seen: Vec<core.Setting> = []
+    let plain = core.Settings {}
+    for tab in core.TABS {
+        for g in plain.groups(core.Preferences { tab }, true, .Linux) {
+            for r in g.rows {
+                assert !seen.contains(r.setting)
+                seen.push(r.setting)
+                let s = core.Settings {}
+                match r.control {
+                    .Switch { on } => {
+                        assert p.on(mut s, .Flip { setting: r.setting }) == .Changed
+                        assert control_of(s, tab, r.setting) == .Switch { on: !on }
+                        let _ = p.on(mut s, .Flip { setting: r.setting })
+                        assert s == core.Settings {}
+                    }
+                    .Pick { options, at } => for i in 0..options.len() {
+                        assert p.on(mut s, .Pick { setting: r.setting, at: i }) == if i == at { .Nothing } else { .Changed }
+                        assert control_of(s, tab, r.setting) == .Pick { options: options.clone(), at: i }
+                        s = core.Settings {}
+                    }
+                    .Keys { caps } => assert caps == ["Alt", "Space"]
+                    .Press { able, .. } => assert able
+                }
+            }
+        }
+    }
+    // The two lists hold the other two keys of the file.
+    assert seen.len() + 2 == KEYS.len() + 2
+}
+
+test "a new shortcut is recorded, or not" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true }
+    let keys = "ctrl+shift+k"
+    assert p.on(mut s, .Keys { keys: keys.clone() }) == .Nothing
+    let _ = p.on(mut s, .Record)
+    assert p.recording
+    // Keys that would get in the way of typing do not end it.
+    assert p.on(mut s, .Keys { keys: "shift+k" }) == .Nothing && p.recording
+    assert p.on(mut s, .Keys { keys: keys.clone() }) == .Changed && !p.recording && s.shortcut == "ctrl+shift+k"
+    let _ = p.on(mut s, .Record)
+    assert p.on(mut s, .Escape) == .Nothing && !p.recording && p.open
+    assert p.on(mut s, .NoKeys) == .Changed && s.shortcut.is_empty()
+    assert control_of(s, .General, .Shortcut) == .Keys { caps: [] }
+}
+
+test "a name is kept with Return or by going on, and Escape leaves the old one" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, tab: .Applications }
+    let _ = p.on(mut s, .Name { id: "Files.app" })
+    let _ = p.on(mut s, .Rename { text: " f " })
+    assert p.on(mut s, .Named) == .Changed && s.choice("Files.app").alias == "f"
+    let _ = p.on(mut s, .Name { id: "Files.app" })
+    assert p.naming == .Some(("Files.app", "f"))
+    let _ = p.on(mut s, .Rename { text: "other" })
+    assert p.on(mut s, .Escape) == .Nothing && s.choice("Files.app").alias == "f"
+    let _ = p.on(mut s, .Name { id: "Files.app" })
+    let _ = p.on(mut s, .Rename { text: "x" })
+    assert p.on(mut s, .Name { id: "Firefox.app" }) == .Changed
+    assert s.choice("Files.app").alias == "x" && p.naming == .Some(("Firefox.app", ""))
+}
+
+test "forgetting the ranking takes two presses in a row" {
+    let s = core.Settings {}
+    let p = core.Preferences {}
+    assert p.on(mut s, .Press { setting: .Ranking }) == .Nothing && p.sure
+    assert p.on(mut s, .Flip { setting: .Tray }) == .Changed && !p.sure
+    assert p.on(mut s, .Press { setting: .Ranking }) == .Nothing
+    assert p.on(mut s, .Press { setting: .Ranking }) == .ResetRanking && !p.sure
+}
+
+test "the lists hold their own kind, hidden rows too, and stay in order while searched" {
+    let p = three_apps()
+    p.apply(core.Settings { choices: [core.Choice { id: "Files.app", alias: "zz", shown: false }], apps: false }, [], true)
+    assert listed_titles(p, p.listed(.Applications, "")) == ["Files", "Firefox", "Terminal"]
+    assert listed_titles(p, p.listed(.Applications, "fi")) == ["Files", "Firefox"]
+    assert listed_titles(p, p.listed(.Applications, "zz")) == ["Files"]
+    assert p.listed(.Applications, "qqq").is_empty() && p.listed(.General, "").is_empty()
+    assert p.listed(.Commands, "").len() == core.own_commands().len()
+}
+
+test "Escape goes back one step at a time" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, tab: .Applications, filter: "fi", naming: .Some(("a", "b")) }
+    let _ = p.on(mut s, .Escape)
+    assert p.naming is .None && p.filter == "fi"
+    let _ = p.on(mut s, .Escape)
+    assert p.filter == "" && p.open
+    let _ = p.on(mut s, .Escape)
+    assert !p.open && s == core.Settings {}
+}

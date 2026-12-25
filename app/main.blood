@@ -1,9 +1,11 @@
 namespace app
 
-@derive(Copy, Eq) enum Win { Launcher }
+@derive(Copy, Eq) enum Win { Launcher, Settings }
 enum Msg {
     Tick
     Palette { event: core.Event }
+    /// Something done in the settings window.
+    Wish { wish: core.Wish }
     /// The window has the keyboard now, or lost it.
     Keyboard { has: bool }
     /// The shortcut, or a call that arrives like one.
@@ -53,6 +55,17 @@ struct State {
     hidden_at: f64 = 0.0
     /// The settings file changed.
     edited: bool = false
+    /// The settings window, and its own copies of the icons: a picture belongs to one window.
+    window: core.Preferences = core.Preferences {}
+    window_icons: app.Icons = Icons.for_entries(0)
+    /// What the settings window asks for next.
+    wanted: Option<core.Settings> = .None
+    /// The settings window has to come to the front.
+    window_due: u64 = 0
+    /// The shortcut before, while the settings window waits for the keys of a new one.
+    resting: Option<str> = .None
+    /// The app that was in front of the settings window, on a Mac.
+    behind: i32 = 0
     /// Where exchange rates come from, and the folder that keeps them.
     source: str = ""
     cache: str = ""
@@ -103,12 +116,31 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
                 s.turn = .Quit
             } else {
                 for a in s.apps { if a.entry.id == id { s.opening = .Some(a.run.clone()) } }
-                if id == core.SETTINGS { s.opening = .Some(.File { path: platform.settings_file(s.home) }) }
+                if id == core.SETTINGS { s.window.open = true; s.window_due = 100 }
+                if id == core.SETTINGS_FILE { s.opening = .Some(.File { path: platform.settings_file(s.home) }) }
                 s.turn = .Hide { give_back: false }
             }
         }
     }
     cmds.focus(view.focus_target(s.palette))
+}
+
+/// Carries out what somebody did in the settings window.
+priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) {
+    let next = s.palette.settings.clone()
+    match s.window.on(mut next, move wish) {
+        .Nothing => {}
+        .Changed => s.wanted = .Some(next)
+        .OpenFile => s.opening = .Some(.File { path: platform.settings_file(s.home) })
+        .ResetRanking => s.palette.forget_all()
+    }
+    if view.settings_focus(s.window) is .Some(id) { cmds.focus(id) }
+}
+
+/// The rows of the settings window's list whose icons are still missing.
+priv fn State.window_wants(s: State) -> Option<u64> {
+    if !s.window.open || s.window.tab == .General { return .None }
+    s.window_icons.missing(s.palette.listed(s.window.tab, s.window.filter))
 }
 
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
@@ -197,13 +229,43 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
     s.palette.settings.english_numbers = settings.english_numbers
     s.settle_in()
     s.palette.apply(settings, all, s.system_dark)
-    r.invalidate(.Launcher)
+    r.invalidate_all()
+}
+
+/// Follows the settings window: what was changed there, and the keys it waits for.
+priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Env, ui.WindowHost, platform.Chrome, platform.Icons, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+    if s.wanted.take() is .Some(next) {
+        s.palette.settings_changes += 1
+        s.follow(next, [], mut r)
+    }
+    // The keys of the old shortcut have to reach the window too.
+    if s.window.recording && s.resting is .None {
+        s.resting = .Some(s.held.clone())
+        if !s.held.is_empty() { give_back_shortcut(mut r) }
+        s.held = ""
+        s.presses = -1
+    }
+    if !s.window.recording && s.resting is .Some { s.follow(s.palette.settings.clone(), s.palette.problems.clone(), mut r); s.resting = .None }
+    if !r.is_open(.Settings) { return }
+    if !s.window.open {
+        if std.os.target_os() == TARGET_MAC { let behind = s.behind; let _ = r.with_window(.Settings) { mut sh => let _ = sh.hide_to_app(behind) } }
+        s.window_icons = Icons.for_entries(0)
+        return
+    }
+    if s.window_due > 0 { s.window_due = if platform.Chrome.focus_settings() > 0 { 0 } else { s.window_due - 1 } }
+    if s.window_icons.done.len() != s.palette.entries.len() { s.window_icons = Icons.for_entries(s.palette.entries.len()) }
+    for _ in 0..4u64 {
+        let entry = s.window_wants() ?? return
+        let picture = s.picture_of(entry)
+        r.with_window(.Settings) { mut sh => s.window_icons.keep(entry, picture, mut sh) }
+        r.invalidate(.Settings)
+    }
 }
 
 /// Takes another shortcut. When another program has it, the one before stays.
 priv fn State.change_shortcut(mut s: State, keys: str, mut r: ui.app.Runner<Win, Msg>) -> bool needs { ui.WindowHost, platform.Keys, std.sys.Stdio } {
-    let before = s.held.clone()
-    if !before.is_empty() { give_back_shortcut(mut r) }
+    let before = if s.resting.clone() is .Some(old) { old } else { s.held.clone() }
+    if !s.held.is_empty() { give_back_shortcut(mut r) }
     let (taken, presses) = take_shortcut(keys, mut r)
     s.held = if taken { keys.clone() } else { "" }
     s.presses = presses
@@ -286,6 +348,7 @@ priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys
     let away = s.palette.now - s.hidden_at
     if away >= 0.0 && away < s.palette.settings.keeps_search.to_f64() { s.palette.resume() } else { s.palette.reset() }
     s.before = platform.Chrome.app_in_front()
+    if s.before > 0 { s.behind = s.before }
     let _ = platform.Chrome.prepare_panel()
     r.with_window(.Launcher) { mut sh => s.at = home(sh, s.palette.settings.follows_pointer) }
     s.panel.set(true)
@@ -383,12 +446,25 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
             theme: s.look().theme
         })
         shell.on_change({ info => .Keyboard { has: info.focused } })
+        if s.window.open {
+            shell.window_with(Win.Settings, "${core.NAME} Settings", ui.app.WindowSpec {
+                kind: .Standard { initial_size: ui.app.Size.new(view.SETTINGS_W, view.SETTINGS_H), min: .Some(ui.app.Size.new(view.SETTINGS_LEAST_W, view.SETTINGS_LEAST_H)) }
+                theme: s.look().theme
+                capacity: 2048
+            })
+            shell.on_close(.Wish { wish: .Close })
+            if s.window_due > 0 || s.window_wants() is .Some { shell.every("window", std.time.millis(10), .Tick) }
+        }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
         if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
-    }, { _, s, mut v =>
+    }, { id, s, mut v =>
+        if id == Win.Settings {
+            v.scope(view.SETTINGS_ROOT, { move wish => .Wish { wish: move wish } }, { mut v => view.preferences(s.window, s.palette, s.window_icons.images, s.look(), system(), mut v) })
+            return
+        }
         for call in core.CALLS { v.key(ui.KeyIn.Hotkey { id: call.number() }, ui.Mods {}, .Call { call }) }
         v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.look(), mut v) })
     }, { mut s, move msg, mut cmds =>
@@ -402,6 +478,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
                 if !s.demo { s.palette.now = now() }
                 s.take(move event, mut cmds)
             }
+            .Wish { wish } => s.grant(move wish, mut cmds)
             .Keyboard { has } => {
                 if has { s.panel.got_keyboard() }
                 let turn = if has { core.Turn.Stay } else { s.panel.lost_keyboard(s.palette.menu is .Some) }
@@ -436,6 +513,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
                 if !platform.watch_settings(s.home) { say("${core.SLUG}: changes in the settings file show when the launcher opens") }
             }
         }
+        s.serve_window(mut r)
         s.remember()
         s.save()
         let asking = s.palette.asking

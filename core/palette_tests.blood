@@ -386,7 +386,7 @@ test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
 test "the favorites shortcut works with no menu open" {
     let p = core.Palette.new(core.own_commands(), [])
     let _ = p.on(.ToggleFavorite)
-    assert p.favorites == [core.SETTINGS.clone()]
+    assert p.favorites == [core.SETTINGS_FILE.clone()]
 }
 
 test "the launcher's own commands can be found and run" {

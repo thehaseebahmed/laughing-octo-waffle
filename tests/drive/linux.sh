@@ -276,6 +276,37 @@ xdotool type --delay 30 'files'; xdotool key ctrl+shift+h; sleep 0.4; xdotool ke
 [ -L "$set" ] || fail "writing the settings replaced the link"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
+
+# The settings window: the same things, with the mouse. Everything in it counts at once.
+"$bin" start > "$out/log.txt" 2>&1 & app=$!
+until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready for the settings window"; }
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key ctrl+comma
+until_true 30 front "Orlok Settings" || fail "the settings window did not open in front"
+gone || fail "the launcher stayed open over the settings"
+sleep 0.5
+eval "$(xwininfo -name 'Orlok Settings' | sed -n 's/.*Absolute upper-left X: */SX=/p; s/.*Absolute upper-left Y: */SY=/p')"
+xprop -name 'Orlok Settings' _NET_FRAME_EXTENTS | grep -q '= 0, 0, 0, 0' && fail "the settings window has no frame"
+press() { xdotool mousemove $((SX + $1)) $((SY + $2)); sleep 0.1; xdotool click 1; sleep 0.3; }
+press 800 97
+shot 24-settings-recording
+# The old keys reach the window now, and not the launcher.
+xdotool key alt+space; until_true 30 said "ready, press alt+space"; sleep 0.3; gone || fail "recording a shortcut opened the launcher"
+press 800 97; xdotool key ctrl+shift+k
+until_true 30 said "ready, press ctrl+shift+k" || { cat "$out/log.txt"; fail "the recorded shortcut does not work"; }
+press 800 387
+grep -q '"theme": "light"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
+shot 25-settings-general
+press 60 120
+press 480 155; xdotool type --delay 30 quite; sleep 0.4; shot 26-settings-search
+press 740 195; xdotool type --delay 30 zz; xdotool key Return; sleep 0.3
+xdotool key Escape Escape
+until_true 30 sh -c "! xdotool search --onlyvisible --name 'Orlok Settings'" || fail "Escape did not close the settings window"
+xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+rm "$out/opened.txt"; xdotool type --delay 30 zz; xdotool key Return
+until_true 30 grep -q "still here" "$out/opened.txt" || fail "the name given in the window did not open its app"
+"$bin" quit; ended 0 quit
+rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
