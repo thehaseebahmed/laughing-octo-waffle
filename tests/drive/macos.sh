@@ -48,19 +48,60 @@ END
 for app_name in Safari Finder Calculator "System Settings"; do
     grep -q "^$app_name	" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find $app_name"; }
 done
-open
-press 'keystroke "calcu"'
-shot 6-apps
-press 'key code 36'
-ended "Opening an app"
-n=0; until pgrep -x Calculator >/dev/null; do n=$((n + 1)); [ $n -lt 50 ] || fail "Calculator did not open"; sleep 0.1; done
-shot 7-opened
-pkill -x Calculator
 
-# Icons that this Mac draws, our own among them.
-open
+# From here on it is the resident copy, with a folder of its own to be found in.
+TMPDIR="$out/run/"; export TMPDIR; rm -rf "$TMPDIR"; mkdir -m 700 "$TMPDIR"
+cat > "$out/see.js" <<'END'
+// Whether the launcher's panel is on the screen, and which app has the keyboard.
+ObjC.import("AppKit"); ObjC.import("CoreGraphics")
+function run(argv) {
+    const seen = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+    const ours = seen.filter(w => w.kCGWindowOwnerPID == argv[0] && w.kCGWindowBounds.Width == 750)
+    const front = $.NSWorkspace.sharedWorkspace.frontmostApplication
+    return (ours.length ? "shown " : "hidden ") + ObjC.unwrap(front.localizedName)
+}
+END
+see() { osascript -l JavaScript "$out/see.js" $app; }
+# sees WANTED WHAT: waits until that is what there is to see.
+sees() { n=0; until see | grep -qx "$1"; do n=$((n + 1)); [ $n -lt 20 ] || { see; shot failed; fail "$2"; }; sleep 0.1; done; }
+summon() { press 'key code 49 using option down'; }
+
+# Give another app the keyboard, to see that it gets it back.
+osascript -e 'tell application "Finder" to activate'; sleep 1
+"$bin" start > "$out/log.txt" 2>&1 & app=$!
+n=0; until grep -q "ready, press option+space" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || fail "it did not get ready"; sleep 0.1; done
+sees "hidden Finder" "start showed the panel, or took the keyboard"
+for i in 1 2 3 4; do
+    summon; sees "shown Orlok" "the shortcut did not open it, time $i"
+    [ $i -lt 4 ] || break
+    press "keystroke \"x$i\""
+    summon; sees "hidden Finder" "the shortcut did not hide it and give the keyboard back, time $i"
+done
+shot 9-summoned
 press 'keystroke "or"'
 shot 8-icon
 press 'key code 53'; press 'key code 53'
-ended Escape
-echo "drove the real window: opens, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"
+sees "hidden Finder" "Escape did not hide it and give the keyboard back"
+
+# Another copy hands over what it was asked and ends.
+"$bin" toggle || fail "toggle found no running copy"
+sees "shown Orlok" "toggle did not open it"
+"$bin" || fail "a second copy did not hand over"
+sleep 0.5; sees "shown Orlok" "opening it again hid it"
+"$bin" toggle; sees "hidden Finder" "toggle did not hide it"
+
+# Open an app from there. It hides, the app gets the keyboard, and it is still ready.
+summon; sees "shown Orlok" "the shortcut did not open it before an app"
+press 'keystroke "calcu"'
+shot 6-apps
+press 'key code 36'
+sees "hidden Calculator" "Calculator did not open in front"
+shot 7-opened
+summon; sees "shown Orlok" "the shortcut did not open it over Calculator"
+osascript -e 'tell application "Finder" to activate'
+sees "hidden Finder" "it did not hide when another app took the keyboard"
+pkill -x Calculator || true
+
+"$bin" quit || fail "quit found no running copy"
+ended quit
+echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

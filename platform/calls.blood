@@ -1,0 +1,27 @@
+namespace platform
+
+/// One running copy per person. The others hand it what they were asked and end.
+pub extern service Calls {
+    /// 1: this is the running copy now. 0: another one is. 2: there is nowhere to keep track, so carry on alone.
+    fn claim() -> u32 = "orlok_claim"
+    /// Hands `number` to the running copy, which may still be starting. Answers 1 once it is handed over.
+    fn tell(number: u32) -> u32 = "orlok_tell"
+    /// Readable when a call is waiting. -1 where calls arrive like presses of the shortcut, as on Windows.
+    fn arrivals() -> i32 = "orlok_arrivals"
+    /// The next waiting call, or 0.
+    fn next() -> u32 = "orlok_next_call"
+}
+
+/// What a shortcut needs from X11, which Blood's ui leaves out.
+pub extern service Keys {
+    /// Takes the shortcut. `mods` is X11's own mask. Answers something readable when it is pressed, -1 when
+    /// another program has it, and -2 where `ui` takes shortcuts itself.
+    fn grab(keysym: u32, mods: u32) -> i32 = "orlok_grab_keys"
+    /// Presses since the last time this was asked.
+    fn presses() -> u32 = "orlok_key_presses"
+}
+
+/// X11's mask for a shortcut's modifiers.
+pub fn x11_mods(s: core.Shortcut) -> u32 {
+    (if s.shift { 1u32 } else { 0u32 }) | (if s.ctrl { 4u32 } else { 0u32 }) | (if s.option { 8u32 } else { 0u32 }) | (if s.command { 64u32 } else { 0u32 })
+}

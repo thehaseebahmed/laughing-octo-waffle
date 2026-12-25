@@ -19,3 +19,18 @@ pub fn Icons.keep(mut i: app.Icons, entry: u64, picture: Option<image.Image>, mu
     i.done[entry] = true
     if picture is .Some(p) { i.images[entry] = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) }
 }
+
+/// The same icons for a changed list of entries. New entries still have to be looked up.
+pub fn Icons.moved(i: app.Icons, from: [core.Entry], to: [core.Entry]) -> app.Icons {
+    let out = Icons.for_entries(to.len())
+    for new in 0..to.len() {
+        for old in 0..from.len() {
+            if from[old].id == to[new].id {
+                out.images[new] = i.images[old]
+                out.done[new] = i.done[old]
+                break
+            }
+        }
+    }
+    out
+}

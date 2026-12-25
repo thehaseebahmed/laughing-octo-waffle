@@ -17,3 +17,14 @@ uint32_t orlok_prepare_panel(void) {
 
 // Showing the panel already gives it the keyboard here.
 uint32_t orlok_focus_panel(void) { return 1; }
+
+int32_t orlok_app_in_front(void) {
+    @autoreleasepool {
+        NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+        return front && ![front isEqual:NSRunningApplication.currentApplication] ? front.processIdentifier : 0;
+    }
+}
+
+// Blood's ui takes shortcuts itself here.
+int32_t orlok_grab_keys(uint32_t keysym, uint32_t mods) { (void)keysym; (void)mods; return -2; }
+uint32_t orlok_key_presses(void) { return 0; }

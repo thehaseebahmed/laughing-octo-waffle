@@ -12,6 +12,7 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
     public struct Rect { public int Left, Top, Right, Bottom; }
@@ -92,25 +93,96 @@ if ($red -lt 100) { Fail "the program does not have its icon ($red red pixels)" 
 Get-Content "$Out\apps.txt" | Select-Object -First 60
 if (-not (Select-String -Quiet "^Notepad`t" "$Out\apps.txt")) { Fail "it did not find Notepad" }
 $running = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
-Open-Panel
-foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
-$null = Shot "6-apps"
-Press 0x0D
-Ended "Opening an app"
-for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $running; $i++) { Start-Sleep -Milliseconds 100 }
-if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $running) { Fail "Notepad did not open" }
-Start-Sleep 1
-$null = Shot "7-opened"
-Stop-Process -Name notepad -ErrorAction SilentlyContinue
 
-# Icons that Windows draws.
-Open-Panel
+# From here on it is the resident copy.
+function On-Screen { $script:win -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($script:win) }
+# Waits until it is shown with the keyboard, or hidden with the keyboard back at $other.
+function Sees($shown, $why) {
+    for ($i = 0; $i -lt 30; $i++) {
+        $front = [Win]::GetForegroundWindow()
+        if ((On-Screen) -eq $shown -and $front -eq $(if ($shown) { $script:win } else { $script:other })) { return }
+        Start-Sleep -Milliseconds 100
+    }
+    $null = Shot "failed"
+    Fail "$why (shown $(On-Screen), front $front, panel $script:win, other $script:other)"
+}
+function Summon {
+    [Win]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); Press 0x20; [Win]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 150
+}
+
+# Give another app the keyboard, to see that it gets it back.
+$since = Get-Date
+Start-Process "$env:WINDIR\System32\notepad.exe"
+for ($i = 0; $i -lt 50 -and [Win]::FindWindowW("Notepad", [NullString]::Value) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
+Start-Sleep 1
+$script:other = [Win]::FindWindowW("Notepad", [NullString]::Value)
+if ($other -eq [IntPtr]::Zero) { Fail "Notepad did not start, so there is nothing to compare with" }
+function Click-In($window, $x, $y) {
+    $r = New-Object Win+Rect
+    $null = [Win]::GetWindowRect($window, [ref]$r)
+    $null = [Win]::SetCursorPos($r.Left + $x, $(if ($y -lt 0) { $r.Bottom } else { $r.Top }) + $y); Start-Sleep -Milliseconds 100
+    [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+}
+$null = [Win]::SetForegroundWindow($other)
+# Windows leaves it behind the window it was started from, so click its title.
+Click-In $other 200 12
+if ([Win]::GetForegroundWindow() -ne $other) { $null = Shot "failed"; Fail "Notepad did not come to the front, so there is nothing to compare with" }
+
+Remove-Item "$Out\log.txt" -ErrorAction SilentlyContinue
+$script:app = Start-Process $Bin -ArgumentList start -RedirectStandardError "$Out\log.txt" -RedirectStandardOutput "$Out\answer.txt" -PassThru -NoNewWindow
+$null = $app.Handle
+for ($i = 0; $i -lt 100 -and -not (Select-String -Quiet "ready, press alt\+space" "$Out\log.txt" -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
+if (-not (Select-String -Quiet "ready, press alt\+space" "$Out\log.txt")) { Fail "it did not get ready" }
+$script:win = [Win]::FindWindowW("BloodUiWindowClass", "Orlok")
+Sees $false "start showed the panel, or took the keyboard"
+foreach ($i in 1..4) {
+    Summon; Sees $true "the shortcut did not open it, time $i"
+    if ($i -lt 4) { Press 0x58; Summon; Sees $false "the shortcut did not hide it and give the keyboard back, time $i" }
+}
+$null = Shot "9-summoned"
 foreach ($key in 0x57, 0x49, 0x4E) { Press $key }
 $null = Shot "8-icon"
 Press 0x1B; Press 0x1B
-Ended "Escape"
+Sees $false "Escape did not hide it and give the keyboard back"
 
-Open-Panel
-Press 0x1B
-Ended "Escape"
-Write-Output "drove the real window: opens, takes focus, hovers, scrolls, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"
+# Another copy hands over what it was asked and ends.
+& $Bin toggle; if ($LASTEXITCODE -ne 0) { Fail "toggle found no running copy" }
+Sees $true "toggle did not open it"
+& $Bin; if ($LASTEXITCODE -ne 0) { Fail "a second copy did not hand over" }
+Start-Sleep -Milliseconds 500; Sees $true "opening it again hid it"
+& $Bin toggle; Sees $false "toggle did not hide it"
+
+# Open an app from there. It hides, the app opens, and it is still ready.
+Summon; Sees $true "the shortcut did not open it before an app"
+foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
+$null = Shot "6-apps"
+Press 0x0D
+for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -lt $running + 2; $i++) { Start-Sleep -Milliseconds 100 }
+if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -lt $running + 2) { Fail "Notepad did not open" }
+if (On-Screen) { Fail "opening an app did not hide it" }
+Start-Sleep 1
+$null = Shot "7-opened"
+$script:other = [Win]::GetForegroundWindow()
+Summon; Sees $true "the shortcut did not open it over the app"
+
+# A click elsewhere hides it, and the clicked window keeps the keyboard.
+# The panel covers the title of this one, so the click is on its bottom edge.
+Click-In $other 200 -14
+Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
+Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+
+& $Bin quit; if ($LASTEXITCODE -ne 0) { Fail "quit found no running copy" }
+Ended "quit"
+
+# Started as from Explorer, it does not keep the console window that Windows opens for it.
+$script:app = Start-Process $Bin -PassThru
+$null = $app.Handle
+$script:win = [IntPtr]::Zero
+for ($i = 0; $i -lt 100 -and -not (On-Screen); $i++) { Start-Sleep -Milliseconds 100; $script:win = [Win]::FindWindowW("BloodUiWindowClass", "Orlok") }
+if (-not (On-Screen)) { Fail "started from Explorer, it did not open" }
+$null = Shot "10-from-explorer"
+& $Bin quit
+Ended "quit"
+Write-Output "drove the real window: opens, takes focus, hovers, scrolls, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

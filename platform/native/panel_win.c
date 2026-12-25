@@ -19,5 +19,19 @@ uint32_t orlok_prepare_panel(void) {
     return count;
 }
 
-// Showing the panel already gives it the keyboard here.
-uint32_t orlok_focus_panel(void) { return 1; }
+static BOOL CALLBACK take_keyboard(HWND hwnd, LPARAM count) {
+    wchar_t name[64];
+    if (!GetClassNameW(hwnd, name, 64) || lstrcmpW(name, L"BloodUiWindowClass") != 0 || !IsWindowVisible(hwnd)) return TRUE;
+    if (GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd)) (*(uint32_t *)count)++;
+    return TRUE;
+}
+
+// Windows gives a shown window the keyboard only while it thinks the person asked for that.
+uint32_t orlok_focus_panel(void) {
+    uint32_t count = 0;
+    EnumThreadWindows(GetCurrentThreadId(), take_keyboard, (LPARAM)&count);
+    return count;
+}
+
+// Windows itself goes back to the app before when the panel hides.
+int32_t orlok_app_in_front(void) { return 0; }

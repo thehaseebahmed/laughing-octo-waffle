@@ -1,0 +1,42 @@
+// Ports the combination cases of Tinycast's HotKeySpellingTests.swift.
+namespace core
+
+fn again(text: str) -> str { if Shortcut.parse(text) is .Some(s) { s.text() } else { "none" } }
+
+test "a shortcut is written in one way, whatever way it was read" {
+    assert again("option+space") == "option+space"
+    assert again("Alt + Space") == "option+space"
+    assert again("shift+cmd+control+K") == "ctrl+shift+cmd+k"
+    assert again("win+opt+f13") == "option+cmd+f13"
+    assert again("super+page-up") == "cmd+page-up"
+    assert again("f5") == "f5"
+}
+
+test "a shortcut is said the way the person's keyboard has it" {
+    if Shortcut.parse("option+cmd+shift+k") is .Some(s) {
+        assert s.said(.Mac) == "option+shift+cmd+k"
+        assert s.said(.Windows) == "alt+shift+win+k"
+        assert s.said(.Linux) == "alt+shift+super+k"
+    } else { assert false }
+}
+
+test "what would get in the way of typing is refused, and so is what makes no sense" {
+    for text in ["", "a", "space", "shift+a", "shift+space", "forward-delete", "ctrl+", "+", "hyper+a", "ctrl+nothing", "ctrl+f21", "ctrl+f0", "ctrl+f01", "ctrl+é", "cmd", "ctrl+a+b"] {
+        assert again(text) == "none"
+    }
+}
+
+fn numbers(text: str) -> [u32; 3] { if Shortcut.parse(text) is .Some(s) { [s.key.mac, s.key.windows, s.key.x11] } else { [0, 0, 0] } }
+
+test "each system gets its own number for a key" {
+    assert numbers("option+space") == [49, 0x20, 0x20]
+    assert numbers("ctrl+a") == [0, 0x41, 0x61]
+    assert numbers("ctrl+z") == [6, 0x5A, 0x7A]
+    assert numbers("ctrl+0") == [29, 0x30, 0x30]
+    assert numbers("ctrl+9") == [25, 0x39, 0x39]
+    assert numbers("f1") == [122, 0x70, 0xFFBE]
+    assert numbers("f20") == [90, 0x83, 0xFFD1]
+    assert numbers("cmd+left") == [123, 0x25, 0xFF51]
+}
+
+test "the shortcut it starts with is one it can read" { assert again(core.DEFAULT_SHORTCUT) == core.DEFAULT_SHORTCUT }

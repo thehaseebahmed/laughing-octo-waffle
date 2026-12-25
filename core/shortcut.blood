@@ -1,0 +1,94 @@
+// Follows Tinycast's HotKeySpelling.swift: the same words, read the same forgiving way.
+namespace core
+
+/// A key with the number each system knows it by. A Mac counts places on the keyboard, so there it is
+/// the key where a US keyboard has that letter.
+pub struct Key {
+    pub name: str
+    pub mac: u32
+    pub windows: u32
+    pub x11: u32
+}
+
+priv const NAMED: [(str, u32, u32, u32); 16] = [
+    ("space", 49, 0x20, 0x20), ("return", 36, 0x0D, 0xFF0D), ("tab", 48, 0x09, 0xFF09), ("delete", 51, 0x08, 0xFF08)
+    ("forward-delete", 117, 0x2E, 0xFFFF), ("escape", 53, 0x1B, 0xFF1B), ("left", 123, 0x25, 0xFF51), ("up", 126, 0x26, 0xFF52)
+    ("right", 124, 0x27, 0xFF53), ("down", 125, 0x28, 0xFF54), ("home", 115, 0x24, 0xFF50), ("end", 119, 0x23, 0xFF57)
+    ("page-up", 116, 0x21, 0xFF55), ("page-down", 121, 0x22, 0xFF56), ("help", 114, 0x2F, 0xFF6A), ("insert", 114, 0x2D, 0xFF63)
+]
+
+/// Where a US keyboard has a to z, then 0 to 9, then F1 to F20, by a Mac's count.
+priv const MAC_LETTERS: [u32; 26] = [0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6]
+priv const MAC_DIGITS: [u32; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+priv const MAC_FUNCTIONS: [u32; 20] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
+
+priv fn key_named(name: str) -> Option<core.Key> {
+    for (known, mac, windows, x11) in NAMED {
+        if known == name { return .Some(core.Key { name: known.clone(), mac, windows, x11 }) }
+    }
+    if name.len() == 1 {
+        let c = std.bytes.of_str(name)[0].to_u32()
+        if c >= 0x61 && c <= 0x7A { return .Some(core.Key { name: name.clone(), mac: MAC_LETTERS[(c - 0x61).to_u64()], windows: c - 0x20, x11: c }) }
+        if c >= 0x30 && c <= 0x39 { return .Some(core.Key { name: name.clone(), mac: MAC_DIGITS[(c - 0x30).to_u64()], windows: c, x11: c }) }
+        return .None
+    }
+    if !name.starts_with("f") { return .None }
+    let n = std.num.parse_u64(name[1..name.len()]) ?? return .None
+    if n < 1 || n > 20 || "f$n" != name { return .None }
+    let at = n.to_u32() - 1
+    .Some(core.Key { name: name.clone(), mac: MAC_FUNCTIONS[at.to_u64()], windows: 0x70 + at, x11: 0xFFBE + at })
+}
+
+@derive(Copy, Eq, Show)
+pub enum System { Mac, Windows, Linux }
+
+/// A shortcut that works in every app. `command` is the Command key, or the Windows key.
+pub struct Shortcut {
+    pub key: core.Key
+    pub ctrl: bool = false
+    pub option: bool = false
+    pub shift: bool = false
+    pub command: bool = false
+}
+
+/// What opens the launcher until the person picks something else.
+pub const DEFAULT_SHORTCUT: str = "option+space"
+
+/// Reads "ctrl+option+space". None for anything that would get in the way of plain typing.
+pub fn Shortcut.parse(text: str) -> Option<core.Shortcut> {
+    let words = [w.trim().lower() for w in text.split("+")]
+    let s = core.Shortcut { key: key_named(words[words.len() - 1])? }
+    for word in words[0..words.len() - 1] {
+        match word {
+            "ctrl" | "control" => s.ctrl = true
+            "option" | "opt" | "alt" => s.option = true
+            "shift" => s.shift = true
+            "cmd" | "command" | "win" | "super" => s.command = true
+            _ => return .None
+        }
+    }
+    let function = s.key.name.len() > 1 && s.key.name.starts_with("f") && s.key.name != "forward-delete"
+    if s.ctrl || s.option || s.command || function { .Some(move s) } else { .None }
+}
+
+/// The same words back, in the order of the keycaps, as a Mac names them.
+pub fn Shortcut.text(s: core.Shortcut) -> str { s.words("option", "cmd") }
+
+/// As the person's own keyboard names them.
+pub fn Shortcut.said(s: core.Shortcut, on: core.System) -> str {
+    match on {
+        .Mac => s.text()
+        .Windows => s.words("alt", "win")
+        .Linux => s.words("alt", "super")
+    }
+}
+
+priv fn Shortcut.words(s: core.Shortcut, option: str, command: str) -> str {
+    let out = ""
+    if s.ctrl { out.push("ctrl+") }
+    if s.option { out.push("$option+") }
+    if s.shift { out.push("shift+") }
+    if s.command { out.push("$command+") }
+    out.push(s.key.name)
+    out
+}

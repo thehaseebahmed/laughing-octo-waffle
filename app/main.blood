@@ -1,26 +1,50 @@
 namespace app
 
 @derive(Copy, Eq) enum Win { Launcher }
-enum Msg { Tick, Palette { event: core.Event } }
+enum Msg {
+    Tick
+    Palette { event: core.Event }
+    /// The window has the keyboard now, or lost it.
+    Keyboard { has: bool }
+    /// The shortcut, or a call that arrives like one.
+    Call { call: core.Call }
+    /// Something is waiting to be read: calls from other copies, or X11's word on the shortcut.
+    Arrived
+}
 
 struct State {
     palette: core.Palette
     apps: Vec<core.App>
     icons: app.Icons
+    /// Made-up entries: picking one prints it, and hiding ends the program.
+    demo: bool
+    panel: core.Presence = core.Presence.new()
+    /// What the window has to do next.
+    turn: core.Turn = .Show
     /// The app to open once the panel is gone.
     opening: Option<core.Run> = .None
-    /// Made-up entries: picking one prints it.
-    demo: bool
-    shown: bool = false
-    /// From showing the panel until the system has been asked to give it the keyboard.
-    focus_due: bool = false
+    /// The app to give the keyboard back to, on a Mac.
+    before: i32 = 0
+    /// How often it may still ask for the keyboard. It can take a moment after showing.
+    focus_tries: u64 = 0
     /// From showing the panel until its search field has the keyboard.
     field_due: bool = false
+    /// From showing the panel until it has looked for new apps.
+    scan_due: bool = false
     at: Option<core.Spot> = .None
     picked: Option<str> = .None
 }
 
 const TARGET_MAC: u8 = 1
+const TARGET_WINDOWS: u8 = 2
+
+priv fn system() -> core.System {
+    match std.os.target_os() {
+        TARGET_MAC => .Mac
+        TARGET_WINDOWS => .Windows
+        _ => .Linux
+    }
+}
 
 priv fn State.look(s: State) -> view.Look {
     view.Look { theme: if s.palette.dark { .Dark } else { .Light }, mac: std.os.target_os() == TARGET_MAC }
@@ -30,18 +54,19 @@ priv fn State.look(s: State) -> view.Look {
 priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>) {
     match s.palette.on(move event) {
         .None => {}
-        .Hide | .Quit => cmds.quit()
+        .Hide => s.turn = .Hide { give_back: true }
+        .Quit => s.turn = .Quit
         .Launch { id } => {
             if s.demo {
                 s.picked = .Some(move id)
-                cmds.quit()
+                s.turn = .Quit
             } else if id == core.SWITCH_THEME {
                 s.palette.dark = !s.palette.dark
             } else if id == core.QUIT {
-                cmds.quit()
+                s.turn = .Quit
             } else {
                 for a in s.apps { if a.entry.id == id { s.opening = .Some(a.run.clone()) } }
-                cmds.quit()
+                s.turn = .Hide { give_back: false }
             }
         }
     }
@@ -77,23 +102,104 @@ priv fn home(sh: ui.Window) -> Option<core.Spot> needs { ui.WindowHost } {
     .Some(core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }.home(core.PANEL_W, core.PANEL_H))
 }
 
-/// Opens the panel and runs until it is closed.
-priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
-    let apps = if demo { [] } else { platform.find_apps() }
+/// Shows the panel as if for the first time, where the pointer is.
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Chrome } {
+    s.palette.reset()
+    s.before = platform.Chrome.app_in_front()
+    let _ = platform.Chrome.prepare_panel()
+    r.with_window(.Launcher) { mut sh => s.at = home(sh) }
+    s.panel.set(true)
+    s.focus_tries = 100
+    s.field_due = true
+    s.scan_due = !s.demo
+}
+
+priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost } {
+    if give_back && std.os.target_os() == TARGET_MAC {
+        let before = s.before
+        r.with_window(.Launcher) { mut sh => let _ = sh.hide_to_app(before) }
+    }
+    s.panel.set(false)
+}
+
+/// Looks for apps that came or went since the last time. The icons it has stay.
+priv fn State.scan(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Env } {
+    let apps = platform.find_apps()
+    if apps == s.apps { return }
+    let entries = entries_of(apps)
+    s.icons = s.icons.moved(s.palette.entries, entries)
+    s.palette.set_entries(move entries)
+    s.apps = move apps
+}
+
+priv fn entries_of(apps: [core.App]) -> Vec<core.Entry> {
     let entries = core.own_commands()
     for a in apps { entries.push(a.entry.clone()) }
+    entries
+}
+
+/// Loads a few icons that the rows on the screen still miss. The first screen waits for all of its own.
+/// After that a few come in at a time, so typing stays quick.
+priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, platform.Icons } {
+    for _ in 0..if s.panel.shown { 3u64 } else { 32 } {
+        let entry = s.icons.wanted(s.palette) ?? return
+        let picture = s.picture_of(entry)
+        r.with_window(.Launcher) { mut sh => s.icons.keep(entry, picture, mut sh) }
+        r.invalidate(.Launcher)
+    }
+}
+
+/// Takes the shortcut. Answers what to watch for presses on X11, and says so when another app has it.
+priv fn take_shortcut(text: str, mut r: ui.app.Runner<Win, Msg>) -> i32 needs { ui.WindowHost, platform.Keys, std.sys.Stdio } {
+    let keys = core.Shortcut.parse(text) ?? return -1
+    let watch = platform.Keys.grab(keys.key.x11, platform.x11_mods(keys))
+    let taken = watch >= 0
+    if watch == -2 {
+        let mac = std.os.target_os() == TARGET_MAC
+        // Blood's ui calls Control `cmd` on Windows, and the Windows key `ctrl`.
+        let mods = ui.Mods { cmd: if mac { keys.command } else { keys.ctrl }, ctrl: if mac { keys.ctrl } else { keys.command }, opt: keys.option, shift: keys.shift }
+        let code = if mac { keys.key.mac } else { keys.key.windows }
+        r.with_window(.Launcher) { mut sh => taken = sh.register_hotkey(core.Call.Toggle.number(), code, mods) }
+    }
+    let name = keys.said(system())
+    say(if taken { "${core.SLUG}: ready, press $name" } else { "${core.SLUG}: another program has $name, so pick another with --shortcut" })
+    watch
+}
+
+/// How the launcher begins.
+enum Way {
+    /// On made-up entries, once.
+    Demo
+    /// As the running copy, which stays until it is told to quit.
+    Resident { shortcut: str, hidden: bool }
+}
+
+/// Opens the window and runs until it is told to stop.
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let demo = way is .Demo
+    let apps = if demo { [] } else { platform.find_apps() }
+    let entries = entries_of(apps)
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_fonts(move fonts)
     let icons = Icons.for_entries(entries.len())
     let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, [], []) }, apps: move apps, icons, demo }
+    if way is .Resident { hidden: true, .. } { s.turn = .Stay }
+    let calls = if demo { -1 } else { platform.Calls.arrivals() }
+    let presses: i32 = -1
+    let ready = false
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
-            kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.shown }
+            kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.panel.shown }
             theme: s.look().theme
         })
-        if s.focus_due || s.field_due || s.icons.wanted(s.palette) is .Some { shell.every("focus", std.time.millis(10), .Tick) }
+        shell.on_change({ info => .Keyboard { has: info.focused } })
+        if calls >= 0 { shell.fd(calls, .Arrived) }
+        if presses >= 0 { shell.fd(presses, .Arrived) }
+        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
+        if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
     }, { _, s, mut v =>
+        for call in core.CALLS { v.key(ui.KeyIn.Hotkey { id: call.number() }, ui.Mods {}, .Call { call }) }
         v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.look(), mut v) })
     }, { mut s, move msg, mut cmds =>
         match move msg {
@@ -102,30 +208,63 @@ priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost
                 cmds.focus(view.focus_target(s.palette))
             }
             .Palette { event } => s.take(move event, mut cmds)
-        }
-    }) {
-        // The first screen waits for all its icons. After that a few come in at a time, so typing stays quick.
-        if r.is_open(.Launcher) {
-            for _ in 0..if s.shown { 3u64 } else { 32 } {
-                let entry = s.icons.wanted(s.palette) ?? break
-                let picture = s.picture_of(entry)
-                r.with_window(.Launcher) { mut sh => s.icons.keep(entry, picture, mut sh) }
-                r.invalidate(.Launcher)
+            .Keyboard { has } => {
+                if has { s.panel.got_keyboard() }
+                let turn = if has { core.Turn.Stay } else { s.panel.lost_keyboard(s.palette.menu is .Some) }
+                if !(turn is .Stay) { s.turn = turn }
+            }
+            .Call { call } => s.turn = s.panel.on_call(call)
+            .Arrived => {
+                if platform.Keys.presses() % 2 == 1 { s.turn = s.panel.on_call(.Toggle) }
+                if core.Call.numbered(platform.Calls.next()) is .Some(call) { s.turn = s.panel.on_call(call) }
             }
         }
-        if !s.shown && r.is_open(.Launcher) {
-            let _ = platform.Chrome.prepare_panel()
-            r.with_window(.Launcher) { mut sh => s.at = home(sh) }
-            s.shown = true
-            s.focus_due = true
-            s.field_due = true
+    }) {
+        if r.open_error_count() > 0 { say("${core.SLUG}: no window could be opened"); return 2 }
+        if !r.is_open(.Launcher) { continue }
+        if !ready {
+            ready = true
+            if way is .Resident { shortcut, .. } {
+                // Like Tinycast, it lives in the menu bar and not in the Dock.
+                r.with_window(.Launcher) { mut sh => let _ = sh.set_dock_icon_visible(false) }
+                presses = take_shortcut(shortcut, mut r)
+            }
+        }
+        let turn = s.turn
+        s.turn = .Stay
+        if s.panel.shown || turn is .Show { s.load_icons(mut r) }
+        match turn {
+            .Stay => {}
+            .Show => s.show(mut r)
+            .Hide { give_back } => s.hide(give_back, mut r)
+            .Quit => break
+        }
+        if demo && turn is .Hide { break }
+        if !(turn is .Stay) { r.invalidate(.Launcher); continue }
+        if s.opening.take() is .Some(run) && !platform.open_app(run) { say("${core.SLUG}: it could not be opened") }
+        if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
+        if s.scan_due && s.focus_tries == 0 && !s.field_due {
+            s.scan_due = false
+            s.scan()
             r.invalidate(.Launcher)
         }
-        if s.focus_due && platform.Chrome.focus_panel() > 0 { s.focus_due = false }
-        if r.open_error_count() > 0 { say("${core.SLUG}: no window could be opened"); return 2 }
     }
-    if s.opening is .Some(run) && !platform.open_app(run) { say("${core.SLUG}: it could not be opened"); return 2 }
     if s.picked is .Some(id) { answer(id) } else { 0 }
+}
+
+/// Becomes the running copy, or asks the one there is to show itself.
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    if platform.Calls.claim() == 0 {
+        if hidden { say("${core.SLUG}: it is already running"); return 0 }
+        return ask(.Show)
+    }
+    open(move fonts, .Resident { shortcut: shortcut.clone(), hidden })
+}
+
+priv fn ask(call: core.Call) -> u8 needs { platform.Calls, std.sys.Stdio } {
+    if platform.Calls.tell(call.number()) > 0 { return 0 }
+    say("${core.SLUG}: it is not running")
+    1
 }
 
 /// Prints what the launcher finds, for a person or a check to read.
@@ -138,21 +277,24 @@ priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
         .Help => return answer(core.USAGE)
         .Refused { why } => { say("${core.SLUG}: $why\n${core.USAGE}"); return 1 }
         .Apps => return list_apps()
-        .Open | .Demo | .Pictures => {}
+        .Ask { call } => return ask(call)
+        .Open | .Start | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
         say("${core.SLUG}: its fonts folder is missing, so the install is not complete")
         return 2
     }
     let fonts = app.font_set(folder)
-    let .Pictures { dir } = command else { return open(move fonts, command is .Demo) }
+    if command is .Open { shortcut } { return begin(move fonts, shortcut, false) }
+    if command is .Start { shortcut } { return begin(move fonts, shortcut, true) }
+    let .Pictures { dir } = command else { return open(move fonts, .Demo) }
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { say("${core.SLUG}: cannot write to $dir"); return 2 }
     match app.draw_pictures(dir, fonts) {
         .Some(n) => { say("wrote $n pictures to $dir"); 0 }
@@ -161,5 +303,5 @@ priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

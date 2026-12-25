@@ -6,10 +6,20 @@ Orlok is a port of [Tinycast](https://github.com/abue-ammar/tinycast) by Abue Am
 written in Swift. It keeps Tinycast's layout, spacing, states and keyboard flow. Its colours, type and
 texture take after blood-lang.org.
 
-**Status: it finds and opens your apps.** Run it, type part of a name, press Return. It has no global
-shortcut yet, so it starts, opens one thing and ends. `orlok apps` prints what it finds, and `orlok demo`
-opens it on made-up entries. Features arrive one pull request at a time, in the order of the
-[plan](docs/plan.md).
+**Status: it opens your apps from the keyboard.** Start it, and it stays ready in the background. Option+Space
+(Alt+Space on Windows and Linux) opens it from anywhere. Type part of a name and press Return. The same keys, Escape, or
+a click elsewhere hide it. Features arrive one pull request at a time, in the order of the [plan](docs/plan.md).
+
+```sh
+orlok                          # open it, and stay ready
+orlok start                    # only get ready, as at login
+orlok start --shortcut ctrl+f9 # with other keys
+orlok toggle                   # open or hide the copy that is running
+orlok quit
+```
+
+On Linux, many desktops use Alt+Space themselves. Orlok then says so, and `--shortcut` picks other keys. On
+Wayland it cannot take a shortcut yet, so make one in your desktop's settings that runs `orlok toggle`.
 
 - [Plan and order of work](docs/plan.md)
 - [Feature matrix, per system](docs/features.md)
