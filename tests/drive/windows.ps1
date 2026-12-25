@@ -347,11 +347,11 @@ Add-Type -AssemblyName System.Windows.Forms
 "@ | Set-Content "$Out\paper.ps1"
 Remove-Item "$Out\paper.txt" -ErrorAction SilentlyContinue
 & $Bin quit; Ended "quit"
-$paper = Start-Process powershell -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$Out\paper.ps1`"" -WindowStyle Hidden -PassThru
+$paper = Start-Process powershell -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$Out\paper.ps1`"" -NoNewWindow -PassThru
 for ($i = 0; $i -lt 200; $i++) { $page = [Win]::FindWindowW([NullString]::Value, "Paper"); if ($page -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($page)) { break }; Start-Sleep -Milliseconds 100 }
-if ($page -eq [IntPtr]::Zero) { Fail "there is no window to paste into" }
+if ($page -eq [IntPtr]::Zero -or -not [Win]::IsWindowVisible($page)) { $null = Shot "failed"; Fail "there is no window to paste into" }
 Start-Sleep -Milliseconds 500; Click-In $page 100 100
-if ([Win]::GetForegroundWindow() -ne $page) { Fail "the window to paste into has no keyboard" }
+if ([Win]::GetForegroundWindow() -ne $page) { $null = Shot "failed"; Fail "the window to paste into has no keyboard" }
 Open-To-Type
 [System.Windows.Forms.SendKeys]::SendWait("6 * 8"); Start-Sleep -Milliseconds 300; Chord 0x12 0x0D
 for ($i = 0; $i -lt 30 -and -not (Test-Path "$Out\paper.txt"); $i++) { Start-Sleep -Milliseconds 100 }
