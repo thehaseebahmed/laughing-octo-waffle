@@ -37,7 +37,7 @@ function Open-Panel([string[]]$with) {
     $null = $app.Handle  # without this, PowerShell forgets the exit code
     $script:win = [IntPtr]::Zero
     for ($i = 0; $i -lt 100; $i++) {
-        $script:win = [Win]::FindWindowW("BloodUiWindowClass", "Waffle")
+        $script:win = [Win]::FindWindowW("BloodUiWindowClass", "Orlok")
         if ($win -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($win)) { break }
         Start-Sleep -Milliseconds 100
     }
@@ -79,6 +79,13 @@ $null = Shot "5-actions"
 Press 0x1B; Press 0x0D
 Ended "Return"
 if ((Get-Content "$Out\answer.txt") -notcontains "app.Calendar") { Get-Content "$Out\answer.txt"; Fail "Return did not open what was selected" }
+
+# The icon that Explorer and the taskbar show.
+$icon = [System.Drawing.Icon]::ExtractAssociatedIcon($Bin).ToBitmap()
+$icon.Save("$Out\icon.png")
+$red = 0
+for ($x = 0; $x -lt $icon.Width; $x++) { for ($y = 0; $y -lt $icon.Height; $y++) { $p = $icon.GetPixel($x, $y); if ($p.R -gt 180 -and $p.G -lt 80 -and $p.B -lt 100) { $red++ } } }
+if ($red -lt 100) { Fail "the program does not have its icon ($red red pixels)" }
 
 # Real apps.
 & $Bin apps | Out-File -Encoding utf8 "$Out\apps.txt"

@@ -18,7 +18,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
 | System settings panes | Native | Native | Partly | Partly | Linux differs per desktop |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
-| Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present, else a desktop shortcut runs `waffle toggle` |
+| Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present, else a desktop shortcut runs `orlok toggle` |
 | Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |
 | Tray icon | Native | Native | Native | Partly | GNOME needs an extension |
 | Settings window, settings file | Yes | Yes | Yes | Yes | |
@@ -76,5 +76,5 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Extensions | A platform of its own, about 15,000 lines, and a security risk. The owner left it out |
 | Apple Shortcuts | There is no such library outside macOS. Could return as a macOS-only extra |
 | iCloud Sync | CloudKit needs an Apple developer identity and works only on Apple systems |
-| Support window | It collects money for Tinycast's author. Waffle links to Tinycast in its notices instead |
+| Support window | It collects money for Tinycast's author. Orlok links to Tinycast in its notices instead |
 | Tinycast's "Won't do" list | Followed as is, apart from "Windows or Linux" |

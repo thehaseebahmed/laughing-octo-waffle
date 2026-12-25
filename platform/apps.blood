@@ -4,9 +4,9 @@ namespace platform
 pub extern service Apps {
     /// macOS: what is known about the app at `of`. Windows: every app there is. Linux: nothing.
     /// Answers how many bytes it has to say, and writes them only when they all fit.
-    fn facts(of: [u8], mut out: [u8]) -> u64 = "waffle_app_facts"
+    fn facts(of: [u8], mut out: [u8]) -> u64 = "orlok_app_facts"
     /// Answers 1 once the app is open.
-    fn open(what: [u8]) -> u32 = "waffle_open_app"
+    fn open(what: [u8]) -> u32 = "orlok_open_app"
 }
 
 const MACOS: u8 = 1

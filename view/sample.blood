@@ -1,4 +1,4 @@
-/// Named screens drawn from made-up entries. The tests, the reference pictures, `waffle demo` and the
+/// Named screens drawn from made-up entries. The tests, the reference pictures, `orlok demo` and the
 /// pull requests all show these same screens.
 namespace view
 

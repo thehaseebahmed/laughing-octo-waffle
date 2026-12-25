@@ -79,5 +79,5 @@ static bool focus(xcb_window_t w, xcb_window_t root) {
 }
 
 // Window managers drop these hints when a window hides, so they are written again before each show.
-uint32_t waffle_prepare_panel(void) { return on_our_windows(prepare); }
-uint32_t waffle_focus_panel(void) { return on_our_windows(focus); }
+uint32_t orlok_prepare_panel(void) { return on_our_windows(prepare); }
+uint32_t orlok_focus_panel(void) { return on_our_windows(focus); }

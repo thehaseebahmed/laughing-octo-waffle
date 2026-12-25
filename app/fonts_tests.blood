@@ -5,8 +5,8 @@ priv fn put(folder: str, f: view.Face) needs { std.sys.Fs } fails { std.sys.IoEr
 }
 
 test "the folder beside the program comes first and the source tree last" {
-    let dirs = app.font_folders("/opt/waffle/waffle")
-    assert dirs[0].starts_with("/opt/waffle")
+    let dirs = app.font_folders("/opt/orlok/orlok")
+    assert dirs[0].starts_with("/opt/orlok")
     assert dirs[0].ends_with("fonts")
     assert !dirs[dirs.len() - 1].starts_with("/opt")
 }

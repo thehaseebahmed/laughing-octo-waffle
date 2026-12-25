@@ -37,7 +37,7 @@ declare `caps: []`, so a file read or a clock in either one does not compile.
 One long-lived process owns one hidden panel. Summoning shows it, hiding keeps it warm.
 
 - `ui.SurfaceMode.FloatingPanel` gives a borderless, topmost panel on all three systems.
-- A second launch sends its arguments to the first over a local socket and exits. `waffle toggle` is the
+- A second launch sends its arguments to the first over a local socket and exits. `orlok toggle` is the
   same path, and it is what a Wayland desktop shortcut runs.
 - Placement is Tinycast's: centred, its top 18% of the way down the display that has the pointer,
   resolved once per summon.
