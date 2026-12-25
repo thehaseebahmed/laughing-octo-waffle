@@ -1,4 +1,6 @@
 dist
+# Copied from Stageshow as it is.
+src/stageshow
 .astro
 package-lock.json
 pictures

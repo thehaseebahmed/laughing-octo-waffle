@@ -1,3 +1,5 @@
+import { isMuted, play, setMuted, start } from "tonette/vanilla";
+
 const all = <T extends HTMLElement>(selector: string, from: ParentNode = document) => [
   ...from.querySelectorAll<T>(selector),
 ];
@@ -12,8 +14,10 @@ if (poster && stage) {
     const shown = poster.getAttribute("aria-pressed") !== "true";
     poster.setAttribute("aria-pressed", String(shown));
     stage.toggleAttribute("data-hidden", !shown);
-    const shot = stage.querySelector<HTMLElement>(".shot");
-    if (shot) shot.inert = !shown;
+    // Lower as it closes. The button says `data-sound="none"`, so it sounds once.
+    play("open", shown ? {} : { transpose: -5 });
+    const demo = stage.querySelector<HTMLElement>(".demo");
+    if (demo) demo.inert = !shown;
   });
 }
 
@@ -23,7 +27,7 @@ if (layouts) {
   const picks = all<HTMLButtonElement>("[data-pick]", layouts);
   const show = (layout: string | undefined) => {
     for (const pick of picks) pick.setAttribute("aria-pressed", String(pick.dataset["pick"] === layout));
-    for (const caps of all("[data-layout]")) caps.hidden = caps.dataset["layout"] !== layout;
+    for (const caps of all("#keys [data-layout]")) caps.hidden = caps.dataset["layout"] !== layout;
   };
   for (const pick of picks) pick.addEventListener("click", () => show(pick.dataset["pick"]));
   layouts.hidden = false;
@@ -44,43 +48,19 @@ addEventListener("keydown", (event) => press(event, true));
 addEventListener("keyup", (event) => (event.key === "Meta" ? release() : press(event, false)));
 addEventListener("blur", release);
 
-// The three systems become tabs. Without this script they stay one under the other.
-const list = document.querySelector<HTMLElement>("[data-tabs]");
-if (list) {
-  const tabs = all<HTMLButtonElement>("[role=tab]", list);
-  const panels = all("[data-panel]");
-  const select = (at: number, focus = false) => {
-    tabs.forEach((tab, i) => {
-      tab.setAttribute("aria-selected", String(i === at));
-      tab.tabIndex = i === at ? 0 : -1;
-      if (focus && i === at) tab.focus();
-    });
-    panels.forEach((panel, i) => (panel.hidden = i !== at));
-  };
-  tabs.forEach((tab, i) => {
-    tab.addEventListener("click", () => select(i));
-    tab.addEventListener("keydown", ({ key }) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[key];
-      if (step) select((i + step + tabs.length) % tabs.length, true);
-    });
-    panels[i]?.setAttribute("role", "tabpanel");
-    panels[i]?.setAttribute("aria-labelledby", tab.id);
-  });
-  list.hidden = false;
-  select(onMac ? 0 : platform.includes("win") ? 1 : /linux|x11/.test(platform) ? 2 : 0);
-}
+// Sounds, made as they play. Nothing is heard until the first press on the page, and nothing from the demo,
+// which runs by itself.
+start();
 
-// Videos play by themselves only while in view, and never for someone who asked for less motion.
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  const seen = new IntersectionObserver(
-    (entries) => {
-      for (const { target, isIntersecting } of entries) {
-        const video = target as HTMLVideoElement;
-        if (isIntersecting) void video.play().catch(() => {});
-        else video.pause();
-      }
-    },
-    { threshold: 0.4 },
-  );
-  for (const video of document.querySelectorAll("video")) seen.observe(video);
+// The header's switch. The choice is kept in the visitor's browser.
+const sound = document.querySelector<HTMLButtonElement>("[data-sound-switch]");
+if (sound) {
+  const label = () => (sound.textContent = isMuted() ? "Sound off" : "Sound on");
+  sound.addEventListener("click", () => {
+    setMuted(!isMuted());
+    label();
+    play("toggle"); // Silent when it has just been turned off.
+  });
+  label();
+  sound.hidden = false;
 }

@@ -2,3 +2,6 @@ Fonts on this site, both under the SIL Open Font License 1.1 (https://openfontli
 
 JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 League Gothic, Copyright 2020 The League Gothic Project Authors (https://github.com/theleagueof/league-gothic)
+
+Scripts: React (MIT, Copyright Meta Platforms, Inc.), Lucide (ISC, Copyright Lucide Contributors) and parts of
+Stageshow (MIT, Copyright 2026 Benji Taylor). Sounds by Tonette (MIT).

@@ -67,13 +67,13 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Backup | Yes | Yes | Yes | Yes | |
 | Raycast import | Yes | Yes | Yes | Yes | Needs AES-GCM and scrypt from the system |
 | Updates | Native | Native | Partly | Partly | Linux: the package manager's job |
+| Dictation | Native | Native | Native | Partly | Needs a speech engine and a large download; neither is chosen yet. Wayland: pasting limits it |
 
 ## Not ported
 
 | Feature | Why |
 |---|---|
 | Camera | Costs three native parts and is rarely used. The owner left it out |
-| Dictation | Needs another speech engine and a large download. The owner left it out |
 | Extensions | A platform of its own, about 15,000 lines, and a security risk. The owner left it out |
 | Apple Shortcuts | There is no such library outside macOS. Could return as a macOS-only extra |
 | iCloud Sync | CloudKit needs an Apple developer identity and works only on Apple systems |

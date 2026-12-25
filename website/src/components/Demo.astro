@@ -1,0 +1,17 @@
+---
+/** The frame of a drawn demo. What moves inside is decoration to a screen reader: `label` says it. */
+interface Props {
+  label: string;
+  /** The design size of the stage, in px. */
+  size: readonly [number, number];
+}
+const { label, size } = Astro.props;
+---
+
+<figure class="demo">
+  <div class="demo-frame" role="img" aria-label={label} style={`--wide:${size[0]};--high:${size[1]}`}>
+    <div aria-hidden="true" inert>
+      <slot />
+    </div>
+  </div>
+</figure>
