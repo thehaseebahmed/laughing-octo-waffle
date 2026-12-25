@@ -7,9 +7,17 @@ interface Props {
 const { bare = false } = Astro.props;
 ---
 
-<svg class="hand" viewBox="0 0 1024 1024" preserveAspectRatio="xMidYMin meet" aria-hidden="true">
+<svg
+  class="hand"
+  viewBox={`0 0 1024 ${bare ? 1024 : 1090}`}
+  preserveAspectRatio="xMidYMin meet"
+  aria-hidden="true"
+>
   {!bare && (
     <g>
+      <text class="poster-word" x="576" y="1068">
+        Press it
+      </text>
       <path
         class="hand-base"
         d="M403 783L394 806L390 817L387 841L377 876L374 900L366 936L366 948L371 957L379 964L390 967L450 970L511 967L559 969L595 967L620 967L644 970L656 970L692 968L717 968L741 967L765 969L776 966L784 957L787 945L784 934L781 910L781 897L779 885L774 862L771 850L766 838L749 768L743 757L732 751L720 750L696 750L660 753L635 753L623 752L575 753L502 751L478 749L466 750L441 753L419 755L410 761L405 771Z"

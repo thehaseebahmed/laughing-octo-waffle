@@ -96,13 +96,12 @@ const homes = [
         <button
           class="poster"
           type="button"
-          aria-label="Launcher shot"
+          aria-label="Press it: launcher shot"
           aria-pressed="true"
           aria-controls="stage"
         >
           <span class="poster-red" style={`clip-path:${poster}`}>
             <Hand />
-            <span class="poster-word">Press it</span>
           </span>
         </button>
       </section>
@@ -227,14 +226,14 @@ const homes = [
       <section class="band wrap" id="next" aria-labelledby="next-title">
         <div class="rail">
           <h2 id="next-title">What's next</h2>
-          <p>Each feature lands with its own tests, run on real machines.</p>
+          <p>Each feature lands with its own tests, run on all three systems.</p>
           <a class="link" href={site.pulls}>
             Pull requests <Arrow />
           </a>
         </div>
         <div class="body">
           <table class="state">
-            <caption>Built so far, as of{checked}</caption>
+            <caption>{`Built so far, as of ${checked}`}</caption>
             <thead>
               <tr>
                 <td></td>
@@ -270,7 +269,7 @@ const homes = [
 
       <section class="band wrap" id="origins" aria-labelledby="origins-title">
         <div class="rail">
-          <h2 id="origins-title">Its makers</h2>
+          <h2 id="origins-title">Credits</h2>
         </div>
         <div class="body origins">
           <div>
@@ -314,9 +313,7 @@ const homes = [
           GitHub <Arrow />
         </a>
       </div>
-      <p class="wordmark" aria-hidden="true">
-        Orlok
-      </p>
+      <p class="wordmark" aria-hidden="true"></p>
     </footer>
 
     <script src="../scripts/page.ts"></script>

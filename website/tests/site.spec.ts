@@ -23,12 +23,16 @@ test("buttons, tabs, keys and stamps stay on one line", async ({ page }) => {
     [...document.querySelectorAll<HTMLElement>(".button, .link, .tabs button, .cap, .stamp, nav a")]
       .filter((el) => el.offsetParent)
       .filter((el) => {
-        const text = document.createRange();
-        text.selectNodeContents(el);
-        const lines = new Set(
-          [...text.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top / 12)),
+        const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (node) =>
+          node.parentElement?.closest(".sr") || !node.nodeValue?.trim() ? 2 : 1,
         );
-        return el.scrollWidth > el.clientWidth + 1 || lines.size > 2;
+        const lines: number[] = [];
+        while (words.nextNode()) {
+          const text = document.createRange();
+          text.selectNodeContents(words.currentNode);
+          lines.push(...[...text.getClientRects()].map((r) => r.top));
+        }
+        return Math.max(...lines) - Math.min(...lines) > 4;
       })
       .map((el) => el.textContent),
   );
@@ -66,7 +70,7 @@ test("every shot has its slot, in its own shape, and text that says what it is",
 });
 
 test("the key hides the stage and brings it back", async ({ page }) => {
-  const key = page.getByRole("button", { name: "Launcher shot" });
+  const key = page.getByRole("button", { name: "launcher shot" });
   await expect(key).toHaveAttribute("aria-pressed", "true");
   await key.press("Space");
   await expect(key).toHaveAttribute("aria-pressed", "false");
