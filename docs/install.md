@@ -51,6 +51,17 @@ tar -xzf Orlok-*-linux-x86_64.tar.gz -C ~/.local --strip-components=1
 If `~/.local/bin` is on your `PATH`, Orlok is in your desktop's menu after the next login. Then press Alt+Space. On Wayland, see
 the [README](../README.md) for the shortcut.
 
+### The shortcut on Ubuntu
+
+Ubuntu keeps Alt+Space for a menu of the window in front, and other systems with GNOME do the same. To give the keys to Orlok:
+
+1. Start Orlok. Then open Ubuntu's **Settings**, **Keyboard**, **View and Customize Shortcuts**, **Custom Shortcuts**.
+2. Add one called Orlok. Its command is the full path of the program and `toggle`, like `/home/you/.local/bin/orlok toggle`.
+3. Press the keys you want, and choose **Replace** if Ubuntu says that they are taken.
+
+Super+Space works too. Ubuntu uses it to switch between keyboard languages, so leave it alone if you type in more than one. Turn on
+**Start with the computer** in Orlok's settings, or the shortcut has nothing to open after the next login.
+
 ## Remove it
 
 Quit Orlok from its icon or with `orlok quit`, and turn off **Start with the computer** before that if you had turned it on.
