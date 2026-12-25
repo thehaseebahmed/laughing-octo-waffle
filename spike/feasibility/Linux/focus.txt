@@ -1,0 +1,1 @@
+active after hiding: feh [1 of 1] - out/wall.png
