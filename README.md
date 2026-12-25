@@ -65,7 +65,7 @@ is one file, and a change there counts as soon as you save. **Open Settings File
 Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
 
 On Linux, many desktops use Alt+Space themselves. Orlok then says so, and you pick other keys in the settings. On
-Wayland the desktop decides. KDE, Hyprland and GNOME from 48 ask you about the shortcut. Elsewhere, make one in the
+Wayland the desktop decides. KDE, Hyprland and GNOME from 48 should ask you about the shortcut, which nobody has seen working there yet. Elsewhere, make one in the
 desktop's own settings that runs `orlok toggle`. In sway that is `bindsym $mod+space exec orlok toggle`.
 
 - [Plan and order of work](docs/plan.md)
