@@ -1,11 +1,11 @@
 // The apps Windows lists in its Start menu, from classic programs to Store apps, and opening one.
 #define COBJMACROS
-#define WIN32_LEAN_AND_MEAN
 #include <initguid.h>
 #include <windows.h>
+#include <ole2.h>
 #include <shellapi.h>
-#include <shlguid.h>
 #include <shlobj.h>
+#include <shlguid.h>
 #include <shobjidl.h>
 #include <stdint.h>
 #include <string.h>
