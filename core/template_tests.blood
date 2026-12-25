@@ -1,13 +1,13 @@
 namespace core
 
 /// 24 July 2026, 1:05 PM.
-priv fn fill_for(move clipboard: Vec<str>, move selection: str, move values: std.Map<str, str>) -> core.Fill {
+priv fn fill_for(move clipboard: Vec<str>, move selection: str, move values: Vec<(str, str)>) -> core.Fill {
     core.Fill { clipboard, selection, values, place: calc.Place { now: 1784898300.0 }, uuids: ["uuid-1", "uuid-2"] }
 }
 
-priv fn valued(name: str, value: str) -> std.Map<str, str> { let m: std.Map<str, str> = std.Map.new(); let _ = m.insert(name.clone(), value.clone()); m }
+priv fn valued(name: str, value: str) -> Vec<(str, str)> { [(name.clone(), value.clone())] }
 
-priv fn written_out(text: str) -> str { core.fill(text, fill_for(["  newest  ", "older", "oldest"], "picked", std.Map.new())).text }
+priv fn written_out(text: str) -> str { core.fill(text, fill_for(["  newest  ", "older", "oldest"], "picked", [])).text }
 
 test "dates in a style, an order, a language and moved" {
     for (text, want) in [
@@ -64,11 +64,11 @@ test "values that are asked for" {
 
 test "a value is not looked into again, and one that is missing stays visible" {
     let text = "C:{clipboard}|S:{selection}|D:{date format=\"yyyy-MM-dd HH:mm\"}|{argument name=\"First\"}|{argument}|{argument name=\"First\"}"
-    let missing = core.fill(text, fill_for(["{date} 📋"], "{cursor} selected", std.Map.new()))
+    let missing = core.fill(text, fill_for(["{date} 📋"], "{cursor} selected", []))
     assert [a.name.clone() for a in missing.missing] == ["First", "Argument"]
     assert missing.text == "C:{date} 📋|S:{cursor} selected|D:2026-07-24 13:05|{argument name=\"First\"}|{argument}|{argument name=\"First\"}"
     let both = valued("First", "{clipboard}")
-    let _ = both.insert("Argument", "{cursor}")
+    both.push(("Argument", "{cursor}"))
     let all = core.fill(text, fill_for(["{date} 📋"], "{cursor} selected", both))
     assert all.text == "C:{date} 📋|S:{cursor} selected|D:2026-07-24 13:05|{clipboard}|{cursor}|{clipboard}" && all.missing.is_empty()
 }

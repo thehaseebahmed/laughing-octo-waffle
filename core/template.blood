@@ -26,7 +26,8 @@ pub struct Fill {
     pub place: calc.Place = calc.Place {}
     /// One for each `{uuid}`. See `uuids_in`.
     pub uuids: Vec<str> = []
-    pub values: std.Map<str, str> = std.Map.new()
+    /// The name of a value, and the value.
+    pub values: Vec<(str, str)> = []
     /// The text is a web address, so what is filled in must not end it or add to it.
     pub into_address: bool = false
 }
@@ -45,13 +46,14 @@ pub fn fill(text: str, f: core.Fill) -> core.Filled {
             .Some(.When { what, shifts, format, order }) => written_moment(f.place, what, shifts, format, order)
             .Some(.Uuid) => { uuid += 1; if uuid <= f.uuids.len() { .Some(f.uuids[uuid - 1].clone()) } else { .None } }
             .Some(.Argument { argument }) => {
-                let given = f.values.get(argument.name) ?? ""
+                let given = ""
+                for (name, v) in f.values { if name == argument.name { given = v.clone() } }
                 if !given.is_empty() { .Some(given) } else { argument.preset.clone() }
             }
         }
         if value is .Some(v) { out.text.push(changed(v, p.changes, f.into_address)) } else {
             out.text.push(p.written)
-            if p.token is .Some(.Argument { argument }) && !names(out.missing).contains(argument.name) { out.missing.push(argument.clone()) }
+            if p.token is .Some(.Argument { argument }) && !names_of(out.missing).contains(argument.name) { out.missing.push(argument.clone()) }
         }
     }
     out
@@ -70,12 +72,15 @@ pub fn arguments_of(text: str) -> Vec<core.Argument> {
     out
 }
 
+/// The text with an "x" in every place, to see what it will be.
+pub fn sketched(text: str) -> str { let out = ""; for p in parts(text) { if p.token is .Some { out.push("x") } else { out.push(p.written) } }; out }
+
 /// Whether a text wants what is selected in the app in front.
 pub fn wants_selection(text: str) -> bool { for p in parts(text) { if p.token is .Some(.Selection) { return true } }; false }
 
 pub fn uuids_in(text: str) -> u64 { let n: u64 = 0; for p in parts(text) { if p.token is .Some(.Uuid) { n += 1 } }; n }
 
-priv fn names(v: Vec<core.Argument>) -> Vec<str> { [a.name.clone() for a in v] }
+priv fn names_of(v: Vec<core.Argument>) -> Vec<str> { [a.name.clone() for a in v] }
 
 /// The text as what stands as it is and what is filled in. Put together again, what is written is the text.
 priv fn parts(text: str) -> Vec<Part> {
