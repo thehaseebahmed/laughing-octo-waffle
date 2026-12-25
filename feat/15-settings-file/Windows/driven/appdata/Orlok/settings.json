@@ -1,12 +1,12 @@
-﻿{
+{
   "general": {
     "launcherShortcut": "ctrl+f8",
-    "showInTray": false,
+    "showInTray": true,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "light",
+    "theme": "blue",
     "followCursorAcrossDisplays": true
   },
   "calculator": {
@@ -29,3 +29,4 @@
     "builtIn": {}
   }
 }
+
