@@ -1,6 +1,5 @@
 // The system's own actions on Windows. None of them forces an app to close.
 #define COBJMACROS
-#define INITGUID
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
@@ -9,6 +8,11 @@
 #include <shlobj.h>
 #include <stdbool.h>
 #include <stdint.h>
+
+// The names of these are in no library that Windows programs link with.
+static const GUID SOUND_DEVICES = {0xbcde0395, 0xe52f, 0x467c, {0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e}};
+static const GUID SOUND_DEVICES_CALLS = {0xa95664d2, 0x9614, 0x4f35, {0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6}};
+static const GUID VOLUME_CALLS = {0x5cdf2c82, 0x841e, 0x4546, {0x97, 0x22, 0x0c, 0xf7, 0x40, 0x78, 0x22, 0x9a}};
 
 static bool leave(UINT how) {
     HANDLE token;
@@ -37,9 +41,9 @@ static bool sound(int step, uint32_t percent) {
     IMMDevice *speaker = NULL;
     IAudioEndpointVolume *volume = NULL;
     HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED), done = E_FAIL;
-    if (SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)&all))
+    if (SUCCEEDED(CoCreateInstance(&SOUND_DEVICES, NULL, CLSCTX_ALL, &SOUND_DEVICES_CALLS, (void **)&all))
         && SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eRender, eMultimedia, &speaker))
-        && SUCCEEDED(IMMDevice_Activate(speaker, &IID_IAudioEndpointVolume, CLSCTX_ALL, NULL, (void **)&volume))) {
+        && SUCCEEDED(IMMDevice_Activate(speaker, &VOLUME_CALLS, CLSCTX_ALL, NULL, (void **)&volume))) {
         float now = 0;
         BOOL quiet = FALSE;
         if (step == 2) {
