@@ -150,7 +150,7 @@ grep -qx /usr "$out/opened.txt" || fail "the app did not start in its own folder
 rm -f "$out/settings-page.txt"
 xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 display; sleep 0.4
-shot 50-settings-page
+shot 60-settings-page
 xdotool key Return
 until_true 30 gone || fail "opening a settings page did not hide it"
 until_true 30 grep -qx display "$out/settings-page.txt" || { cat "$out/settings-page.txt" 2>/dev/null; fail "gnome-control-center display was not called"; }
