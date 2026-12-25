@@ -82,6 +82,7 @@ priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pale
         v.text("title", p.tab.title(), title)
         v.space()
         if !launcher.problems.is_empty() { v.text("trouble", core.problem_line(launcher.problems), trouble) }
+        if p.bare { press(mut v, "Close", true, false, .Close, c) }
     }
     // The groups scroll as one, with the list under them.
     v.scroll("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>

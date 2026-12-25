@@ -43,6 +43,8 @@ pub enum KeysWay {
     Desktop
     /// Nobody, until the person makes a shortcut in the desktop's settings.
     ByHand
+    /// GNOME does, with keys picked here and written into its settings.
+    Gnome
 }
 
 pub fn KeysWay.numbered(n: u32) -> core.KeysWay {
@@ -99,7 +101,12 @@ pub struct Preferences {
     pub sure: bool = false
     pub keys_way: core.KeysWay = .Ours
     /// The keys that the desktop took, in its words, or the command for a shortcut that a person makes.
+    /// With GNOME they are ours to read, and "" while nothing opens the launcher.
     pub keys_words: str = ""
+    /// What the welcome will ask GNOME for once it is closed with Start.
+    pub planned: Option<u64> = .None
+    /// The desktop puts no title bar on windows, as GNOME does not, so the window has a way to close of its own.
+    pub bare: bool = false
 }
 
 @derive(Eq, Show)
@@ -126,7 +133,7 @@ pub enum Wish {
 
 /// What the app has to do after a wish.
 @derive(Copy, Eq, Show)
-pub enum Then { Nothing, Changed, OpenFile, ResetRanking, ClearClips, CopyCommand }
+pub enum Then { Nothing, Changed, OpenFile, ResetRanking, ClearClips, CopyCommand, AskGnome }
 
 const KEEP_NAMES: [str; 7] = ["1 day", "7", "30", "90", "180", "365", "Forever"]
 const WAIT_NAMES: [str; 6] = ["At once", "5 s", "15 s", "30 s", "60 s", "90 s"]
@@ -141,6 +148,13 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
         .Ours | .Asking => core.Row { setting: .Shortcut, title: "Show launcher", note: if p.tab == .Welcome { "In any app. Press it again to close." } else { "" }, control: .Keys { caps: if core.Shortcut.parse(s.shortcut) is .Some(k) { k.caps(on) } else { [] } } }
         .Desktop => core.Row { setting: .Shortcut, title: "Show launcher", note: "Your desktop holds this shortcut. Change it in its settings.", control: .Press { label: p.keys_words.clone(), able: false } }
         .ByHand => core.Row { setting: .Shortcut, title: "Show launcher", note: "In your desktop's settings, make a shortcut that runs: ${p.keys_words}", control: .Press { label: "Copy", able: true } }
+        .Gnome => {
+            let at = p.gnome_at()
+            let keys = p.gnome_keys(at)
+            // What GNOME uses these keys for, as long as nobody changed that.
+            let note = if at == 0 { "Pick keys, and ${core.NAME} sets them up in GNOME." } else if keys == "option+space" { "In place of GNOME's menu for the window in front." } else if keys == "cmd+space" { "In place of GNOME's switch between keyboard languages." } else { "Set up in GNOME, in any app." }
+            core.Row { setting: .Shortcut, title: "Show launcher", note, control: .Pick { options: p.gnome_options(), at } }
+        }
     }
     let bar: str = if on == .Mac { "Show in menu bar" } else { "Show in tray" }
     match p.tab {
@@ -195,6 +209,34 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
     }
 }
 
+/// The keys to pick from in GNOME: none, the usual ones, and what a person made there.
+priv fn Preferences.gnome_all(p: core.Preferences) -> Vec<str> {
+    let all: Vec<str> = [""]
+    for k in core.GNOME_KEYS { all.push(k.clone()) }
+    if !all.contains(p.keys_words) { all.push(p.keys_words.clone()) }
+    all
+}
+
+priv fn Preferences.gnome_options(p: core.Preferences) -> Vec<str> { [if k.is_empty() { "None" } else if core.Shortcut.parse(k) is .Some(s) { s.shown() } else { k.clone() } for k in p.gnome_all()] }
+
+/// Which of them counts. The welcome proposes the first one, and asks GNOME only after Start.
+priv fn Preferences.gnome_at(p: core.Preferences) -> u64 {
+    if p.planned is .Some(at) { return at }
+    if p.keys_words.is_empty() { return if p.tab == .Welcome { 1 } else { 0 } }
+    let all = p.gnome_all()
+    for i in 0..all.len() { if all[i] == p.keys_words { return i } }
+    0
+}
+
+/// The keys at one place in that list, as `core.Shortcut` reads them, and "" for none.
+pub fn Preferences.gnome_keys(p: core.Preferences, at: u64) -> str {
+    let all = p.gnome_all()
+    if at < all.len() { all[at].clone() } else { "" }
+}
+
+/// What the app has to ask GNOME for.
+pub fn Preferences.gnome_wish(p: core.Preferences) -> str { p.gnome_keys(p.gnome_at()) }
+
 priv fn keep_at(days: i64) -> u64 {
     for i in 0..core.KEEPS.len() { if core.KEEPS[i] == days { return i } }
     0
@@ -215,12 +257,12 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
     match move wish {
         .Go { tab } => { p.tab = tab; p.filter = ""; p.recording = false }
         .Flip { setting } => s.flip(setting)
-        .Pick { setting, at } => s.pick(setting, at)
+        .Pick { setting, at } => if setting == .Shortcut { p.planned = .Some(at); if p.tab != .Welcome { return .AskGnome } } else { s.pick(setting, at) }
         .Press { setting } => match setting {
             .Ranking => if sure { return .ResetRanking } else { p.sure = true }
             .ClearClips => if sure { return .ClearClips } else { p.sure = true }
             .File | .FileFolders => return .OpenFile
-            .Begin => p.open = false
+            .Begin => { p.open = false; if p.keys_way == .Gnome && p.gnome_keys(p.gnome_at()) != p.keys_words { return .AskGnome } }
             .Shortcut => return .CopyCommand
             _ => {}
         }

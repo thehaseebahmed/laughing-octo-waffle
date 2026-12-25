@@ -7,7 +7,10 @@ pub extern service Chrome {
     fn prepare_panel() -> u32 = "orlok_prepare_panel"
     /// Wayland only: where windows that float stand from now on. The launcher is `from_top` of the screen's height down,
     /// with the keyboard, and a notice `from_bottom` points above the lower edge, without.
-    fn stage(from_top: f32, from_bottom: f32) = "orlok_stage_panel"
+    /// Answers 0 where no window can float, as in GNOME. A notice would take the keyboard there.
+    fn stage(from_top: f32, from_bottom: f32) -> u32 = "orlok_stage_panel"
+    /// 1 where the desktop puts no title bar on a window, as in GNOME on Wayland.
+    fn bare_windows() -> u32 = "orlok_bare_windows"
     /// Asks for the keyboard. Answers none while the panel is not on the screen yet: ask again.
     fn focus_panel() -> u32 = "orlok_focus_panel"
     /// Brings the settings window to the front, with the keyboard. Answers 0 while there is none yet.

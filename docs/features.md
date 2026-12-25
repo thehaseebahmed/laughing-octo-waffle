@@ -18,7 +18,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
 | System settings panes | Native | Native | Partly | Partly | Linux differs per desktop |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
-| Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present, else a desktop shortcut runs `orlok toggle` |
+| Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present. In GNOME it writes the shortcut into GNOME's settings, once keys are picked. Else a desktop shortcut runs `orlok toggle` |
 | Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |
 | Tray icon | Native | Native | Native | Partly | GNOME needs an extension, on X11 too |
 | Settings window, settings file | Yes | Yes | Yes | Yes | |
