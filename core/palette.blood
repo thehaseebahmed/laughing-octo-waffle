@@ -151,6 +151,16 @@ pub fn Palette.content_height(p: core.Palette) -> f32 {
 
 pub fn Palette.scroll_limit(p: core.Palette) -> f32 { core.scroll_limit(p.content_height(), core.BAND_H) }
 
+/// The entries whose rows touch the panel now, from the top.
+pub fn Palette.entries_in_view(p: core.Palette) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for placed in p.lines() {
+        let top = core.HEADER_H + placed.top - p.scroll
+        if placed.line is .Row { entry, .. } && top + placed.height > 0.0 && top < core.PANEL_H { out.push(entry) }
+    }
+    out
+}
+
 /// The open menu's rows after its own search, or none while no menu is open.
 pub fn Palette.menu_content(p: core.Palette) -> Option<core.Menu> {
     let open = p.menu ?? return .None

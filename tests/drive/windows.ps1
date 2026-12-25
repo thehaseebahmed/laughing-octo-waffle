@@ -103,6 +103,13 @@ Start-Sleep 1
 $null = Shot "7-opened"
 Stop-Process -Name notepad -ErrorAction SilentlyContinue
 
+# Icons that Windows draws.
+Open-Panel
+foreach ($key in 0x57, 0x49, 0x4E) { Press $key }
+$null = Shot "8-icon"
+Press 0x1B; Press 0x1B
+Ended "Escape"
+
 Open-Panel
 Press 0x1B
 Ended "Escape"

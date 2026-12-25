@@ -5,9 +5,10 @@ namespace view
 pub const PLACEHOLDER: str = "Search for apps and commands…"
 pub const MENU_PLACEHOLDER: str = "Search for actions…"
 
-pub fn launcher(p: core.Palette, look: view.Look, mut v: ui.View<core.Event>) {
+/// `icons` has one image per entry, in the same order, or none where there is no picture for it.
+pub fn launcher(p: core.Palette, icons: [ui.ImageId], look: view.Look, mut v: ui.View<core.Event>) {
     let panel = view.open_panel(mut v, look)
-    list(mut v, p, look)
+    list(mut v, p, icons, look)
     fades(mut v, p, look)
     v.col("bars", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         header(mut v, p, look)
@@ -64,7 +65,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     }
 }
 
-priv fn list(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], look: view.Look) {
     let c = look.colors()
     let lines = p.lines()
     if p.row_count() == 0 { empty(mut v, look); return }
@@ -78,7 +79,7 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         for i in first..end {
             match lines[i].line {
                 .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
-                .Row { row, entry } => row_of(mut v, i, p.entries[entry], row, p, c)
+                .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
             }
         }
     }
@@ -96,7 +97,7 @@ priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: 
     v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title.upper(), ink) }
 }
 
-priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, row: u64, p: core.Palette, c: view.Colors) {
+priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, c: view.Colors) {
     let selected = row == p.selected
     let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
     let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
@@ -109,7 +110,7 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, row: u64, p: c
     let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w
     // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
-        tile(mut v, e, c)
+        if icon.is_none() { tile(mut v, e, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
         // An open menu has the marker: Return acts on its row, not on this one.
         if selected && p.menu is .None { view.marker(mut v, "marker", e.title, 13.0, most, c) } else { title_text(mut v, e.title, most, title) }
         if !e.subtitle.is_empty() { v.text("subtitle", e.subtitle, note) }
@@ -133,14 +134,16 @@ priv fn title_text(mut v: ui.View<core.Event>, words: str, most: f32, style: ui.
     v.row("title", ui.Box { w: .Hug, max_w: most }) { mut v => v.text("words", words, style) }
 }
 
-/// Stands in for an entry's icon: its first letter on a tile.
+/// What an entry without a picture gets: a drawn sign for its kind, or an app's first letter.
 priv fn tile(mut v: ui.View<core.Event>, e: core.Entry, c: view.Colors) {
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
-    let ink = v.style(ui.Style { font: Face.Bold.font(12.0), color: .Some(view.solid(if e.kind == .Application { c.ink } else { c.blood_text })) })
+    let ink = v.style(ui.Style { font: Face.Bold.font(12.0), color: .Some(view.solid(c.ink)) })
     let letters = e.title.chars()
     let letter: str = ""
     if letters.next() is .Some(ch) { std.text.push_char(mut letter, ch) }
-    v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => v.text("letter", letter.upper(), ink) }
+    v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v =>
+        if e.kind == .Application { v.text("letter", letter.upper(), ink) } else { view.kind_sign(mut v, "sign", e.kind, view.solid(c.blood_text)) }
+    }
 }
 
 /// Turns how visible Tinycast makes a row into the same look here. macOS mixes colours as numbers and

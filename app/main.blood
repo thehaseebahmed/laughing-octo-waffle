@@ -6,6 +6,7 @@ enum Msg { Tick, Palette { event: core.Event } }
 struct State {
     palette: core.Palette
     apps: Vec<core.App>
+    icons: app.Icons
     /// The app to open once the panel is gone.
     opening: Option<core.Run> = .None
     /// Made-up entries: picking one prints it.
@@ -49,6 +50,17 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
 
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
 
+/// An entry's icon from the system, or a made-up one in a demo.
+priv fn State.picture_of(s: State, entry: u64) -> Option<image.Image> needs { std.sys.Fs, std.sys.Env, platform.Icons } {
+    let e = s.palette.entries[entry].clone()
+    if s.demo {
+        let pixels = view.sample_icon(entry, e) ?? return .None
+        return .Some(image.Image { w: view.ICON_SIDE.to_u32(), h: view.ICON_SIDE.to_u32(), pixels })
+    }
+    for a in s.apps { if a.entry.id == e.id { return platform.icon(a, view.ICON_SIDE) } }
+    .None
+}
+
 /// Prints an answer that was asked for. A closed pipe is the reader's business, not an error.
 priv fn answer(line: str) -> u8 needs { std.sys.Stdio } {
     if (try std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("$line\n"))).is_ok() { 0 } else { 2 }
@@ -66,22 +78,23 @@ priv fn home(sh: ui.Window) -> Option<core.Spot> needs { ui.WindowHost } {
 }
 
 /// Opens the panel and runs until it is closed.
-priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = core.own_commands()
     for a in apps { entries.push(a.entry.clone()) }
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_fonts(move fonts)
-    let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, [], []) }, apps: move apps, demo }
+    let icons = Icons.for_entries(entries.len())
+    let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, [], []) }, apps: move apps, icons, demo }
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
             kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.shown }
             theme: s.look().theme
         })
-        if s.focus_due || s.field_due { shell.every("focus", std.time.millis(10), .Tick) }
+        if s.focus_due || s.field_due || s.icons.wanted(s.palette) is .Some { shell.every("focus", std.time.millis(10), .Tick) }
     }, { _, s, mut v =>
-        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.look(), mut v) })
+        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.look(), mut v) })
     }, { mut s, move msg, mut cmds =>
         match move msg {
             .Tick => if s.field_due {
@@ -91,6 +104,15 @@ priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost
             .Palette { event } => s.take(move event, mut cmds)
         }
     }) {
+        // The first screen waits for all its icons. After that a few come in at a time, so typing stays quick.
+        if r.is_open(.Launcher) {
+            for _ in 0..if s.shown { 3u64 } else { 32 } {
+                let entry = s.icons.wanted(s.palette) ?? break
+                let picture = s.picture_of(entry)
+                r.with_window(.Launcher) { mut sh => s.icons.keep(entry, picture, mut sh) }
+                r.invalidate(.Launcher)
+            }
+        }
         if !s.shown && r.is_open(.Launcher) {
             let _ = platform.Chrome.prepare_panel()
             r.with_window(.Launcher) { mut sh => s.at = home(sh) }
@@ -116,7 +138,7 @@ priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -139,5 +161,5 @@ priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Apps, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

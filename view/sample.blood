@@ -77,3 +77,37 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
     }
     p
 }
+
+/// How many pixels an icon has on each side: enough for 26 points on a sharp screen.
+pub const ICON_SIDE: u64 = 64
+
+const SAMPLE_COLORS: [u32; 7] = [0x3B6FE0, 0xE8743B, 0x2FA8D5, 0x7A5AE0, 0xE0A92F, 0x3BAA6B, 0xC94F8C]
+
+/// A made-up app icon as RGBA pixels, or none for an entry that would have none.
+pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
+    if e.kind != .Application { return .None }
+    let color = SAMPLE_COLORS[at % SAMPLE_COLORS.len()]
+    let out: Vec<u8> = []
+    for y in 0..view.ICON_SIDE {
+        for x in 0..view.ICON_SIDE {
+            let px = x.to_f32() - 31.5
+            let py = y.to_f32() - 31.5
+            // A rounded square, and on it a disc, a ring or a bar.
+            let qx = std.num.max<f32>(std.f32.abs(px) - 14.0, 0.0)
+            let qy = std.num.max<f32>(std.f32.abs(py) - 14.0, 0.0)
+            let body = ui.clamp01(14.5 - std.f32.sqrt(qx * qx + qy * qy))
+            let from_middle = std.f32.sqrt(px * px + py * py)
+            let mark = match at % 3 {
+                0 => ui.clamp01(10.5 - from_middle)
+                1 => ui.clamp01(4.5 - std.f32.abs(from_middle - 11.0))
+                _ => ui.clamp01(4.5 - std.f32.abs(px + py) * 0.7071) * ui.clamp01(16.5 - from_middle)
+            }
+            for shift in [16u32, 8, 0] {
+                let base = ((color >> shift) & 255).to_f32()
+                out.push((base + (255.0 - base) * mark * 0.92).to_u32().to_u8())
+            }
+            out.push((body * 255.0).to_u32().to_u8())
+        }
+    }
+    .Some(out)
+}

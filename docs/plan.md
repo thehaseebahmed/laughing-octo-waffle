@@ -17,7 +17,7 @@ the daily-use core first and the large, optional features last.
 | 1 | Feasibility spike | A window is drawn, tested and screenshotted, with a yes or no per system for each piece below |
 | 2 | Foundation | Scaffold, pinned compiler, gates, and CI on three systems with screenshots as artifacts |
 | 3 | Palette shell | Search field, sections, rows, selection, footer, action menu, dark and light, all on sample data |
-| 4 | App search and launching | Real apps on each system, ranked as Tinycast ranks them, open with Return |
+| 4 | App search and launching, then real icons | Real apps on each system, ranked as Tinycast ranks them, open with Return |
 | 5 | Summoning | Global shortcut, single instance, `orlok toggle`, tray icon, placement, focus return |
 | 6 | Favorites, aliases, suggestions, learning | Launcher state survives a restart |
 | 7 | Calculator | Tinycast's arithmetic, unit, date and time-zone cases pass |

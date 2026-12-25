@@ -50,3 +50,32 @@ uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
         return opened;
     }
 }
+
+// Draws the icon of the app at 'of' into side * side RGBA pixels, in the style the Mac is set to.
+uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
+    if (side == 0 || side > 1024 || room < side * side * 4) return 0;
+    @autoreleasepool {
+        NSString *path = text_of(of, of_len);
+        NSImage *icon = path ? [NSWorkspace.sharedWorkspace iconForFile:path] : nil;
+        CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        memset(out, 0, side * side * 4);
+        CGContextRef to = CGBitmapContextCreate(out, side, side, 8, side * 4, srgb, (uint32_t)kCGImageAlphaPremultipliedLast | (uint32_t)kCGBitmapByteOrder32Big);
+        CGColorSpaceRelease(srgb);
+        if (!icon || !to) { CGContextRelease(to); return 0; }
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:to flipped:NO];
+        NSGraphicsContext.currentContext.imageInterpolation = NSImageInterpolationHigh;
+        [icon drawInRect:NSMakeRect(0, 0, side, side) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+        [NSGraphicsContext restoreGraphicsState];
+        CGContextRelease(to);
+        // The Mac multiplies colours by their alpha; ours stay as they are.
+        for (uint64_t i = 0; i < side * side * 4; i += 4) {
+            uint32_t a = out[i + 3];
+            for (int c = 0; c < 3; c++) {
+                uint32_t v = a ? (out[i + c] * 255 + a / 2) / a : 0;
+                out[i + c] = v > 255 ? 255 : (uint8_t)v;
+            }
+        }
+        return 1;
+    }
+}

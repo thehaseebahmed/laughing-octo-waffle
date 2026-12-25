@@ -1,0 +1,53 @@
+namespace platform
+
+priv fn file(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent_in(.Posix, path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str("x"))?
+}
+
+const DATA: [str; 2] = ["/home/sam/.local/share", "/usr/share"]
+
+test "an icon is found by name, the size nearest 64 first" {
+    provide { std.sys.MemFs } {
+        file("/usr/share/icons/hicolor/16x16/apps/zed.png")?
+        file("/usr/share/icons/hicolor/48x48/apps/zed.png")?
+        assert platform.icon_file("zed", DATA) == .Some("/usr/share/icons/hicolor/48x48/apps/zed.png")
+        file("/usr/share/icons/hicolor/scalable/apps/zed.svg")?
+        assert platform.icon_file("zed", DATA) == .Some("/usr/share/icons/hicolor/scalable/apps/zed.svg")
+        file("/usr/share/icons/hicolor/64x64/apps/zed.png")?
+        assert platform.icon_file("zed", DATA) == .Some("/usr/share/icons/hicolor/64x64/apps/zed.png")
+        assert platform.icon_file("zed.png", DATA) == platform.icon_file("zed", DATA)
+    }
+}
+
+test "the person's own icon wins, then other themes, then pixmaps" {
+    provide { std.sys.MemFs } {
+        file("/usr/share/pixmaps/vim.png")?
+        assert platform.icon_file("vim", DATA) == .Some("/usr/share/pixmaps/vim.png")
+        file("/usr/share/icons/breeze/apps/48/vim.svg")?
+        assert platform.icon_file("vim", DATA) == .Some("/usr/share/icons/breeze/apps/48/vim.svg")
+        file("/home/sam/.local/share/icons/hicolor/48x48/apps/vim.png")?
+        assert platform.icon_file("vim", DATA) == .Some("/home/sam/.local/share/icons/hicolor/48x48/apps/vim.png")
+    }
+}
+
+test "a path is used as it is, and only a picture this can read" {
+    provide { std.sys.MemFs } {
+        file("/opt/a.png")?
+        file("/opt/a.xpm")?
+        assert platform.icon_file("/opt/a.png", DATA) == .Some("/opt/a.png")
+        assert platform.icon_file("/opt/a.xpm", DATA) == .None
+        assert platform.icon_file("/opt/gone.png", DATA) == .None
+        assert platform.icon_file("", DATA) == .None
+        assert platform.icon_file("nothing", DATA) == .None
+    }
+}
+
+test "a wide picture keeps its shape inside the square" {
+    let wide = image.Image { w: 4, h: 2, pixels: Vec.filled(4 * 2 * 4, 255) }
+    let out = platform.squared(wide, 8)?
+    assert out.w == 8 && out.h == 8
+    assert out.pixels[(0 * 8 + 4) * 4 + 3] == 0
+    assert out.pixels[(4 * 8 + 4) * 4 + 3] == 255
+    assert out.pixels[(7 * 8 + 4) * 4 + 3] == 0
+}

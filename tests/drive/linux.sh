@@ -85,6 +85,13 @@ desktop-file-validate "$XDG_DATA_HOME/applications/orlok.desktop" || fail "the d
 "$bin" apps > "$out/apps.txt"
 grep -q '^Orlok.orlok.desktop$' "$out/apps.txt" || fail "it did not find itself"
 grep -q '^Quite Unlikely Notes.proof.desktop$' "$out/apps.txt" || fail "it did not find the app"
+# Our own icon, read from where a package puts it.
+open
+xdotool type --delay 30 orlok
+shot 8-icon
+xdotool key Escape Escape
+ended 0 Escape
+
 open
 xdotool type --delay 30 qun
 shot 6-apps

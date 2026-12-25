@@ -15,7 +15,12 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
             let scene = ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H)
             let p = s.palette()
             p.dark = theme is .Dark
-            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, view.Look { theme, mac }, mut v) })
+            let icons: Vec<ui.ImageId> = []
+            for i in 0..p.entries.len() {
+                let pixels = view.sample_icon(i, p.entries[i])
+                icons.push(if pixels is .Some(rgba) { sh.upload_image(rgba, view.ICON_SIDE, view.ICON_SIDE) } else { ui.ImageId.none() })
+            }
+            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, icons, view.Look { theme, mac }, mut v) })
             let _ = sh.present_offscreen(mut scene, kind, false)
             let shade = if theme is .Dark { "dark" } else { "light" }
             if !sh.screenshot(std.path.join_in(std.path.host_flavor(), dir, "${s.name()}-$shade.png")) { return .None }

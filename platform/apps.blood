@@ -169,19 +169,23 @@ priv const TERMINALS: [(str, str); 8] = [
 
 priv fn or_else(value: str, other: str) -> str { if value.is_empty() { other.clone() } else { value.clone() } }
 
+/// Where Linux programs put what they share, the person's own folder first.
+priv fn data_folders() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = [or_else(env("XDG_DATA_HOME"), "${env("HOME")}/.local/share")]
+    for f in or_else(env("XDG_DATA_DIRS"), "/usr/local/share:/usr/share").split(":") { if !f.is_empty() { out.push(f.clone()) } }
+    out
+}
+
 /// Apps in every XDG data folder. A file in an earlier folder replaces one of the same name in a later one.
 pub fn linux_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env } {
     let home = env("HOME")
-    let folders: Vec<str> = [or_else(env("XDG_DATA_HOME"), "$home/.local/share")]
-    for f in or_else(env("XDG_DATA_DIRS"), "/usr/local/share:/usr/share").split(":") { folders.push(f.clone()) }
     let locales = core.locale_names(or_else(env("LC_ALL"), or_else(env("LC_MESSAGES"), env("LANG"))))
     let desktops = [d.clone() for d in env("XDG_CURRENT_DESKTOP").split(":") if !d.is_empty()]
     let search = [p.clone() for p in env("PATH").split(":") if !p.is_empty()]
     let terminal = terminal_in(search)
     let out: Vec<core.App> = []
     let seen: Vec<str> = []
-    for folder in folders {
-        if folder.is_empty() { continue }
+    for folder in data_folders() {
         let root = "$folder/applications"
         for file in desktop_files(root, 4) {
             let id = file[root.len() + 1..file.len()].clone().replace("/", "-")
@@ -196,6 +200,7 @@ pub fn linux_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env } {
                 entry: core.Entry { id: id.clone(), title: d.name.clone(), kind: .Application, others: d.others.clone(), keywords: d.keywords.clone() }
                 run: .Program { argv, dir: d.dir.clone() }
                 folder: core.short_path(root, home)
+                icon: d.icon.clone()
             })
         }
     }

@@ -57,7 +57,10 @@ n=0; until pgrep -x Calculator >/dev/null; do n=$((n + 1)); [ $n -lt 50 ] || fai
 shot 7-opened
 pkill -x Calculator
 
+# Icons that this Mac draws, our own among them.
 open
-press 'key code 53'
+press 'keystroke "or"'
+shot 8-icon
+press 'key code 53'; press 'key code 53'
 ended Escape
 echo "drove the real window: opens, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"
