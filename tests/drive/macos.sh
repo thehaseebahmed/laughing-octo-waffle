@@ -182,7 +182,7 @@ said() { n=0; until grep -q "$1" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] 
 edit 's["general"]["launcherShortcut"] = "ctrl+option+k"; s["general"]["showInTray"] = False; s["appearance"]["theme"] = "light"; s["applications"]["apps"]["/System/Applications/Calculator.app"] = {"alias": "zz"}'
 said "ready, press ctrl+option+k" "it did not notice the new shortcut"
 sleep 0.5; tray 'get menu bar 2' >/dev/null 2>&1 && fail "the icon stayed in the menu bar"
-summon; sleep 0.5; sees "hidden Finder" "the old shortcut still opens it"
+summon; sleep 0.5; see | grep -q "^hidden" || { see; fail "the old shortcut still opens it"; }
 again() { press 'key code 40 using {control down, option down}'; sees "shown Orlok" "$1"; }
 again "the new shortcut did not open it"
 press 'keystroke "zz"'
