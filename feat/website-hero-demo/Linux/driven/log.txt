@@ -1,3 +1,0 @@
-orlok: ready, press alt+space
-orlok: there is no tray here for its icon
-orlok: ready, press ctrl+f8
