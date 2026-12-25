@@ -496,6 +496,9 @@ h3 {
     translate 0.06s,
     box-shadow 0.06s;
 }
+.cap [aria-hidden] {
+  font-size: 1.25rem;
+}
 .cap[data-code="Space"] {
   min-width: 8.5rem;
 }
