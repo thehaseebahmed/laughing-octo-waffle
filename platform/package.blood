@@ -5,7 +5,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["waffle_*"]
         linux: Link { c_sources: ["native/panel_x11.c"], c_flags: ["-std=c23"], libs: ["xcb"] }
-        macos: Link { c_sources: ["native/panel_mac.c"], c_flags: ["-std=c23"] }
+        macos: Link { c_sources: ["native/panel_mac.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
         windows: Link { c_sources: ["native/panel_win.c"], c_flags: ["-std=c23"], libs: ["dwmapi", "user32"] }
     } }
 }
