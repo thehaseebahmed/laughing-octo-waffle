@@ -19,8 +19,8 @@ export const today: { feature: string; on: readonly [State, State, State, State]
   { feature: "Real app icons", on: ["works", "works", "works", "untried"] },
   { feature: "Shortcut from any app", on: ["works", "works", "works", "partly"] },
   { feature: "Dark and light", on: ["works", "works", "works", "untried"] },
-  { feature: "Favorites and learning", on: ["testing", "works", "works", "untried"] },
-  { feature: "Menu bar and tray icon", on: ["testing", "works", "works", "untried"] },
+  { feature: "Favorites and learning", on: ["works", "works", "works", "untried"] },
+  { feature: "Menu bar and tray icon", on: ["works", "works", "works", "untried"] },
 ];
 
 /** In the order they will be built. */
