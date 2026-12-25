@@ -13,7 +13,7 @@ font true bold true
 blur false
 origin 265.0 120.0
 hotkey true
-frameless 0
+frameless 1
 ready
 visible true summons 1
 sel 1
