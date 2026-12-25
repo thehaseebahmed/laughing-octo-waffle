@@ -1,0 +1,311 @@
+namespace core
+
+/// A text with places to fill in, such as `https://example.com/?q={argument}`. What stands in braces and cannot be
+/// understood stays as it was written, so nothing a person wrote gets lost.
+priv enum Token {
+    Clipboard { back: u64 }
+    Selection
+    When { what: When, shifts: Vec<(i64, u8)>, format: Option<str>, order: Option<bool> }
+    Uuid
+    Argument { argument: core.Argument }
+}
+priv enum When { Date, Time, Both, Day }
+
+priv struct Part { written: str, token: Option<Token> = .None, changes: Vec<Change> = [] }
+priv enum Change { Upper, Lower, Trim, Encode, Json, Raw }
+
+/// A value that a text asks for. With a `preset` it may stay empty.
+@derive(std.Eq)
+pub struct Argument { pub name: str, pub preset: Option<str> = .None, pub options: Vec<str> = [] }
+
+/// All that a text can take in. Nothing is read while it is filled in.
+pub struct Fill {
+    /// What was copied, newest first.
+    pub clipboard: Vec<str> = []
+    pub selection: str = ""
+    pub place: calc.Place = calc.Place {}
+    /// One for each `{uuid}`. See `uuids_in`.
+    pub uuids: Vec<str> = []
+    /// The name of a value, and the value.
+    pub values: Vec<(str, str)> = []
+    /// The text is a web address, so what is filled in must not end it or add to it.
+    pub into_address: bool = false
+}
+
+pub struct Filled { pub text: str, pub missing: Vec<core.Argument> }
+
+/// Fills in every place. An argument without a value stays as it was written and is in `missing`.
+pub fn fill(text: str, f: core.Fill) -> core.Filled {
+    let out = core.Filled { text: "", missing: [] }
+    let uuid: u64 = 0
+    for p in parts(text) {
+        let value: Option<str> = match p.token {
+            .None => .None
+            .Some(.Clipboard { back }) => .Some(if back < f.clipboard.len() { f.clipboard[back].clone() } else { "" })
+            .Some(.Selection) => .Some(f.selection.clone())
+            .Some(.When { what, shifts, format, order }) => written_moment(f.place, what, shifts, format, order)
+            .Some(.Uuid) => { uuid += 1; if uuid <= f.uuids.len() { .Some(f.uuids[uuid - 1].clone()) } else { .None } }
+            .Some(.Argument { argument }) => {
+                let given = ""
+                for (name, v) in f.values { if name == argument.name { given = v.clone() } }
+                if !given.is_empty() { .Some(given) } else { argument.preset.clone() }
+            }
+        }
+        if value is .Some(v) { out.text.push(changed(v, p.changes, f.into_address)) } else {
+            out.text.push(p.written)
+            if p.token is .Some(.Argument { argument }) && !names_of(out.missing).contains(argument.name) { out.missing.push(argument.clone()) }
+        }
+    }
+    out
+}
+
+/// The values a text asks for, in the order they appear, without reading or filling in anything. A name that stands
+/// there twice is one value, and it is needed when one of the two has nothing to fall back on.
+pub fn arguments_of(text: str) -> Vec<core.Argument> {
+    let out: Vec<core.Argument> = []
+    for p in parts(text) {
+        let argument = match p.token { .Some(.Argument { argument }) => argument.clone(), _ => continue }
+        let known = false
+        for a in mut out { if a.name == argument.name { known = true; if argument.preset is .None { a.preset = .None } } }
+        if !known { out.push(argument) }
+    }
+    out
+}
+
+/// The text with an "x" in every place, to see what it will be.
+pub fn sketched(text: str) -> str { let out = ""; for p in parts(text) { if p.token is .Some { out.push("x") } else { out.push(p.written) } }; out }
+
+/// Whether a text wants what is selected in the app in front.
+pub fn wants_selection(text: str) -> bool { for p in parts(text) { if p.token is .Some(.Selection) { return true } }; false }
+
+pub fn uuids_in(text: str) -> u64 { let n: u64 = 0; for p in parts(text) { if p.token is .Some(.Uuid) { n += 1 } }; n }
+
+priv fn names_of(v: Vec<core.Argument>) -> Vec<str> { [a.name.clone() for a in v] }
+
+/// The text as what stands as it is and what is filled in. Put together again, what is written is the text.
+priv fn parts(text: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let bytes = std.bytes.of_str(text)
+    let (plain, at): (u64, u64) = (0, 0)
+    while at < bytes.len() {
+        if bytes[at] == '{' && read_token(text, at) is .Some((part, end)) {
+            if at > plain { out.push(Part { written: text[plain..at].clone() }) }
+            out.push(part.clone())
+            at = end
+            plain = end
+        } else { at += 1 }
+    }
+    if at > plain { out.push(Part { written: text[plain..at].clone() }) }
+    out
+}
+
+/// Reads a text from left to right. Every sign that means something here is one byte, and the others pass as they are.
+priv struct Reader { text: str, bytes: Vec<u8>, at: u64 }
+
+priv fn Reader.here(r: Reader) -> u8 { if r.at < r.bytes.len() { r.bytes[r.at] } else { 0 } }
+priv fn Reader.skip_spaces(mut r: Reader) { while r.here() == ' ' || r.here() == '\t' { r.at += 1 } }
+priv fn is_name_byte(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '-' }
+priv fn Reader.name(mut r: Reader) -> str {
+    let from = r.at
+    while is_name_byte(r.here()) { r.at += 1 }
+    r.text[from..r.at].lower()
+}
+
+/// Whether `name=` stands here, which ends a value without quotes.
+priv fn Reader.at_key(r: Reader) -> bool {
+    let i = r.at
+    while i < r.bytes.len() && is_name_byte(r.bytes[i]) { i += 1 }
+    i > r.at && i < r.bytes.len() && r.bytes[i] == '='
+}
+
+/// A value in straight or curly quotes, or without any up to the next `name=`. None when it is empty or never ends.
+priv fn Reader.value(mut r: Reader) -> Option<str> {
+    let close = if r.text[r.at..].starts_with("“") { "”" } else { "\"" }
+    if close == "”" || r.here() == '"' {
+        r.at += if close == "”" { 3 } else { 1 }
+        let from = r.at
+        while r.at < r.bytes.len() && !(r.text.is_char_boundary(r.at) && r.text[r.at..].starts_with(close)) { r.at += 1 }
+        if r.at >= r.bytes.len() { return .None }
+        let value = r.text[from..r.at].clone()
+        r.at += close.len()
+        return .Some(value)
+    }
+    let from = r.at
+    while r.at < r.bytes.len() && r.here() != '|' && r.here() != '}' && r.here() != '{' {
+        if r.at > from && r.bytes[r.at - 1] == ' ' && r.at_key() { break }
+        r.at += 1
+    }
+    let value = r.text[from..r.at].trim().clone()
+    if value.is_empty() { .None } else { .Some(value) }
+}
+
+/// The token that begins with the brace at `from`, and where the text goes on after it.
+priv fn read_token(text: str, from: u64) -> Option<(Part, u64)> {
+    let r = Reader { text: text.clone(), bytes: std.bytes.of_str(text), at: from + 1 }
+    r.skip_spaces()
+    let name = r.name()
+    let given: Vec<(str, str)> = []
+    let changes: Vec<Change> = []
+    r.skip_spaces()
+    while r.here() != '}' && r.here() != '|' {
+        if !r.at_key() { return .None }
+        let key = r.name()
+        r.at += 1
+        for (k, _) in given { if k == key { return .None } }
+        given.push((key, r.value()?))
+        r.skip_spaces()
+    }
+    while r.here() == '|' {
+        r.at += 1
+        r.skip_spaces()
+        changes.push(match r.name() { "uppercase" => .Upper, "lowercase" => .Lower, "trim" => .Trim, "percent-encode" => .Encode, "json-stringify" => .Json, "raw" => .Raw, _ => return .None })
+        r.skip_spaces()
+    }
+    if r.here() != '}' { return .None }
+    let token = token_of(name, given)?
+    let end = r.at + 1
+    .Some((Part { written: text[from..end].clone(), token: .Some(token), changes }, end))
+}
+
+priv fn kept_as(m: std.Map<str, str>, key: str) -> Option<str> { let v: Option<str> = try m.get(key); v }
+
+priv fn token_of(name: str, given: Vec<(str, str)>) -> Option<Token> {
+    let value: std.Map<str, str> = std.Map.new()
+    let allowed: Vec<str> = match name {
+        "clipboard" => ["offset"].to_vec(), "date" | "time" | "datetime" | "day" => ["offset", "format", "locale"].to_vec()
+        "argument" | "query" => ["name", "default", "options"].to_vec(), "selection" | "selectedtext" | "uuid" => [], _ => return .None
+    }
+    for (k, v) in given { if !allowed.contains(k) { return .None }; let _ = value.insert(k.clone(), v.clone()) }
+    match name {
+        "clipboard" => .Some(.Clipboard { back: if kept_as(value, "offset") is .Some(n) { calc.whole(n)?.to_u64() } else { 0 } })
+        "selection" | "selectedtext" => .Some(.Selection)
+        "uuid" => .Some(.Uuid)
+        "argument" | "query" => {
+            let options: Vec<str> = []
+            if kept_as(value, "options") is .Some(list) {
+                for o in list.split(",") { if !o.trim().is_empty() { options.push(o.trim().clone()) } }
+                if options.is_empty() { return .None }
+            }
+            .Some(.Argument { argument: core.Argument { name: kept_as(value, "name") ?? "Argument", preset: kept_as(value, "default"), options } })
+        }
+        _ => {
+            let format = kept_as(value, "format")
+            let order: Option<bool> = .None
+            if kept_as(value, "locale") is .Some(l) {
+                // The names of the days and months are in English only, so another language cannot be promised.
+                if format is .Some || !l.lower().starts_with("en") { return .None }
+                order = .Some(l.lower().ends_with("us"))
+            }
+            let what: When = match name { "date" => .Date, "time" => .Time, "datetime" => .Both, _ => .Day }
+            .Some(.When { what, shifts: shifts_of(kept_as(value, "offset") ?? "")?, format, order })
+        }
+    }
+}
+
+/// "+3h -30m" as how much of which: minutes, hours, days, months and years.
+priv fn shifts_of(text: str) -> Option<Vec<(i64, u8)>> {
+    let out: Vec<(i64, u8)> = []
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        if word.len() < 3 || word.len() > 7 || !word.is_char_boundary(word.len() - 1) { return .None }
+        let sign: i64 = if word.starts_with("+") { 1 } else if word.starts_with("-") { -1 } else { return .None }
+        let unit: u8 = match word[word.len() - 1..] { "m" => 'm', "h" => 'h', "d" => 'd', "M" => 'M', "y" => 'y', _ => return .None }
+        let digits = word[1..word.len() - 1]
+        for b in std.bytes.of_str(digits) { if b < '0' || b > '9' { return .None } }
+        out.push((sign * (calc.whole(digits)?), unit))
+    }
+    .Some(out)
+}
+
+priv fn written_moment(p: calc.Place, what: When, shifts: Vec<(i64, u8)>, format: Option<str>, order: Option<bool>) -> Option<str> {
+    let at = p.now
+    for (n, unit) in shifts {
+        let (day, passed) = p.local(at)
+        at = match unit {
+            'm' => at + n.to_f64() * 60.0
+            'h' => at + n.to_f64() * 3600.0
+            'd' => p.moment(day + n, passed)
+            'M' => p.moment(calc.add_months(day, n)?, passed)
+            _ => p.moment(calc.add_months(day, n * 12)?, passed)
+        }
+    }
+    if format is .Some(f) { return .Some(core.dated(p, at, f)) }
+    // As it is usual where the clock runs to twelve, and elsewhere.
+    let twelve = order ?? !p.whole_day_clock
+    let date = core.dated(p, at, if twelve { "MMM d, yyyy" } else { "d MMM yyyy" })
+    let time = core.dated(p, at, if twelve { "h:mm a" } else { "HH:mm" })
+    .Some(match what { .Date => date, .Time => time, .Both => "$date at $time", .Day => core.dated(p, at, "EEEE") })
+}
+
+priv fn padded(n: i64, width: u64) -> str { let s = "$n"; while s.len() < width { s = "0$s" }; s }
+
+/// A moment written as a pattern asks, with the letters of Unicode's date patterns: "EEEE d MMMM yyyy, HH:mm". What
+/// stands between single quotes, and a letter that means nothing here, stays as it is.
+pub fn dated(p: calc.Place, at: f64, pattern: str) -> str {
+    let (day, passed) = p.local(at)
+    let d = calc.civil(day)
+    let whole = std.f64.floor(passed).to_i64()
+    let (hour, minute, second) = (whole / 3600, whole / 60 % 60, whole % 60)
+    let weekday = std.time.weekday(d)
+    let month = std.time.month_long(d.month)
+    let out = ""
+    let quoted = false
+    let bytes = std.bytes.of_str(pattern)
+    let i: u64 = 0
+    while i < bytes.len() {
+        let c = bytes[i]
+        if c == '\'' {
+            if i + 1 < bytes.len() && bytes[i + 1] == '\'' { out.push("'"); i += 2 } else { quoted = !quoted; i += 1 }
+            continue
+        }
+        let from = i
+        i += 1
+        if quoted || !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+            while i < bytes.len() && !pattern.is_char_boundary(i) { i += 1 }
+            out.push(pattern[from..i])
+            continue
+        }
+        while i < bytes.len() && bytes[i] == c { i += 1 }
+        let n = i - from
+        out.push(match c {
+            'y' | 'Y' | 'u' => if n == 2 { padded(d.year.to_i64() % 100, 2) } else { padded(d.year.to_i64(), n) }
+            'M' | 'L' => if n < 3 { padded(d.month.to_i64(), n) } else if n == 3 { std.time.month_short(d.month) } else if n == 5 { month[0..1].clone() } else { month }
+            'd' => padded(d.day.to_i64(), n)
+            'E' | 'c' | 'e' => if n < 4 { std.time.weekday_short(weekday) } else if n == 5 { std.time.weekday_long(weekday)[0..1].clone() } else { std.time.weekday_long(weekday) }
+            'D' => padded(day - std.time.days_from_civil(std.time.Date { month: 1, day: 1, ..d }) + 1, n)
+            'Q' => padded((d.month.to_i64() + 2) / 3, n)
+            'H' => padded(hour, n)
+            'h' => padded(if hour % 12 == 0 { 12 } else { hour % 12 }, n)
+            'K' => padded(hour % 12, n)
+            'k' => padded(if hour == 0 { 24 } else { hour }, n)
+            'm' => padded(minute, n)
+            's' => padded(second, n)
+            'a' => if hour < 12 { "AM" } else { "PM" }
+            _ => pattern[from..i].clone()
+        })
+    }
+    out
+}
+
+priv fn changed(value: str, changes: Vec<Change>, into_address: bool) -> str {
+    let out = value.clone()
+    let encode = into_address
+    for c in changes {
+        match c {
+            .Upper => out = out.upper()
+            .Lower => out = out.lower()
+            .Trim => out = out.trim().clone()
+            .Encode => { out = core.encoded(out); encode = false }
+            .Json => { let quoted = std.json.encode(out); out = quoted[1..quoted.len() - 1].clone() }
+            .Raw => encode = false
+        }
+    }
+    if encode { core.encoded(out) } else { out }
+}
+
+/// For a web address: everything but letters, digits and "-._~" as `%20`.
+pub fn encoded(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    out
+}
