@@ -16,9 +16,7 @@ jobs:
     permissions:
       contents: write # only to publish pictures to the website-screenshots branch
     env:
-      # GitHub Pages' address for this repository. A domain of its own needs its address here and no BASE_PATH.
-      SITE_URL: https://${{ github.repository_owner }}.github.io
-      BASE_PATH: /${{ github.event.repository.name }}
+      SITE_URL: https://orlok.dev
     defaults:
       run:
         working-directory: website

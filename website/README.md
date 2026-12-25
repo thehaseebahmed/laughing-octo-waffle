@@ -32,12 +32,11 @@ Only the real app goes in a slot. Never a drawing of it.
 
 ## Where it lives
 
-On GitHub Pages. A push to `main` that changes `website/` builds it, tests it and puts it online. A pull
-request only builds and tests. The repository needs one setting: Settings, Pages, Source: GitHub Actions.
+At https://orlok.dev, on GitHub Pages. A push to `main` that changes `website/` builds it, tests it and puts
+it online. A pull request only builds and tests.
 
-Two variables in `.github/workflows/website.yml` hold its address:
+The repository's Pages settings hold the domain, and need Source set to "GitHub Actions". With "Deploy from a
+branch", GitHub tries to build the whole repository as a Jekyll site and fails.
 
-| Variable    | For                                                               |
-| ----------- | ----------------------------------------------------------------- |
-| `SITE_URL`  | The canonical address and the social card                         |
-| `BASE_PATH` | The folder it is served from. Take it out for a domain of its own |
+`SITE_URL` in `.github/workflows/website.yml` is the address for the canonical link and the social card. A host
+that serves the site from a folder also needs `BASE_PATH=/that-folder`.
