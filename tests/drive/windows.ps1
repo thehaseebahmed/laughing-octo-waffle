@@ -196,7 +196,9 @@ function Click-Button($at, $down) {
     Start-Sleep -Milliseconds 700
 }
 function Find-Icon {
-    Click-Button (Find-Button "Shell_TrayWnd" "Show Hidden Icons") 2
+    # It may still be open from the last time, and then the arrow would close it.
+    $open = [Win]::FindWindowW("TopLevelWindowForOverflowXamlIsland", [NullString]::Value)
+    if ($open -eq [IntPtr]::Zero -or -not [Win]::IsWindowVisible($open)) { Click-Button (Find-Button "Shell_TrayWnd" "Show Hidden Icons") 2 }
     Find-Button "TopLevelWindowForOverflowXamlIsland" "Orlok"
 }
 $at = Find-Icon
