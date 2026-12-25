@@ -19,6 +19,16 @@ param([switch]$Uninstall)
 
     function Get-File($name, $to) { Invoke-WebRequest -UseBasicParsing -Uri "$from/$name" -OutFile $to }
 
+    # These two do without PowerShell's own commands for it: a Windows PowerShell that was started from PowerShell 7 has neither.
+    function Get-Sum($file) {
+        $sha = [Security.Cryptography.SHA256]::Create(); $stream = [IO.File]::OpenRead($file)
+        try { ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLower() } finally { $stream.Dispose(); $sha.Dispose() }
+    }
+    function Expand-Zip($file, $to) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($file, $to)
+    }
+
     function Get-Running {
         $session = (Get-Process -Id $PID).SessionId
         @(Get-Process -Name orlok -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
@@ -59,9 +69,9 @@ param([switch]$Uninstall)
         # This script comes along, to remove Orlok later.
         foreach ($name in $zip, 'install.ps1') {
             Get-File $name "$work\$name"
-            if ((Get-FileHash -Algorithm SHA256 -LiteralPath "$work\$name").Hash -ne $sums[$name]) { throw "$name is not what the release says it is, so nothing was installed." }
+            if ((Get-Sum "$work\$name") -ne $sums[$name]) { throw "$name is not what the release says it is, so nothing was installed." }
         }
-        Expand-Archive -LiteralPath "$work\$zip" -DestinationPath "$work\new"
+        Expand-Zip "$work\$zip" "$work\new"
         $new = "$work\new\Orlok"
         Copy-Item -LiteralPath "$work\install.ps1" -Destination $new
         if ((& "$new\orlok.exe" --version | Out-String).Trim() -ne "orlok $version") { throw 'Windows did not let Orlok start, so it was not installed. Where Smart App Control is on, it refuses programs that are not signed.' }

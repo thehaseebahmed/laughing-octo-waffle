@@ -31,13 +31,6 @@ jobs:
         if: runner.os == 'Linux'
         run: ./scripts/install-linux-tools.sh
       - run: ./scripts/check.sh
-      # A pull request from a fork cannot write here, so its pictures stay in the run's own files.
-      - name: Publish the pictures
-        if: always() && (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository)
-        run: |
-          mkdir -p out/drawn out/driven publish
-          cp -R out/drawn out/driven publish/
-          ./scripts/publish-pictures.sh publish "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}/$RUNNER_OS"
       # Somebody else's service, so this only shows whether it answers here and never fails the build.
       - name: Ask for real exchange rates
         if: always()
@@ -56,6 +49,13 @@ jobs:
             Linux) ./tests/install/unix.sh release out/driven; ./tests/install/fresh.sh release ;;
             *) ./tests/install/unix.sh release out/driven ;;
           esac
+      # A pull request from a fork cannot write here, so its pictures stay in the run's own files.
+      - name: Publish the pictures
+        if: always() && (github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          mkdir -p out/drawn out/driven publish
+          cp -R out/drawn out/driven publish/
+          ./scripts/publish-pictures.sh publish "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}/$RUNNER_OS"
       - uses: actions/upload-artifact@v5
         if: always()
         with:

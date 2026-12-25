@@ -60,7 +60,8 @@ if [ "$(uname -s)" = Darwin ]; then
     [ "$(ps -o comm= -p "$(pgrep -x orlok | head -n 1)")" = "$bin" ] || fail "another copy runs"
     screencapture -x "$out/60-installed.png" || true
 else
-    import -window root "$out/60-installed.png"
+    until_true 200 sh -c 'xdotool search --onlyvisible --name Orlok >/dev/null' || fail "its window did not come"
+    sleep 1; import -window root "$out/60-installed.png"
     grep -q "^Exec=\"$bin\"\$" "$root/share/applications/orlok.desktop" || fail "the desktop would not find it"
     desktop-file-validate "$root/share/applications/orlok.desktop"
 fi

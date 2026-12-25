@@ -24,6 +24,6 @@ for image in ubuntu:24.04 debian:13; do
 done
 try ubuntu:22.04 "$apt"
 grep -q "too old for Orlok" "$work/said" || { echo "FAILED: it did not say why not"; exit 1; }
-try fedora:latest 'dnf install -yq wget sudo >/dev/null 2>&1;'
+try fedora:latest 'dnf install -yq wget sudo util-linux shadow-utils >/dev/null 2>&1;'
 grep -q "this system lacks: .*Vulkan driver" "$work/said" || { echo "FAILED: it did not say what is missing"; exit 1; }
 echo "fresh systems: all steps passed"
