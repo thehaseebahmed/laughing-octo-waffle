@@ -13,6 +13,8 @@ pub struct Section {
 pub enum Line {
     Head { section: u64 }
     Row { row: u64, entry: u64 }
+    /// The calculator's answer. It counts as the first row.
+    Card
 }
 
 @derive(Copy, Eq, Show)
@@ -49,6 +51,8 @@ pub struct Palette {
     pub changes: u64 = 0
     pub query: str = ""
     pub sections: Vec<core.Section> = []
+    /// What the query comes to, when it is a calculation.
+    pub answer: Option<calc.Answer> = .None
     /// Counts selectable rows only, in the order they are shown.
     pub selected: u64 = 0
     pub scroll: f32 = 0.0
@@ -73,6 +77,9 @@ pub enum Event {
     MoveFavorite { down: bool }
     /// The first ten favorites open with a digit.
     OpenFavorite { slot: u64 }
+    /// The answer becomes the query, so that the next step goes on from it.
+    UseAnswer
+    CopyCalculation
     CloseMenu
     PickRow { row: u64 }
     /// A right click selects the row and opens its actions.
@@ -89,6 +96,8 @@ pub enum Outcome {
     None
     Hide
     Launch { id: str }
+    /// Put this on the clipboard and hide.
+    Copy { text: str }
     Quit
 }
 
@@ -129,14 +138,27 @@ priv fn Palette.select(mut p: core.Palette, id: str) {
 }
 
 pub fn Palette.row_count(p: core.Palette) -> u64 {
-    let n: u64 = 0
+    let n = p.cards()
     for s in p.sections { n += s.entries.len() }
     n
 }
 
-/// The entry a row shows.
+/// How many rows are cards. They come first.
+priv fn Palette.cards(p: core.Palette) -> u64 { if p.answer is .Some { 1 } else { 0 } }
+
+/// The answer, when its card is what Return acts on.
+priv fn Palette.chosen_answer(p: core.Palette) -> Option<calc.Answer> { if p.selected == 0 { p.answer.clone() } else { .None } }
+
+/// What Return says it will do.
+pub fn Palette.verb(p: core.Palette) -> Option<str> {
+    if p.chosen_answer() is .Some { return .Some("Copy Answer") }
+    .Some(p.entry_at(p.selected)?.kind.verb())
+}
+
+/// The entry a row shows, or none for a card.
 pub fn Palette.entry_at(p: core.Palette, row: u64) -> Option<core.Entry> {
-    let left = row
+    if row < p.cards() { return .None }
+    let left = row - p.cards()
     for s in p.sections {
         if left < s.entries.len() { return .Some(p.entries[s.entries[left]].clone()) }
         left -= s.entries.len()
@@ -155,6 +177,11 @@ pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
         let height = if i == 0 { core.FIRST_HEAD_H } else { core.HEAD_H }
         out.push(core.Placed { line: .Head { section: i }, top, height })
         top += height
+        if i == 0 && p.answer is .Some {
+            out.push(core.Placed { line: .Card, top, height: core.CARD_H })
+            top += core.CARD_H
+            row += 1
+        }
         for e in p.sections[i].entries {
             out.push(core.Placed { line: .Row { row, entry: e }, top, height: core.ROW_H })
             top += core.ROW_H
@@ -167,7 +194,8 @@ pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
 pub fn Palette.content_height(p: core.Palette) -> f32 {
     let heads = p.sections.len().to_f32()
     let titles = if heads > 0.0 { core.FIRST_HEAD_H + (heads - 1.0) * core.HEAD_H } else { 0.0 }
-    core.LIST_TOP + titles + p.row_count().to_f32() * core.ROW_H + core.LIST_BOTTOM
+    let cards = p.cards()
+    core.LIST_TOP + titles + cards.to_f32() * core.CARD_H + (p.row_count() - cards).to_f32() * core.ROW_H + core.LIST_BOTTOM
 }
 
 pub fn Palette.scroll_limit(p: core.Palette) -> f32 { core.scroll_limit(p.content_height(), core.BAND_H) }
@@ -192,6 +220,12 @@ pub fn Palette.menu_content(p: core.Palette) -> Option<core.Menu> {
 priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.Menu> {
     match kind {
         .Actions => {
+            if p.chosen_answer() is .Some(a) {
+                let items = [core.MenuItem { title: "Copy Answer", action: .CopyAnswer, chord: .Some(Chord.enter()) }].to_vec()
+                if a.chains { items.push(core.MenuItem { title: "Put Answer in Search Bar", action: .UseAnswer, chord: .Some(Chord.main("⏎")) }) }
+                items.push(core.MenuItem { title: "Copy Calculation", action: .CopyCalculation, chord: .Some(core.Chord { key: "⏎", main: true, shift: true }) })
+                return .Some(core.Menu { header: a.question.clone(), items })
+            }
             let e = p.entry_at(p.selected) ?? return .None
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
             let items: Vec<core.MenuItem> = [
@@ -215,6 +249,8 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 priv fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
+    p.answer = calc.answer(p.query)
+    if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
     let query = SearchText.of(p.query.trim())
     if query.is_empty() {
         let used: Vec<u64> = []
@@ -302,6 +338,7 @@ priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
 }
 
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
+    if p.chosen_answer() is .Some(a) { return .Copy { text: a.copied.clone() } }
     let e = p.entry_at(p.selected) ?? return .None
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
@@ -358,6 +395,9 @@ priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outc
         .FavoriteUp => p.move_favorite(false)
         .FavoriteDown => p.move_favorite(true)
         .ResetRanking => p.forget()
+        .CopyAnswer => if p.chosen_answer() is .Some(a) { return .Copy { text: a.copied.clone() } }
+        .UseAnswer => if p.chosen_answer() is .Some(a) && a.chains { p.set_query(a.copied.clone()) }
+        .CopyCalculation => if p.chosen_answer() is .Some(a) { return .Copy { text: "${a.question} = ${a.copied}" } }
         .ToggleTheme => p.switch_theme()
         .Quit => return .Quit
     }
@@ -410,6 +450,8 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             p.selected = slot
             return p.run()
         }
+        .UseAnswer => return p.do_action(.UseAnswer)
+        .CopyCalculation => return p.do_action(.CopyCalculation)
         .CloseMenu => p.menu = .None
         .PickRow { row } => {
             if row >= p.row_count() { return .None }

@@ -20,7 +20,7 @@ the daily-use core first and the large, optional features last.
 | 4 | App search and launching, then real icons | Real apps on each system, ranked as Tinycast ranks them, open with Return |
 | 5 | Summoning, then the tray icon | Global shortcut, single instance, `orlok toggle`, placement, focus return, and a tray icon on each system |
 | 6 | Favorites, suggestions, learning | Launcher state survives a restart |
-| 7 | Calculator | Tinycast's arithmetic, unit, date and time-zone cases pass |
+| 7 | Calculator, in five steps: arithmetic and percentages, units, dates and time zones, money, then the rest of its phrases | Tinycast's own cases pass, and each step says which |
 | 8 | Settings window and settings file, with aliases and hiding | Every setting so far can be changed and reloads live |
 | 9 | Clipboard history | |
 | 10 | Emoji and symbols | |

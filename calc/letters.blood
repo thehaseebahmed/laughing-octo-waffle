@@ -1,0 +1,51 @@
+/// Questions about one letter of a query. A place past the end is no letter at all.
+namespace calc
+
+const END: std.text.Char = 0
+
+pub fn letters(text: str) -> Vec<std.text.Char> { [c for c in text.chars()] }
+
+pub fn spell(letters: [std.text.Char]) -> str {
+    let out = ""
+    for c in letters { out.push_char(c) }
+    out
+}
+
+pub fn letter_at(q: [std.text.Char], at: u64) -> std.text.Char { if at < q.len() { q[at] } else { END } }
+
+pub fn is_digit(c: std.text.Char) -> bool { c >= 0x30 && c <= 0x39 }
+
+pub fn is_letter(c: std.text.Char) -> bool { if c < 0x80 { (c | 0x20) >= 0x61 && (c | 0x20) <= 0x7A } else { std.text.is_alphabetic(c) } }
+
+pub fn is_space(c: std.text.Char) -> bool { if c < 0x80 { c == 0x20 || (c >= 9 && c <= 13) } else { std.text.is_whitespace(c) } }
+
+/// The place after the run of letters that starts at `at`.
+pub fn word_end(q: [std.text.Char], at: u64) -> u64 {
+    let end = at
+    while end < q.len() && calc.is_letter(q[end]) { end += 1 }
+    end
+}
+
+pub fn skip_space(q: [std.text.Char], at: u64) -> u64 {
+    let next = at
+    while next < q.len() && calc.is_space(q[next]) { next += 1 }
+    next
+}
+
+pub fn skip_digits(q: [std.text.Char], at: u64) -> u64 {
+    let next = at
+    while calc.is_digit(calc.letter_at(q, next)) { next += 1 }
+    next
+}
+
+/// The query with one space between its words.
+pub fn squeezed(text: str) -> str {
+    let out = ""
+    for w in text.split(" ") { if !w.trim().is_empty() { if !out.is_empty() { out.push(" ") }; out.push(w.trim()) } }
+    out
+}
+
+pub fn first_word(text: str) -> str {
+    for w in text.split(" ") { return w.clone() }
+    ""
+}

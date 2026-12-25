@@ -2,7 +2,7 @@
 # Everything Ubuntu 24.04 needs to build the app and run the whole gate.
 set -eu
 sudo apt-get update -q
-sudo apt-get install -yq clang-19 lld-19 mesa-vulkan-drivers xvfb xdotool x11-utils openbox picom feh imagemagick desktop-file-utils dbus libglib2.0-bin \
+sudo apt-get install -yq clang-19 lld-19 mesa-vulkan-drivers xvfb xdotool xclip x11-utils openbox picom feh imagemagick desktop-file-utils dbus libglib2.0-bin \
     xfce4-panel librsvg2-common \
     libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev
 "$(dirname "$0")/install-wgpu.sh"

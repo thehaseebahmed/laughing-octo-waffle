@@ -1,0 +1,52 @@
+// Follows CalcFormatter.swift in Tinycast's CalculatorEngine. Every system writes the same digits.
+namespace calc
+
+/// Without the zeros after the last digit that counts.
+priv fn trimmed(text: str) -> str {
+    if !text.contains(".") { return text.clone() }
+    let end = text.len()
+    while end > 0 && text[0..end].ends_with("0") { end -= 1 }
+    if text[0..end].ends_with(".") { end -= 1 }
+    text[0..end].clone()
+}
+
+/// At most ten digits that count, and no zeros at the end: what goes on the clipboard.
+pub fn plain(value: f64) -> str {
+    if value == 0.0 { return "0" }
+    if calc.is_whole(value) && std.f64.abs(value) <= EXACT { return "${value.to_i64()}" }
+    let long = std.text.fmt_f64_sci(value, 9)
+    let parts = [p.clone() for p in long.split("e")]
+    let power = std.num.parse_i64(parts[1].replace("+", "")) ?? 0
+    if power < -4 || power >= 10 { return "${trimmed(parts[0])}e${parts[1]}" }
+    trimmed(std.text.fmt_f64_fixed(value, (9 - power).to_u64()))
+}
+
+/// The same with its thousands parted, for reading.
+pub fn grouped(text: str) -> str {
+    if text.contains("e") { return text.clone() }
+    let minus = text.starts_with("-")
+    let digits = if minus { text[1..text.len()].clone() } else { text.clone() }
+    let whole = [p.clone() for p in digits.split(".")][0].len()
+    let out: str = if minus { "-" } else { "" }
+    for i in 0..digits.len() {
+        if i > 0 && i < whole && (whole - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// A whole number in any base up to 36.
+pub fn in_base(value: u64, radix: u64) -> str {
+    let digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let left = value
+    let out = ""
+    while left > 0 || out.is_empty() {
+        let d = left % radix
+        out = "${digits[d..d + 1]}$out"
+        left /= radix
+    }
+    out
+}
+
+/// The query as it is shown on the card: one space at a time, and real signs for times and divide.
+pub fn echoed(query: str) -> str { calc.squeezed(query).replace("*", "×").replace("/", "÷") }

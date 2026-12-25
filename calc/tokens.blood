@@ -1,0 +1,257 @@
+// Follows CalcTokenizer.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// Reads a query from left to right.
+struct Scan {
+    q: Vec<std.text.Char>
+    at: u64 = 0
+    out: Vec<calc.Token> = []
+    depth: u64 = 0
+    /// How deep the outermost function call is. Inside one a comma parts its values, and never groups digits.
+    call: Option<u64> = .None
+}
+
+/// The parts of a query, or none when something in it can never be calculated.
+pub fn tokens(query: str) -> Option<Vec<calc.Token>> {
+    let s = Scan { q: calc.letters(query) }
+    while s.at < s.q.len() {
+        if calc.is_space(s.q[s.at]) { s.at += 1; continue }
+        if !s.step() { return .None }
+    }
+    .Some(s.out)
+}
+
+priv fn Scan.here(s: Scan, ahead: u64) -> std.text.Char { calc.letter_at(s.q, s.at + ahead) }
+
+priv fn Scan.sign(mut s: Scan, op: calc.Op, length: u64) -> bool {
+    s.out.push(.Sign { op })
+    s.at += length
+    true
+}
+
+priv fn Scan.step(mut s: Scan) -> bool {
+    let c = s.here(0)
+    if s.whole() { return true }
+    if calc.is_digit(c) || (c == '.' && calc.is_digit(s.here(1))) { return s.number() }
+    if (c == 'x' || c == 'X') && s.is_times() { return s.sign(.Multiply, 1) }
+    if calc.is_letter(c) { return s.word() }
+    s.mark(c)
+}
+
+/// 0xff, 0b1010 and 0o777. Without a digit after the letter, "0" is only a number.
+priv fn Scan.whole(mut s: Scan) -> bool {
+    if s.here(0) != '0' { return false }
+    let base: calc.Base = match s.here(1) {
+        'x' | 'X' => .Hexadecimal
+        'b' | 'B' => .Binary
+        'o' | 'O' => .Octal
+        _ => return false
+    }
+    let end = s.at + 2
+    let value: u64 = 0
+    while end < s.q.len() {
+        let c: u32 = s.q[end]
+        let digit = if c >= 0x30 && c <= 0x39 { c - 0x30 } else if (c | 0x20) >= 0x61 && (c | 0x20) <= 0x66 && c < 0x80 { (c | 0x20) - 0x57 } else { break }
+        if digit.to_u64() >= base.radix() || value > (std.u64.MAX - digit.to_u64()) / base.radix() { return false }
+        value = value * base.radix() + digit.to_u64()
+        end += 1
+    }
+    if end == s.at + 2 { return false }
+    s.out.push(.Whole { value, base })
+    s.at = end
+    true
+}
+
+priv fn Scan.number(mut s: Scan) -> bool {
+    let text = ""
+    let dotted = false
+    while s.at < s.q.len() {
+        let c = s.here(0)
+        if calc.is_digit(c) {
+            text.push_char(c)
+        } else if c == ',' && s.call is .None && calc.is_digit(s.here(1)) {
+        } else if c == '.' && !dotted {
+            dotted = true
+            text.push_char(c)
+        } else {
+            break
+        }
+        s.at += 1
+    }
+    // Only an exponent that touches the number: "2 e" stays two times e.
+    let short = false
+    if s.here(0) == 'e' || s.here(0) == 'E' {
+        let digits = s.at + if s.here(1) == '+' || s.here(1) == '-' { 2u64 } else { 1 }
+        let end = calc.skip_digits(s.q, digits)
+        if end > digits {
+            text.push(calc.spell(s.q[s.at..end]))
+            s.at = end
+            short = true
+        }
+    }
+    let value = std.num.parse_f64("0$text${if text.ends_with(".") { "0" } else { "" }}") ?? return false
+    // A k that touches the number is a thousand. "10kg" is a unit, and "10 k" is kelvin.
+    if (s.here(0) == 'k' || s.here(0) == 'K') && !calc.is_letter(s.here(1)) {
+        value *= 1000.0
+        short = true
+        s.at += 1
+    } else if calc.magnitude(s.q, s.at) is .Some((scale, end)) {
+        value *= scale
+        short = true
+        s.at = end
+    }
+    if !value.is_finite() { return false }
+    s.out.push(if short { .Short { value } } else { .Number { value } })
+    true
+}
+
+/// How many times a word such as "million" makes the number before it, and where the word ends.
+priv fn magnitude(q: [std.text.Char], at: u64) -> Option<(f64, u64)> {
+    let start = calc.skip_space(q, at)
+    let end = calc.word_end(q, start)
+    if calc.is_digit(calc.letter_at(q, end)) { return .None }
+    let scale: f64 = match calc.spell(q[start..end]).lower() {
+        "thousand" => 1.0e3
+        "million" => 1.0e6
+        "billion" => 1.0e9
+        "trillion" => 1.0e12
+        "quadrillion" => 1.0e15
+        _ => return .None
+    }
+    .Some((scale, end))
+}
+
+/// Whether the last thing read can stand to the left of an operator.
+priv fn Scan.has_value(s: Scan) -> bool {
+    if s.out.is_empty() { return false }
+    match s.out[s.out.len() - 1] {
+        .Number { .. } | .Short { .. } | .Whole { .. } => true
+        .Sign { op } => op == .Close || op == .Factorial || op == .Percent
+        .Word { text } => match text { "to" | "in" | "of" | "mod" | "power" | "and" => false, _ => true }
+        .Arrow | .Comma => false
+    }
+}
+
+/// Whether an x is a times sign: "3x3", "3 x 3" and "2xpi", but not "3x" or "x3".
+priv fn Scan.is_times(s: Scan) -> bool {
+    if s.at == 0 || calc.is_letter(s.q[s.at - 1]) || !s.has_value() { return false }
+    if calc.spell(s.q[s.at..calc.word_end(s.q, s.at)]).lower() == "xor" { return false }
+    let next = calc.skip_space(s.q, s.at + 1)
+    if next >= s.q.len() { return calc.is_space(s.q[s.at - 1]) }
+    match s.q[next] {
+        ')' | '!' | '%' | '^' | '/' | ',' | '=' | '*' | '×' | '÷' | '−' | '→' => false
+        _ => true
+    }
+}
+
+priv fn Scan.word(mut s: Scan) -> bool {
+    let start = s.at
+    while calc.is_letter(s.here(0)) || calc.is_digit(s.here(0)) { s.at += 1 }
+    let text = calc.spell(s.q[start..s.at]).lower()
+    if s.has_value() && s.spoken(text) { return true }
+    // "squared root of" is "square root of".
+    if (text == "squared" || text == "cubed") && s.after(s.at, "root") is .Some { text = if text == "squared" { "square" } else { "cube" } }
+    s.out.push(.Word { text })
+    true
+}
+
+/// Reads an operator said in words: "plus", "divided by", "to the power of".
+priv fn Scan.spoken(mut s: Scan, text: str) -> bool {
+    let from = s.at
+    match text {
+        "plus" => s.sign(.Add, 0)
+        "minus" => s.sign(.Subtract, 0)
+        "times" => s.sign(.Multiply, 0)
+        "percent" | "percentage" => s.sign(.Percent, 0)
+        "exponent" => s.sign(.Power, 0)
+        "xor" => s.sign(.BitXor, 0)
+        "mod" => s.sign(.Remainder, 0)
+        "power" => s.sign(.Power, 0)
+        "squared" | "cubed" => {
+            let _ = s.sign(.Power, 0)
+            s.out.push(.Number { value: if text == "squared" { 2.0 } else { 3.0 } })
+            true
+        }
+        "per" => if s.after(from, "cent") is .Some(end) { s.sign(.Percent, end - from) } else { s.sign(.Divide, 0) }
+        "divided" => if s.after(from, "by") is .Some(end) { s.sign(.Divide, end - from) } else { false }
+        "multiplied" => if s.after(from, "by") is .Some(end) { s.sign(.Multiply, end - from) } else { false }
+        "raised" => {
+            let end = s.after(from, "to") ?? return false
+            s.sign(.Power, (s.after(end, "the power of") ?? end) - from)
+        }
+        "to" => {
+            if s.after(from, "the power of") is .Some(end) { return s.sign(.Power, end - from) }
+            // "3 to the 4" is a power. "56 to the nearest 10" is not.
+            let end = s.after(from, "the") ?? return false
+            if calc.is_digit(calc.letter_at(s.q, calc.skip_space(s.q, end))) { s.sign(.Power, end - from) } else { false }
+        }
+        _ => false
+    }
+}
+
+/// The place after `words` when they come next.
+priv fn Scan.after(s: Scan, from: u64, words: str) -> Option<u64> {
+    let end = from
+    for w in words.split(" ") {
+        let start = calc.skip_space(s.q, end)
+        end = calc.word_end(s.q, start)
+        if calc.spell(s.q[start..end]).lower() != w { return .None }
+    }
+    .Some(end)
+}
+
+/// A percent sign touches its number, so only "12 % 5" is a remainder.
+priv fn Scan.is_remainder(s: Scan) -> bool {
+    if s.at == 0 || !calc.is_space(s.q[s.at - 1]) || !s.has_value() || s.out[s.out.len() - 1] is .Word { .. } { return false }
+    let next = calc.skip_space(s.q, s.at + 1)
+    let end = next
+    while calc.is_digit(calc.letter_at(s.q, end)) || calc.letter_at(s.q, end) == '.' { end += 1 }
+    end > next && calc.is_digit(s.q[next]) && calc.letter_at(s.q, calc.skip_space(s.q, end)) != '%'
+}
+
+priv fn Scan.mark(mut s: Scan, c: std.text.Char) -> bool {
+    match (c, s.here(1)) {
+        ('*', '*') => return s.sign(.Power, 2)
+        ('<', '<') => return s.sign(.ShiftLeft, 2)
+        ('>', '>') => return s.sign(.ShiftRight, 2)
+        ('=', '=') => return s.sign(.Equal, 2)
+        ('!', '=') => return s.sign(.NotEqual, 2)
+        ('<', '=') => return s.sign(.LessEqual, 2)
+        ('>', '=') => return s.sign(.GreaterEqual, 2)
+        ('-', '>') => { s.out.push(.Arrow); s.at += 2; return true }
+        _ => {}
+    }
+    match c {
+        '(' => {
+            if s.call is .None && !s.out.is_empty() && s.out[s.out.len() - 1] is .Word { text } && calc.is_function(text) { s.call = .Some(s.depth) }
+            s.depth += 1
+            s.sign(.Open, 1)
+        }
+        ')' => {
+            s.depth = s.depth.saturating_sub(1)
+            if s.call == .Some(s.depth) { s.call = .None }
+            s.sign(.Close, 1)
+        }
+        '%' => s.sign(if s.is_remainder() { .Remainder } else { .Percent }, 1)
+        '+' => s.sign(.Add, 1)
+        '-' | '−' => s.sign(.Subtract, 1)
+        '*' | '×' => s.sign(.Multiply, 1)
+        '/' | '÷' => s.sign(.Divide, 1)
+        '^' => s.sign(.Power, 1)
+        '!' => s.sign(.Factorial, 1)
+        '&' => s.sign(.BitAnd, 1)
+        '|' => s.sign(.BitOr, 1)
+        '~' => s.sign(.BitNot, 1)
+        '⊻' => s.sign(.BitXor, 1)
+        '<' => s.sign(.Less, 1)
+        '>' => s.sign(.Greater, 1)
+        '≤' => s.sign(.LessEqual, 1)
+        '≥' => s.sign(.GreaterEqual, 1)
+        '≠' => s.sign(.NotEqual, 1)
+        ',' => { s.out.push(.Comma); s.at += 1; true }
+        '→' => { s.out.push(.Arrow); s.at += 1; true }
+        // "2+2=" is how a pocket calculator is used.
+        '=' => { s.at += 1; s.at == s.q.len() }
+        _ => false
+    }
+}

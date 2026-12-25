@@ -1,0 +1,68 @@
+// Follows CalcStatistics.swift and CalcSplit.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+const LISTS: [(str, str, str); 26] = [
+    ("average of", "average", "Average"), ("avg of", "average", "Average"), ("mean of", "average", "Average")
+    ("midpoint between", "average", "Average"), ("midpoint of", "average", "Average"), ("halfway between", "average", "Average")
+    ("sum of", "sum", "Sum"), ("total of", "sum", "Sum")
+    ("min of", "min", "Minimum"), ("smaller of", "min", "Minimum"), ("lesser of", "min", "Minimum")
+    ("max of", "max", "Maximum"), ("larger of", "max", "Maximum"), ("greater of", "max", "Maximum")
+    ("median of", "median", "Median"), ("count of", "count", "Count")
+    ("standard deviation of", "stddev", "Standard Deviation"), ("std dev of", "stddev", "Standard Deviation"), ("stddev of", "stddev", "Standard Deviation")
+    ("gcd of", "gcd", "Result"), ("gcf of", "gcd", "Result"), ("greatest common divisor of", "gcd", "Result")
+    ("greatest common factor of", "gcd", "Result"), ("lcm of", "lcm", "Result"), ("lowest common multiple of", "lcm", "Result"), ("least common multiple of", "lcm", "Result")
+]
+
+/// Something done to a list said in words: "average of 10, 20 and 30".
+pub fn list_phrase(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    for (head, function, badge) in LISTS {
+        let parts = calc.blanks(tokens, "$head _") ?? continue
+        let values = calc.items(parts[0])?
+        return .Some(calc.Answer.number(query, calc.call(function, values)?, badge))
+    }
+    .None
+}
+
+/// Two values or more, parted by a comma or "and" outside any brackets.
+priv fn items(tokens: [calc.Token]) -> Option<Vec<f64>> {
+    let out: Vec<f64> = []
+    let from: u64 = 0
+    let depth: i64 = 0
+    for i in 0..tokens.len() + 1 {
+        if i < tokens.len() {
+            if tokens[i].is_sign(.Open) { depth += 1 }
+            if tokens[i].is_sign(.Close) { depth -= 1 }
+            if depth != 0 || !(tokens[i] is .Comma || tokens[i].is_word("and")) { continue }
+        }
+        out.push(calc.number(tokens[from..i])?)
+        from = i + 1
+    }
+    if out.len() < 2 { .None } else { .Some(out) }
+}
+
+const JOINERS: str = "between among by into in"
+const HEADS: str = "people persons person ways way guests friends diners"
+
+/// An amount shared out: "85 + 20% split 3", "split 120 between 4", "120 / 4 people".
+pub fn split(all: [calc.Token], query: str) -> Option<calc.Answer> {
+    let end = all.len()
+    if end < 3 { return .None }
+    let counted = all[end - 1].is_one_of(HEADS)
+    if counted { end -= 1 }
+    let people = all[end - 1].decimal()?
+    if !calc.is_whole(people) || people < 1.0 || people > 10000.0 { return .None }
+    let start: u64 = if all[0].is_word("split") { 1 } else { 0 }
+    let marker = start + 1
+    while marker < end - 1 {
+        let t = all[marker].clone()
+        if start == 1 && t.is_one_of(JOINERS) { break }
+        if start == 0 && (t.is_one_of("split between among") || (counted && t.is_sign(.Divide) && marker == end - 2)) { break }
+        marker += 1
+    }
+    if marker >= end - 1 { return .None }
+    let after = if start == 0 && all[marker + 1].is_one_of(JOINERS) { marker + 2 } else { marker + 1 }
+    if after != end - 1 { return .None }
+    let amount = all[start..marker].to_vec()
+    let whole = if calc.adjusted(amount) is .Some(f) { f.value } else { calc.number(amount)? }
+    .Some(calc.Answer.number(query, whole / people, "Per Person"))
+}

@@ -210,6 +210,16 @@ if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count) { Fai
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
 & $Bin quit; Ended "quit"
 
+# A calculation: its answer goes to the clipboard.
+Open-Panel
+[System.Windows.Forms.SendKeys]::SendWait("{(}1249 - 20{%}{)} * 3"); Start-Sleep -Milliseconds 300
+$null = Shot "14-calculator"
+[System.Windows.Forms.SendKeys]::SendWait("^{ENTER}"); Start-Sleep -Milliseconds 200
+[System.Windows.Forms.SendKeys]::SendWait(" / 2"); Start-Sleep -Milliseconds 200; Press 0x0D
+Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "1498.8") { Fail "the clipboard has '$(Get-Clipboard)' and not the answer" }
+& $Bin quit; Ended "quit"
+
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru
 $null = $app.Handle

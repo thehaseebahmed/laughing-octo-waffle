@@ -1,0 +1,98 @@
+// Follows CalcToken.swift and CalcOperator.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+@derive(Copy, Eq, Show)
+pub enum Op {
+    Add, Subtract, Multiply, Divide, Power, Remainder, Factorial, Percent, Open, Close
+    BitAnd, BitOr, BitNot, BitXor, ShiftLeft, ShiftRight
+    Equal, NotEqual, Less, Greater, LessEqual, GreaterEqual
+}
+
+/// How tightly it holds its two sides, or none when it does not stand between two values.
+pub fn Op.strength(op: calc.Op) -> Option<u64> {
+    match op {
+        .Equal | .NotEqual | .Less | .Greater | .LessEqual | .GreaterEqual => .Some(2)
+        .BitOr => .Some(5)
+        .BitXor => .Some(6)
+        .BitAnd => .Some(7)
+        .ShiftLeft | .ShiftRight => .Some(8)
+        .Add | .Subtract => .Some(10)
+        .Multiply | .Divide | .Remainder => .Some(20)
+        .Power => .Some(30)
+        _ => .None
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Base { Binary, Octal, Decimal, Hexadecimal }
+
+const BASES: [calc.Base; 4] = [.Binary, .Octal, .Decimal, .Hexadecimal]
+
+pub fn Base.radix(b: calc.Base) -> u64 { match b { .Binary => 2, .Octal => 8, .Decimal => 10, .Hexadecimal => 16 } }
+pub fn Base.name(b: calc.Base) -> str { match b { .Binary => "Binary", .Octal => "Octal", .Decimal => "Decimal", .Hexadecimal => "Hexadecimal" } }
+pub fn Base.prefix(b: calc.Base) -> str { match b { .Binary => "0b", .Octal => "0o", .Decimal => "", .Hexadecimal => "0x" } }
+
+pub fn Base.named(word: str) -> Option<calc.Base> {
+    match word {
+        "bin" | "binary" => .Some(.Binary)
+        "oct" | "octal" => .Some(.Octal)
+        "dec" | "decimal" => .Some(.Decimal)
+        "hex" | "hexadecimal" => .Some(.Hexadecimal)
+        _ => .None
+    }
+}
+
+@derive(Eq, Show)
+pub enum Token {
+    Number { value: f64 }
+    /// A number written short, such as "10k" or "2 million". Alone it still gets an answer.
+    Short { value: f64 }
+    /// 0xff, 0b1010 or 0o777, kept whole for turning it into another base.
+    Whole { value: u64, base: calc.Base }
+    Word { text: str }
+    Sign { op: calc.Op }
+    Arrow
+    Comma
+}
+
+pub fn Token.is_word(t: calc.Token, text: str) -> bool { t is .Word { text: own } && own == text }
+
+pub fn Token.is_one_of(t: calc.Token, words: str) -> bool {
+    for w in words.split(" ") { if t.is_word(w) { return true } }
+    false
+}
+
+pub fn Token.is_sign(t: calc.Token, op: calc.Op) -> bool { t is .Sign { op: own } && own == op }
+
+/// The value of a number written in tens.
+pub fn Token.decimal(t: calc.Token) -> Option<f64> { match t { .Number { value } | .Short { value } => .Some(value), _ => .None } }
+
+/// "to", "in", "as" and the arrow turn what stands before them into what follows.
+pub fn Token.joins(t: calc.Token) -> bool { t is .Arrow || t.is_word("to") || t.is_word("in") || t.is_word("as") }
+
+/// Reads a phrase such as "_ % off _". A blank takes one run of tokens or more, "%" is the percent sign,
+/// and every other word is itself. Answers what the blanks hold, or none when the phrase does not fit.
+pub fn blanks(tokens: [calc.Token], phrase: str) -> Option<Vec<Vec<calc.Token>>> {
+    let parts = [w.clone() for w in phrase.split(" ")]
+    let out: Vec<Vec<calc.Token>> = []
+    let at: u64 = 0
+    for i in 0..parts.len() {
+        if parts[i] != "_" {
+            if at >= tokens.len() || !calc.fits(tokens[at], parts[i]) { return .None }
+            at += 1
+            continue
+        }
+        let end = tokens.len()
+        if i + 1 < parts.len() {
+            end = at + 1
+            while end < tokens.len() && !calc.fits(tokens[end], parts[i + 1]) { end += 1 }
+            if end >= tokens.len() { return .None }
+        }
+        if end <= at { return .None }
+        out.push([t.clone() for t in tokens[at..end]])
+        at = end
+    }
+    if at == tokens.len() { .Some(out) } else { .None }
+}
+
+priv fn fits(t: calc.Token, part: str) -> bool { if part == "%" { t.is_sign(.Percent) } else { t.is_word(part) } }

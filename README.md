@@ -22,6 +22,9 @@ It learns what you open: often used apps come first, and so does whatever you op
 letters. The actions menu keeps favorites on top, in your order, and a digit with the main key opens one. All of
 that stays in one file on your machine.
 
+It calculates as you type: `20% off 1,249`, `0xff to binary`, `average of 3, 9 and 12`. Return copies the
+answer, and the main key with Return puts it back in the search field for the next step.
+
 Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
 
 On Linux, many desktops use Alt+Space themselves. Orlok then says so, and `--shortcut` picks other keys. On

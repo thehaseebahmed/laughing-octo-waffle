@@ -1,0 +1,142 @@
+// Follows CalcRounding.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+@derive(Copy, Eq)
+enum Way { Near, Up, Down }
+
+priv fn Way.apply(w: Way, x: f64) -> f64 { match w { .Near => std.f64.round(x), .Up => std.f64.ceil(x), .Down => std.f64.floor(x) } }
+
+/// To the nearest so much, or to so many decimals.
+@derive(Copy)
+enum Fine { Step { by: f64 }, Places { n: f64 } }
+
+/// "1/3 to 2 dp", "round 47 to nearest 5" and "0.75 as fraction".
+pub fn rounding_phrase(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    let a = calc.fraction(tokens, query)
+    if a is .Some { a } else { calc.rounded(tokens, query) }
+}
+
+priv fn word_at(tokens: [calc.Token], at: u64, word: str) -> bool { at < tokens.len() && tokens[at].is_word(word) }
+
+priv fn way_at(tokens: [calc.Token], at: u64) -> Option<Way> { if word_at(tokens, at, "up") { .Some(.Up) } else if word_at(tokens, at, "down") { .Some(.Down) } else { .None } }
+
+priv fn rounded(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    let n = tokens.len()
+    let way: Option<Way> = .None
+    let at: u64 = 0
+    let leads = word_at(tokens, 0, "round")
+    if leads {
+        at = 1
+        way = calc.way_at(tokens, at)
+        if way is .Some { at += 1 }
+    }
+    let end = at
+    while end < n && !(tokens[end].is_word("rounded") || tokens[end].is_word("to") || (leads && calc.way_at(tokens, end) is .Some)) { end += 1 }
+    if end >= n { return .None }
+    let value = calc.read(tokens[at..end])?
+    if value.percent { return .None }
+    at = end
+    let named = word_at(tokens, at, "rounded")
+    if named || (leads && !word_at(tokens, at, "to")) {
+        if way is .Some { return .None }
+        if named { at += 1 }
+        way = calc.way_at(tokens, at)
+        if way is .Some { at += 1 }
+    }
+    let fine = Fine.Step { by: 1.0 }
+    if at == n {
+        if way is .None && !named { return .None }
+    } else {
+        if !word_at(tokens, at, "to") { return .None }
+        let (found, implied) = calc.fineness(tokens[at + 1..n], way)?
+        fine = found
+        way = implied
+    }
+    let how = way ?? .Near
+    let out = match fine {
+        .Step { by } => how.apply(value.amount / by) * by
+        .Places { n } => how.apply(value.amount * std.f64.pow(10.0, n)) / std.f64.pow(10.0, n)
+    }
+    if out.is_finite() { .Some(calc.Answer.number(query, out, "Rounded")) } else { .None }
+}
+
+/// "nearest 5", "next 10", "nearest 8th", "2 dp". A bare "10" is a step only after "up" or "down".
+priv fn fineness(tokens: [calc.Token], way: Option<Way>) -> Option<(Fine, Option<Way>)> {
+    let at: u64 = if word_at(tokens, 0, "the") { 1 } else { 0 }
+    if at >= tokens.len() { return .None }
+    let first = tokens[at].clone()
+    let implied: Option<Way> = if first.is_word("next") { .Some(.Up) } else if first.is_word("last") { .Some(.Down) } else { .None }
+    if implied is .None && !first.is_word("nearest") {
+        if way is .Some && calc.number(tokens[at..tokens.len()]) is .Some(by) && by > 0.0 { return .Some((.Step { by }, way)) }
+        let n = first.decimal()?
+        let rest = ""
+        for t in tokens[at + 1..tokens.len()] { if t is .Word { text } { rest.push(" $text") } else { return .None } }
+        let known = match rest {
+            " dp" | " digit" | " digits" | " decimal" | " decimals" | " places" => true
+            " decimal places" | " decimal place" | " decimal point" | " decimal points" => true
+            _ => false
+        }
+        return if known && calc.is_whole(n) && n >= 0.0 && n <= 15.0 { .Some((.Places { n }, way)) } else { .None }
+    }
+    if implied is .Some && way is .Some && implied != way { return .None }
+    let rest = tokens[at + 1..tokens.len()].to_vec()
+    let by = calc.step(rest)?
+    if by > 0.0 { .Some((.Step { by }, if implied is .Some { implied } else { way })) } else { .None }
+}
+
+priv fn step(tokens: [calc.Token]) -> Option<f64> {
+    if tokens.len() == 1 && tokens[0] is .Word { text } {
+        match text {
+            "ten" => return .Some(10.0)
+            "hundred" => return .Some(100.0)
+            "thousand" => return .Some(1000.0)
+            "million" => return .Some(1000000.0)
+            "half" => return .Some(0.5)
+            "third" => return .Some(1.0 / 3.0)
+            "quarter" => return .Some(0.25)
+            "tenth" => return .Some(0.1)
+            "hundredth" => return .Some(0.01)
+            "thousandth" => return .Some(0.001)
+            _ => {}
+        }
+    }
+    if tokens.len() == 2 && tokens[0].decimal() is .Some(n) && tokens[1].is_one_of("st nd rd th") && n >= 2.0 { return .Some(1.0 / n) }
+    calc.number(tokens)
+}
+
+const FRACTIONS: [str; 6] = ["fraction", "a fraction", "frac", "improper", "improper fraction", "an improper fraction"]
+const MIXED: [str; 5] = ["mixed", "mixed number", "a mixed number", "mixed fraction", "a mixed fraction"]
+
+priv fn before_any(tokens: [calc.Token], names: [str]) -> Option<f64> {
+    for join in ["as", "to", "in"] {
+        for name in names { if calc.blanks(tokens, "_ $join $name") is .Some(parts) { return calc.number(parts[0]) } }
+    }
+    .None
+}
+
+priv fn fraction(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    let mixed = calc.before_any(tokens, MIXED)
+    let value = if mixed is .Some(v) { v } else { calc.before_any(tokens, FRACTIONS)? }
+    let (over, under) = calc.simplest(std.f64.abs(value))?
+    let sign: str = if value < 0.0 && over > 0 { "-" } else { "" }
+    let text = if under == 1 { "$sign$over" } else if mixed is .Some && over > under { "$sign${over / under} ${over % under}/$under" } else { "$sign$over/$under" }
+    .Some(calc.Answer { shown: text.clone(), copied: text, ..calc.Answer.phrase(query, "Fraction") })
+}
+
+/// The simplest fraction within a billionth of `value`, with a bottom that a person can still read.
+priv fn simplest(value: f64) -> Option<(u64, u64)> {
+    if value >= 1.0e9 { return .None }
+    let over = (0.0f64, 1.0f64)
+    let under = (1.0f64, 0.0f64)
+    let rest = value
+    for _ in 0..32 {
+        let whole = std.f64.floor(rest)
+        over = (over.1, whole * over.1 + over.0)
+        under = (under.1, whole * under.1 + under.0)
+        if under.1 > 10000.0 { return .None }
+        if std.f64.abs(over.1 / under.1 - value) <= 1.0e-9 * std.f64.max(1.0, value) { return .Some((over.1.to_u64(), under.1.to_u64())) }
+        rest = 1.0 / (rest - whole)
+        if !rest.is_finite() { return .None }
+    }
+    .None
+}

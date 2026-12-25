@@ -48,6 +48,8 @@ priv fn keys(mut v: ui.View<core.Event>) {
     v.on_key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { shift: true, ..main }, .ToggleFavorite)
     v.on_key(ui.KeyIn.Up, ui.Mods { opt: true, ..main }, .MoveFavorite { down: false })
     v.on_key(ui.KeyIn.Down, ui.Mods { opt: true, ..main }, .MoveFavorite { down: true })
+    v.on_key(ui.KeyIn.Enter, main, .UseAnswer)
+    v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true, ..main }, .CopyCalculation)
     // 1 to 9, then 0 for the tenth, as they are on the keyboard.
     let slot: u64 = 0
     for ch in "1234567890".chars() { v.on_key(ui.KeyIn.Char { ch }, main, .OpenFavorite { slot }); slot += 1 }
@@ -84,6 +86,7 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
         for i in first..end {
             match lines[i].line {
                 .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
+                .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
                 .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
             }
         }
@@ -139,6 +142,75 @@ priv fn title_text(mut v: ui.View<core.Event>, words: str, most: f32, style: ui.
     v.row("title", ui.Box { w: .Hug, max_w: most }) { mut v => v.text("words", words, style) }
 }
 
+/// The words of a calculation that only join the others, so the values between them are read first.
+const JOINING: str = " to of off on as from at tip ratio average avg mean sum total round nearest and is what the next last + - × ÷ ^ → -> "
+
+/// A calculation on the left and what it comes to on the right, each over a word that says what it is.
+fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let selected = p.selected == 0
+    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: view.CARD_RADIUS, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
+    let half = (core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - view.CARD_ARROW) / 2.0
+    let most = half - 2.0 * view.LIST_INSET
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box, align: .Center }) { mut v =>
+        side(mut v, "question", half, a.source, c) { mut v => calculation(mut v, a.question, most, c) }
+        view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
+        side(mut v, "answer", half, a.target, c) { mut v =>
+            let size = fitted(mut v, a.shown, Face.Bold, most - 2.0 * view.MARKER_PAD_X)
+            if selected && p.menu is .None {
+                view.marker(mut v, "marker", a.shown, size, most, c)
+            } else {
+                let ink = v.style(ui.Style { font: Face.Bold.font(size), color: .Some(view.solid(c.ink)) })
+                one_line(mut v, a.shown, most, ink)
+            }
+        }
+    }
+    v.on_input() { move ev =>
+        match ev.kind {
+            .Down { button: .Left, .. } => .Take
+            .Down { button: .Right, .. } => .Send(.RowActions { row: 0 })
+            .Up { button: .Left } => if ev.x >= 0.0 && ev.x <= ev.rect.w && ev.y >= 0.0 && ev.y <= ev.rect.h { .Send(.PickRow { row: 0 }) } else { .Take }
+            .Wheel { dy, .. } => .Send(.Scroll { by: dy })
+            _ => .Pass
+        }
+    }
+}
+
+/// How large the words can be to fit in `most` points, down to the least that is still easy to read.
+priv fn fitted(mut v: ui.View<core.Event>, words: str, face: view.Face, most: f32) -> f32 {
+    let w = v.measure_text(words, face.font(view.CARD_TEXT))
+    if w <= most { view.CARD_TEXT } else { std.num.max<f32>(view.CARD_TEXT_LEAST, std.f32.floor(view.CARD_TEXT * most / w * 2.0) / 2.0) }
+}
+
+/// One side of the card, with its word below.
+priv fn side(mut v: ui.View<core.Event>, key: str, width: f32, word: str, c: view.Colors, words: |mut ui.View<core.Event>| -> ()) {
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: view.KEYCAP_RADIUS, pad: ui.Insets.xy(6.0, 2.0) })
+    let ink = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: view.CARD_GAP, align: .Center }) { mut v =>
+        v.row("words", ui.Box { w: .Hug, h: .Fixed { pt: 34.0 }, align: .Center }) { mut v => words(mut v) }
+        v.row("plate", ui.Box { w: .Hug, h: .Hug, style: plate }) { mut v => v.text("word", word, ink) }
+    }
+}
+
+/// Words at the least size that still do not fit. They end in an ellipsis, on a line as high as they are.
+priv fn one_line(mut v: ui.View<core.Event>, words: str, most: f32, ink: ui.StyleId) {
+    v.row("line", ui.Box { w: .Hug, h: .Fixed { pt: v.measure_text("M", Face.Medium.font(view.CARD_TEXT)) * 2.0 }, align: .Center }) { mut v => title_text(mut v, words, most, ink) }
+}
+
+priv fn calculation(mut v: ui.View<core.Event>, words: str, most: f32, c: view.Colors) {
+    let font = Face.Medium.font(fitted(mut v, words, Face.Medium, most))
+    let ink = v.style(ui.Style { font, color: .Some(view.solid(c.ink)) })
+    let faint = v.style(ui.Style { font, color: .Some(view.solid(c.ink_faint)) })
+    if v.measure_text(words, font) > most { one_line(mut v, words, most, ink); return }
+    let i: u64 = 0
+    v.row("parts", ui.Box { w: .Hug, gap: v.measure_text(" ", font), align: .Center }) { mut v =>
+        for w in words.split(" ") {
+            v.text("part-$i", w, if JOINING.contains(" ${w.lower()} ") { faint } else { ink })
+            i += 1
+        }
+    }
+}
+
 /// What an entry without a picture gets: a drawn sign for its kind, or an app's first letter.
 priv fn tile(mut v: ui.View<core.Event>, e: core.Entry, c: view.Colors) {
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
@@ -189,9 +261,9 @@ priv fn footer(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
             view.menu_icon(mut v, "lines", view.solid(c.ink_dim))
         }
         v.space()
-        if p.entry_at(p.selected) is .Some(e) {
+        if p.verb() is .Some(verb) {
             v.row("actions", ui.Box { w: .Hug, h: .Fixed { pt: view.MENU_BUTTON }, pad: ui.Insets.all(4.0), gap: 2.0, align: .Center, style: group }) { mut v =>
-                bar_button(mut v, "primary", e.kind.verb(), true, core.Chord.enter(), .Activate, look)
+                bar_button(mut v, "primary", verb, true, core.Chord.enter(), .Activate, look)
                 bar_button(mut v, "more", "Actions", false, core.Chord.main("K"), .ToggleActions, look)
             }
         }

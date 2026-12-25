@@ -10,14 +10,15 @@ leans on it.
 app/        the program: command line, window loop, wiring
 view/       everything drawn: colours, sizes, type, draw functions. State in, view out
 core/       every decision: matching, ranking, parsing, placement, state. No files, clock or window
+calc/       the calculator: a query in, an answer out
 platform/   Blood services for the operating system, over small C or Objective-C files in native/
 tools/      programs for the checks, not shipped
 pkg/        Blood's ui package, copied
 ```
 
-Dependencies point down only: `app` uses all three, `view` uses `core`, and neither `core` nor `view`
-uses `platform`. The compiler enforces it. Each folder is its own Blood package, and `core` and `view`
-declare `caps: []`, so a file read or a clock in either one does not compile.
+Dependencies point down only: `app` uses all three, `view` uses `core`, `core` uses
+`calc`, and none of those three uses `platform`. The compiler enforces it. Each folder is its own Blood package, and `calc`,
+`core` and `view` declare `caps: []`, so a file read or a clock in any of them does not compile.
 
 ## Rules
 

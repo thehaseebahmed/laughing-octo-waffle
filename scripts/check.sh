@@ -12,7 +12,7 @@ case "$(uname -s)" in
     Darwin) os=macos ;;
     *) os=windows ;;
 esac
-ours="core view platform app pictures"
+ours="core calc view platform app pictures"
 step() { printf '\n== %s\n' "$*"; "$@"; }
 
 step blood pkg fetch # the packages in package.lock, checked against their hashes

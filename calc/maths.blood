@@ -1,0 +1,184 @@
+// Follows CalcMath.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// The largest whole number that every whole number up to it is kept exactly.
+pub const EXACT: f64 = 9007199254740992.0
+priv const PI: f64 = 3.141592653589793
+
+pub fn constant(name: str) -> Option<f64> {
+    match name {
+        "pi" | "π" => .Some(PI)
+        "e" => .Some(2.718281828459045)
+        "tau" | "τ" => .Some(2.0 * PI)
+        "phi" => .Some(1.618033988749895)
+        "half" => .Some(0.5)
+        _ => .None
+    }
+}
+
+/// Functions of one value.
+priv fn one(name: str, x: f64) -> Option<f64> {
+    .Some(match name {
+        "sqrt" => std.f64.sqrt(x)
+        "cbrt" => std.f64.cbrt(x)
+        "log" => std.f64.log10(x)
+        "log2" => std.f64.log2(x)
+        "ln" => std.f64.ln(x)
+        "exp" => std.f64.exp(x)
+        "sin" => std.f64.sin(x)
+        "cos" => std.f64.cos(x)
+        "tan" => std.f64.tan(x)
+        "cot" => 1.0 / std.f64.tan(x)
+        "sec" => 1.0 / std.f64.cos(x)
+        "csc" => 1.0 / std.f64.sin(x)
+        "asin" | "arcsin" => std.f64.asin(x)
+        "acos" | "arccos" => std.f64.acos(x)
+        "atan" | "arctan" => std.f64.atan(x)
+        "sinh" => std.f64.sinh(x)
+        "cosh" => std.f64.cosh(x)
+        "tanh" => std.f64.tanh(x)
+        "asinh" => std.f64.copysign(std.f64.ln(std.f64.abs(x) + std.f64.sqrt(x * x + 1.0)), x)
+        "acosh" => std.f64.ln(x + std.f64.sqrt(x * x - 1.0))
+        "atanh" => 0.5 * std.f64.ln((1.0 + x) / (1.0 - x))
+        "abs" => std.f64.abs(x)
+        "floor" => std.f64.floor(x)
+        "ceil" => std.f64.ceil(x)
+        "round" => std.f64.round(x)
+        "trunc" => std.f64.trunc(x)
+        "sign" => if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }
+        _ => return .None
+    })
+}
+
+/// Whether it takes a list in brackets.
+pub fn takes_list(name: str) -> bool {
+    match name {
+        "hypot" | "round" | "log" | "gcd" | "lcm" | "atan2" | "pow" | "root" | "fmod" => true
+        "min" | "max" | "sum" | "avg" | "mean" | "average" | "median" | "count" | "stddev" | "stdev" => true
+        _ => false
+    }
+}
+
+pub fn is_function(name: str) -> bool { calc.takes_list(name) || calc.one(name, 1.0) is .Some }
+
+pub fn is_whole(x: f64) -> bool { x.is_finite() && std.f64.trunc(x) == x }
+
+/// None above 170!, which is the last that a number here can hold.
+pub fn factorial(x: f64) -> Option<f64> {
+    if !calc.is_whole(x) || x < 0.0 || x > 170.0 { return .None }
+    let out = 1.0
+    for n in 2..x.to_u64() + 1 { out *= n.to_f64() }
+    .Some(out)
+}
+
+priv fn mean(xs: [f64]) -> f64 {
+    let out = 0.0
+    for x in xs { out += x / xs.len().to_f64() }
+    out
+}
+
+priv fn median(xs: [f64]) -> f64 {
+    let sorted = xs.to_vec()
+    for i in 1..sorted.len() {
+        let at = i
+        while at > 0 && sorted[at - 1] > sorted[at] {
+            let small = sorted[at]
+            sorted[at] = sorted[at - 1]
+            sorted[at - 1] = small
+            at -= 1
+        }
+    }
+    let middle = sorted.len() / 2
+    if sorted.len() % 2 == 1 { sorted[middle] } else { (sorted[middle - 1] + sorted[middle]) / 2.0 }
+}
+
+/// The spread of a sample, as a spreadsheet's STDEV has it.
+priv fn deviation(xs: [f64]) -> Option<f64> {
+    if xs.len() < 2 { return .None }
+    let middle = calc.mean(xs)
+    let squares = 0.0
+    for x in xs { squares += (x - middle) * (x - middle) }
+    .Some(std.f64.sqrt(squares / (xs.len() - 1).to_f64()))
+}
+
+priv fn exact(x: f64) -> Option<i64> { if calc.is_whole(x) && std.f64.abs(x) < EXACT { .Some(x.to_i64()) } else { .None } }
+
+/// The largest number that divides them all, or the smallest that they all divide.
+pub fn common(xs: [f64], smallest: bool) -> Option<f64> {
+    let so_far: f64 = if smallest { 1.0 } else { 0.0 }
+    for x in xs {
+        let next = std.f64.abs(calc.exact(x)?.to_f64())
+        let a = so_far
+        let b = next
+        while b > 0.0 {
+            let rest = a % b
+            a = b
+            b = rest
+        }
+        so_far = if !smallest { a } else if a == 0.0 { 0.0 } else { so_far / a * next }
+        if so_far >= EXACT { return .None }
+    }
+    .Some(so_far)
+}
+
+/// The n-th root. An odd root of a negative number is negative.
+pub fn root(x: f64, n: f64) -> f64 {
+    if x < 0.0 && calc.is_whole(n) && n % 2.0 != 0.0 { -std.f64.pow(-x, 1.0 / n) } else { std.f64.pow(x, 1.0 / n) }
+}
+
+/// Calls a function on one or more values.
+pub fn call(name: str, xs: [f64]) -> Option<f64> {
+    if xs.is_empty() { return .None }
+    let x = xs[0]
+    let out = match name {
+        "min" => { let least = x; for each in xs { least = std.f64.min(least, each) }; least }
+        "max" => { let most = x; for each in xs { most = std.f64.max(most, each) }; most }
+        "sum" => { let total = 0.0; for each in xs { total += each }; total }
+        "avg" | "mean" | "average" => calc.mean(xs)
+        "median" => calc.median(xs)
+        "count" => xs.len().to_f64()
+        "stddev" | "stdev" => calc.deviation(xs)?
+        "hypot" => { let side = 0.0; for each in xs { side = std.f64.hypot(side, each) }; side }
+        "gcd" => calc.common(xs, false)?
+        "lcm" => calc.common(xs, true)?
+        _ => if xs.len() == 1 { calc.one(name, x)? } else if xs.len() == 2 { calc.two(name, x, xs[1])? } else { return .None }
+    }
+    if out.is_finite() { .Some(out) } else { .None }
+}
+
+priv fn two(name: str, x: f64, y: f64) -> Option<f64> {
+    match name {
+        "round" => {
+            if !calc.is_whole(y) || std.f64.abs(y) > 308.0 { return .None }
+            let factor = std.f64.pow(10.0, y)
+            let scaled = x * factor
+            .Some(if scaled.is_finite() { std.f64.round(scaled) / factor } else { x })
+        }
+        "log" => if x <= 0.0 || y <= 0.0 || y == 1.0 { .None } else { .Some(std.f64.ln(x) / std.f64.ln(y)) }
+        "atan2" => .Some(std.f64.atan2(x, y))
+        "pow" => .Some(std.f64.pow(x, y))
+        "root" => if y == 0.0 { .None } else { .Some(calc.root(x, y)) }
+        "fmod" => .Some(x % y)
+        _ => .None
+    }
+}
+
+/// Works on the bits of two whole numbers. None where the answer would not be exact.
+pub fn bits(op: calc.Op, left: f64, right: f64) -> Option<f64> {
+    let a = calc.exact(left)?
+    let b = calc.exact(right)?
+    let out: i64 = match op {
+        .BitAnd => a & b
+        .BitOr => a | b
+        .BitXor => a ^ b
+        .BitNot => -a - 1
+        .ShiftLeft => {
+            let shifted = left * std.f64.pow(2.0, right)
+            if b < 0 || b > 63 || std.f64.abs(shifted) >= EXACT { return .None }
+            return .Some(shifted)
+        }
+        .ShiftRight => if b < 0 || b > 63 { return .None } else { return .Some(std.f64.floor(left / std.f64.pow(2.0, right))) }
+        _ => return .None
+    }
+    .Some(out.to_f64())
+}
