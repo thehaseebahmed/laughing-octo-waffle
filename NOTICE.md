@@ -45,3 +45,5 @@ Unicode, Inc. Used under the [Unicode License](https://www.unicode.org/license.t
 
 The compiler, standard library and `ui` package come from
 [anomalyco/blood](https://github.com/anomalyco/blood) under the MIT License.
+
+The Orlok icon in `assets/icon/` was drawn for this project. It uses nothing of Tinycast's.
