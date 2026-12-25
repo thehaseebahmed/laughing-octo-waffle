@@ -706,6 +706,7 @@ footer {
     font-size: clamp(7rem, 15.5vw, 14rem);
   }
   .poster {
+    align-self: start;
     width: 100%;
   }
 }

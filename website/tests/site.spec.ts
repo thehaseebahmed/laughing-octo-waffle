@@ -119,4 +119,11 @@ test("pictures", async ({ page }, { project }) => {
   await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({ path: `pictures/${project.name}-first.png` });
   await page.screenshot({ path: `pictures/${project.name}-page.png`, fullPage: true });
+  await page.getByRole("button", { name: "launcher shot" }).click();
+  await page.locator("#stage").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `pictures/${project.name}-hidden.png` });
+  await page.getByRole("button", { name: "Mac", exact: true }).click();
+  await page.keyboard.down("Alt");
+  await page.keyboard.down("Space");
+  await page.locator("#keys").screenshot({ path: `pictures/${project.name}-keys.png` });
 });
