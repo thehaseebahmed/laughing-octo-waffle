@@ -3,7 +3,10 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, Commands, Clipboard, Files }
+pub enum Tab { General, Applications, Commands, Clipboard, Files
+    /// Only at the very first start, and not among the others.
+    Welcome
+}
 
 pub const TABS: [core.Tab; 5] = [.General, .Applications, .Commands, .Clipboard, .Files]
 
@@ -17,13 +20,14 @@ pub fn Tab.title(t: core.Tab) -> str {
         .Commands => "Commands"
         .Clipboard => "Clipboard"
         .Files => "Files"
+        .Welcome => "Welcome to ${core.NAME}"
     }
 }
 
 /// Whether an entry is in a tab's list.
 pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
-        .General | .Clipboard | .Files => false
+        .General | .Clipboard | .Files | .Welcome => false
         .Applications => e.kind == .Application
         .Commands => e.kind == .Command || e.kind == .SystemAction
     }
@@ -31,7 +35,7 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -104,14 +108,19 @@ const WAIT_NAMES: [str; 6] = ["At once", "5 s", "15 s", "30 s", "60 s", "90 s"]
 /// The rows of the tab that is open. `learned` says whether there is any ranking to reset, and `copies` how many
 /// copies there are to forget.
 pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, copies: u64, on: core.System) -> Vec<core.Group> {
+    let clipboard = core.Row { setting: .Clipboard, title: "Keep what is copied", note: "On this machine only. Passwords that a password manager marks are never kept.", control: .Switch { on: s.clipboard } }
+    let files = core.Row { setting: .Files, title: "Find files", note: "Keeps a list of names on this machine, never what is in a file.", control: .Switch { on: s.files } }
+    let login = core.Row { setting: .Login, title: "Start with the computer", note: "It waits quietly until you press the shortcut.", control: .Switch { on: s.login } }
+    let shortcut = core.Row { setting: .Shortcut, title: "Show launcher", control: .Keys { caps: if core.Shortcut.parse(s.shortcut) is .Some(k) { k.caps(on) } else { [] } } }
     let bar: str = if on == .Mac { "Show in menu bar" } else { "Show in tray" }
     match p.tab {
         .General => [
             core.Group { title: "Global shortcut", rows: [
-                core.Row { setting: .Shortcut, title: "Show launcher", control: .Keys { caps: if core.Shortcut.parse(s.shortcut) is .Some(k) { k.caps(on) } else { [] } } }
+                shortcut
             ] }
             core.Group { title: "General", rows: [
                 core.Row { setting: .Tray, title: bar, note: "The shortcut still works when the icon is hidden.", control: .Switch { on: s.tray } }
+                login
                 core.Row { setting: .KeepsSearch, title: "Forget the last search", note: "After the launcher closes.", control: .Pick { options: WAIT_NAMES.to_vec(), at: wait_at(s.keeps_search) } }
                 core.Row { setting: .Escape, title: "Escape", note: "When the search field is empty.", control: .Pick { options: ["Close", "Close and forget"], at: if s.escape_forgets { 1 } else { 0 } } }
             ] }
@@ -131,16 +140,21 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
                 core.Row { setting: .File, title: "settings.json", note: "Everything here, in a file that applies as you save it.", control: .Press { label: "Open", able: true } }
             ] }
         ]
+        .Welcome => [
+            core.Group { title: "Open it from anywhere", rows: [core.Row { note: "In any app. Press it again to close.", ..shortcut }] }
+            core.Group { title: "What it may do", rows: [login, clipboard, files] }
+            core.Group { title: "Ready", rows: [core.Row { setting: .Begin, title: "Type an app, a sum, or anything to look up", note: "All of this can be changed later in the settings.", control: .Press { label: "Start", able: true } }] }
+        ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
         .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }] }]
         .Files => [core.Group { title: "File search", rows: [
-            core.Row { setting: .Files, title: "Find files", note: "Keeps a list of names on this machine, never what is in a file.", control: .Switch { on: s.files } }
+            files
             core.Row { setting: .HiddenFiles, title: "Hidden files too", control: .Switch { on: s.file_hidden } }
             core.Row { setting: .FileFolders, title: "Folders and what to leave out", note: "“scopes” and “ignorePatterns” in the settings file.", control: .Press { label: "Open", able: true } }
         ] }]
         .Clipboard => [
             core.Group { title: "Clipboard history", rows: [
-                core.Row { setting: .Clipboard, title: "Keep what is copied", note: "On this machine only. Passwords that a password manager marks are never kept.", control: .Switch { on: s.clipboard } }
+                clipboard
                 core.Row { setting: .Keeps, title: "Keep it for", note: "In days. What you pin stays.", control: .Pick { options: KEEP_NAMES.to_vec(), at: keep_at(s.clipboard_days) } }
                 core.Row { setting: .ClipReturn, title: "Return", note: "The main key with Return does the other one.", control: .Pick { options: ["Pastes", "Copies"], at: if s.clipboard_copies { 1 } else { 0 } } }
             ] }
@@ -176,6 +190,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
             .Ranking => if sure { return .ResetRanking } else { p.sure = true }
             .ClearClips => if sure { return .ClearClips } else { p.sure = true }
             .File | .FileFolders => return .OpenFile
+            .Begin => p.open = false
             _ => {}
         }
         .Record => p.recording = !p.recording
@@ -199,6 +214,7 @@ priv fn Preferences.finish_naming(mut p: core.Preferences, mut s: core.Settings)
 priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
     match setting {
         .Tray => s.tray = !s.tray
+        .Login => s.login = !s.login
         .Pointer => s.follows_pointer = !s.follows_pointer
         .Suggestions => s.suggestions = !s.suggestions
         .Apps => s.apps = !s.apps

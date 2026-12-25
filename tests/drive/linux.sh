@@ -72,7 +72,9 @@ grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did n
 
 # Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
 export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" XDG_CONFIG_HOME="$out/config"
-rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications"
+rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/orlok"
+# As if it had run before, so that the launcher opens and not the welcome.
+echo "{}" > "$XDG_CONFIG_HOME/orlok/settings.json"
 cat > "$XDG_DATA_HOME/applications/proof.desktop" <<END
 [Desktop Entry]
 Type=Application
@@ -325,8 +327,14 @@ xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "i
 # The settings file: written at the first start, and followed from then on while the program runs.
 set="$XDG_CONFIG_HOME/orlok/settings.json"
 [ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
+# The very first start says welcome, and the launcher comes when that is done. A second one does not.
+rm "$set"; "$bin" > "$out/log.txt" 2>&1 & app=$!
+until_true 100 xdotool search --name '^Orlok Settings$' || { cat "$out/log.txt"; fail "the first start did not say welcome"; }
+sleep 1; on_screen && fail "the launcher is in front of the welcome"; shot 49-welcome
+xdotool search --name '^Orlok Settings$' windowactivate --sync; xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come after the welcome"
+xdotool key Escape; until_true 30 gone; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 24 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 25 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -334,6 +342,10 @@ PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
 until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready"; }
 edit 's["general"]["launcherShortcut"] = "ctrl+f8"; s["appearance"]["theme"] = "light"; s["calculator"]["numberStyle"] = "english"; s["applications"]["apps"]["proof.desktop"] = {"alias": "zz"}'
 until_true 30 said "ready, press ctrl+f8" || { cat "$out/log.txt"; fail "it did not notice the new shortcut"; }
+login="$XDG_CONFIG_HOME/autostart/orlok.desktop"; [ ! -e "$login" ] || fail "it starts at login although nobody asked for that"
+edit 's["general"]["launchAtLogin"] = True'; until_true 30 [ -e "$login" ] || fail "it was not set to start at login"
+desktop-file-validate "$login" && grep -qxF "Exec=\"$bin\" start" "$login" || { cat "$login"; fail "the desktop would start something else"; }
+edit 's["general"]["launchAtLogin"] = False'; until_true 30 [ ! -e "$login" ] || fail "it still starts at login"
 xdotool key alt+space; sleep 0.5; gone || fail "the old shortcut still opens it"
 xdotool key ctrl+F8; until_true 30 on_screen || fail "the new shortcut did not open it"
 until_true 20 front Orlok; sleep 0.3; xdotool type --delay 30 zz

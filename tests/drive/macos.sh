@@ -208,6 +208,10 @@ edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f
 said() { n=0; until grep -q "$1" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || { cat "$set"; fail "$2"; }; sleep 0.1; done; }
 edit 's["general"]["launcherShortcut"] = "ctrl+option+k"; s["general"]["showInTray"] = False; s["appearance"]["theme"] = "light"; s["applications"]["apps"]["/System/Applications/Calculator.app"] = {"alias": "zz"}'
 said "ready, press ctrl+option+k" "it did not notice the new shortcut"
+login="$home/Library/LaunchAgents/dev.orlok.login.plist"; [ ! -e "$login" ] || fail "it starts at login although nobody asked for that"
+edit 's["general"]["launchAtLogin"] = True'; n=0; until [ -e "$login" ]; do n=$((n + 1)); [ $n -lt 50 ] || fail "it was not set to start at login"; sleep 0.1; done
+plutil -lint -s "$login" && grep -q "<string>$bin</string><string>start</string>" "$login" || { cat "$login"; fail "the Mac would start something else"; }
+edit 's["general"]["launchAtLogin"] = False'; n=0; while [ -e "$login" ]; do n=$((n + 1)); [ $n -lt 50 ] || fail "it still starts at login"; sleep 0.1; done
 sleep 0.5; tray 'get menu bar 2' >/dev/null 2>&1 && fail "the icon stayed in the menu bar"
 summon; sleep 0.5; see | grep -q "^hidden" || { see; fail "the old shortcut still opens it"; }
 again() { press 'key code 40 using {control down, option down}'; sees "shown Orlok" "$1"; }
@@ -321,5 +325,9 @@ case $got in 2[3-7]) ;; *) echo "NOT CHECKED: this Mac says its volume is '$got'
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the restart"
 press 'keystroke "restart"'; press 'key code 36'; shot 44-restart
 press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+HOME="$home" "$bin" quit; ended quit
+# The very first start says welcome, and the launcher comes when that is done.
+rm "$set"; open; shot 45-welcome; see | grep -q "^shown" && fail "the launcher is in front of the welcome"
+press 'key code 53'; sees "shown Orlok" "the launcher did not come after the welcome"
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

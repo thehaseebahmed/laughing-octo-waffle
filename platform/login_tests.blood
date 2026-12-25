@@ -1,0 +1,8 @@
+namespace platform
+
+test "a program's path is written so that each system reads it back" {
+    let mac = platform.login_text("/Applications/Tom & Jerry/Orlok.app/Contents/MacOS/orlok", 1)
+    assert mac.contains("<string>/Applications/Tom &amp; Jerry/Orlok.app/Contents/MacOS/orlok</string><string>start</string>") && mac.contains("<key>RunAtLoad</key><true/>")
+    assert platform.login_text("/opt/orlok/bin/orlok", 3).contains("\nExec=\"/opt/orlok/bin/orlok\" start\n")
+    assert platform.login_text("/opt/50% \"off\"/$$x", 3).contains("Exec=\"/opt/50%% \\\\\"off\\\\\"/\\\\$$x\" start")
+}

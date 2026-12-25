@@ -53,7 +53,7 @@ priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look)
 /// Sliders, four squares or a prompt.
 priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Color) {
     match tab {
-        .General => view.kind_sign(mut v, key, .SystemSetting, ink)
+        .General | .Welcome => view.kind_sign(mut v, key, .SystemSetting, ink)
         .Commands => view.kind_sign(mut v, key, .Command, ink)
         .Clipboard => view.form_sign(mut v, key, .Prose, ink)
         .Files => view.file_sign(mut v, key, .Folder, 14.0, ink)
