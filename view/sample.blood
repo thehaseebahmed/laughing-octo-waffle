@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, Files, FilesRecent, FilesActions, FilesOff, FilesTrash }
 
-pub const SAMPLES: [view.Sample; 34] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty]
+pub const SAMPLES: [view.Sample; 39] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -42,6 +42,11 @@ pub fn Sample.name(s: view.Sample) -> str {
         .ClipsActions => "clipboard-actions"
         .ClipsFilter => "clipboard-filter"
         .ClipsEmpty => "clipboard-empty"
+        .Files => "files"
+        .FilesRecent => "files-recent"
+        .FilesActions => "files-actions"
+        .FilesOff => "files-off"
+        .FilesTrash => "files-trash"
         .HistoryEmpty => "history-empty"
         .Question => "question"
     }
@@ -157,6 +162,17 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
                 _ => {}
             }
         }
+        .Files | .FilesRecent | .FilesActions | .FilesOff | .FilesTrash => {
+            p.settings.files = s != .FilesOff
+            p.home = "/home/sam"
+            p.push(.Files)
+            p.set_files(sample_files(p.now))
+            if s != .FilesRecent { let _ = p.on(.Query { text: "trip" }) }
+            if s != .FilesRecent { let _ = p.on(.Move { down: true }) }
+            if p.chosen_file() is .Some(f) { p.details = .Some(core.FileDetails { path: f.path, size: 2384112, modified: f.modified }) }
+            if s == .FilesActions { let _ = p.on(.ToggleActions) }
+            if s == .FilesTrash { let _ = p.on(.DropRow) }
+        }
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }
             let _ = p.on(.Query { text: "€20 to pounds" })
@@ -168,6 +184,25 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
 
 /// How many pixels an icon has on each side: enough for 26 points on a sharp screen.
 pub const ICON_SIDE: u64 = 64
+
+/// Some files under /home/sam, with how many hours ago they changed.
+priv fn sample_files(now: f64) -> core.FileIndex {
+    let w = core.IndexWriter.new()
+    let home = w.folder(.None, "/home/sam")
+    let folders: Vec<(str, Vec<(str, f64)>)> = [
+        ("Documents", [("Trip to Berlin.pdf", 2.0), ("Budget 2027.xlsx", 5.0), ("Trip checklist.md", 30.0), ("Letter to the landlord.docx", 80.0)])
+        ("Pictures", [("trip-2026-platform.jpg", 26.0), ("Portrait.png", 200.0)])
+        ("Projects", [("trip_planner.py", 12.0), ("notes.txt", 1.0)])
+        ("Downloads", [("tickets.zip", 3.0), ("Night train.mp3", 50.0), ("roundtrip.mp4", 400.0)])
+    ]
+    for (folder, files) in folders {
+        w.add(home, folder, true, 0, true)
+        let at = w.folder(.Some(home), folder)
+        for (name, hours) in files { w.add(at, name, false, (now - hours * 3600.0).to_u64(), true) }
+        if folder == "Pictures" { w.add(at, "Berlin trip", true, 0, true) }
+    }
+    core.FileIndex.of((move w).finish(now.to_u64())) ?? core.FileIndex.none()
+}
 
 const SAMPLE_COLORS: [u32; 7] = [0x3B6FE0, 0xE8743B, 0x2FA8D5, 0x7A5AE0, 0xE0A92F, 0x3BAA6B, 0xC94F8C]
 
@@ -202,9 +237,9 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Commands, Clipboard }
+pub enum SettingsSample { General, Recording, Applications, Searched, Commands, Clipboard, Files }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 6] = [.General, .Recording, .Applications, .Searched, .Commands, .Clipboard]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 7] = [.General, .Recording, .Applications, .Searched, .Commands, .Clipboard, .Files]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -214,6 +249,7 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Searched => "settings-search"
         .Commands => "settings-commands"
         .Clipboard => "settings-clipboard"
+        .Files => "settings-files"
     }
 }
 
@@ -233,6 +269,7 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Searched => { p.tab = .Applications; p.filter = "ca" }
         .Commands => p.tab = .Commands
         .Clipboard => p.tab = .Clipboard
+        .Files => p.tab = .Files
     }
     p
 }

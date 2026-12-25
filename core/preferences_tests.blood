@@ -41,8 +41,8 @@ test "every setting of the file is in the window, and changing it there changes 
             }
         }
     }
-    // The two lists hold the other two keys of the file.
-    assert seen.len() + 2 == KEYS.len() + 2
+    // Two keys are in the lists of rows, and four only in the file. Four rows are buttons without a key.
+    assert seen.len() + 6 == KEYS.len() + 4
 }
 
 test "a new shortcut is recorded, or not" {

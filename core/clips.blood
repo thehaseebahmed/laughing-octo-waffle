@@ -57,6 +57,7 @@ fn Palette.clip_menu(p: core.Palette, c: core.Clip) -> core.Menu {
 }
 
 fn Palette.filter_menu(p: core.Palette) -> core.Menu {
+    if p.mode == .Files { return core.Menu { header: "Show", items: [core.MenuItem { title: f.title(), action: .ShowKind { filter: f } } for f in core.FILE_FILTERS] } }
     core.Menu { header: "Show", items: [core.MenuItem { title: f.title(), action: .ShowOnly { filter: f } } for f in core.CLIP_FILTERS] }
 }
 
@@ -133,11 +134,16 @@ pub fn Palette.clip_facts(p: core.Palette, c: core.Clip) -> Vec<(str, str)> {
     out.push(("Type", match Form.of(c.text) { .Prose => "Text", .Link => "Link", .Email => "Email address" }))
     out.push(("Characters", p.place.numbers.write(core.grouped(core.letters_in(c.text)))))
     out.push(("Words", p.place.numbers.write(core.grouped(c.text.split_whitespace().len()))))
-    let place = calc.Place { now: p.now, ..p.place.clone() }
-    let (day, today) = (place.day(c.at), place.today())
-    let named = if day == today { "Today" } else if day == today - 1 { "Yesterday" } else { place.date(day) }
-    out.push(("Copied", "$named at ${place.wall(c.at)}"))
+    out.push(("Copied", p.when(c.at)))
     out
+}
+
+/// "Yesterday at 14:05".
+pub fn Palette.when(p: core.Palette, at: f64) -> str {
+    let place = calc.Place { now: p.now, ..p.place.clone() }
+    let (day, today) = (place.day(at), place.today())
+    let named = if day == today { "Today" } else if day == today - 1 { "Yesterday" } else { place.date(day) }
+    "$named at ${place.wall(at)}"
 }
 
 priv fn letters_in(text: str) -> u64 { let n: u64 = 0; for _ in text.chars() { n += 1 }; n }

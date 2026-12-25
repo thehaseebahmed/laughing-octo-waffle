@@ -1,0 +1,32 @@
+// Follows Tinycast's FileSearchView.swift.
+/// Files: a list on the left, and what is known about the selected one on the right.
+namespace view
+
+fn file_row(mut v: ui.View<core.Event>, i: u64, f: core.FoundFile, row: u64, p: core.Palette, c: view.Colors) {
+    let selected = row == p.selected
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(view.ROW_PAD_X, view.ROW_PAD_Y) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
+    let title = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let most = view.CLIPS_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - view.ROW_GAP
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => view.file_sign(mut v, "sign", f.kind, 14.0, view.solid(if f.kind == .Folder { c.blood_text } else { c.ink_dim })) }
+        if selected && p.menu is .None { view.marker(mut v, "marker", f.name, 13.0, most, c) } else { title_text(mut v, f.name, most, title) }
+    }
+    row_input(mut v, row)
+}
+
+fn file_pane(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let f = p.chosen_file() ?? return
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.MENU_RADIUS })
+    let name = v.style(ui.Style { font: Face.Bold.font(13.0), color: .Some(view.solid(c.ink)) })
+    v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: view.pane_pad() }) { mut v =>
+        v.col("big", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 16.0 }) { mut v =>
+            v.row("tile", ui.Box { w: .Fixed { pt: view.FILE_TILE }, h: .Fixed { pt: view.FILE_TILE }, align: .Center, justify: .Center, style: plate }) { mut v => view.file_sign(mut v, "sign", f.kind, view.FILE_TILE / 2.2, view.solid(if f.kind == .Folder { c.blood_text } else { c.ink_dim })) }
+            v.text("name", core.short(f.name, 90), name)
+        }
+        view.facts(mut v, p.file_facts(f), c)
+    }
+}

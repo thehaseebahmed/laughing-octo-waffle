@@ -35,6 +35,13 @@ same file on your machine. Escape goes back from there, and the main key with Es
 an open project that gathers the rates of central banks, for all of today's rates, at most once a day unless you
 press the arrow for newer ones. It never sends what you typed. `--rates URL` takes them from a server or a file of your own, and `orlok rates` prints them.
 
+**Clipboard History** keeps the text you copy anywhere, on your machine only and never a password that its manager marks.
+Tab in the launcher opens it. Return pastes what you picked into the app you came from.
+
+**Search Files** finds files and folders by name, once you switch it on. Return opens one, the main key with Return
+shows it in its folder, and Control+X moves it to the trash after a question. In a terminal, `orlok files report 2026` prints
+the best matches.
+
 **Settings** have a window, which the main key with a comma opens from the launcher: the shortcut, the theme, other
 names for apps, what to leave out of the search, how numbers are written. Everything in it counts at once. All of it
 is one file, and a change there counts as soon as you save. **Open Settings File** in the launcher opens it, and

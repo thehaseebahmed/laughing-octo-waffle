@@ -31,7 +31,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Calculator, units, dates, zones | Yes | Yes | Yes | Yes | Pure code. Time-zone data is read from the system, or bundled on Windows |
 | Currency rates | Yes | Yes | Yes | Yes | From Frankfurter, through the system's curl. It has 13 of Tinycast's 23 coins |
 | Emoji and symbols | Yes | Yes | Yes | Yes | Colour emoji depend on the font; the spike checks the renderer |
-| File search | Native | Native | Native | Native | FSEvents, ReadDirectoryChangesW, inotify |
+| File search | Native | Native | Native | Native | Names only, never what is inside. Off until switched on. A new list each time the screen opens, and every quarter of an hour |
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
 | Clipboard history | Native | Native | Native | Partly | Text only so far. Pictures, files and colours come next. Wayland: only compositors with data-control |
 | Quicklinks | Yes | Yes | Yes | Yes | |

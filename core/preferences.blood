@@ -3,9 +3,9 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, Commands, Clipboard }
+pub enum Tab { General, Applications, Commands, Clipboard, Files }
 
-pub const TABS: [core.Tab; 4] = [.General, .Applications, .Commands, .Clipboard]
+pub const TABS: [core.Tab; 5] = [.General, .Applications, .Commands, .Clipboard, .Files]
 
 /// Whether a list of rows from the launcher is under the settings.
 pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .Commands }
@@ -16,13 +16,14 @@ pub fn Tab.title(t: core.Tab) -> str {
         .Applications => "Applications"
         .Commands => "Commands"
         .Clipboard => "Clipboard"
+        .Files => "Files"
     }
 }
 
 /// Whether an entry is in a tab's list.
 pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
-        .General | .Clipboard => false
+        .General | .Clipboard | .Files => false
         .Applications => e.kind == .Application
         .Commands => e.kind == .Command
     }
@@ -30,7 +31,7 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Clipboard, Keeps, ClipReturn, ClearClips }
+pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -132,6 +133,11 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
         .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }] }]
+        .Files => [core.Group { title: "File search", rows: [
+            core.Row { setting: .Files, title: "Find files", note: "Keeps a list of names on this machine, never what is in a file.", control: .Switch { on: s.files } }
+            core.Row { setting: .HiddenFiles, title: "Hidden files too", control: .Switch { on: s.file_hidden } }
+            core.Row { setting: .FileFolders, title: "Folders and what to leave out", note: "“scopes” and “ignorePatterns” in the settings file.", control: .Press { label: "Open", able: true } }
+        ] }]
         .Clipboard => [
             core.Group { title: "Clipboard history", rows: [
                 core.Row { setting: .Clipboard, title: "Keep what is copied", note: "On this machine only. Passwords that a password manager marks are never kept.", control: .Switch { on: s.clipboard } }
@@ -169,7 +175,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
         .Press { setting } => match setting {
             .Ranking => if sure { return .ResetRanking } else { p.sure = true }
             .ClearClips => if sure { return .ClearClips } else { p.sure = true }
-            .File => return .OpenFile
+            .File | .FileFolders => return .OpenFile
             _ => {}
         }
         .Record => p.recording = !p.recording
@@ -198,6 +204,8 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Apps => s.apps = !s.apps
         .Commands => s.commands = !s.commands
         .Clipboard => s.clipboard = !s.clipboard
+        .Files => s.files = !s.files
+        .HiddenFiles => s.file_hidden = !s.file_hidden
         _ => {}
     }
 }
