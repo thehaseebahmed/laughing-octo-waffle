@@ -1,12 +1,12 @@
 {
   "general": {
-    "launcherShortcut": "option+space",
+    "launcherShortcut": "ctrl+shift+k",
     "showInTray": true,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "system",
+    "theme": "dark",
     "followCursorAcrossDisplays": true
   },
   "calculator": {
@@ -18,7 +18,12 @@
   },
   "applications": {
     "enabled": true,
-    "apps": {}
+    "apps": {
+      "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe": {
+        "alias": "qq",
+        "showInLauncher": true
+      }
+    }
   },
   "commands": {
     "builtInEnabled": true,
