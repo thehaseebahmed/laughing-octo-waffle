@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs the pinned Blood release into DIR (default ~/.local/blood) after checking its SHA-256.
-# CI and people use this same script, so everyone builds with the same compiler.
+# Prints the folder to put on PATH. CI and people use this same script, so everyone builds with the
+# same compiler.
 set -eu
 version=0.0.23
 dir=${1:-$HOME/.local/blood}
@@ -25,4 +26,5 @@ case "$host" in
     *.zip) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$file")" -C "$(cygpath -w "$dir")" ;;
     *) tar -xzf "$file" -C "$dir" ;;
 esac
+[ -d "$dir/bin" ] && dir=$dir/bin
 echo "$dir"
