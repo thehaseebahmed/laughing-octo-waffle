@@ -219,3 +219,11 @@ test "the keys copy an answer, and put it back in the search field" {
     d.key(.Enter, MAIN)
     assert d.palette.query == "42"
 }
+
+test "a side of the card lends only what it does not need" {
+    assert view.lent(100.0, 80.0, 90.0) == 0.0
+    assert view.lent(100.0, 40.0, 130.0) == 30.0
+    assert view.lent(100.0, 40.0, 500.0) == 60.0
+    assert view.lent(100.0, 180.0, 50.0) == -50.0
+    assert view.lent(100.0, 180.0, 180.0) == 0.0
+}

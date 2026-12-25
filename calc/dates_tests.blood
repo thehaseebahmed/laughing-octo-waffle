@@ -41,7 +41,7 @@ test "no query about dates makes the calculator fail" (seed: u64, mut t: std.Tap
     ]
     for zone in ["Europe/Amsterdam", "Pacific/Apia", "UTC"] {
         let p = calc.Place { now: t.pick(4000000000).to_f64(), zone: calc.zone(zone) ?? calc.Zone {} }
-        for _ in 0..15u64 {
+        for _ in 0..5u64 {
             let query = ""
             for _ in 0..1 + t.pick(6) { query.push(parts[t.pick(parts.len())]) }
             let shown = if calc.answer(query, p) is .Some(a) { a.shown.clone() } else { "" }

@@ -151,22 +151,24 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
     let selected = p.selected == 0
     let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: view.CARD_RADIUS, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
     let half = (core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - view.CARD_ARROW) / 2.0
-    let most = half - 2.0 * view.LIST_INSET
+    let lent = lent(half - 2.0 * view.LIST_INSET, wanted(mut v, a.question, Face.Medium, a.source), wanted(mut v, a.shown, Face.Bold, a.target) + 2.0 * view.MARKER_PAD_X)
+    let most = half - 2.0 * view.LIST_INSET - lent
+    let most_shown = most + 2.0 * lent
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box, align: .Center, justify: .Center }) { mut v =>
         if !a.problem.is_empty() {
             let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)) })
             title_text(mut v, a.problem, core.PANEL_W - 4.0 * view.LIST_INSET, ink)
             return
         }
-        side(mut v, "question", half, a.source, c) { mut v => calculation(mut v, a.question, most, c) }
+        side(mut v, "question", half - lent, a.source, c) { mut v => calculation(mut v, a.question, most, c) }
         view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
-        side(mut v, "answer", half, a.target, c) { mut v =>
-            let size = fitted(mut v, a.shown, Face.Bold, most - 2.0 * view.MARKER_PAD_X)
+        side(mut v, "answer", half + lent, a.target, c) { mut v =>
+            let size = fitted(mut v, a.shown, Face.Bold, most_shown - 2.0 * view.MARKER_PAD_X)
             if selected && p.menu is .None {
-                view.marker(mut v, "marker", a.shown, size, most, c)
+                view.marker(mut v, "marker", a.shown, size, most_shown, c)
             } else {
                 let ink = v.style(ui.Style { font: Face.Bold.font(size), color: .Some(view.solid(c.ink)) })
-                one_line(mut v, a.shown, most, ink)
+                one_line(mut v, a.shown, most_shown, ink)
             }
         }
     }
@@ -179,6 +181,17 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
             _ => .Pass
         }
     }
+}
+
+/// How wide a side of the card would like to be: its words at full size, or the word below them.
+priv fn wanted(mut v: ui.View<core.Event>, words: str, face: view.Face, below: str) -> f32 {
+    std.num.max<f32>(v.measure_text(words, face.font(view.CARD_TEXT)), v.measure_text(below, Face.Regular.font(11.0)) + 12.0)
+}
+
+/// How much of its half the question lends to an answer that needs more, or takes when less than nothing. The
+/// halves are equal while both sides fit.
+pub fn lent(half: f32, question: f32, answer: f32) -> f32 {
+    if answer > half && question < half { std.num.min<f32>(half - question, answer - half) } else if question > half && answer < half { -std.num.min<f32>(half - answer, question - half) } else { 0.0 }
 }
 
 /// How large the words can be to fit in `most` points, down to the least that is still easy to read.

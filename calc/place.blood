@@ -27,6 +27,9 @@ pub fn Place.today(p: calc.Place) -> i64 { p.day(p.now) }
 /// The moment a day's clock shows this many seconds.
 pub fn Place.moment(p: calc.Place, day: i64, seconds: f64) -> f64 { p.zone.moment(day.to_f64() * DAY + seconds) }
 
+/// "5:00 PM", as a clock on a wall shows it.
+pub fn Place.wall(p: calc.Place, at: f64) -> str { p.clock(at - p.local(at).1 % 60.0) }
+
 /// "5:00 PM", and the seconds when there are any.
 pub fn Place.clock(p: calc.Place, at: f64) -> str {
     let (_, passed) = p.local(at)

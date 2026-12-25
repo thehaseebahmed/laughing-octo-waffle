@@ -1,10 +1,10 @@
 // Tinycast's own cases, from ArithmeticTests.swift, WordingTests.swift, PhrasesTests.swift and UnitsTests.swift.
-// The ones about zones and money, and the longer phrases, join as those arrive.
+// The ones about money, and the longer phrases, join as those arrive.
 namespace calc
 
 /// What is checked, the query, and what it has to be. "none" is a query that gets no card, "words" are the two
 /// words under the question and the answer, and "wrong" is what a mistake is told.
-const CASES: [(str, str, str); 1069] = [
+const CASES: [(str, str, str); 1081] = [
     // arithmetic reads every operator spelling
     ("shown", "2+2", "4"),
     ("shown", "5*7", "35"),
@@ -557,6 +557,18 @@ const CASES: [(str, str, str); 1069] = [
     ("shown", "now to iso", "2026-07-24T00:18:00+00:00"),
     ("shown", "today + 3 days to iso8601", "2026-07-27T00:00:00+00:00"),
     // zones asked in words
+    ("shown", "date in tokyo", "Friday, 24 July"),
+    ("shown", "tokyo date", "Friday, 24 July"),
+    ("shown", "local time in tokyo", "9:18 AM"),
+    ("shown", "tokyo local time", "9:18 AM"),
+    ("shown", "time now in tokyo", "9:18 AM"),
+    ("shown", "time in tokyo now", "9:18 AM"),
+    ("shown", "time difference between london and tokyo", "9:18 AM (+8h)"),
+    ("shown", "diff london & tokyo", "9:18 AM (+8h)"),
+    ("shown", "diff london tokyo", "9:18 AM (+8h)"),
+    ("shown", "diff new york and san francisco", "5:18 PM (-3h)"),
+    ("shown", "time in tokyo when it's 5pm in london", "1:00 AM (tomorrow)"),
+    ("shown", "what time is it in tokyo when it is 9am in new york", "10:00 PM"),
     ("none", "local time", ""),
     ("none", "when it's 5pm", ""),
     // worded units

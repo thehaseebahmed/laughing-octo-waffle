@@ -24,8 +24,9 @@ that stays in one file on your machine.
 
 It calculates as you type: `20% off 1,249`, `0xff to binary`, `average of 3, 9 and 12`. It knows units too:
 `72 f to c`, `5'10" in cm`, `how many feet in a mile`, `500 GB / 100 Mbps`.
-And dates: `days until christmas`, `today + 3 weeks`, `9:15 to 17:45`, `week number`. Return copies the answer, and
-the main key with Return puts it back in the search field for the next step.
+And dates: `days until christmas`, `today + 3 weeks`, `9:15 to 17:45`, `week number`. And other places: `time in tokyo`,
+`5pm london in sf`, `9am-5pm et in cet`, `diff sydney`. Return copies the answer, and the main key with
+Return puts it back in the search field for the next step.
 
 Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
 

@@ -253,6 +253,15 @@ $day = (Get-Date).AddDays(21)
 $want = $day.ToString($(if ($day.Year -eq (Get-Date).Year) { "d MMMM" } else { "d MMMM, yyyy" }), [cultureinfo]::InvariantCulture)
 if ((Get-Clipboard) -ne $want) { Fail "the clipboard has '$(Get-Clipboard)' and not $want" }
 & $Bin quit; Ended "quit"
+Open-Panel
+[System.Windows.Forms.SendKeys]::SendWait("5pm london in tokyo"); Start-Sleep -Milliseconds 300
+$null = Shot "17-world"
+Press 0x0D; Start-Sleep -Milliseconds 500
+$london = [TimeZoneInfo]::FindSystemTimeZoneById("GMT Standard Time")
+$five = [TimeZoneInfo]::ConvertTime([DateTime]::UtcNow, [TimeZoneInfo]::Utc, $london).Date.AddHours(17)
+$want = [TimeZoneInfo]::ConvertTime($five, $london, [TimeZoneInfo]::FindSystemTimeZoneById("Tokyo Standard Time")).ToString("h:mm", [cultureinfo]::InvariantCulture)
+if ((Get-Clipboard) -ne "$want AM" -and (Get-Clipboard) -ne "0$want") { Fail "the clipboard has '$(Get-Clipboard)' and not $want" }
+& $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru

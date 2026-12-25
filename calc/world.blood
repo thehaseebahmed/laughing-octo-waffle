@@ -1,0 +1,266 @@
+// Follows CalcTimeZone.swift in Tinycast's CalculatorEngine: the time in one place and in another.
+namespace calc
+
+/// The folders of the zone table whose names end in a city or an island. The others hold things like "West".
+priv fn is_city(name: str) -> bool {
+    match name[0..name.find("/") ?? return false] {
+        "Africa" | "America" | "Antarctica" | "Arctic" | "Asia" | "Atlantic" | "Europe" | "Indian" | "Pacific" => true
+        "Australia" => match name { "Australia/ACT" | "Australia/LHI" | "Australia/NSW" | "Australia/North" | "Australia/South" | "Australia/West" => false, _ => true }
+        _ => false
+    }
+}
+
+priv fn is_named(zone: str, underscored: str) -> bool { zone.len() > underscored.len() && std.text.eq_fold(zone[zone.len() - underscored.len()..zone.len()], underscored) && std.text.byte(zone, zone.len() - underscored.len() - 1) == 0x2F && calc.is_city(zone) }
+
+/// The zone of a place that people name: "tokyo", "sf", "new york", "lhr", "japan", "utc+5:30". In small letters.
+pub fn zone_of(place: str) -> Option<calc.Zone> {
+    if place.is_empty() || place.contains("|") { return .None }
+    let name = calc.unmarked(place)
+    let listed = "|$name|"
+    for (zone, names) in NICKNAMES { if names.contains(listed) { return calc.zone(zone) } }
+    let own = name.replace(" ", "_")
+    for (zone, _, _, _) in ZONES { if calc.is_named(zone, own) { return calc.zone(zone) } }
+    for (zone, _) in ZONE_LINKS { if calc.is_named(zone, own) { return calc.zone(zone) } }
+    for (zone, names) in COUNTRIES { if names.contains(listed) { return calc.zone(zone) } }
+    calc.offset_zone(name)
+}
+
+/// "utc+5", "gmt-3:30". With a space before the sign it is a shift in hours instead.
+priv fn offset_zone(name: str) -> Option<calc.Zone> {
+    if name.len() < 5 || !(name.starts_with("utc") || name.starts_with("gmt")) { return .None }
+    let west = name[3..4] == "-"
+    if !west && name[3..4] != "+" { return .None }
+    let (hour, minute) = calc.cut(name[4..name.len()], ":") ?? (name[4..name.len()].clone(), "00")
+    let (h, m) = (calc.whole(hour)?, calc.whole(minute)?)
+    if hour.len() > 2 || minute.len() != 2 || h > 14 || m > 59 { return .None }
+    .Some(calc.Zone.fixed((h * 60 + m) * if west { -1 } else { 1 }))
+}
+
+pub fn zone_in(words: [str]) -> Option<calc.Zone> { calc.zone_of(calc.joined(words)) }
+
+/// A written time of day, in seconds. "5" alone is not one, because "time in 5" is no clock.
+pub fn wall_clock(word: str) -> Option<f64> {
+    let half = word.ends_with("am") || word.ends_with("pm")
+    if !half && !word.contains(":") || word == "noon" { .None } else { calc.clock(word) }
+}
+
+/// How long something is, in seconds, for shifting a clock: "2h", "90 min". A bare number can stand for hours.
+priv fn clock_shift(text: str, bare: bool) -> Option<f64> {
+    let whole = text.replace(" ", "")
+    let end = std.text.skip_bytes(whole, 0, |b| std.text.is_ascii_digit(b))
+    let count = calc.whole(whole[0..end])?
+    if count >= 100000 { return .None }
+    let unit = whole[end..whole.len()]
+    if unit.is_empty() { return if bare { .Some(count.to_f64() * 3600.0) } else { .None } }
+    let seconds: f64 = match unit { "m" => 60.0, _ => calc.length(unit)?.seconds }
+    if seconds > 3600.0 { .None } else { .Some(count.to_f64() * seconds) }
+}
+
+/// Takes "+ 2h" or "- 30 min" off the end.
+pub fn without_shift(query: str) -> (str, f64) {
+    for (mark, sign) in [(" + ", 1.0f64), (" - ", -1.0f64)] {
+        if calc.cut_last(query, mark) is .Some((left, right)) && calc.clock_shift(right, true) is .Some(seconds) { return (left, seconds * sign) }
+    }
+    (query.clone(), 0.0)
+}
+
+pub fn Place.in_zone(p: calc.Place, zone: calc.Zone) -> calc.Place { calc.Place { zone: zone.clone(), ..p.clone() } }
+
+/// The day over there, seen from here: " (tomorrow)".
+pub fn day_note(from: calc.Place, to: calc.Place, at: f64) -> str {
+    match to.day(at) - from.day(at) {
+        0 => ""
+        1 => " (tomorrow)"
+        -1 => " (yesterday)"
+        days => if days > 0 { " (in $days days)" } else { " (${-days} days ago)" }
+    }
+}
+
+priv fn position(words: [str], word: str) -> Option<u64> {
+    for i in 0..words.len() { if words[i] == word { return .Some(i) } }
+    .None
+}
+
+/// "5pm london in sf", "time in tokyo", "diff paris", "9am-5pm et in cet", "date in tokyo".
+pub fn world_answer(p: calc.Place, text: str) -> Option<calc.Answer> {
+    if std.text.char_count(text) > 128 { return .None }
+    calc.world(p, calc.squeezed(text).lower())
+}
+
+pub fn world(p: calc.Place, q: str) -> Option<calc.Answer> {
+    if !q.contains(" ") { return .None }
+    let typed = calc.pieces(q, " ")
+    let words = calc.without_fillers(typed)
+    if words.len() != typed.len() { return calc.world(p, calc.joined(words)) }
+    if calc.when_query(words) is .Some(other) { return calc.world(p, other) }
+    if calc.time_query(words) is .Some(other) { return calc.world(p, other) }
+    if calc.date_there(p, words) is .Some(a) { return .Some(a) }
+    if q.contains(",") && calc.many_places(p, q) is .Some(a) { return .Some(a) }
+    if calc.hints_at_clock(q) {
+        if calc.range_there(p, q) is .Some(a) { return .Some(a) }
+        if calc.moment_there(p, q) is .Some(a) { return .Some(a) }
+    }
+    let asks = calc.wall_clock(words[0]) is .Some || calc.wall_clock("${words[0]}${words[1]}") is .Some
+    for word in words { match word { "in" | "to" | "at" | "diff" | "difference" => asks = true, _ => {} } }
+    if !asks { return .None }
+    if calc.difference_there(p, words) is .Some(a) { return .Some(a) }
+    let (body, shift) = calc.without_shift(q)
+    let w = calc.pieces(body, " ")
+    let target = p.zone.clone()
+    let ahead: Option<f64> = .None
+    let last: Option<u64> = .None
+    for i in 0..w.len() { if w[i] == "in" || w[i] == "to" || w[i] == "at" { last = .Some(i) } }
+    let lead: Vec<str> = []
+    if last is .Some(i) {
+        let after = w[i + 1..w.len()].to_vec()
+        if after.is_empty() { return .None }
+        // "time in 4 hours" has a length where a place would go.
+        if calc.zone_in(after) is .Some(zone) { target = zone } else { ahead = .Some(calc.clock_shift(calc.joined(after), false)?) }
+        lead = w[0..i].to_vec()
+    } else {
+        lead = calc.clock_words(w)
+        if lead.len() < 2 { return .None }
+        let _ = calc.wall_clock(lead[0])?
+        let _ = calc.zone_in(lead[1..lead.len()])?
+    }
+    let (from, at) = calc.moment_from(p, lead, ahead is .None)?
+    at += shift + (ahead ?? 0.0)
+    let to = p.in_zone(target)
+    let time = to.wall(at)
+    .Some(calc.Answer { question: from.wall(at), source: from.zone.city(), target: to.zone.city(), shown: "$time${calc.day_note(from, to, at)}", copied: time, chains: false })
+}
+
+/// Joins "5 pm" to "5pm", and leaves out the "at" and "on" that only join a day to a time.
+pub fn clock_words(words: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in words {
+        if word == "at" || word == "on" { continue }
+        if (word == "am" || word == "pm") && !out.is_empty() && calc.wall_clock("${out[out.len() - 1]}$word") is .Some {
+            let joined = "${out[out.len() - 1]}$word"
+            out = out[0..out.len() - 1].to_vec()
+            out.push(joined)
+        } else {
+            out.push(word.clone())
+        }
+    }
+    out
+}
+
+/// The place and the moment that the left side names: "time", "5pm london", "17:30 in sf", "time in 4 hours".
+priv fn moment_from(p: calc.Place, lead: [str], in_place: bool) -> Option<(calc.Place, f64)> {
+    let words = [w.clone() for w in lead if !(w == "what" || w == "whats" || w == "the" || w == "is" || w == "it" || w == "current")]
+    let ahead: f64 = 0.0
+    for i in 0..words.len() {
+        let j = words.len() - 1 - i
+        if words[j] != "in" && words[j] != "at" { continue }
+        if calc.clock_shift(calc.joined(words[j + 1..words.len()].to_vec()), false) is .Some(seconds) { ahead = seconds; words = words[0..j].to_vec() }
+        break
+    }
+    if words.is_empty() { return .None }
+    let head = words[0].clone()
+    let rest = words[1..words.len()].to_vec()
+    if !rest.is_empty() && (rest[0] == "am" || rest[0] == "pm") {
+        if head.ends_with("am") || head.ends_with("pm") { return .None }
+        head = "$head${rest[0]}"
+        rest = rest[1..rest.len()].to_vec()
+    }
+    let named = head == "time" || head == "now" || head == "clock"
+    let clock = calc.wall_clock(head)
+    if !named && clock is .None { return .None }
+    if in_place && !rest.is_empty() && (rest[0] == "in" || rest[0] == "at") {
+        rest = rest[1..rest.len()].to_vec()
+        if rest.is_empty() { return .None }
+    }
+    let there = if rest.is_empty() { p.clone() } else { p.in_zone(calc.zone_in(rest)?) }
+    let .Some(seconds) = clock else { let at = p.now + ahead; return .Some((there, at)) }
+    let day = there.today()
+    let at = there.moment(day, seconds)
+    // A clock that is put forward never shows some times.
+    if there.local(at) != (day, seconds) { return .None }
+    .Some((there, at + ahead))
+}
+
+/// "diff paris", "time difference between london and tokyo".
+priv fn difference_there(p: calc.Place, typed: [str]) -> Option<calc.Answer> {
+    let words = if typed[0] == "time" { typed[1..typed.len()].to_vec() } else { typed.to_vec() }
+    if words.len() < 2 || words[0] != "diff" && words[0] != "difference" { return .None }
+    words = words[1..words.len()].to_vec()
+    if words[0] == "between" { words = words[1..words.len()].to_vec() }
+    let (from, to) = if calc.two_zones(words) is .Some((a, b)) { (p.in_zone(a), p.in_zone(b)) } else { (p.clone(), p.in_zone(calc.zone_in(words)?)) }
+    let minutes = ((to.zone.offset(p.now) - from.zone.offset(p.now)) / 60.0).to_i64()
+    let size = std.i64.abs(minutes)
+    let text = "${if minutes < 0 { "-" } else { "+" }}${size / 60}h${if size % 60 == 0 { "" } else { " ${size % 60}m" }}"
+    .Some(calc.Answer { question: from.wall(p.now), source: from.zone.city(), target: to.zone.city(), shown: "${to.wall(p.now)} ($text)", copied: text, chains: false })
+}
+
+/// Two places with "and" or "&" between them, or nothing.
+priv fn two_zones(words: [str]) -> Option<(calc.Zone, calc.Zone)> {
+    let joiner = calc.position(words, "and")
+    if joiner is .None { joiner = calc.position(words, "&") }
+    if joiner is .Some(i) { return .Some((calc.zone_in(words[0..i])?, calc.zone_in(words[i + 1..words.len()])?)) }
+    for i in 1..words.len() { if calc.zone_in(words[0..i]) is .Some(a) && calc.zone_in(words[i..words.len()]) is .Some(b) { return .Some((a, b)) } }
+    .None
+}
+
+/// Without "local" and "now", which change nothing: "local time in tokyo", "time in tokyo now".
+priv fn without_fillers(typed: [str]) -> Vec<str> {
+    let words = typed.to_vec()
+    let n = words.len()
+    if n < 3 { return words }
+    if words[0] == "local" && words[1] == "time" {
+        words = words[1..n].to_vec()
+    } else if words[n - 2] == "local" && words[n - 1] == "time" {
+        words = words[0..n - 2].to_vec()
+        words.push("time")
+    }
+    n = words.len()
+    if words[0] == "time" && n > 2 {
+        if words[1] == "now" {
+            words = words[1..n].to_vec()
+            words[0] = "time"
+        } else if words[n - 1] == "now" {
+            words = words[0..n - 1].to_vec()
+        }
+    }
+    words
+}
+
+priv fn is_filler(word: str) -> bool { match word { "what" | "whats" | "is" | "it" | "its" | "it's" | "it’s" => true, _ => false } }
+
+/// "time in tokyo when it's 5pm in london" is "5pm london in tokyo".
+priv fn when_query(words: [str]) -> Option<str> {
+    let at = calc.position(words, "when")?
+    let asked = [w.clone() for w in words[0..at] if !calc.is_filler(w)]
+    if asked.is_empty() || asked[0] != "time" { return .None }
+    asked = asked[1..asked.len()].to_vec()
+    if !asked.is_empty() && (asked[0] == "in" || asked[0] == "at") { asked = asked[1..asked.len()].to_vec() }
+    let given = [w.clone() for w in words[at + 1..words.len()] if !calc.is_filler(w) && w != "in" && w != "at"]
+    if asked.is_empty() || given.len() < 2 || calc.zone_in(asked) is .None { return .None }
+    .Some("${calc.joined(given)} in ${calc.joined(asked)}")
+}
+
+/// "tokyo time", "timezone in canada" and "canada time to china", as "time in tokyo" and "time canada to china".
+priv fn time_query(words: [str]) -> Option<str> {
+    if words[0] == "time" || words[0] == "timezone" {
+        let place = words[if words[0] == "timezone" && words[1] == "in" { 2u64 } else { 1 }..words.len()].to_vec()
+        if calc.zone_in(place) is .Some { return .Some("time in ${calc.joined(place)}") }
+    }
+    let to = calc.position(words, "to") ?? words.len()
+    let left = words[0..to].to_vec()
+    let n = left.len()
+    if n > 2 && left[n - 2] == "time" && left[n - 1] == "zone" { left = left[0..n - 2].to_vec() } else if n > 1 && (left[n - 1] == "time" || left[n - 1] == "timezone") { left = left[0..n - 1].to_vec() } else { return .None }
+    let _ = calc.zone_in(left)?
+    if to == words.len() { return .Some("time in ${calc.joined(left)}") }
+    let right = words[to + 1..words.len()].to_vec()
+    let _ = calc.zone_in(right)?
+    .Some("time ${calc.joined(left)} to ${calc.joined(right)}")
+}
+
+/// "date in tokyo".
+priv fn date_there(p: calc.Place, words: [str]) -> Option<calc.Answer> {
+    let n = words.len()
+    let place = if words[0] == "date" { words[if words[1] == "in" || words[1] == "at" { 2u64 } else { 1 }..n].to_vec() } else if words[n - 1] == "date" { words[0..n - 1].to_vec() } else { return .None }
+    let there = p.in_zone(calc.zone_in(place)?)
+    let day = there.today()
+    .Some(calc.dated_answer(calc.joined(words.to_vec()), "${calc.weekday_name(day)}, ${calc.day_month(day)}", ("Date", there.zone.city())))
+}

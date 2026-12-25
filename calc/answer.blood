@@ -70,6 +70,7 @@ priv fn solve(text: str, p: calc.Place) -> Option<calc.Answer> {
     }
     if calc.date_fact(p, text) is .Some(a) { return .Some(calc.may_move(a, low)) }
     if calc.date_answer(p, text) is .Some(a) { return .Some(calc.may_move(a, low)) }
+    if calc.world_answer(p, text) is .Some(a) { return .Some(a) }
     let tokens = calc.tokens(calc.pace_in_minutes(text))?
     calc.solve_tokens(calc.asked_conversion(tokens) ?? tokens, text, p)
 }

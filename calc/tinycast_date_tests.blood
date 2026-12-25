@@ -248,11 +248,14 @@ const DATE_CASES: [(str, str, str, str, i64); 224] = [
     ("none", "today + 9223372036854775807 weeks", "", "", 1784852280),
 ]
 
-test "every case of Tinycast's about dates has Tinycast's answer" {
+/// The answers of a file's cases that are not Tinycast's.
+fn wrong_dates(cases: [(str, str, str, str, i64)]) -> str {
     let wrong: Vec<str> = []
-    for (part, query, wanted, zone, now) in DATE_CASES {
+    for (part, query, wanted, zone, now) in cases {
         let got = calc.part_of(part, calc.answer(query, calc.Place { now: now.to_f64(), zone: calc.zone(zone) ?? calc.Zone {} }))
         if got != wanted { wrong.push("$query: $got, not $wanted") }
     }
-    assert calc.joined(wrong) == ""
+    calc.joined(wrong)
 }
+
+test "every case of Tinycast's about dates has Tinycast's answer" { assert calc.wrong_dates(DATE_CASES) == "" }

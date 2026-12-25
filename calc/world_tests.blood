@@ -1,0 +1,27 @@
+namespace calc
+
+test "every nickname and country has a zone" {
+    for (zone, names) in NICKNAMES { assert calc.zone(zone) is .Some && names.starts_with("|") && names.ends_with("|") }
+    for (zone, names) in COUNTRIES { assert calc.zone(zone) is .Some && names.starts_with("|") && names.ends_with("|") }
+    for (name, _) in ZONE_LINKS { assert calc.zone(name) is .Some }
+}
+
+test "a place is a city, a country, an airport or an offset, and never a word that only looks like one" {
+    for (place, city) in [("den haag", "Amsterdam"), ("lhr", "London"), ("zürich", "Zurich"), ("japan", "Tokyo"), ("utc+5:30", "UTC+5:30"), ("gmt-3", "UTC-3"), ("nuuk", "Nuuk"), ("calcutta", "Calcutta")] {
+        let .Some(z) = calc.zone_of(place) else { assert false; return }
+        assert z.city() == city
+    }
+    for word in ["", "|", "west", "central", "general", "mountain", "york", "utc+15", "utc+5:3", "the"] { assert calc.zone_of(word) is .None }
+}
+
+test "the clock of another place is written as here, without seconds" {
+    let home = calc.Place { now: 1798205000.0, zone: calc.zone("Europe/Amsterdam") ?? calc.Zone {}, whole_day_clock: true }
+    for (query, shown) in [
+        ("time in new york", "08:23"), ("5pm london in sf", "09:00"), ("3pm pst", "00:00 (tomorrow)"), ("9am-5pm et in cet", "15:00 – 23:00"),
+        ("time in lima, tokyo", "08:23 · 22:23"), ("diff sydney", "00:23 (+10h)"), ("time in 2 hours", "16:23"), ("time", "14:23"),
+        ("christmas at 9am tokyo", "Friday, 25 December at 01:00"),
+    ] {
+        assert if calc.answer(query, home) is .Some(a) { "$query: ${a.shown}" } else { query } == "$query: $shown"
+    }
+    for query in ["meeting at 5pm", "add to cart", "sign in", "check in at hotel", "time to go", "9 to 5", "5 am", "nice", "best time"] { assert calc.answer(query, home) is .None }
+}

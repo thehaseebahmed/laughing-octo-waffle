@@ -89,7 +89,7 @@ pub fn date_answer(p: calc.Place, text: str) -> Option<calc.Answer> {
 pub fn named_moment(p: calc.Place, word: str) -> Option<calc.Answer> {
     match word.lower() {
         "now" | "today" | "tomorrow" | "yesterday" => calc.moment_answer(p, word.lower(), word)
-        "time" => .Some(calc.dated_answer(word, p.clock(p.now), (p.dated(p.today()), p.zone.city())))
+        "time" => .Some(calc.dated_answer(word, p.wall(p.now), (p.dated(p.today()), p.zone.city())))
         _ => .None
     }
 }
@@ -103,7 +103,7 @@ pub fn dated_answer(query: str, shown: str, under: (str, str)) -> calc.Answer {
 priv fn Place.said(p: calc.Place, m: calc.Moment) -> str { calc.with_time(p, p.date(p.day(m.at)), m) }
 
 /// "Friday, 24 July at 1:48 AM".
-priv fn Place.badge(p: calc.Place, m: calc.Moment) -> str { calc.with_time(p, p.dated(p.day(m.at)), m) }
+pub fn Place.badge(p: calc.Place, m: calc.Moment) -> str { calc.with_time(p, p.dated(p.day(m.at)), m) }
 
 priv fn with_time(p: calc.Place, day: str, m: calc.Moment) -> str { if m.timed { "$day at ${p.clock(m.at)}" } else { day.clone() } }
 
