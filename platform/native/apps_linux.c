@@ -116,3 +116,7 @@ uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint
     g_object_unref(picture);
     return drawn;
 }
+
+// Looking for apps is quick here, so it happens when somebody asks for them.
+void orlok_begin_apps(void) { }
+uint32_t orlok_apps_ready(void) { return 1; }

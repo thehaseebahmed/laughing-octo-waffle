@@ -71,6 +71,8 @@ struct State {
     field_due: bool = false
     /// From showing the panel until it has looked for new apps.
     scan_due: bool = false
+    /// Looking for apps goes on beside the window.
+    scanning: bool = false
     /// What the quicklinks' file said when it was last read or written, and how many of the changes are in it.
     links: str = ""
     linked: u64 = 0
@@ -636,6 +638,9 @@ priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs 
     }
 }
 
+/// How long the pictures of a few apps may take before that is worth a word, in seconds.
+const SLOW: f64 = 1.0
+
 /// Looks for apps that came or went since the last time. The icons it has stay.
 priv fn State.scan(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Env } {
     let apps = platform.find_apps()
@@ -745,7 +750,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
-        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
+        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
         if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
     }, { id, s, mut v =>
@@ -845,7 +850,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         s.write_down(mut r)
         let turn = s.turn
         s.turn = .Stay
-        if s.panel.shown || turn is .Show { s.load_icons(mut r) }
+        if s.panel.shown || turn is .Show {
+            let from = now()
+            s.load_icons(mut r)
+            if now() - from >= SLOW { say("${core.SLUG}: the pictures of the apps took ${(now() - from).to_i64()} s") }
+        }
         match turn {
             .Stay => {}
             .Show => s.show(mut r)
@@ -868,6 +877,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
         if s.scan_due && s.focus_tries == 0 && !s.field_due {
             s.scan_due = false
+            s.scanning = true
+            platform.Apps.begin()
+        }
+        if s.scanning && platform.Apps.ready() > 0 {
+            s.scanning = false
             s.scan()
             s.system_dark = platform.Here.dark() != 0
             s.palette.apply(s.palette.settings.clone(), s.palette.problems.clone(), s.system_dark)
