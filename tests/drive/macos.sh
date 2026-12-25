@@ -289,5 +289,20 @@ press 'keystroke "second"'; press 'key code 48'; press 'keystroke "." using comm
 grep 'com/second' "$clips" | tail -1 | grep -q '"pinned":0' && fail "it was not pinned"
 press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 pkill -x TextEdit || true
+# Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
+wait_for() { why=$1; shift; n=0; until "$@"; do n=$((n + 1)); [ $n -lt 80 ] || fail "$why"; sleep 0.1; done; }
+finder() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the files"; press 'keystroke "search files"'; press 'key code 36'; }
+mkdir -p "$home/Documents/letters"; for i in 1 2 3 4 5 6 7 8 9; do echo "$i" > "$home/Documents/letters/letter $i.txt"; done
+echo quarterly > "$home/Documents/Quarterly Report.txt"
+index="$home/Library/Caches/Orlok/files.index"; [ ! -e "$index" ] || fail "it made a list although the search is off"
+finder; shot 36-files-off; press 'key code 36'; wait_for "Return did not switch the search on" [ -e "$index" ]
+[ "$(stat -f %Lp "$index")" = 600 ] || fail "others can read the list of files"
+press 'keystroke "quarterly"'; sleep 0.7; shot 37-files
+[ "$(HOME="$home" "$bin" files quarterly)" = "$home/Documents/Quarterly Report.txt" ] || { HOME="$home" "$bin" files quarterly; fail "it found something else"; }
+press 'key code 36'; wait_for "the file did not open" pgrep -qx TextEdit; sleep 1.5; shot 38-file-opened; pkill -x TextEdit || true
+finder; press 'keystroke "letter 7"'; press 'keystroke "x" using control down'; shot 39-files-trash
+[ -e "$home/Documents/letters/letter 7.txt" ] || fail "it went to the trash without a yes"
+press 'key code 48'; press 'key code 36'; wait_for "it did not go to the trash" [ ! -e "$home/Documents/letters/letter 7.txt" ]
+press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

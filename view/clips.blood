@@ -23,25 +23,29 @@ fn clip_pane(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let c = look.colors()
     let e = p.chosen_clip() ?? return
     let text = v.style(ui.Style { font: Face.Regular.font(12.0), color: .Some(view.solid(c.ink)) })
+    v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: view.pane_pad() }) { mut v =>
+        // A key for each entry, so that the next one starts at its top.
+        v.scroll("text-${e.id}", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("all", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { bottom: view.CARD_PAD, ..ui.Insets.all(0.0) } }) { mut v => v.text("words", view.shown_text(e.text), text) } }
+        view.facts(mut v, p.clip_facts(e), c)
+    }
+}
+
+fn pane_pad() -> ui.Insets { ui.Insets { left: view.CARD_PAD, top: core.HEADER_H + view.LIST_INSET, right: view.CARD_PAD + view.LIST_INSET, bottom: core.FOOTER_H, specified: true } }
+
+/// A name and what is known, one under the other.
+fn facts(mut v: ui.View<core.Event>, all: [(str, str)], c: view.Colors) {
     let head = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
     let label = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)) })
     let value = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink)) })
     let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
-    let pad = ui.Insets { left: view.CARD_PAD, top: core.HEADER_H + view.LIST_INSET, right: view.CARD_PAD + view.LIST_INSET, bottom: core.FOOTER_H, specified: true }
-    v.col("pane", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
-        // A key for each entry, so that the next one starts at its top.
-        v.scroll("text-${e.id}", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("all", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { bottom: view.CARD_PAD, ..ui.Insets.all(0.0) } }) { mut v => v.text("words", view.shown_text(e.text), text) } }
-        v.col("facts", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            v.row("title", ui.Box { h: .Fixed { pt: core.FIRST_HEAD_H }, align: .Center }) { mut v => v.text("words", "INFORMATION", head) }
-            let facts = p.clip_facts(e)
-            for i in 0..facts.len() {
-                let (name, said) = facts[i].clone()
-                v.rect("line-$i", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
-                v.row("fact-$i", ui.Box { h: .Fixed { pt: view.FACT_H }, align: .Center }) { mut v =>
-                    v.text("name", name, label)
-                    v.space()
-                    v.text("value", core.short(said, 40), value)
-                }
+    v.col("facts", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed { pt: core.FIRST_HEAD_H }, align: .Center }) { mut v => v.text("words", "INFORMATION", head) }
+        for i in 0..all.len() {
+            v.rect("line-$i", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
+            v.row("fact-$i", ui.Box { h: .Fixed { pt: view.FACT_H }, align: .Center }) { mut v =>
+                v.text("name", all[i].0, label)
+                v.space()
+                v.text("value", core.short(all[i].1, 48), value)
             }
         }
     }
@@ -54,12 +58,12 @@ pub fn shown_text(text: str) -> str { if text.len() <= SHOWN_MOST { text.clone()
 
 /// The button at the end of the search row. It is red while it hides something.
 fn filter_button(mut v: ui.View<core.Event>, p: core.Palette, c: view.Colors) {
-    let on = p.clip_filter != .All
+    let on = if p.mode == .Files { p.file_filter != .All } else { p.clip_filter != .All }
     let box = v.style(ui.Style { bg: .Some(view.solid(if on { c.slab } else { c.ground })), hover_bg: .Some(view.solid(c.slab)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: .Capsule, pad: ui.Insets.xy(10.0, 0.0) })
     let ink = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(if on { c.blood_text } else { c.ink_dim })) })
     v.row("filter", ui.Box { w: .Hug, h: .Fixed { pt: view.BAR_BUTTON_H }, gap: 6.0, align: .Center, style: box }) { mut v =>
         v.on_click(.ToggleFilter)
-        v.text("words", p.clip_filter.title(), ink)
+        v.text("words", if p.mode == .Files { p.file_filter.title() } else { p.clip_filter.title() }, ink)
         v.canvas_static("down", ui.Size { w: 8.0, h: 5.0 }) { mut ctx =>
             let line = ui.canvas.StrokeStyle { width: 1.5, ink: view.solid(if on { c.blood_text } else { c.ink_dim }) }
             ctx.line(ui.canvas.Pt.new(1.0, 0.5), ui.canvas.Pt.new(4.0, 4.0), line)

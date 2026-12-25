@@ -19,6 +19,10 @@ pub enum Command {
     Apps
     /// Print where the settings file is.
     Settings
+    /// Make the list of files that a search looks in, and print how many there are. The running copy starts this.
+    Index
+    /// Print the files that match, one per line.
+    Files { query: str }
     /// Ask for exchange rates and print them, one per line.
     Rates { from: str }
     /// Draw every sample screen to PNG files in `dir`, with no window.
@@ -27,7 +31,7 @@ pub enum Command {
     Refused { why: str }
 }
 
-pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | settings | apps | rates [URL] | demo | pictures DIR"
+pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | settings | apps | files WORDS | rates [URL] | demo | pictures DIR"
 
 /// Rates that central banks publish, gathered by an open project that wants no key and keeps no log of who asks.
 pub const RATES_URL: str = "https://api.frankfurter.dev/v2/rates?base=USD"
@@ -61,6 +65,8 @@ priv fn opening(args: [str], hidden: bool) -> core.Command {
 pub fn Command.parse(args: [str]) -> core.Command {
     if args.len() == 0 || args[0] == "--shortcut" || args[0] == "--rates" { return opening(args, false) }
     if args[0] == "start" { return opening(args[1..args.len()], true) }
+    if args[0] == "files" && args.len() > 1 { return .Files { query: joined_words(args[1..args.len()]) } }
+    if args[0] == "files" { return .Refused { why: "files needs words to look for" } }
     if args[0] == "rates" && args.len() == 2 && is_address(args[1]) { return .Rates { from: args[1].clone() } }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
     if args.len() < want { return .Refused { why: "pictures needs a folder" } }
@@ -70,9 +76,16 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "quit" { return .Ask { call: .Quit } }
     if args[0] == "demo" { return .Demo }
     if args[0] == "apps" { return .Apps }
+    if args[0] == "index" { return .Index }
     if args[0] == "settings" { return .Settings }
     if args[0] == "rates" { return .Rates { from: RATES_URL.clone() } }
     if args[0] == "--help" || args[0] == "-h" { return .Help }
     if args[0] == "pictures" { return .Pictures { dir: args[1].clone() } }
     .Refused { why: "unknown command '${args[0]}'" }
+}
+
+priv fn joined_words(words: [str]) -> str {
+    let out = ""
+    for w in words { if !out.is_empty() { out.push(" ") }; out.push(w) }
+    out
 }

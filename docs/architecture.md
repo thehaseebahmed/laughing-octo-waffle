@@ -92,6 +92,21 @@ time they are drawn, so a better rule needs no new file.
 - macOS never says that something was copied, so there it looks twice a second. On Windows and X11 it sleeps until then.
 - To leave out an app, put its name under `clipboard.disabledApps` in `settings.json`, as the history shows it.
 
+## File search
+
+It is off until somebody switches it on. Then Orlok starts itself once more as `orlok index`, a program that goes
+through the folders in `fileSearch.scopes`, writes one file of names and ends, so the window never waits for a disk.
+
+- **Names only.** Nothing looks inside a file. The list is `files.index` in the cache folder, which only its owner can
+  read. Switching the search off deletes it.
+- **One flat piece of memory.** Each name is a record of 32 bytes that points to its folder. The window reads the file
+  as it is, without taking it apart. A word in half a million names takes a few milliseconds.
+- **What is left out:** hidden files, `node_modules`, build folders, caches and the trash (`SKIPPED` in
+  `core/ignore.blood`). `ignorePatterns` adds to them and `removedDefaultPatterns` takes some back.
+- **How fresh it is.** A new list is made when the screen opens and the last is a minute old, and otherwise every
+  quarter of an hour. There are no watchers: they need one handle per folder on Linux, and a big home runs out of them.
+- **The trash, never a delete.** `NSFileManager`, `IFileOperation` and `gio trash` do it, and only after a question.
+
 ## What it remembers
 
 `core.Saved` is everything that outlives the program without being a setting: the favorites, the answers that

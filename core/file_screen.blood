@@ -1,0 +1,118 @@
+// Follows Tinycast's FileSearchScreen.swift and FileSearchSession.swift.
+/// Finding a file, as a screen of the launcher.
+namespace core
+
+/// What the disk says about a file, once somebody looked.
+@derive(Eq, Show)
+pub struct FileDetails {
+    pub path: str
+    pub size: u64
+    pub modified: u64
+}
+
+/// The rows: the files that changed last, or the best matches. They count in `Palette.found`.
+fn Palette.file_sections(mut p: core.Palette) -> Vec<core.Section> {
+    p.found = []
+    if !p.settings.files { return [] }
+    let query = p.query.trim()
+    if p.direct.clone() is .Some(f) && !query.is_empty() { p.found.push(f) }
+    for f in if query.is_empty() { p.files.recent(p.file_filter, p.now) } else { p.files.search(query, p.file_filter) } {
+        // What was thrown away is still in an index from before.
+        if !p.thrown.contains(f.path) && !(p.direct.clone() is .Some(d) && d.path == f.path) { p.found.push(f.clone()) }
+    }
+    if p.found.is_empty() { return [] }
+    [core.Section { title: if query.is_empty() { "Recent" } else { "Files" }, entries: [i for i in 0..p.found.len()] }]
+}
+
+pub fn Palette.chosen_file(p: core.Palette) -> Option<core.FoundFile> { if p.mode == .Files { .Some(p.found[p.index_at(p.selected)?].clone()) } else { .None } }
+
+/// Whether the screen is open and there is nothing to search yet, because nobody turned it on.
+fn Palette.files_are_off(p: core.Palette) -> bool { p.mode == .Files && !p.settings.files }
+
+/// Says why there are no rows.
+fn Palette.no_files(p: core.Palette) -> str {
+    if !p.settings.files { return "File search is off. It keeps a list of your files' names on this machine." }
+    if p.files.count == 0 { return if p.indexing { "Making a list of your files…" } else { "There is no list of your files yet" } }
+    if p.query.trim().is_empty() { "No recent files" } else { "No files found" }
+}
+
+/// Whether the words are a place on the disk, as `/etc/hosts`, `~/notes.md` or `C:\Users` are.
+pub fn is_path(query: str) -> bool {
+    let q = query.trim()
+    let bytes = std.bytes.of_str(q)
+    q.starts_with("/") || q == "~" || q.starts_with("~/") || q.starts_with("~\\") || bytes.len() >= 3 && bytes[1] == ':' && (bytes[2] == '\\' || bytes[2] == '/')
+}
+
+/// A new list, or none any more.
+pub fn Palette.set_files(mut p: core.Palette, move files: core.FileIndex) {
+    p.files = move files
+    p.thrown = []
+    p.files_changed()
+}
+
+/// The place that was typed, when it is really there.
+pub fn Palette.set_direct(mut p: core.Palette, move direct: Option<core.FoundFile>) {
+    if p.direct == direct { return }
+    p.direct = move direct
+    p.files_changed()
+}
+
+/// The rows again, with the same one selected.
+priv fn Palette.files_changed(mut p: core.Palette) {
+    if p.mode != .Files { return }
+    let chosen = p.chosen_file()
+    let row = p.selected
+    p.arrange()
+    p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
+    if chosen is .Some(c) && row > 0 { for i in 0..p.found.len() { if p.found[i].path == c.path { p.selected = i } } }
+    p.follow()
+}
+
+/// It is in the trash now.
+pub fn Palette.was_thrown(mut p: core.Palette, path: str) {
+    p.thrown.push(path.clone())
+    p.files_changed()
+}
+
+fn Palette.file_menu(p: core.Palette, f: core.FoundFile, mac: bool) -> core.Menu {
+    core.Menu { header: core.short(f.name, 34), items: [
+        core.MenuItem { title: "Open", action: .Run, chord: .Some(Chord.enter()) }
+        core.MenuItem { title: if mac { "Show in Finder" } else { "Show in Folder" }, action: .ShowFile, chord: .Some(Chord.main("⏎")) }
+        core.MenuItem { title: "Paste Path", action: .PastePath, chord: .Some(core.Chord { key: "⏎", option: true }), starts_section: true }
+        core.MenuItem { title: "Copy Path", action: .CopyPath, chord: .Some(core.Chord { key: "C", main: true, shift: true }) }
+        core.MenuItem { title: "Move to Trash…", action: .DropRow, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
+    ] }
+}
+
+fn Palette.show_files(mut p: core.Palette, filter: core.FileFilter) {
+    p.file_filter = filter
+    p.arrange()
+    p.land()
+}
+
+/// "~/Documents" is easier to read than all of it.
+pub fn Palette.tilde(p: core.Palette, path: str) -> str { if !p.home.is_empty() && path.starts_with(p.home) { "~${path[p.home.len()..path.len()]}" } else { path.clone() } }
+
+/// 1.2 MB, as the system's own file manager counts: in thousands.
+pub fn size_said(bytes: u64) -> str {
+    if bytes < 1000 { return if bytes == 1 { "1 byte" } else { "$bytes bytes" } }
+    let value = bytes.to_f64()
+    let unit: u64 = 0
+    while value >= 999.95 && unit < 4 { value /= 1000.0; unit += 1 }
+    let tenths = (value * 10.0 + 0.5).to_u64()
+    let name = ["bytes", "KB", "MB", "GB", "TB"][unit]
+    if tenths >= 1000 || tenths % 10 == 0 { "${tenths / 10} $name" } else { "${tenths / 10}.${tenths % 10} $name" }
+}
+
+/// What is known about the selected file.
+pub fn Palette.file_facts(p: core.Palette, f: core.FoundFile) -> Vec<(str, str)> {
+    let end = core.ending_of(f.name)
+    let out: Vec<(str, str)> = [("Folder", p.tilde(f.folder)), ("Kind", if f.kind == .Folder || end.is_empty() { f.kind.said() } else { "${f.kind.said()}, ${end.upper()}" })]
+    let modified = f.modified
+    if p.details.clone() is .Some(d) && d.path == f.path {
+        if f.kind != .Folder { out.push(("Size", p.place.numbers.write(core.size_said(d.size)))) }
+        modified = d.modified
+    }
+    if modified > 0 { out.push(("Changed", p.when(modified.to_f64()))) }
+    out
+}

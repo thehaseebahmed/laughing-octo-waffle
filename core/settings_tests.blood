@@ -91,7 +91,7 @@ test "an exact alias comes first, and is a name like any other" {
 
 test "what is hidden is in no list, and a kind can be switched off" {
     let p = palette(core.Settings { choices: [core.Choice { id: "Files.app", shown: false }] }, [])
-    assert found(p, "files").is_empty()
+    assert found(p, "files") == ["Search Files"]
     for s in p.sections { assert s.title != "Favorites" }
     assert palette(core.Settings { apps: false }, []).row_count() == own_commands().len()
     // The settings can always be opened, or there would be no way back.

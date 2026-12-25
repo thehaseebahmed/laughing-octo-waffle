@@ -1,0 +1,304 @@
+// Follows Tinycast's FileIndex.swift, FileIndexBuilder.swift and FileSearchQuery.swift.
+/// The names of a person's files in one flat run of bytes, and how a search goes through them.
+///
+/// The file begins with eight numbers: a mark, how many folders and entries there are, how long the names are, when it
+/// was made, and three to spare. Then come the folders, the entries and the names. A folder and an entry are 32 bytes:
+/// which letters its name has, its folder, where its name and its folded name are and how long, when it changed, and
+/// what it is. A folder comes after the one that it is in.
+namespace core
+
+const MARK: u64 = 0x31454C494B4C524F
+const HEAD: u64 = 64
+const RECORD: u64 = 32
+const NO_FOLDER: u32 = 0xFFFFFFFF
+
+/// How many results a search has at most.
+pub const FILES_MOST: u64 = 200
+pub const RECENT_MOST: u64 = 20
+
+@derive(Eq, Show)
+pub struct FoundFile {
+    pub path: str
+    pub name: str
+    /// The folder that it is in.
+    pub folder: str
+    pub kind: core.FileKind
+    /// In seconds since 1970, or 0 when nobody looked.
+    pub modified: u64 = 0
+}
+
+pub struct IndexWriter {
+    priv folders: Vec<u8> = []
+    priv entries: Vec<u8> = []
+    priv names: Vec<u8> = []
+    priv folder_count: u64 = 0
+    pub count: u64 = 0
+}
+
+pub fn IndexWriter.new() -> core.IndexWriter { core.IndexWriter {} }
+
+/// Which letters a folded name has, one bit each: letters, digits, and the rest shared among the other bits.
+priv fn letters_of(folded: [u8]) -> u64 {
+    let out: u64 = 0
+    for b in folded {
+        let bit: u64 = if b >= 'a' && b <= 'z' { (b - 'a').to_u64() } else if b >= '0' && b <= '9' { 26 + (b - '0').to_u64() } else { 36 + (b % 28).to_u64() }
+        out = out | (1u64 << bit)
+    }
+    out
+}
+
+/// Puts down a name and answers where it is, where its folded form is, both lengths, and its letters.
+priv fn IndexWriter.name(mut w: core.IndexWriter, name: str) -> (u32, u32, u32, u64) {
+    let at = w.names.len()
+    let folded = core.fold(name)
+    for b in std.bytes.of_str(name) { w.names.push(b) }
+    let folded_at = at
+    if folded != name {
+        folded_at = w.names.len()
+        for b in std.bytes.of_str(folded) { w.names.push(b) }
+    }
+    (at.to_u32(), folded_at.to_u32(), name.len().to_u32() | (folded.len().to_u32() << 16), letters_of(std.bytes.of_str(folded)))
+}
+
+/// A folder to put entries in. The first ones have no folder above them and are named by their whole path.
+pub fn IndexWriter.folder(mut w: core.IndexWriter, above: Option<u32>, name: str) -> u32 {
+    let (at, folded, lengths, letters) = w.name(name)
+    w.folders.push_u64_le(letters)
+    for n in [above ?? NO_FOLDER, at, folded, lengths, 0u32, 0u32] { w.folders.push_u32_le(n) }
+    w.folder_count += 1
+    (w.folder_count - 1).to_u32()
+}
+
+/// `near` is for what is in the person's own folders and not hidden: it goes before the rest.
+pub fn IndexWriter.add(mut w: core.IndexWriter, folder: u32, name: str, is_folder: bool, modified: u64, near: bool) {
+    if name.len() > 1000 { return }
+    let (at, folded, lengths, letters) = w.name(name)
+    w.entries.push_u64_le(letters)
+    let what = FileKind.of(name, is_folder).number().to_u32() | (if near { 256u32 } else { 0u32 })
+    for n in [folder, at, folded, lengths, std.num.min<u64>(modified, 0xFFFFFFFF).to_u32(), what] { w.entries.push_u32_le(n) }
+    w.count += 1
+}
+
+pub fn IndexWriter.finish(move w: core.IndexWriter, now: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in [MARK, w.folder_count, w.count, w.names.len(), now, 0u64, 0u64, 0u64] { out.push_u64_le(n) }
+    out.append_copy(w.folders)
+    out.append_copy(w.entries)
+    out.append_copy(w.names)
+    out
+}
+
+/// An index that was read. Empty when there is none.
+pub struct FileIndex {
+    priv bytes: Vec<u8> = []
+    priv folders: u64 = 0
+    pub count: u64 = 0
+    /// When it was made, in seconds since 1970.
+    pub taken: u64 = 0
+}
+
+pub fn FileIndex.none() -> core.FileIndex { core.FileIndex {} }
+
+/// None when the bytes are not an index, or not a whole one.
+pub fn FileIndex.of(move bytes: Vec<u8>) -> Option<core.FileIndex> {
+    if bytes.len() < HEAD { return .None }
+    let head = [std.bytes.load_u64_le(bytes, i * 8) for i in 0..5u64]
+    if head[0] != MARK || head[1] > bytes.len() || head[2] > bytes.len() { return .None }
+    if HEAD + (head[1] + head[2]) * RECORD + head[3] != bytes.len() { return .None }
+    .Some(core.FileIndex { bytes: move bytes, folders: head[1], count: head[2], taken: head[4] })
+}
+
+priv fn FileIndex.word(x: core.FileIndex, at: u64) -> u64 { std.bytes.load_u64_le(x.bytes, at) }
+priv fn FileIndex.entry_at(x: core.FileIndex, i: u64) -> u64 { HEAD + (x.folders + i) * RECORD }
+priv fn FileIndex.names_at(x: core.FileIndex) -> u64 { HEAD + (x.folders + x.count) * RECORD }
+
+/// Where a record's name is, and how long: as it is written, or folded.
+priv fn FileIndex.span(x: core.FileIndex, record: u64, folded: bool) -> (u64, u64) {
+    let two = x.word(record + 12)
+    let lengths = x.word(record + 16) >> 32
+    if folded { (x.names_at() + (two >> 32), (lengths >> 16) & 0xFFFF) } else { (x.names_at() + (two & 0xFFFFFFFF), lengths & 0xFFFF) }
+}
+
+priv fn FileIndex.text(x: core.FileIndex, record: u64) -> str {
+    let (at, length) = x.span(record, false)
+    if at + length > x.bytes.len() { return "" }
+    std.text.from_utf8_lossy(x.bytes[at..at + length])
+}
+
+priv fn FileIndex.path_of(x: core.FileIndex, folder: u64) -> str {
+    let parts: Vec<str> = []
+    let at = folder
+    for _ in 0..500u64 {
+        if at >= x.folders { break }
+        parts.push(x.text(HEAD + at * RECORD))
+        at = x.word(HEAD + at * RECORD + 8) & 0xFFFFFFFF
+    }
+    let out = ""
+    for i in 0..parts.len() { out = core.joined(out, parts[parts.len() - 1 - i]) }
+    out
+}
+
+/// A path and a name in it, with the slash that the path uses itself.
+pub fn joined(folder: str, name: str) -> str {
+    if folder.is_empty() { return name.clone() }
+    if folder.ends_with("/") || folder.ends_with("\\") { return "$folder$name" }
+    if folder.contains("\\") { "$folder\\$name" } else { "$folder/$name" }
+}
+
+priv fn FileIndex.found(x: core.FileIndex, i: u64) -> core.FoundFile {
+    let record = x.entry_at(i)
+    let folder = x.path_of(x.word(record + 8) & 0xFFFFFFFF)
+    let name = x.text(record)
+    core.FoundFile { path: core.joined(folder, name), name, folder, kind: FileKind.numbered(x.word(record + 24) >> 32 & 0xFF), modified: x.word(record + 24) & 0xFFFFFFFF }
+}
+
+/// The words of a search, folded. A slash separates them as a space does, because no name has one.
+pub fn file_terms(query: str) -> Vec<str> {
+    let text = core.fold(query).replace("\\", "/")
+    let from: u64 = if text.starts_with("~") { 1 } else { 0 }
+    let rest = text[from..text.len()].clone()
+    let spaced = rest.replace("/", " ")
+    [w.clone() for w in spaced.split_whitespace()]
+}
+
+priv struct Term { bytes: Vec<u8>, letters: u64 }
+
+/// Where `term` is in the bytes from `at` for `length`, counted from `at`. It prefers a place where a word begins.
+priv fn place_in(all: [u8], at: u64, length: u64, term: [u8]) -> (bool, u64, bool) {
+    if term.len() > length { return (false, 0, false) }
+    let first = term[0]
+    let found: Option<u64> = .None
+    for i in at..at + length - term.len() + 1 {
+        if all[i] != first { continue }
+        let k: u64 = 1
+        while k < term.len() && all[i + k] == term[k] { k += 1 }
+        if k < term.len() { continue }
+        if i == at || !is_word(all[i - 1]) { return (true, i - at, true) }
+        if found is .None { found = .Some(i - at) }
+    }
+    if found is .Some(i) { (true, i, false) } else { (false, 0, false) }
+}
+
+priv fn is_word(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b >= 0x80 }
+
+/// A result while they are compared: a higher score comes first, then the shorter path.
+@derive(Copy)
+struct Scored { score: i64, entry: u64 }
+
+/// Hits through folders come after every hit in a name.
+const THROUGH_FOLDERS: i64 = 1000000
+
+/// The best results for these words.
+pub fn FileIndex.search(x: core.FileIndex, query: str, filter: core.FileFilter) -> Vec<core.FoundFile> {
+    let terms = [Term { bytes: std.bytes.of_str(w), letters: letters_of(std.bytes.of_str(w)) } for w in core.file_terms(query)]
+    if terms.is_empty() || terms.len() > 8 { return [] }
+    let every: u64 = (1u64 << terms.len()) - 1
+    let sets = if terms.len() > 1 { x.folder_sets(terms) } else { [] }
+    let wanted: Option<u64> = if filter.kind() is .Some(k) { .Some(k.number()) } else { .None }
+    let best: Vec<Scored> = []
+    let worst: u64 = 0
+    for i in 0..x.count {
+        let record = x.entry_at(i)
+        let letters = x.word(record)
+        let could = false
+        for t in terms { if letters & t.letters == t.letters { could = true; break } }
+        if !could { continue }
+        if wanted is .Some(w) && x.word(record + 24) >> 32 & 0xFF != w { continue }
+        let score = x.score(record, letters, terms, every, sets) ?? continue
+        if best.len() < core.FILES_MOST { best.push(Scored { score, entry: i }); if best.len() == core.FILES_MOST { worst = lowest(best) } } else if score > best[worst].score { best[worst] = Scored { score, entry: i }; worst = lowest(best) }
+    }
+    let out = [(b.score, x.found(b.entry)) for b in best]
+    out.sort_by({ a, b => b.0.cmp(a.0).then(a.1.path.len().cmp(b.1.path.len())).then(a.1.path.cmp(b.1.path)) })
+    [o.1.clone() for o in out]
+}
+
+priv fn lowest(all: [Scored]) -> u64 {
+    let at: u64 = 0
+    for i in 0..all.len() { if all[i].score < all[at].score { at = i } }
+    at
+}
+
+/// None when a word is neither in the name nor at the start of a word in a folder above it.
+priv fn FileIndex.score(x: core.FileIndex, record: u64, letters: u64, terms: [Term], every: u64, sets: [u8]) -> Option<i64> {
+    let (at, length) = x.span(record, true)
+    if at + length > x.bytes.len() { return .None }
+    let held: u64 = 0
+    let ordered = true
+    let last: u64 = 0
+    let first: Option<(u64, bool, u64)> = .None
+    for i in 0..terms.len() {
+        if letters & terms[i].letters != terms[i].letters { continue }
+        let (there, place, starts) = place_in(x.bytes, at, length, terms[i].bytes)
+        if !there { continue }
+        held = held | (1u64 << i)
+        if first is .None { first = .Some((place, starts, terms[i].bytes.len())) } else if place < last { ordered = false }
+        last = place
+    }
+    let (place, starts, size) = first?
+    let through = held != every
+    if through {
+        let folder = x.word(record + 8) & 0xFFFFFFFF
+        if folder >= sets.len() || (held | sets[folder].to_u64()) != every { return .None }
+    }
+    let score: i64 = if x.word(record + 24) >> 32 & 256 != 0 { 3000 } else { 1500 }
+    let whole = terms.len() == 1 && size == length
+    // "report" is the whole of "report.pdf" to a person.
+    let stem = terms.len() == 1 && place == 0 && size < length && x.bytes[at + size] == '.'
+    if whole { score += 4000 }
+    if place == 0 { score += 2000 }
+    if starts || x.is_hump(record, place) { score += 1000 }
+    if ordered { score += 1500 }
+    if stem || place + size == length || !is_word(x.bytes[at + place + size]) { score += 500 }
+    score -= 4 * length.to_i64()
+    .Some(if through { score - THROUGH_FOLDERS } else { score })
+}
+
+/// Whether a word begins there with a capital, as the second one in `annualReport`.
+priv fn FileIndex.is_hump(x: core.FileIndex, record: u64, place: u64) -> bool {
+    let (at, length) = x.span(record, false)
+    let (_, folded) = x.span(record, true)
+    if place == 0 || length != folded || at + length > x.bytes.len() { return false }
+    let (before, here) = (x.bytes[at + place - 1], x.bytes[at + place])
+    here >= 'A' && here <= 'Z' && !(before >= 'A' && before <= 'Z')
+}
+
+/// For each folder, which words begin one in its own name or in one above it.
+priv fn FileIndex.folder_sets(x: core.FileIndex, terms: [Term]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(x.folders, 0)
+    for f in 0..x.folders {
+        let record = HEAD + f * RECORD
+        let above = x.word(record + 8) & 0xFFFFFFFF
+        let set: u64 = if above < f { out[above].to_u64() } else { 0 }
+        // The path of the first folder says nothing about what is in it.
+        if above < x.folders {
+            let letters = x.word(record)
+            let (at, length) = x.span(record, true)
+            for i in 0..terms.len() {
+                if letters & terms[i].letters != terms[i].letters || at + length > x.bytes.len() { continue }
+                let (there, place, starts) = place_in(x.bytes, at, length, terms[i].bytes)
+                if there && (starts || x.is_hump(record, place)) { set = set | (1u64 << i) }
+            }
+        }
+        out[f] = set.to_u8()
+    }
+    out
+}
+
+/// The files that changed last, without folders and without what is hidden or far away.
+pub fn FileIndex.recent(x: core.FileIndex, filter: core.FileFilter, now: f64) -> Vec<core.FoundFile> {
+    let wanted: Option<u64> = if filter.kind() is .Some(k) { .Some(k.number()) } else { .None }
+    let best: Vec<Scored> = []
+    let worst: u64 = 0
+    // A clock that was wrong once must not keep a file on top for ever.
+    let latest = std.num.max<f64>(now, 0.0).to_u64() + 86400
+    for i in 0..x.count {
+        let last = x.word(x.entry_at(i) + 24)
+        let (what, modified) = (last >> 32, last & 0xFFFFFFFF)
+        if what & 256 == 0 || modified == 0 || modified > latest { continue }
+        if what & 0xFF == FileKind.Folder.number() && wanted != .Some(what & 0xFF) || wanted is .Some(w) && what & 0xFF != w { continue }
+        let score = modified.to_i64()
+        if best.len() < core.RECENT_MOST { best.push(Scored { score, entry: i }); worst = lowest(best) } else if score > best[worst].score { best[worst] = Scored { score, entry: i }; worst = lowest(best) }
+    }
+    best.sort_by({ a, b => b.score.cmp(a.score).then(a.entry.cmp(b.entry)) })
+    [x.found(b.entry) for b in best]
+}
