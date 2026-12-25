@@ -8,7 +8,7 @@ interface Props {
 const { label, size } = Astro.props;
 ---
 
-<figure class="shot">
+<figure class="demo">
   <div class="demo-frame" role="img" aria-label={label} style={`--wide:${size[0]};--high:${size[1]}`}>
     <div aria-hidden="true" inert>
       <slot />

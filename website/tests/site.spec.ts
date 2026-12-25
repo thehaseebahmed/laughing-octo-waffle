@@ -1,6 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { shots } from "../src/data/shots.ts";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -44,29 +43,19 @@ test("accessibility checks pass", async ({ page }) => {
   expect(violations.map(({ id, nodes }) => [id, nodes.map((n) => n.html.slice(0, 90))])).toEqual([]);
 });
 
-test("every shot has its slot, in its own shape, and text that says what it is", async ({ page }) => {
-  for (const tab of await page.getByRole("tab").all()) {
-    await tab.click();
-    for (const slot of await page.locator("[data-shot]:visible").all()) {
-      const id = (await slot.getAttribute("data-shot")) as keyof typeof shots;
-      const [wide, high] = shots[id].ratio;
-      const box = await slot.locator(".shot-frame").boundingBox();
-      expect(box!.width / box!.height, id).toBeCloseTo(wide / high, 1);
-      if (await slot.locator("[data-empty]").count()) {
-        await expect(slot, id).toContainText(shots[id].capture);
-        const over = await slot.locator("[data-empty]").evaluate((el) => el.scrollHeight - el.clientHeight);
-        const text = await slot.locator("[data-empty] p").evaluateAll((ps) => {
-          const frame = ps[0]!.closest(".shot-frame")!.getBoundingClientRect();
-          return ps.every(
-            (p) =>
-              p.getBoundingClientRect().bottom <= frame.bottom && p.getBoundingClientRect().top >= frame.top,
-          );
-        });
-        expect(text, `${id}: its text fits (${over})`).toBe(true);
-      } else await expect(slot.getByRole("img")).toHaveAccessibleName(shots[id].alt);
-    }
+test("there are no screenshots, and every demo keeps its shape and says what it shows", async ({ page }) => {
+  // The only pictures are the drawn demos' own small icons.
+  expect(await page.locator("img:not(.demo-frame img)").count()).toBe(0);
+  const demos = await page.locator(".demo-frame").all();
+  expect(demos).toHaveLength(6);
+  for (const demo of demos) {
+    await expect(demo).toHaveAccessibleName(/\w/);
+    const [wide, high] = await demo.evaluate((el) =>
+      ["--wide", "--high"].map((side) => Number((el as HTMLElement).style.getPropertyValue(side))),
+    );
+    const box = await demo.boundingBox();
+    expect(box!.width / box!.height).toBeCloseTo(wide! / high!, 1);
   }
-  await expect(page.locator("[data-shot]")).toHaveCount(Object.keys(shots).length);
 });
 
 test("the demo at the top is drawn", async ({ page }) => {
@@ -80,21 +69,13 @@ test("the demo at the top is drawn", async ({ page }) => {
 });
 
 test("the key hides the stage and brings it back", async ({ page }) => {
-  const key = page.getByRole("button", { name: "launcher shot" });
+  const key = page.getByRole("button", { name: "show or hide the launcher" });
   await expect(key).toHaveAttribute("aria-pressed", "true");
   await key.press("Space");
   await expect(key).toHaveAttribute("aria-pressed", "false");
-  await expect(page.locator("#stage .shot")).toHaveCSS("opacity", "0");
+  await expect(page.locator("#stage .demo")).toHaveCSS("opacity", "0");
   await key.click();
-  await expect(page.locator("#stage .shot")).toHaveCSS("opacity", "1");
-});
-
-test("the systems are tabs that follow the arrow keys", async ({ page }) => {
-  await page.getByRole("tab", { name: "macOS" }).click();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Windows" })).toBeFocused();
-  await expect(page.getByRole("tabpanel")).toHaveCount(1);
-  await expect(page.getByRole("tabpanel", { name: "Windows" })).toBeVisible();
+  await expect(page.locator("#stage .demo")).toHaveCSS("opacity", "1");
 });
 
 test("a pressed key goes down on the page too", async ({ page }) => {
@@ -126,7 +107,7 @@ test("every file the page names is there", async ({ page, request }) => {
   );
   for (const file of files.filter((file) => file.startsWith("http://localhost")))
     if (!(await request.get(file)).ok()) missing.push(file);
-  expect(files.length).toBeGreaterThan(20);
+  expect(files.length).toBeGreaterThan(5);
   expect(missing).toEqual([]);
 });
 
@@ -144,7 +125,7 @@ test("pictures", async ({ page }, { project }) => {
   await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({ path: `pictures/${project.name}-first.png` });
   await page.screenshot({ path: `pictures/${project.name}-page.png`, fullPage: true });
-  await page.getByRole("button", { name: "launcher shot" }).click();
+  await page.getByRole("button", { name: "show or hide the launcher" }).click();
   await page.locator("#stage").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `pictures/${project.name}-hidden.png` });
   await page.getByRole("button", { name: "Mac", exact: true }).click();

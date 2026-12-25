@@ -4,12 +4,13 @@ import Arrow from "../components/Arrow.astro";
 import Hand from "../components/Hand.astro";
 import Head from "../components/Head.astro";
 import Keycaps from "../components/Keycaps.astro";
-import Shot from "../components/Shot.astro";
 import Stamp from "../components/Stamp.astro";
 import ActionsDemo from "../demo/ActionsDemo";
 import Demo from "../components/Demo.astro";
 import FavoritesDemo from "../demo/FavoritesDemo";
 import LauncherDemo from "../demo/LauncherDemo";
+import SearchDemo from "../demo/SearchDemo";
+import ThemeDemo from "../demo/ThemeDemo";
 import TrayDemo from "../demo/TrayDemo";
 import { keys, layouts, type Layout } from "../data/keys";
 import { checked, next, states, systems, today } from "../data/progress";
@@ -22,6 +23,7 @@ const homes = [
   {
     id: "macos",
     name: "macOS",
+    keys: ["⌥ Option", "Space"],
     text: "Orlok lives in the background, with no Dock icon.",
     points: [
       "Option+Space opens it from any app.",
@@ -31,6 +33,7 @@ const homes = [
   {
     id: "windows",
     name: "Windows",
+    keys: ["Alt", "Space"],
     text: "It finds the apps in your Start menu, with their own icons.",
     points: [
       "Alt+Space opens it from any app.",
@@ -40,10 +43,11 @@ const homes = [
   {
     id: "linux",
     name: "Linux",
+    keys: ["Alt", "Space"],
     text: "It reads the same app entries as your desktop does.",
     points: [
       "On X11, Alt+Space opens it from any app.",
-      "On Wayland, set a shortcut in your desktop's settings that runs `orlok toggle`.",
+      "In GNOME it sets the keys up for you. On other Wayland desktops, you may bind `orlok toggle`.",
     ],
   },
 ] as const;
@@ -101,7 +105,7 @@ const homes = [
         <button
           class="poster"
           type="button"
-          aria-label="Press it: launcher shot"
+          aria-label="Press it: show or hide the launcher"
           aria-pressed="true"
           aria-controls="stage"
           data-sound="none"
@@ -136,8 +140,13 @@ const homes = [
           </a>
         </div>
         <div class="body features">
-          <article class="feature feature-wide">
-            <Shot id="search" sizes="(min-width: 1000px) 800px, 94vw" />
+          <article class="feature">
+            <Demo
+              label="Part of the name Google Chrome is typed, and the app is marked as the best match."
+              size={[500, 317]}
+            >
+              <SearchDemo client:visible />
+            </Demo>
             <div>
               <h3>Find any app</h3>
               <p>Type part of a name. The best match is marked red, and Return opens it.</p>
@@ -169,11 +178,13 @@ const homes = [
               <p>Each row has an actions menu. Search in it, or use the keys shown beside each action.</p>
             </div>
           </article>
-          <article class="feature feature-themes">
-            <div class="themes">
-              <Shot id="theme-dark" sizes="(min-width: 1000px) 500px, 70vw" />
-              <Shot id="theme-light" sizes="(min-width: 1000px) 500px, 70vw" />
-            </div>
+          <article class="feature">
+            <Demo
+              label="Switch Theme is run, and the launcher turns from dark to light and back."
+              size={[500, 317]}
+            >
+              <ThemeDemo client:visible />
+            </Demo>
             <div>
               <h3>Dark, or paper</h3>
               <p>Run Switch Theme from the launcher. It remembers your choice.</p>
@@ -233,27 +244,22 @@ const homes = [
           <h2 id="systems-title">Three systems</h2>
           <p>One program, with the same look and the same keys on each.</p>
         </div>
-        <div class="body">
-          <div class="tabs" role="tablist" aria-label="System" data-tabs hidden>
-            {homes.map(({ id, name }) => (
-              <button type="button" role="tab" id={`tab-${id}`} aria-controls={`on-${id}`}>
-                {name}
-              </button>
-            ))}
-          </div>
-          {homes.map(({ id, name, text, points }) => (
-            <div class="system" id={`on-${id}`} data-panel>
-              <Shot id={`system-${id}`} sizes="(min-width: 1000px) 800px, 94vw" />
-              <div class="system-text">
-                <h3>{name}</h3>
-                <p>{text}</p>
-                <ul>
-                  {points.map((point) => (
-                    <li>{point.split("`").map((part, i) => (i % 2 ? <code>{part}</code> : part))}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+        <div class="body systems">
+          {homes.map(({ name, keys, text, points }) => (
+            <article class="system" data-panel>
+              <p class="summon">
+                {keys.map((key) => (
+                  <kbd class="cap">{key}</kbd>
+                ))}
+              </p>
+              <h3>{name}</h3>
+              <p>{text}</p>
+              <ul>
+                {points.map((point) => (
+                  <li>{point.split("`").map((part, i) => (i % 2 ? <code>{part}</code> : part))}</li>
+                ))}
+              </ul>
+            </article>
           ))}
         </div>
       </section>
@@ -308,21 +314,6 @@ const homes = [
         </div>
         <div class="body origins">
           <div>
-            <h3>Tinycast</h3>
-            <p>
-              Orlok is a port of Tinycast, the open source Mac launcher by Abue Ammar. Its layout, spacing and
-              keyboard flow come from there. The two projects are not affiliated.
-            </p>
-            <p class="origin-links">
-              <a class="link" href={site.tinycast}>
-                tinycast.dev <Arrow />
-              </a>
-              <a class="link" href={site.tinycastSource}>
-                Its source <Arrow />
-              </a>
-            </p>
-          </div>
-          <div>
             <h3>Blood</h3>
             <p>
               Orlok is written in Blood, a young systems language that is still in early pre-alpha. The
@@ -341,8 +332,7 @@ const homes = [
     <footer>
       <div class="wrap foot">
         <p>
-          Free software under the <a href={site.license}>AGPL-3.0</a>, as Tinycast is. © 2026 Haseeb Ahmed.
-          Tinycast © 2026 Abue Ammar.
+          Free software under the <a href={site.license}>AGPL-3.0</a>. © 2026 Haseeb Ahmed.
         </p>
         <a class="link" href={site.repo}>
           GitHub <Arrow />

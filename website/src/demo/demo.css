@@ -468,3 +468,20 @@
   gap: 14px;
   padding: 14px 18px;
 }
+
+/* The light theme's colors, from the visual spec. */
+.od-panel[data-paper] {
+  --ink: #0a0a0a;
+  --ink-dim: #55524d;
+  --slab: #dad8d1;
+  --line: #b9b6ae;
+  --blood-ink: #fff;
+  --blood-text: #b10d24;
+  background: #edece7;
+  color: var(--ink);
+}
+.od-panel {
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}

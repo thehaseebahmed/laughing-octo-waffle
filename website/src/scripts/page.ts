@@ -16,8 +16,8 @@ if (poster && stage) {
     stage.toggleAttribute("data-hidden", !shown);
     // Lower as it closes. The button says `data-sound="none"`, so it sounds once.
     play("open", shown ? {} : { transpose: -5 });
-    const shot = stage.querySelector<HTMLElement>(".shot");
-    if (shot) shot.inert = !shown;
+    const demo = stage.querySelector<HTMLElement>(".demo");
+    if (demo) demo.inert = !shown;
   });
 }
 
@@ -47,47 +47,6 @@ addEventListener("keydown", (event) => press(event, true));
 // A Mac sends no keyup for a letter held with Command, so letting go of Command lets go of all.
 addEventListener("keyup", (event) => (event.key === "Meta" ? release() : press(event, false)));
 addEventListener("blur", release);
-
-// The three systems become tabs. Without this script they stay one under the other.
-const list = document.querySelector<HTMLElement>("[data-tabs]");
-if (list) {
-  const tabs = all<HTMLButtonElement>("[role=tab]", list);
-  const panels = all("[data-panel]");
-  const select = (at: number, focus = false) => {
-    tabs.forEach((tab, i) => {
-      tab.setAttribute("aria-selected", String(i === at));
-      tab.tabIndex = i === at ? 0 : -1;
-      if (focus && i === at) tab.focus();
-    });
-    panels.forEach((panel, i) => (panel.hidden = i !== at));
-  };
-  tabs.forEach((tab, i) => {
-    tab.addEventListener("click", () => select(i));
-    tab.addEventListener("keydown", ({ key }) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[key];
-      if (step) select((i + step + tabs.length) % tabs.length, true);
-    });
-    panels[i]?.setAttribute("role", "tabpanel");
-    panels[i]?.setAttribute("aria-labelledby", tab.id);
-  });
-  list.hidden = false;
-  select(onMac ? 0 : platform.includes("win") ? 1 : /linux|x11/.test(platform) ? 2 : 0);
-}
-
-// Videos play by themselves only while in view, and never for someone who asked for less motion.
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  const seen = new IntersectionObserver(
-    (entries) => {
-      for (const { target, isIntersecting } of entries) {
-        const video = target as HTMLVideoElement;
-        if (isIntersecting) void video.play().catch(() => {});
-        else video.pause();
-      }
-    },
-    { threshold: 0.4 },
-  );
-  for (const video of document.querySelectorAll("video")) seen.observe(video);
-}
 
 // Sounds, made as they play. Nothing is heard until the first press on the page, and nothing from the demo,
 // which runs by itself.
