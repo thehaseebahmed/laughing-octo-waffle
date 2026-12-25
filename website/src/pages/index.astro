@@ -1,0 +1,324 @@
+---
+import "../styles/global.css";
+import Arrow from "../components/Arrow.astro";
+import Hand from "../components/Hand.astro";
+import Head from "../components/Head.astro";
+import Keycaps from "../components/Keycaps.astro";
+import Shot from "../components/Shot.astro";
+import Stamp from "../components/Stamp.astro";
+import { keys, layouts, type Layout } from "../data/keys";
+import { checked, next, states, systems, today } from "../data/progress";
+import { site } from "../data/site";
+import { torn } from "../lib/torn";
+
+const poster = torn({ seed: 41, depth: { left: 16, bottom: 16 }, steps: { left: 34, bottom: 30 } });
+const order = Object.keys(layouts) as Layout[];
+const homes = [
+  {
+    id: "macos",
+    name: "macOS",
+    text: "Orlok lives in the background, with no Dock icon.",
+    points: [
+      "Option+Space opens it from any app.",
+      "Hide it, and the app you came from has the keyboard back.",
+    ],
+  },
+  {
+    id: "windows",
+    name: "Windows",
+    text: "It finds the apps in your Start menu, with their own icons.",
+    points: [
+      "Alt+Space opens it from any app.",
+      "If another tool has Alt+Space, start Orlok with other keys.",
+    ],
+  },
+  {
+    id: "linux",
+    name: "Linux",
+    text: "It reads the same app entries as your desktop does.",
+    points: [
+      "On X11, Alt+Space opens it from any app.",
+      "On Wayland, set a shortcut in your desktop's settings that runs `orlok toggle`.",
+    ],
+  },
+] as const;
+---
+
+<!doctype html>
+<html lang="en">
+  <Head />
+  <body>
+    <a class="skip" href="#main">
+      Skip to content
+    </a>
+
+    <header class="bar">
+      <div class="wrap bar-in">
+        <a class="brand" href="#main" aria-label="Orlok, top of the page">
+          Orlok
+        </a>
+        <nav aria-label="Main">
+          <a href="#today">Today</a>
+          <a href="#keys">Keys</a>
+          <a href="#systems">Systems</a>
+          <a href="#next">Next</a>
+        </nav>
+        <a class="link" href={site.repo}>
+          GitHub <Arrow />
+        </a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="title">
+        <div class="hero-text">
+          <h1 id="title">
+            Call it.
+            <br />
+            It comes.
+          </h1>
+          <p class="lead">
+            Orlok is a keyboard launcher for macOS, Linux and Windows. Press one shortcut, type part of a
+            name, press Return.
+          </p>
+          <p class="status">
+            <Stamp seed={7}>No release yet</Stamp> It is being built in the open, one feature at a time.
+          </p>
+          <p class="actions">
+            <a class="button" href={site.repo}>
+              Follow on GitHub
+            </a>
+            <a class="link" href="#today">
+              What works today
+            </a>
+          </p>
+        </div>
+        <button
+          class="poster"
+          type="button"
+          aria-label="Launcher shot"
+          aria-pressed="true"
+          aria-controls="stage"
+        >
+          <span class="poster-red" style={`clip-path:${poster}`}>
+            <Hand />
+            <span class="poster-word">Press it</span>
+          </span>
+        </button>
+      </section>
+
+      <section class="stage" id="stage" aria-label="Orlok in use">
+        <div class="wrap">
+          <Shot id="hero" sizes="(min-width: 1240px) 1160px, 94vw" eager />
+          <p class="stage-hidden" aria-hidden="true">
+            Hidden. Press the key again.
+          </p>
+        </div>
+      </section>
+
+      <section class="band wrap" id="today" aria-labelledby="today-title">
+        <div class="rail">
+          <h2 id="today-title">Works today</h2>
+          <p>Every shot is the app itself. Where there is none yet, the space says so.</p>
+        </div>
+        <div class="body features">
+          <article class="feature feature-wide">
+            <Shot id="search" sizes="(min-width: 1000px) 800px, 94vw" />
+            <div>
+              <h3>Find any app</h3>
+              <p>Type part of a name. The best match is marked red, and Return opens it.</p>
+            </div>
+          </article>
+          <article class="feature">
+            <Shot id="favorites" sizes="(min-width: 1000px) 390px, 94vw" />
+            <div>
+              <h3>It learns your habits</h3>
+              <p>
+                What you open often moves up. Favorites stay on top. All of it is one file on your machine.
+              </p>
+            </div>
+          </article>
+          <article class="feature">
+            <Shot id="actions" sizes="(min-width: 1000px) 390px, 94vw" />
+            <div>
+              <h3>More than open</h3>
+              <p>Each row has an actions menu. Search in it, or use the keys shown beside each action.</p>
+            </div>
+          </article>
+          <article class="feature feature-themes">
+            <div class="themes">
+              <Shot id="theme-dark" sizes="(min-width: 1000px) 500px, 70vw" />
+              <Shot id="theme-light" sizes="(min-width: 1000px) 500px, 70vw" />
+            </div>
+            <div>
+              <h3>Dark, or paper</h3>
+              <p>Run Switch Theme from the launcher. It remembers your choice.</p>
+            </div>
+          </article>
+          <article class="feature feature-side">
+            <Shot id="tray" sizes="(min-width: 1000px) 470px, 94vw" />
+            <div>
+              <h3>Out of sight</h3>
+              <p>
+                While hidden, Orlok is one small icon in the menu bar or tray. GNOME needs an extension to
+                show it.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="band wrap" id="keys" aria-labelledby="keys-title">
+        <div class="rail">
+          <h2 id="keys-title">All keys</h2>
+          <p>Your hands stay where they are. Press a key now, and it goes down here too.</p>
+          <div class="tabs" role="group" aria-label="Keyboard" data-layouts hidden>
+            {order.map((layout, i) => (
+              <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-pick={layout}>
+                {layouts[layout]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <dl class="body keys">
+          {keys.map(({ does }, row) => (
+            <div>
+              <dt>{does}</dt>
+              <dd>
+                {order.map((layout) => (
+                  <Keycaps row={row} layout={layout} />
+                ))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section class="band wrap" id="systems" aria-labelledby="systems-title">
+        <div class="rail">
+          <h2 id="systems-title">Three systems</h2>
+          <p>One program, with the same look and the same keys on each.</p>
+        </div>
+        <div class="body">
+          <div class="tabs" role="tablist" aria-label="System" data-tabs hidden>
+            {homes.map(({ id, name }) => (
+              <button type="button" role="tab" id={`tab-${id}`} aria-controls={`on-${id}`}>
+                {name}
+              </button>
+            ))}
+          </div>
+          {homes.map(({ id, name, text, points }) => (
+            <div class="system" id={`on-${id}`} data-panel>
+              <Shot id={`system-${id}`} sizes="(min-width: 1000px) 800px, 94vw" />
+              <div class="system-text">
+                <h3>{name}</h3>
+                <p>{text}</p>
+                <ul>
+                  {points.map((point) => (
+                    <li>{point.split("`").map((part, i) => (i % 2 ? <code>{part}</code> : part))}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section class="band wrap" id="next" aria-labelledby="next-title">
+        <div class="rail">
+          <h2 id="next-title">What's next</h2>
+          <p>Each feature lands with its own tests, run on real machines.</p>
+          <a class="link" href={site.pulls}>
+            Pull requests <Arrow />
+          </a>
+        </div>
+        <div class="body">
+          <table class="state">
+            <caption>Built so far, as of{checked}</caption>
+            <thead>
+              <tr>
+                <td></td>
+                {systems.map((name) => (
+                  <th scope="col">{name}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {today.map(({ feature, on }) => (
+                <tr>
+                  <th scope="row">{feature}</th>
+                  {on.map((state) => (
+                    <td data-state={state}>
+                      <span>{states[state]}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h3 class="queue-title">Then, in this order</h3>
+          <ol class="queue">
+            {next.map(({ feature, limit }) => (
+              <li>
+                {feature}
+                {limit && <small>{limit}</small>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section class="band wrap" id="origins" aria-labelledby="origins-title">
+        <div class="rail">
+          <h2 id="origins-title">Its makers</h2>
+        </div>
+        <div class="body origins">
+          <div>
+            <h3>Tinycast</h3>
+            <p>
+              Orlok is a port of Tinycast, the open source Mac launcher by Abue Ammar. Its layout, spacing and
+              keyboard flow come from there. The two projects are not affiliated.
+            </p>
+            <p class="origin-links">
+              <a class="link" href={site.tinycast}>
+                tinycast.dev <Arrow />
+              </a>
+              <a class="link" href={site.tinycastSource}>
+                Its source <Arrow />
+              </a>
+            </p>
+          </div>
+          <div>
+            <h3>Blood</h3>
+            <p>
+              Orlok is written in Blood, a young systems language that is still in early pre-alpha. The
+              launcher and this page take their colors from its site.
+            </p>
+            <p class="origin-links">
+              <a class="link" href={site.blood}>
+                blood-lang.org <Arrow />
+              </a>
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap foot">
+        <p>
+          Free software under the <a href={site.license}>AGPL-3.0</a>, as Tinycast is. © 2026 Haseeb Ahmed.
+          Tinycast © 2026 Abue Ammar.
+        </p>
+        <a class="link" href={site.repo}>
+          GitHub <Arrow />
+        </a>
+      </div>
+      <p class="wordmark" aria-hidden="true">
+        Orlok
+      </p>
+    </footer>
+
+    <script src="../scripts/page.ts"></script>
+  </body>
+</html>
