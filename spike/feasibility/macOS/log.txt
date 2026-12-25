@@ -1,0 +1,31 @@
+x11 grab -1
+os 1
+cap tris
+cap icons
+cap glass
+cap haptics
+cap hotkeys
+cap external_tex
+cap shader_reload
+cap ui_scale
+cap panel_origin
+cap layer_overlay
+cap screen_share_priv
+cap dock_icon
+cap hide_to_app
+cap a11y
+cap ime
+font true bold true
+blur true
+origin 265.0 120.0
+hotkey true
+frameless 0
+ready
+visible true summons 1
+sel 1
+sel 2
+opened 2
+visible false summons 1
+visible true summons 2
+sel 1
+exit 0
