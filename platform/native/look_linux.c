@@ -73,12 +73,13 @@ int32_t orlok_dark(void) {
     clock_gettime(CLOCK_MONOTONIC, &after);
     if (!said && (after.tv_sec - before.tv_sec) * 1000 + (after.tv_nsec - before.tv_nsec) / 1000000 >= WAIT_MS) bus = NULL;
     if (!said) return -1;
-    uint32_t scheme = 0; // 1 prefers dark, 2 prefers light, 0 has no preference
+    uint32_t scheme = 0; // 1 prefers dark, 2 prefers light. 0 has no preference, and GNOME says so for its light look
+    bool told = false;
     if (message_iter_init(said, &at)) {
         // The number comes in a variant, and from this call in one more.
         while (message_iter_get_arg_type(&at) == VARIANT) { message_iter_recurse(&at, &in); at = in; }
-        if (message_iter_get_arg_type(&at) == NUMBER) message_iter_get_basic(&at, &scheme);
+        if (message_iter_get_arg_type(&at) == NUMBER) { message_iter_get_basic(&at, &scheme); told = true; }
     }
     message_unref(said);
-    return scheme == 1 ? 1 : scheme == 2 ? 0 : -1;
+    return told ? scheme == 1 : -1;
 }
