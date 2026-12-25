@@ -1,0 +1,110 @@
+namespace core
+
+/// 24 July 2026, 1:05 PM.
+priv fn fill_for(move clipboard: Vec<str>, move selection: str, move values: std.Map<str, str>) -> core.Fill {
+    core.Fill { clipboard, selection, values, place: calc.Place { now: 1784898300.0 }, uuids: ["uuid-1", "uuid-2"] }
+}
+
+priv fn valued(name: str, value: str) -> std.Map<str, str> { let m: std.Map<str, str> = std.Map.new(); let _ = m.insert(name.clone(), value.clone()); m }
+
+priv fn written_out(text: str) -> str { core.fill(text, fill_for(["  newest  ", "older", "oldest"], "picked", std.Map.new())).text }
+
+test "dates in a style, an order, a language and moved" {
+    for (text, want) in [
+        ("{datetime}", "Jul 24, 2026 at 1:05 PM"), ("{day}", "Friday"), ("{date offset=\"+1d\"}", "Jul 25, 2026")
+        ("{day offset=-3d}", "Tuesday"), ("{date offset=\"+2y +5M\"}", "Dec 24, 2028"), ("{time offset=\"+3h +30m\"}", "4:35 PM")
+        ("{date locale=\"en-GB\"}", "24 Jul 2026"), ("{time locale=en-GB}", "13:05"), ("{date locale=en_US}", "Jul 24, 2026")
+        ("{date offset=\"-1d\" format=\"yyyy-MM-dd\"}", "2026-07-23"), ("{date format=yyyy-MM-dd}", "2026-07-24")
+        ("{date format=MMMM d, yyyy}", "July 24, 2026"), ("{date format=MMM d offset=+1d}", "Jul 25"), ("{date offset=+1d format=MMM d}", "Jul 25")
+        ("{date format=\"yyyy|MM\"}", "2026|07"), ("{date format=“yyyy|MM”}", "2026|07"), ("{date offset=+7M format=yyyy-MM-dd}", "2027-02-24")
+        ("{ date }", "Jul 24, 2026"), ("{DATE}", "Jul 24, 2026")
+        ("{\"generated\":\"{date}\"}|struct { value: {time} }", "{\"generated\":\"Jul 24, 2026\"}|struct { value: 1:05 PM }")
+    ] { assert written_out(text) == want }
+}
+
+test "the letters of a date pattern" {
+    let p = calc.Place { now: 1784898300.0 }
+    for (pattern, want) in [
+        ("EEE d/M/yy", "Fri 24/7/26"), ("EEEE 'the' d", "Friday the 24"), ("h 'o''clock' a", "1 o'clock PM"), ("HH:mm:ss", "13:05:00")
+        ("K k H", "1 13 13"), ("D", "205"), ("Q", "3"), ("MMMMM EEEEE", "J F"), ("é yyyy ü", "é 2026 ü"), ("", ""), ("x", "x")
+    ] { assert core.dated(p, p.now, pattern) == want }
+    assert core.dated(p, p.now - 13.0 * 3600.0, "h K k") == "12 0 24"
+}
+
+test "what cannot be understood stays as it was written" {
+    for text in [
+        "{date offset=\"+1w\"}", "{date offset=\"d\"}", "{date format=\"yyyy\" locale=\"en-US\"}", "{date locale=\"fr-FR\"}", "{date format=}"
+        "{clipboard offset=-1}", "{clipboard | shout}", "{argument name=\"Tone\" options=\", \"}", "{date format=“yyyy}", "{weather}", "{date style=\"long\"}"
+        "{date offset=\"+1d\" offset=\"+2d\"}", "{date format=\"yyyy}", "{uuid offset=1}", "{selectedText offset=1}", "{snippet:Child}", "{", "}", "{}", "{ }"
+        "{{", "{clipboard", "{clipboard |", "{clipboard | }", "{date offset=+99999999999999999999d}", "no braces at all, ü"
+    ] { assert written_out(text) == text }
+}
+
+test "what was copied and what is selected, changed from left to right" {
+    for (text, want) in [
+        ("{clipboard}", "  newest  "), ("{clipboard offset=1}|{clipboard offset=2}", "older|oldest"), ("{clipboard offset=9}", "")
+        ("{selection | uppercase}|{selection | lowercase}", "PICKED|picked"), ("{clipboard | trim}", "newest"), ("{clipboard | trim | uppercase}", "NEWEST")
+        ("{clipboard | raw}", "  newest  "), ("{selectedText}{SelectedText}", "pickedpicked"), ("{uuid}|{uuid}", "uuid-1|uuid-2"), ("{uuid}{uuid}{uuid}", "uuid-1uuid-2{uuid}")
+    ] { assert written_out(text) == want }
+    assert core.fill("[{clipboard}]", core.Fill {}).text == "[]"
+    assert core.uuids_in("{uuid} {uuid | uppercase} {uuid") == 2
+}
+
+priv fn ask(text: str, name: str, value: str) -> str { core.fill(text, fill_for([], "", valued(name, value))).text }
+
+test "values that are asked for" {
+    assert ask("{argument name=\"U\" | percent-encode}", "U", "a b/c?d&e=f~g-h") == "a%20b%2Fc%3Fd%26e%3Df~g-h"
+    assert ask("{argument name=\"J\" | json-stringify}", "J", "a\"b\\c\nd") == "a\\\"b\\\\c\\nd"
+    assert ask("{argument name=\"Tone\" default=\"happy\"}", "Tone", "sad") == "sad"
+    assert ask("{argument name=\"Tone\" default=\"happy\"}", "Tone", "") == "happy"
+    assert ask("{query}", "Argument", "hi") == "hi" && ask("{Query}", "Argument", "hi") == "hi"
+    assert ask("{query name=\"Keyword\"}", "Keyword", "x") == "x" && ask("{argument name=\"query\"}", "query", "kept") == "kept"
+    assert core.fill("{argument name=“Say \"hi\"” default=x}", core.Fill {}).text == "x"
+}
+
+test "a value is not looked into again, and one that is missing stays visible" {
+    let text = "C:{clipboard}|S:{selection}|D:{date format=\"yyyy-MM-dd HH:mm\"}|{argument name=\"First\"}|{argument}|{argument name=\"First\"}"
+    let missing = core.fill(text, fill_for(["{date} 📋"], "{cursor} selected", std.Map.new()))
+    assert [a.name.clone() for a in missing.missing] == ["First", "Argument"]
+    assert missing.text == "C:{date} 📋|S:{cursor} selected|D:2026-07-24 13:05|{argument name=\"First\"}|{argument}|{argument name=\"First\"}"
+    let both = valued("First", "{clipboard}")
+    let _ = both.insert("Argument", "{cursor}")
+    let all = core.fill(text, fill_for(["{date} 📋"], "{cursor} selected", both))
+    assert all.text == "C:{date} 📋|S:{cursor} selected|D:2026-07-24 13:05|{clipboard}|{cursor}|{clipboard}" && all.missing.is_empty()
+}
+
+priv fn only_argument(text: str) -> core.Argument { let v = core.arguments_of(text); if v.len() == 1 { v[0].clone() } else { core.Argument { name: "not one" } } }
+
+test "which values a text asks for" {
+    assert only_argument("{argument name=\"Tone\" default=\"happy\"}") == core.Argument { name: "Tone", preset: .Some("happy") }
+    assert only_argument("{argument name=\"Tone\" default=\"happy\"}/{argument name=\"Tone\"}") == core.Argument { name: "Tone" }
+    assert only_argument("{argument name=\"Tone\" options=\"happy, sad\"}") == core.Argument { name: "Tone", options: ["happy", "sad"] }
+    assert only_argument("{argument options=“a@x.dev, b@x.dev”}") == core.Argument { name: "Argument", options: ["a@x.dev", "b@x.dev"] }
+    assert core.arguments_of("https://x.dev/?q={clipboard}").is_empty()
+    assert [a.name.clone() for a in core.arguments_of("{argument name=\"Repo\"}/{argument name=\"Branch\"}?q={argument name=\"Repo\"}")] == ["Repo", "Branch"]
+    assert core.wants_selection("a {selectedText} b") && !core.wants_selection("{clipboard} {date}") && !core.wants_selection("{selection offset=1}")
+}
+
+test "in a web address a value cannot end the address or add to it" {
+    for (text, want) in [
+        ("https://x.com/?q={clipboard}", "https://x.com/?q=a%20b%26c"), ("https://x.com/a b?q={selection}", "https://x.com/a b?q=a%20b%26c")
+        ("{clipboard | uppercase}", "A%20B%26C"), ("{clipboard | raw}", "a b&c"), ("{clipboard | percent-encode}", "a%20b%26c"), ("{argument name=\"A\"}", "x%20y")
+    ] {
+        assert core.fill(text, core.Fill { into_address: true, ..fill_for(["a b&c"], "a b&c", valued("A", "x y")) }).text == want
+    }
+}
+
+test "a text without braces comes back as it was, and nothing makes it fail" {
+    let pieces = ["{", "{", "}", "|", "=", "\"", "“", "”", " ", "date", "argument", "name", "offset", "+1d", "format", "ü", "yyyy", "clipboard", "trim", "'"]
+    let seed: u64 = 7
+    for _ in 0..3000 {
+        let text = ""
+        for _ in 0..12 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            text.push(pieces[seed / 65536 % pieces.len()])
+        }
+        assert core.arguments_of(text).len() <= 12 && core.fill(text, core.Fill {}).text.len() < 400
+        let plain = text.replace("{", "")
+        assert written_out(plain) == plain
+    }
+}
