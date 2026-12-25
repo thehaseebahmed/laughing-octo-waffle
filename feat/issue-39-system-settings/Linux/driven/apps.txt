@@ -9,6 +9,9 @@ Custom Panel	setting:custom-panel.desktop
 Date & Time	setting:gnome:datetime
 Displays	setting:gnome:display
 Firefox Web Browser	firefox.desktop
+Foot	org.codeberg.dnkl.foot.desktop
+Foot Client	org.codeberg.dnkl.footclient.desktop
+Foot Server	org.codeberg.dnkl.foot-server.desktop
 Google Chrome	google-chrome.desktop
 Htop	htop.desktop
 ImageMagick (color depth=q16)	display-im6.q16.desktop

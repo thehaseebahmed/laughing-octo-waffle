@@ -2,6 +2,7 @@
   "general": {
     "launcherShortcut": "option+space",
     "showInTray": true,
+    "launchAtLogin": false,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
@@ -27,6 +28,12 @@
   "commands": {
     "builtInEnabled": true,
     "builtIn": {}
+  },
+  "quicklinks": {
+    "enabled": true
+  },
+  "systemActions": {
+    "enabled": true
   },
   "clipboard": {
     "enabled": true,
