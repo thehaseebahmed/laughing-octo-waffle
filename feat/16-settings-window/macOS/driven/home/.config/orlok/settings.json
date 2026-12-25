@@ -1,12 +1,12 @@
 {
   "general": {
-    "launcherShortcut": "ctrl+option+k",
+    "launcherShortcut": "ctrl+option+j",
     "showInTray": true,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "blue",
+    "theme": "dark",
     "followCursorAcrossDisplays": true
   },
   "calculator": {
@@ -20,7 +20,8 @@
     "enabled": true,
     "apps": {
       "/System/Applications/Calculator.app": {
-        "alias": "zz"
+        "alias": "qq",
+        "showInLauncher": true
       }
     }
   },
