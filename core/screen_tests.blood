@@ -110,17 +110,17 @@ test "one entry is deleted at once, and all of them only after a question" {
     let p = with_commands()
     p.copy_sums(["1+1", "2+3", "3+4"])
     p.push(.CalculatorHistory)
-    let _ = p.on(.DropPast)
+    let _ = p.on(.DropRow)
     assert p.history.len() == 2 && p.chosen_past() is .Some(e) && e.shown == "5"
-    let _ = p.on(.DropAllPast)
+    let _ = p.on(.DropAll)
     assert p.history.len() == 2 && p.menu is .None && p.question is .Some
     // Return is Cancel at first, and nothing else gets through.
     let _ = p.on(.Query { text: "9" })
     let _ = p.on(.Move { down: true })
     assert p.query.is_empty() && p.on(.Activate) == .None && p.question is .None && p.history.len() == 2
-    let _ = p.on(.DropAllPast)
+    let _ = p.on(.DropAll)
     assert p.on(.Escape) == .None && p.question is .None && p.mode == .CalculatorHistory
-    let _ = p.on(.DropAllPast)
+    let _ = p.on(.DropAll)
     let _ = p.on(.OtherAnswer)
     let _ = p.on(.Activate)
     assert p.history.is_empty() && p.verb() is .None && p.row_count() == 0
@@ -156,8 +156,8 @@ test "no order of keys leaves the selection outside the list" (seed: u64, mut t:
             6 => p.on(.Query { text: "history" })
             7 => p.on(.Query { text: "2" })
             8 => p.on(.Query { text: "" })
-            9 => p.on(.DropPast)
-            10 => p.on(.DropAllPast)
+            9 => p.on(.DropRow)
+            10 => p.on(.DropAll)
             11 => p.on(.ToggleActions)
             12 => p.on(.OtherAnswer)
             13 => p.on(.Answer { yes: true })

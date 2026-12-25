@@ -25,7 +25,7 @@ pub struct Placed {
 }
 
 @derive(Copy, Eq, Show)
-pub enum MenuKind { Actions, App }
+pub enum MenuKind { Actions, App, Filter }
 
 @derive(Eq, Show)
 pub struct OpenMenu {
@@ -55,6 +55,13 @@ pub struct Palette {
     pub below: Vec<core.Frame> = []
     /// Earlier calculations, newest first.
     pub history: Vec<core.Past> = []
+    /// What was copied, and which kinds of it are shown.
+    pub clips: core.Clips = core.Clips {}
+    pub clip_filter: core.ClipFilter = .All
+    /// Nobody here can see what is copied.
+    pub blind: bool = false
+    /// The name of the app that pasting goes to, or empty.
+    pub in_front: str = ""
     pub sections: Vec<core.Section> = []
     /// What the query comes to, when it is a calculation.
     pub answer: Option<calc.Answer> = .None
@@ -97,8 +104,13 @@ pub enum Event {
     Back
     /// The empty launcher, from any screen.
     Home
-    DropPast
-    DropAllPast
+    DropRow
+    DropAll
+    TogglePin
+    /// The menu of kinds in the clipboard history.
+    ToggleFilter
+    /// Tab: between the launcher and the clipboard history.
+    SwitchScreen
     /// Tab and the arrows, while a question is open: the other button.
     OtherAnswer
     /// A button of the question, or a click beside it.
@@ -131,7 +143,8 @@ pub enum Outcome {
     /// Put this on the clipboard and hide.
     Copy { text: str }
     /// Hide, and put this into the app that was in front.
-    Paste { text: str }
+    /// With `stay` the launcher comes back afterwards, as it was.
+    Paste { text: str, stay: bool }
     FetchRates
     Quit
 }
@@ -168,6 +181,7 @@ pub fn Palette.set_entries(mut p: core.Palette, move entries: Vec<core.Entry>) {
 pub fn Palette.reset(mut p: core.Palette) {
     p.mode = .Launcher
     p.below = []
+    p.clip_filter = .All
     p.query = ""
     p.menu = .None
     p.question = .None
@@ -216,6 +230,7 @@ priv fn Palette.chosen_answer(p: core.Palette) -> Option<calc.Answer> { if p.sel
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
+    if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     .Some(p.entry_at(p.selected)?.kind.verb())
 }
 
@@ -226,7 +241,7 @@ pub fn Palette.entry_at(p: core.Palette, row: u64) -> Option<core.Entry> { if p.
 fn Palette.past_at(p: core.Palette, row: u64) -> Option<u64> { if p.mode == .CalculatorHistory { p.index_at(row) } else { .None } }
 
 /// What the sections hold for a row. What it counts in depends on the screen.
-priv fn Palette.index_at(p: core.Palette, row: u64) -> Option<u64> {
+fn Palette.index_at(p: core.Palette, row: u64) -> Option<u64> {
     if row < p.cards() { return .None }
     let left = row - p.cards()
     for s in p.sections {
@@ -302,10 +317,11 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
                     core.MenuItem { title: "Copy Answer", action: .CopyAnswer, chord: .Some(Chord.enter()) }
                     core.paste_item()
                     core.MenuItem { title: "Copy Expression", action: .CopyQuestion, chord: .Some(Chord.main("⏎")) }
-                    core.MenuItem { title: "Delete Entry", action: .DropPast, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
-                    core.MenuItem { title: "Delete All Entries…", action: .DropAllPast, chord: .Some(core.Chord { key: "X", control: true, shift: true }), danger: true }
+                    core.MenuItem { title: "Delete Entry", action: .DropRow, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
+                    core.MenuItem { title: "Delete All Entries…", action: .DropAll, chord: .Some(core.Chord { key: "X", control: true, shift: true }), danger: true }
                 ] })
             }
+            if p.chosen_clip() is .Some(c) { return .Some(p.clip_menu(c)) }
             let e = p.entry_at(p.selected) ?? return .None
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
             let items: Vec<core.MenuItem> = [
@@ -320,6 +336,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if !core.is_settings(e.id) { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items.len() == 2 }) }
             .Some(core.Menu { header: e.title.clone(), items })
         }
+        .Filter => .Some(p.filter_menu())
         .App => .Some(core.Menu { header: "${core.NAME} v${core.VERSION}", items: [
             core.MenuItem { title: if p.dark { "Use Light Theme" } else { "Use Dark Theme" }, action: .ToggleTheme }
             core.MenuItem { title: "Settings…", action: .OpenSettings, chord: .Some(Chord.main(",")) }
@@ -349,6 +366,7 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
+    if p.mode == .Clipboard { p.answer = .None; p.sections = p.clip_sections(); return }
     p.calculate()
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
     if p.mode == .CalculatorHistory {
@@ -439,7 +457,11 @@ priv fn Palette.place_of(p: core.Palette, id: str) -> Option<u64> {
 }
 
 /// Selects the first row with the list at its top: where every new list lands.
-fn Palette.land(mut p: core.Palette) { p.selected = 0; p.scroll = 0.0; p.hover = false }
+fn Palette.land(mut p: core.Palette) {
+    p.selected = p.first_row()
+    p.scroll = 0.0
+    p.follow()
+}
 
 /// Brings the selected row out from under the bars. The first row brings its section title with it.
 fn Palette.follow(mut p: core.Palette) {
@@ -453,7 +475,7 @@ fn Palette.follow(mut p: core.Palette) {
     p.scroll = std.num.min<f32>(p.scroll, p.scroll_limit())
 }
 
-priv fn Palette.set_query(mut p: core.Palette, move text: str) {
+fn Palette.set_query(mut p: core.Palette, move text: str) {
     if text == p.query { return }
     p.query = move text
     p.arrange()
@@ -461,13 +483,16 @@ priv fn Palette.set_query(mut p: core.Palette, move text: str) {
 }
 
 priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
-    if kind == .Actions && p.verb() is .None { return }
-    p.menu = .Some(core.OpenMenu { kind })
+    if kind == .Actions && p.verb() is .None || kind == .Filter && p.mode != .Clipboard { return }
+    let at: u64 = 0
+    if kind == .Filter { for i in 0..core.CLIP_FILTERS.len() { if core.CLIP_FILTERS[i] == p.clip_filter { at = i } } }
+    p.menu = .Some(core.OpenMenu { kind, selected: at })
     p.hover = false
 }
 
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
+    if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
     let e = p.entry_at(p.selected) ?? return .None
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
@@ -559,15 +584,23 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
             if p.chosen_past() is .Some(e) { return .Copy { text: e.copied.clone() } }
             if answer is .Some(a) { p.keep(a); return .Copy { text: a.copied.clone() } }
         }
-        .PasteAnswer => return if p.carry_out(.CopyAnswer) is .Copy { text } { .Paste { text } } else { .None }
+        .PasteAnswer => {
+            if p.mode == .Clipboard { return p.use_clip(.PasteKeep) }
+            return if p.carry_out(.CopyAnswer) is .Copy { text } { .Paste { text, stay: false } } else { .None }
+        }
+        .PasteClip | .CopyClip | .PasteKeep => return p.use_clip(action)
+        .TogglePin => p.toggle_pin()
+        .ShowOnly { filter } => p.show_only(filter)
         .UseAnswer => {
+            // The main key with Return does whatever Return alone does not.
+            if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .PasteClip } else { .CopyClip }) }
             if p.chosen_past() is .Some { return p.do_action(.CopyQuestion) }
             if answer is .Some(a) && a.chains { p.keep(a); p.set_query(a.copied.clone()) }
         }
         .CopyCalculation => if answer is .Some(a) { p.keep(a); return .Copy { text: "${a.question} = ${a.copied}" } }
         .CopyQuestion => if p.chosen_past() is .Some(e) { return .Copy { text: e.question.clone() } }
-        .DropPast => p.drop_past()
-        .DropAllPast => p.drop_all_past()
+        .DropRow => p.drop_row()
+        .DropAll => if p.mode == .Clipboard { p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
         .HideEntry => p.hide_entry()
         .ToggleTheme => p.switch_theme()
         .OpenSettings => return .Launch { id: core.SETTINGS.clone() }
@@ -635,8 +668,11 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .HideEntry => return p.do_action(.HideEntry)
         .Back => if p.menu is .None && p.query.is_empty() && !p.pop() && p.mode != .Launcher { p.summon(.Launcher) }
         .Home => p.reset()
-        .DropPast => return p.do_action(.DropPast)
-        .DropAllPast => return p.do_action(.DropAllPast)
+        .DropRow => return p.do_action(.DropRow)
+        .TogglePin => return p.do_action(.TogglePin)
+        .ToggleFilter => p.toggle_menu(.Filter)
+        .SwitchScreen => p.switch_screen()
+        .DropAll => return p.do_action(.DropAll)
         .OpenSettings => return p.do_action(.OpenSettings)
         .UseAnswer => return p.do_action(.UseAnswer)
         .CopyCalculation => return p.do_action(.CopyCalculation)

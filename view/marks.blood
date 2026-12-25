@@ -151,3 +151,23 @@ pub fn kind_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.Kind, ink: ui.Co
         }
     }
 }
+
+/// What a copy is: lines of text, two links of a chain, or an at sign's ring.
+pub fn form_sign<Msg>(mut v: ui.View<Msg>, key: str, form: core.Form, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+        match form {
+            .Prose => for (y, end) in [(3.0f32, 13.0f32), (7.0, 13.0), (11.0, 8.0)] { ctx.line(ui.canvas.Pt.new(1.0, y), ui.canvas.Pt.new(end, y), line) }
+            .Link => {
+                ctx.arc(ui.canvas.Pt.new(4.4, 7.0), 3.2, 0.0, 6.2832, line)
+                ctx.arc(ui.canvas.Pt.new(9.6, 7.0), 3.2, 0.0, 6.2832, line)
+            }
+            .Email => {
+                let corners = [(1.0f32, 3.0f32), (13.0, 3.0), (13.0, 11.0), (1.0, 11.0)]
+                for i in 0..4 { ctx.line(ui.canvas.Pt.new(corners[i].0, corners[i].1), ui.canvas.Pt.new(corners[(i + 1) % 4].0, corners[(i + 1) % 4].1), line) }
+                ctx.line(ui.canvas.Pt.new(1.0, 3.5), ui.canvas.Pt.new(7.0, 8.0), line)
+                ctx.line(ui.canvas.Pt.new(7.0, 8.0), ui.canvas.Pt.new(13.0, 3.5), line)
+            }
+        }
+    }
+}

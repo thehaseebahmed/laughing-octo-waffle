@@ -33,7 +33,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Emoji and symbols | Yes | Yes | Yes | Yes | Colour emoji depend on the font; the spike checks the renderer |
 | File search | Native | Native | Native | Native | FSEvents, ReadDirectoryChangesW, inotify |
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
-| Clipboard history | Native | Native | Native | Partly | Wayland: only compositors with data-control |
+| Clipboard history | Native | Native | Native | Partly | Text only so far. Pictures, files and colours come next. Wayland: only compositors with data-control |
 | Quicklinks | Yes | Yes | Yes | Yes | |
 | Snippets from the launcher | Yes | Yes | Yes | Yes | |
 | Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |

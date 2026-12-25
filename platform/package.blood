@@ -5,8 +5,8 @@ Package {
     deps: [Dep { name: "calc" }, Dep { name: "core" }, Dep { name: "image", source: .Blood }]
     ffi: .Some { value: Ffi {
         symbols: ["orlok_*"]
-        linux: Link { c_sources: ["native/panel_x11.c", "native/apps_linux.c", "native/calls_unix.c", "native/keys_x11.c", "native/tray_linux.c", "native/place_linux.c", "native/look_linux.c", "native/watch_linux.c", "native/paste_x11.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE"], libs: ["xcb", "xcb-randr", "xcb-xtest"] }
-        macos: Link { c_sources: ["native/panel_mac.m", "native/apps_mac.m", "native/calls_unix.c", "native/tray_mac.m", "native/place_mac.m", "native/watch_mac.m", "native/paste_mac.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "ApplicationServices", "Carbon"] }
-        windows: Link { c_sources: ["native/panel_win.c", "native/apps_win.c", "native/calls_win.c", "native/tray_win.c", "native/place_win.c", "native/watch_win.c", "native/paste_win.c"], c_flags: ["-std=c23"], libs: ["advapi32", "dwmapi", "gdi32", "ole32", "shell32", "shlwapi", "user32", "uuid"] }
+        linux: Link { c_sources: ["native/panel_x11.c", "native/apps_linux.c", "native/calls_unix.c", "native/keys_x11.c", "native/tray_linux.c", "native/place_linux.c", "native/look_linux.c", "native/watch_linux.c", "native/paste_x11.c", "native/clips.c", "native/clips_linux.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE"], libs: ["xcb", "xcb-randr", "xcb-xtest", "xcb-xfixes"] }
+        macos: Link { c_sources: ["native/panel_mac.m", "native/apps_mac.m", "native/calls_unix.c", "native/tray_mac.m", "native/place_mac.m", "native/watch_mac.m", "native/paste_mac.m", "native/clips.c", "native/clips_mac.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "ApplicationServices", "Carbon"] }
+        windows: Link { c_sources: ["native/panel_win.c", "native/apps_win.c", "native/calls_win.c", "native/tray_win.c", "native/place_win.c", "native/watch_win.c", "native/paste_win.c", "native/clips.c", "native/clips_win.c"], c_flags: ["-std=c23"], libs: ["advapi32", "dwmapi", "gdi32", "ole32", "shell32", "shlwapi", "user32", "uuid", "version"] }
     } }
 }

@@ -66,10 +66,10 @@ test "an answer can be pasted from the card and from the history" {
     let p = core.Palette.new(core.own_commands(), [])
     p.now = 1000.0
     let _ = p.on(.Query { text: "6 * 7" })
-    assert p.on(.PasteAnswer) == .Paste { text: "42" }
+    assert p.on(.PasteAnswer) == .Paste { text: "42", stay: false }
     assert p.history.len() == 1
     p.push(.CalculatorHistory)
-    assert p.on(.PasteAnswer) == .Paste { text: "42" }
+    assert p.on(.PasteAnswer) == .Paste { text: "42", stay: false }
     let _ = p.on(.ToggleActions)
     let titles = [i.title.clone() for i in (p.menu_content() ?? return).items]
     assert titles.contains("Paste Answer")

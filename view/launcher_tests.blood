@@ -275,8 +275,8 @@ test "Delete All asks first, Tab goes to the other button, and Backspace leads b
     for n in 1..4u64 { let _ = core.keep_answer(mut d.palette.history, calc.Answer { question: "$n + 1", shown: "${n + 1}", copied: "${n + 1}" }, d.palette.now) }
     d.palette.push(.CalculatorHistory)
     // The key for it is Control+X, which a window without a clipboard does not pass on. The drivers press it.
-    let _ = d.palette.on(.DropPast)
-    let _ = d.palette.on(.DropAllPast)
+    let _ = d.palette.on(.DropRow)
+    let _ = d.palette.on(.DropAll)
     d.draw()
     d.focus()
     assert d.palette.history.len() == 2 && d.palette.question is .Some

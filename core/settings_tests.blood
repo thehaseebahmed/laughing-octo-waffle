@@ -60,7 +60,7 @@ test "a bad edit is said, and costs no setting" {
     let before = core.Settings { theme: .Light, keeps_search: 5, choices: [core.Choice { id: "a", alias: "x", shown: false }] }
     for (text, problem) in [
         ("", "not valid JSON, line 1"), ("{\n  \"general\": {\n    \"showInTray\": tru\n", "not valid JSON, line 3"), ("[]", "the file must hold one JSON object"), ("{ \"general\": 3 }", "“general” must be an object")
-        ("{ \"clipboard\": {} }", "unknown setting “clipboard”"), ("{ \"search\": { \"sensitivty\": \"low\" } }", "unknown setting “search.sensitivty”")
+        ("{ \"clipbord\": {} }", "unknown setting “clipbord”"), ("{ \"search\": { \"sensitivty\": \"low\" } }", "unknown setting “search.sensitivty”")
         ("{ \"appearance\": { \"theme\": \"blue\" } }", "“appearance.theme” has a value Orlok can't use"), ("{ \"general\": { \"popToRootSeconds\": 7 } }", "“general.popToRootSeconds” has a value Orlok can't use")
         ("{ \"general\": { \"launcherShortcut\": \"k\" } }", "“general.launcherShortcut” has a value Orlok can't use"), ("{ \"general\": { \"showInTray\": null } }", "“general.showInTray” has a value Orlok can't use")
         ("{ \"applications\": { \"apps\": [] } }", "“applications.apps” must be an object"), ("{ \"applications\": { \"apps\": { \"a\": 1 } } }", "“applications.apps”: “a” needs an object")

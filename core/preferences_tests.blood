@@ -1,7 +1,7 @@
 namespace core
 
 priv fn control_of(s: core.Settings, tab: core.Tab, setting: core.Setting) -> core.Control {
-    for g in s.groups(core.Preferences { tab }, true, .Linux) { for r in g.rows { if r.setting == setting { return r.control.clone() } } }
+    for g in s.groups(core.Preferences { tab }, true, 5, .Linux) { for r in g.rows { if r.setting == setting { return r.control.clone() } } }
     .Press { label: "not there", able: false }
 }
 
@@ -18,7 +18,7 @@ test "every setting of the file is in the window, and changing it there changes 
     let seen: Vec<core.Setting> = []
     let plain = core.Settings {}
     for tab in core.TABS {
-        for g in plain.groups(core.Preferences { tab }, true, .Linux) {
+        for g in plain.groups(core.Preferences { tab }, true, 5, .Linux) {
             for r in g.rows {
                 assert !seen.contains(r.setting)
                 seen.push(r.setting)

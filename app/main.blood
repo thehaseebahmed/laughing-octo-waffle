@@ -39,6 +39,14 @@ struct State {
     /// What to put into the app that was in front once the panel is gone, and how far that is.
     handing: Option<str> = .None
     pasting: Option<core.Pasting> = .None
+    /// The panel comes back after pasting, and since when it could.
+    staying: bool = false
+    pasted_at: Option<f64> = .None
+    /// The last text put on the clipboard here, so that it does not count as copied somewhere else.
+    own: str = ""
+    /// Whether copies are being watched, and whether some are waiting.
+    watching: bool = false
+    heard: bool = false
     /// The app that was in front of the panel, by the platform's number for it.
     before: u64 = 0
     /// How often it may still ask for the keyboard. It can take a moment after showing.
@@ -116,11 +124,12 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
             s.copying = .Some(move text)
             s.turn = .Hide { give_back: true }
         }
-        .Paste { text } => if s.demo {
+        .Paste { text, stay } => if s.demo {
             s.picked = .Some(move text)
             s.turn = .Quit
         } else {
             s.handing = .Some(move text)
+            s.staying = stay
             s.turn = .Hide { give_back: true }
         }
         .Launch { id } => {
@@ -150,13 +159,14 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .Changed => s.wanted = .Some(next)
         .OpenFile => s.opening = .Some(.File { path: platform.settings_file(s.home) })
         .ResetRanking => s.palette.forget_all()
+        .ClearClips => s.palette.clear_clips()
     }
     if view.settings_focus(s.window) is .Some(id) { cmds.focus(id) }
 }
 
 /// The rows of the settings window's list whose icons are still missing.
 priv fn State.window_wants(s: State) -> Option<u64> {
-    if !s.window.open || s.window.tab == .General { return .None }
+    if !s.window.open || !s.window.tab.lists() { return .None }
     s.window_icons.missing(s.palette.listed(s.window.tab, s.window.filter))
 }
 
@@ -229,6 +239,7 @@ priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         .Broken { kept } => say("${core.SLUG}: could not read what it remembered. That is in $kept now")
         .Nothing => {}
     }
+    s.palette.clips = platform.recall_clips(s.folder)
 }
 
 /// Where the machine is, and how numbers are written there or as the settings want them.
@@ -238,7 +249,7 @@ priv fn State.settle_in(mut s: State) needs { platform.Here } {
 }
 
 /// Reads the settings file when it says something new, and lets the launcher follow it.
-priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Here, platform.Keys, platform.Clipboard, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if s.demo { return }
     // Missing for a moment is how some editors save.
     let text = platform.read_settings(s.home) ?? s.file.clone()
@@ -250,12 +261,17 @@ priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.Wi
 }
 
 /// Makes everything outside the palette as the settings have it.
-priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, std.sys.Fs, ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
     let all = problems.to_vec()
     let keys = if s.keys.is_empty() { settings.shortcut } else { s.keys }
     if keys != s.held && !s.change_shortcut(keys, mut r) {
         let name = if core.Shortcut.parse(keys) is .Some(k) { k.said(system()) } else { keys }
         all.push("another program has $name")
+    }
+    if settings.clipboard != s.watching {
+        s.watching = settings.clipboard
+        s.palette.blind = platform.Clipboard.watch(if settings.clipboard { 1 } else { 0 }) == 0
+        if s.palette.blind { say("${core.SLUG}: copies cannot be seen on this desktop, so there is no clipboard history") }
     }
     if settings.tray != s.in_tray { s.switch_tray(settings.tray) }
     s.palette.settings.english_numbers = settings.english_numbers
@@ -265,7 +281,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
 }
 
 /// Follows the settings window: what was changed there, and the keys it waits for.
-priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Env, ui.WindowHost, platform.Chrome, platform.Icons, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Clipboard, std.sys.Fs, std.sys.Env, ui.WindowHost, platform.Chrome, platform.Icons, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
     if s.wanted.take() is .Some(next) {
         s.palette.settings_changes += 1
         s.follow(next, [], mut r)
@@ -369,7 +385,7 @@ priv fn State.settle(mut s: State, how: platform.Arrival) needs { std.sys.Fs } {
 }
 
 /// Shows the panel as if for the first time, or with the search of a moment ago.
-priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if !s.demo {
         // Somebody may have travelled since the last time.
         s.settle_in()
@@ -378,9 +394,13 @@ priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys
         s.reload(mut r)
     }
     let away = s.palette.now - s.hidden_at
-    if away >= 0.0 && away < s.palette.settings.keeps_search.to_f64() { s.palette.resume() } else { s.palette.reset() }
+    s.palette.prune_clips()
+    let returns = s.staying
+    s.staying = false
+    if returns || away >= 0.0 && away < s.palette.settings.keeps_search.to_f64() { s.palette.resume() } else { s.palette.reset() }
     s.before = platform.Paste.front()
     if s.before > 0 { s.behind = s.before }
+    s.palette.in_front = if s.before > 0 { platform.app_name(s.before, s.apps) } else { "" }
     let _ = platform.Chrome.prepare_panel()
     r.with_window(.Launcher) { mut sh => s.at = home(sh, s.palette.settings.follows_pointer) }
     s.panel.set(true)
@@ -399,24 +419,42 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
 }
 
 /// Starts putting words into the app that was in front of the panel.
-priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, std.sys.Clock, std.sys.Stdio } {
+priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, std.sys.Clock, std.sys.Stdio } {
     let copied = false
     r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
     if !copied { s.tell("It could not be copied", .Failed, mut r); return }
+    s.own = text.clone()
     platform.Paste.bring(s.before)
     s.pasting = .Some(core.Pasting { target: s.before, since: now() })
 }
 
+/// How long an app may take to read the clipboard before the panel comes back over it.
+const SWALLOWS: f64 = 0.15
+
+/// Takes in what was copied in other apps, and adds it to the file.
+priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Clipboard, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    while s.heard {
+        let .Some((app, text)) = platform.next_clip() else { s.heard = false; break }
+        s.palette.now = now()
+        // What this program put there itself is in the history already, unless it was an answer.
+        if text != s.own { s.palette.copied(text, platform.title_of(app, s.apps)) } else if !s.palette.clips.has(text) { s.palette.copied(text, core.NAME) }
+        s.palette.prune_clips()
+        r.invalidate(.Launcher)
+    }
+    if !s.demo && !platform.keep_clips(s.folder, mut s.palette.clips) { say("${core.SLUG}: cannot write in ${s.folder}, so it will forget what was copied") }
+}
+
 /// Presses the paste keys once the app is in front, or says why not.
-priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, std.sys.Clock, std.sys.Stdio } {
+priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, std.sys.Clock, std.sys.Stdio } {
     let p = s.pasting ?? return
     let permit = core.Permit.numbered(platform.Paste.permit(p.target))
     let step = p.next(platform.Paste.front(), permit, now())
     s.pasting = if step is .Wait { .Some(p) } else { .None }
     match step {
         .Wait => {}
-        .Press => if platform.Paste.press(p.target) == 0 { s.tell(core.Hitch.NeverInFront.said(), .Neutral, mut r) }
+        .Press => if platform.Paste.press(p.target) == 0 { s.staying = false; s.tell(core.Hitch.NeverInFront.said(), .Neutral, mut r) } else if s.staying { s.pasted_at = .Some(now()) }
         .GiveUp { why } => {
+            s.staying = false
             s.tell(why.said(), .Neutral, mut r)
             if permit == .NotAllowed { platform.Paste.ask() }
         }
@@ -481,7 +519,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -521,7 +559,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
             })
             shell.every("notice", std.time.millis(100), .Fade)
         }
-        if s.pasting is .Some { shell.every("paste", std.time.millis(10), .Paste) }
+        if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
@@ -560,12 +598,14 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
             }
             .Call { call } => {
                 if call == .Reload { s.edited = true }
+                if call == .Copied { s.heard = true }
                 s.turn = s.panel.on_call(call)
             }
             .Arrived => {
                 if platform.Keys.presses() % 2 == 1 { s.turn = s.panel.on_call(.Toggle) }
                 if core.Call.numbered(platform.Calls.next()) is .Some(call) {
                     if call == .Reload { s.edited = true }
+                    if call == .Copied { s.heard = true }
                     s.turn = s.panel.on_call(call)
                 }
             }
@@ -590,6 +630,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         s.serve_window(mut r)
         s.remember()
         s.save()
+        s.collect(mut r)
+        if s.pasted_at is .Some(at) && (now() >= at + SWALLOWS || now() < at) && s.turn is .Stay { s.pasted_at = .None; if !s.panel.shown { s.turn = .Show } }
         let asking = s.palette.asking
         download = s.tend(move download)
         if s.palette.asking != asking { r.invalidate(.Launcher) }
@@ -608,6 +650,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         if s.copying.take() is .Some(text) {
             let copied = false
             r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
+            if copied { s.own = text.clone() }
             if copied { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
         }
         if s.handing.take() is .Some(text) { s.hand_over(text, mut r) }
@@ -627,7 +670,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -663,7 +706,7 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -691,5 +734,5 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Ch
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Paste, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

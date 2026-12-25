@@ -74,6 +74,24 @@ Nothing asks for a permission before a person chose to paste.
 | Linux, X11 | Ctrl+V, and Ctrl+Shift+V in a terminal | The XTest extension |
 | Linux, Wayland | None | It copies, and says so |
 
+## The clipboard history
+
+A watcher on a thread of its own notices what other programs copy and wakes the window's loop. `core/clipboard.blood`
+keeps the texts, `core/clips.blood` is their screen, and `core/clip_form.blood` tells links and addresses from prose each
+time they are drawn, so a better rule needs no new file.
+
+- **A secret is never read.** Password managers mark what they copy: `org.nspasteboard.ConcealedType` and its two
+  relatives on macOS, `ExcludeClipboardContentFromMonitorProcessing` or `CanIncludeInClipboardHistory` on Windows, and
+  `x-kde-passwordManagerHint` on Linux. The mark is looked at before the text.
+- **It stays on the machine,** in `clipboard.jsonl` beside `memory.json`, which only its owner can read. Each change adds
+  a line, and the file is written anew once more than half of it is out of date. A line that a crash cut off costs
+  itself only.
+- **The same text is there once.** What Orlok puts on the clipboard itself does not count as a new copy.
+- **Its limits:** 5000 entries besides the pinned ones, and 256 KB a text. A longer one is not kept, because half a text
+  would be worse than none.
+- macOS never says that something was copied, so there it looks twice a second. On Windows and X11 it sleeps until then.
+- To leave out an app, put its name under `clipboard.disabledApps` in `settings.json`, as the history shows it.
+
 ## What it remembers
 
 `core.Saved` is everything that outlives the program without being a setting: the favorites, the answers that

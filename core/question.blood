@@ -28,9 +28,13 @@ pub fn Palette.ask(mut p: core.Palette, move q: core.Question) -> bool {
 
 /// The question that has to be answered before `action`, if there is one.
 fn Palette.doubt(p: core.Palette, action: core.Action) -> Option<core.Question> {
-    if action == .DropAllPast && p.mode == .CalculatorHistory && !p.history.is_empty() {
+    if action == .DropAll && p.mode == .CalculatorHistory && !p.history.is_empty() {
         let n = p.history.len()
         return .Some(core.Question { title: "Delete all calculations?", text: if n == 1 { "One earlier answer will be gone for good." } else { "$n earlier answers will be gone for good." }, confirm: "Delete All", danger: true, then: action })
+    }
+    if action == .DropAll && p.mode == .Clipboard && !p.clips.all.is_empty() {
+        let n = p.clips.all.len()
+        return .Some(core.Question { title: "Delete the whole clipboard history?", text: if n == 1 { "One entry will be gone for good." } else { "$n entries will be gone for good, pinned ones too." }, confirm: "Delete All", danger: true, then: action })
     }
     .None
 }
