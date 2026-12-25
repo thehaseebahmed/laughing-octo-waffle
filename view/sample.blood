@@ -288,6 +288,9 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     }
 }
 
+/// The screens that the other styles are drawn on too: together they have everything that a style changes.
+pub const STYLED: [view.Sample; 5] = [.Home, .Actions, .Sum, .Clips, .Question]
+
 pub fn settings_palette() -> core.Palette {
     let p = palette_with(core.own_commands())
     for (text, from, ago) in SAMPLE_CLIPS { let _ = p.clips.add(text, from, p.now - ago) }

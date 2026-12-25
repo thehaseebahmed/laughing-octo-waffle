@@ -60,7 +60,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -170,6 +170,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             ] }
             core.Group { title: "Appearance", rows: [
                 core.Row { setting: .Theme, title: "Theme", control: .Pick { options: ["System", "Light", "Dark"], at: match s.theme { .System => 0, .Light => 1, .Dark => 2 } } }
+                core.Row { setting: .Style, title: "Style", note: "Its own, or after Apple, Microsoft or Google.", control: .Pick { options: [core.NAME.clone(), "Glass", "Fluent", "Material"], at: match s.style { .Orlok => 0, .Glass => 1, .Fluent => 2, .Material => 3 } } }
                 core.Row { setting: .Pointer, title: "Follow the pointer across displays", control: .Switch { on: s.follows_pointer } }
             ] }
             core.Group { title: "Calculator", rows: [
@@ -306,6 +307,7 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .KeepsSearch => if at < core.WAITS.len() { s.keeps_search = core.WAITS[at] }
         .Escape => s.escape_forgets = at == 1
         .Theme => s.theme = match at { 0 => .System, 1 => .Light, _ => .Dark }
+        .Style => s.style = match at { 0 => .Orlok, 1 => .Glass, 2 => .Fluent, _ => .Material }
         .Numbers => s.english_numbers = at == 1
         .Keeps => if at < core.KEEPS.len() { s.clipboard_days = core.KEEPS[at] }
         .ClipReturn => s.clipboard_copies = at == 1

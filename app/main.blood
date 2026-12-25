@@ -98,6 +98,10 @@ struct State {
     hidden_at: f64 = 0.0
     /// The settings file changed.
     edited: bool = false
+    /// The system blurs what is behind the launcher, for the style that asks for it.
+    glass: bool = false
+    /// The style and theme that was done for.
+    dressed: Option<(core.Style, bool)> = .None
     /// The settings window, and its own copies of the icons: a picture belongs to one window.
     window: core.Preferences = core.Preferences {}
     window_icons: app.Icons = Icons.for_entries(0)
@@ -134,7 +138,7 @@ priv fn system() -> core.System {
 }
 
 priv fn State.look(s: State) -> view.Look {
-    view.Look { theme: if s.palette.dark { .Dark } else { .Light }, mac: std.os.target_os() == TARGET_MAC }
+    view.Look { theme: if s.palette.dark { .Dark } else { .Light }, style: s.palette.settings.style, glass: s.glass, mac: std.os.target_os() == TARGET_MAC }
 }
 
 /// Carries out what the palette asked for, then keeps the keyboard in whichever search field is open.
@@ -248,7 +252,7 @@ priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runne
     if tone == .Failed { say("${core.SLUG}: $text") }
     if platform.Chrome.stage(0.0, core.NOTICE_INSET) == 0 { let _ = platform.say_through_desktop(text); return }
     let n = core.Notice.new(text, tone, now())
-    let (w, h) = view.notice_size(n)
+    let (w, h) = view.notice_size(n, s.look())
     let _ = r.with_window(.Launcher) { mut sh => s.notice_at = if sh.display_at_pointer() is .Some(d) { .Some(display_of(d).foot(w, h)) } else { .None } }
     s.notice = .Some(n)
     r.invalidate_all()
@@ -578,12 +582,34 @@ priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys
     s.before = platform.Paste.front()
     if s.before > 0 { s.behind = s.before }
     s.palette.in_front = if s.before > 0 { platform.app_name(s.before, s.apps) } else { "" }
-    let _ = platform.Chrome.prepare_panel()
+    s.dress(mut r)
     r.with_window(.Launcher) { mut sh => s.at = home(sh, s.palette.settings.follows_pointer) }
     s.panel.set(true)
     s.focus_tries = 100
     s.field_due = true
     s.scan_due = !s.demo
+}
+
+/// Lays the system's own glass behind the launcher for the style that is made of it: Apple's for Glass on a Mac, and acrylic
+/// for Fluent on Windows. Elsewhere both styles are solid, as their makers do without it.
+priv fn State.dress(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Chrome } {
+    let style = s.palette.settings.style
+    let dark = s.palette.dark
+    s.dressed = .Some((style, dark))
+    let had = s.glass
+    s.glass = false
+    match system() {
+        .Mac => if style == .Glass || had {
+            let knobs = if style == .Glass { ui.GlassKnobs { appearance: if dark { .Dark } else { .Light }, ..ui.GlassKnobs.glass(.Regular, view.GLASS.panel) } } else { ui.GlassKnobs.off() }
+            let laid = false
+            let _ = r.with_window(.Launcher) { mut sh => laid = sh.set_glass(knobs) }
+            s.glass = laid && style == .Glass
+        }
+        _ => {}
+    }
+    let _ = platform.Chrome.prepare_panel()
+    if system() == .Windows { s.glass = platform.Chrome.frost_panel(if style == .Fluent { 1 } else { 0 }, if dark { 1 } else { 0 }) > 0 }
+    if s.glass != had { r.invalidate(.Launcher) }
 }
 
 priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock } {
@@ -753,7 +779,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             if s.window_due > 0 || s.window_wants() is .Some { shell.every("window", std.time.millis(10), .Tick) }
         }
         if s.notice.clone() is .Some(n) {
-            let (w, h) = view.notice_size(n)
+            let (w, h) = view.notice_size(n, s.look())
             shell.window_with(Win.Notice, "${core.NAME} Notice", ui.app.WindowSpec {
                 kind: .OverlayHud { size: ui.app.Size.new(w, h), origin: origin(s.notice_at), ignores_mouse: true }
                 theme: s.look().theme
@@ -871,6 +897,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             s.load_icons(mut r)
             if now() - from >= SLOW { say("${core.SLUG}: the pictures of the apps took ${(now() - from).to_i64()} s") }
         }
+        if s.panel.shown && system() != .Linux && s.dressed != .Some((s.palette.settings.style, s.palette.dark)) { s.dress(mut r) }
         match turn {
             .Stay => {}
             .Show => s.show(mut r)

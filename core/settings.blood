@@ -5,6 +5,10 @@ namespace core
 @derive(Copy, Eq, Show)
 pub enum Theme { System, Light, Dark }
 
+/// Whose design it is drawn in. Each one has a light and a dark side, which `Theme` picks.
+@derive(Copy, Eq, Show)
+pub enum Style { Orlok, Glass, Fluent, Material }
+
 /// What the person decided about one row: another name for it, and whether a search finds it.
 @derive(Eq, Show)
 pub struct Choice {
@@ -25,6 +29,7 @@ pub struct Settings {
     /// Whether Escape in an empty search field forgets the last search at once.
     pub escape_forgets: bool = false
     pub theme: core.Theme = .System
+    pub style: core.Style = .Orlok
     /// Whether it opens on the display with the pointer, or always on the main one.
     pub follows_pointer: bool = true
     /// 1,234.5 whatever the system says.
@@ -53,9 +58,9 @@ pub struct Settings {
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 25] = [
+const KEYS: [(str, str); 26] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
-    ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
+    ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles")
@@ -145,6 +150,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         }
         "general.escapeKeyBehavior" => s.escape_forgets = match v.as_str() ?? "" { "navigateBackOrClose" => false, "closeAndPopToRoot" => true, _ => return .Useless }
         "appearance.theme" => s.theme = match v.as_str() ?? "" { "system" => .System, "light" => .Light, "dark" => .Dark, _ => return .Useless }
+        "appearance.style" => s.style = match v.as_str() ?? "" { "orlok" => .Orlok, "glass" => .Glass, "fluent" => .Fluent, "material" => .Material, _ => return .Useless }
         "appearance.followCursorAcrossDisplays" => s.follows_pointer = v.as_bool() ?? return .Useless
         "calculator.numberStyle" => s.english_numbers = match v.as_str() ?? "" { "system" => false, "english" => true, _ => return .Useless }
         "search.showsSuggestions" => s.suggestions = v.as_bool() ?? return .Useless
@@ -225,6 +231,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "general.popToRootSeconds" => "${s.keeps_search}"
         "general.escapeKeyBehavior" => if s.escape_forgets { "\"closeAndPopToRoot\"" } else { "\"navigateBackOrClose\"" }
         "appearance.theme" => match s.theme { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" }
+        "appearance.style" => match s.style { .Orlok => "\"orlok\"", .Glass => "\"glass\"", .Fluent => "\"fluent\"", .Material => "\"material\"" }
         "appearance.followCursorAcrossDisplays" => "${s.follows_pointer}"
         "calculator.numberStyle" => if s.english_numbers { "\"english\"" } else { "\"system\"" }
         "search.showsSuggestions" => "${s.suggestions}"

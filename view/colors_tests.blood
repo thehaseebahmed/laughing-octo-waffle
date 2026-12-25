@@ -1,33 +1,52 @@
 namespace view
 
+const ALL: [view.Colors; 8] = [view.DARK, view.LIGHT, view.GLASS_DARK, view.GLASS_LIGHT, view.FLUENT_DARK, view.FLUENT_LIGHT, view.MATERIAL_DARK, view.MATERIAL_LIGHT]
+
 /// WCAG 2.1 AA: 4.5 for text, 3.0 for bold or large text.
 priv fn reads(ink: u32, paper: u32, least: f32) -> bool { ui.tokens.contrast_ratio(ink, paper) >= least }
 
-test "text reads on every surface it is drawn on, in both themes" {
-    for c in [view.DARK, view.LIGHT] {
+test "text reads on every surface it is drawn on, in every style and theme" {
+    for c in ALL {
         for paper in [c.ground, c.slab, c.slab_hover] {
             assert reads(c.ink, paper, 4.5)
             assert reads(c.ink_dim, paper, 4.5)
         }
         assert reads(c.ink_faint, c.ground, 4.5)
-        assert reads(c.blood_text, c.ground, 4.5)
+        for ink in [c.blood_text, c.accent] { for paper in [c.ground, c.slab_hover] { assert reads(ink, paper, 4.5) } }
+        assert reads(c.accent, c.slab, 3.0)
+        assert reads(c.picked_ink, c.picked, 4.5)
+        assert reads(c.picked_dim, c.picked, 4.5)
     }
 }
 
-test "bold text on the red marker reads" {
+test "bold text on the red marker, and on each style's main button, reads" {
     assert reads(view.DARK.blood_ink, view.DARK.blood, 3.0)
-    assert reads(view.LIGHT.blood_ink, view.LIGHT.blood, 4.5)
+    for i in 1..ALL.len() { assert reads(ALL[i].blood_ink, ALL[i].blood, 4.5) }
 }
 
 test "a selected row stands out more than a hovered one" {
-    for c in [view.DARK, view.LIGHT] {
+    for c in ALL {
         assert ui.tokens.contrast_ratio(c.slab, c.ground) > ui.tokens.contrast_ratio(c.slab_hover, c.ground)
         assert ui.tokens.contrast_ratio(c.slab_hover, c.ground) > 1.0
     }
 }
 
 test "each theme has its own colours" {
-    assert Colors.of(.Dark) == view.DARK
-    assert Colors.of(.Light) == view.LIGHT
-    assert view.DARK != view.LIGHT
+    let at: u64 = 0
+    for style in [core.Style.Orlok, .Glass, .Fluent, .Material] {
+        for theme in [ui.tokens.Theme.Dark, .Light] { assert Colors.of(style, theme) == ALL[at]; at += 1 }
+    }
+    for i in 0..ALL.len() { for j in 0..i { assert ALL[i] != ALL[j] } }
+}
+
+test "only what Return acts on is picked, and Orlok's own style leaves that to the marker" {
+    for c in ALL { assert c.row(false) == c && c.row(true).slab == c.picked }
+    assert view.DARK.row(true) == view.DARK && view.LIGHT.row(true) == view.LIGHT
+}
+
+test "a line at the start of a row takes room from the space before it, so nothing moves" {
+    for c in ALL {
+        let line = if c.skin.bar { view.BAR_W + view.ROW_GAP - view.MARKER_PAD_X } else { 0.0 }
+        assert view.row_pad(c).left + line == view.ROW_PAD_X
+    }
 }

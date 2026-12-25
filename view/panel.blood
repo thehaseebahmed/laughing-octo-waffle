@@ -4,18 +4,24 @@ namespace view
 @derive(Copy)
 pub struct Look {
     pub theme: ui.tokens.Theme = ui.tokens.Theme.Dark
+    pub style: core.Style = core.Style.Orlok
+    /// Whether the system blurs what is behind the launcher.
+    pub glass: bool = false
     /// Whether to write shortcuts as a Mac does.
     pub mac: bool = false
 }
 
-pub fn Look.colors(l: view.Look) -> view.Colors { Colors.of(l.theme) }
+pub fn Look.colors(l: view.Look) -> view.Colors { Colors.of(l.style, l.theme) }
+
+/// How solid the panel's own colour is.
+pub fn Look.solidity(l: view.Look) -> f32 { if l.glass { view.GLASS_ALPHA } else { view.GROUND_ALPHA } }
 
 /// Opens the launcher's surface. Everything drawn until `v.end` is inside it, each child on top of the last.
 pub fn open_panel<Msg>(mut v: ui.View<Msg>, look: view.Look) -> ui.Group {
     let c = look.colors()
     let surface = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(c.ground, view.GROUND_ALPHA))
-        radius: view.PANEL_RADIUS
+        bg: .Some(ui.Color.from_rgb(c.ground, look.solidity()))
+        radius: c.skin.panel
         border_w: view.HAIRLINE
         border: .Some(view.solid(c.line))
         clip_children: true

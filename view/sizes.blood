@@ -1,21 +1,29 @@
-/// Tinycast's measurements that only drawing needs, in points. The rest are in `core/sizes.blood`,
+/// Tinycast's measurements that only drawing needs, in points. Corners belong to a style and are in `view/skin.blood`. The rest are in `core/sizes.blood`,
 /// and `docs/visual-spec.md` lists them all.
 namespace view
 
-pub const PANEL_RADIUS: f32 = 26.0
 pub const HAIRLINE: f32 = 1.0
+
+/// Titles and small print in Orlok's own style. The others have their own sizes for both.
+pub const BODY: f32 = 13.0
+pub const CAPTION: f32 = 11.0
+
+/// Fluent's line at the start of the selected row.
+pub const BAR_W: f32 = 3.0
+pub const BAR_H: f32 = 16.0
+
+/// The shadow under menus and questions.
+pub const SHADOW_BLUR: f32 = 24.0
+pub const SHADOW_DROP: f32 = 8.0
 
 /// Free space between the list and the panel's sides, and between a row's fill and what is in it.
 pub const LIST_INSET: f32 = 8.0
 pub const ROW_PAD_X: f32 = 8.0
 pub const ROW_PAD_Y: f32 = 6.0
 pub const ROW_GAP: f32 = 10.0
-pub const ROW_RADIUS: f32 = 10.0
 pub const ROW_ICON: f32 = 26.0
-pub const ICON_RADIUS: f32 = 6.0
 
 /// The card with an answer: its text, how far that may shrink to fit, and the word under it.
-pub const CARD_RADIUS: f32 = 10.0
 pub const CARD_PAD: f32 = 12.0
 pub const CARD_TEXT: f32 = 22.0
 pub const CARD_TEXT_LEAST: f32 = 13.0
@@ -30,22 +38,18 @@ pub const HEADER_TOP: f32 = 10.0
 pub const MENU_BUTTON: f32 = 36.0
 pub const BAR_BUTTON_H: f32 = 28.0
 pub const KEYCAP: f32 = 18.0
-pub const KEYCAP_RADIUS: f32 = 6.0
 
 pub const MENU_W: f32 = 320.0
-pub const MENU_RADIUS: f32 = 16.0
 pub const MENU_PAD: f32 = 8.0
 pub const MENU_ROW_H: f32 = 36.0
 pub const MENU_ROW_GAP: f32 = 1.0
 pub const MENU_SEARCH_H: f32 = 38.0
 
-/// The question over the launcher, and how much of the launcher it hides.
+/// The question over the launcher.
 pub const QUESTION_W: f32 = 420.0
-pub const QUESTION_RADIUS: f32 = 20.0
 pub const QUESTION_PAD: f32 = 20.0
 pub const QUESTION_SIGN: f32 = 40.0
 pub const QUESTION_BUTTON_H: f32 = 34.0
-pub const DIMMED: f32 = 0.72
 
 /// A notice: a capsule that is as wide as its words.
 pub const NOTICE_MAX_W: f32 = 420.0
