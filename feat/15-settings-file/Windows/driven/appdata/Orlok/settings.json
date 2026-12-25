@@ -1,0 +1,31 @@
+﻿{
+  "general": {
+    "launcherShortcut": "ctrl+f8",
+    "showInTray": false,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "light",
+    "followCursorAcrossDisplays": true
+  },
+  "calculator": {
+    "numberStyle": "system"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {
+      "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe": {
+        "alias": "zz"
+      }
+    }
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {}
+  }
+}
