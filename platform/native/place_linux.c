@@ -47,8 +47,15 @@ uint64_t orlok_place(uint8_t *out, uint64_t room) {
 #endif
         freelocale(locale);
     }
+    char money[4] = "";
+    locale_t trade = newlocale(LC_MONETARY_MASK, "", (locale_t)0);
+    if (trade) {
+        // "EUR ", and nothing at all in the plain C locale.
+        snprintf(money, sizeof money, "%.3s", nl_langinfo_l(INT_CURR_SYMBOL, trade));
+        freelocale(trade);
+    }
     char text[256];
-    int used = snprintf(text, sizeof text, "%s\t%ld\t%d\t%d\t%d", zone, here.tm_gmtoff / 60, whole_day, first % 7, least);
+    int used = snprintf(text, sizeof text, "%s\t%ld\t%d\t%d\t%d\t%s", zone, here.tm_gmtoff / 60, whole_day, first % 7, least, money);
     if (used < 0 || (size_t)used >= sizeof text) return 0;
     if ((uint64_t)used <= room) memcpy(out, text, (size_t)used);
     return (uint64_t)used;

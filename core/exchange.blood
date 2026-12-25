@@ -1,0 +1,89 @@
+/// What money is worth, and when to ask again. Follows CurrencyRateStore.swift in Tinycast.
+namespace core
+
+const FRESH_FOR: f64 = 86400.0
+/// How long it leaves a service alone that did not answer, and a machine without a connection.
+const AFTER_TROUBLE: f64 = 1800.0
+const AFTER_OFFLINE: f64 = 60.0
+
+@derive(Eq, Show, std.Json)
+pub struct Quote {
+    pub code: str
+    pub rate: f64
+}
+
+/// What is written down between runs.
+@derive(Eq, Show, std.Json)
+pub struct Exchange {
+    pub version: u32 = 1
+    pub base: str = "USD"
+    /// What one of `base` buys. Empty before the first answer.
+    pub quotes: Vec<core.Quote> = []
+    /// When they arrived, and the moment before which nobody asks again, in seconds since 1970.
+    pub taken: f64 = 0.0
+    pub retry_at: f64 = 0.0
+}
+
+/// What the card says about the rates below its answer.
+@derive(Copy, Eq, Show)
+pub enum Rating {
+    /// They are on their way, and an old answer is not shown meanwhile.
+    Fetching
+    Updated { at: f64 }
+    /// There is no newer one to be had.
+    Saved { at: f64 }
+    Nothing
+}
+
+pub fn Exchange.is_fresh(e: core.Exchange, now: f64) -> bool { !e.quotes.is_empty() && now >= e.taken && now < e.taken + FRESH_FOR }
+
+pub fn Rating.said(r: core.Rating, place: calc.Place, now: f64) -> str {
+    let here = calc.Place { now, ..place.clone() }
+    match r {
+        .Fetching => "Fetching exchange rates…"
+        .Updated { at } => "Updated ${here.lately(at)}"
+        .Saved { at } => "Using rates from ${here.lately(at)}"
+        .Nothing => ""
+    }
+}
+
+/// A clock that was put back must not keep it waiting for years.
+priv fn Exchange.is_resting(e: core.Exchange, now: f64) -> bool { e.retry_at > now && e.retry_at <= now + AFTER_TROUBLE }
+
+/// Whether somebody has to ask before money can be turned into other money.
+pub fn Exchange.is_due(e: core.Exchange, now: f64) -> bool { !e.is_fresh(now) && !e.is_resting(now) }
+
+pub fn Exchange.rating(e: core.Exchange, now: f64) -> core.Rating {
+    if e.is_due(now) { return .Fetching }
+    if e.quotes.is_empty() { return .Nothing }
+    if e.is_fresh(now) { .Updated { at: e.taken } } else { .Saved { at: e.taken } }
+}
+
+/// The rates to calculate with.
+pub fn Exchange.rates(e: core.Exchange, now: f64) -> calc.Rates {
+    if e.is_due(now) { return calc.Rates {} }
+    calc.Rates { base: e.base.clone(), quotes: [(q.code.clone(), q.rate) for q in e.quotes] }
+}
+
+pub fn Exchange.arrived(mut e: core.Exchange, base: str, move quotes: Vec<core.Quote>, now: f64) {
+    e.base = base.clone()
+    e.quotes = move quotes
+    e.taken = now
+    e.retry_at = 0.0
+}
+
+pub fn Exchange.failed(mut e: core.Exchange, offline: bool, now: f64) { e.retry_at = now + if offline { AFTER_OFFLINE } else { AFTER_TROUBLE } }
+
+/// One line of what the service answers. It has more to say than this.
+@derive(std.Json)
+struct FeedLine { base: str, quote: str, rate: f64 }
+
+const BASE: str = "USD"
+
+/// The rates in an answer of the service. None when there is nothing in it to use.
+pub fn quotes_from(text: str) -> Option<Vec<core.Quote>> {
+    let .Ok(lines) = try std.json.decode<Vec<FeedLine>>(text) else { return .None }
+    let out: Vec<core.Quote> = []
+    for l in lines { if l.base == BASE && l.quote != BASE && !l.quote.is_empty() && l.rate.is_finite() && l.rate > 0.0 { out.push(core.Quote { code: l.quote.clone(), rate: l.rate }) } }
+    if out.is_empty() { .None } else { .Some(out) }
+}

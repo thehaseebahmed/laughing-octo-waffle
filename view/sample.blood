@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching }
 
-pub const SAMPLES: [view.Sample; 18] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World]
+pub const SAMPLES: [view.Sample; 20] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -28,6 +28,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Problem => "problem"
         .Date => "date"
         .World => "world"
+        .Money => "money"
+        .Fetching => "fetching"
     }
 }
 
@@ -96,6 +98,10 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
         .Problem => { let _ = p.on(.Query { text: "10 kg + 3 m" }) }
         .Date => { let _ = p.on(.Query { text: "days until christmas" }) }
         .World => { let _ = p.on(.Query { text: "1pm et in london, tokyo, sydney" }) }
+        .Money | .Fetching => {
+            if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }
+            let _ = p.on(.Query { text: "€20 to pounds" })
+        }
         .LongSum => { let _ = p.on(.Query { text: "average of 12.5, 18.25, 31.75, 44.125 and 1200000 / 7" }) }
     }
     p

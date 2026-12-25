@@ -39,7 +39,8 @@ Tinycast's AI provider marks are third-party trademarks and are not copied.
 ## Unicode
 
 `core/fold_table.blood` is made from the Unicode Character Database, version 15.1. Copyright © 1991-2023
-Unicode, Inc. Used under the [Unicode License](https://www.unicode.org/license.txt).
+Unicode, Inc. The names of currencies in `calc/money_table.blood` and of countries in `calc/place_names.blood` are
+from the Unicode Common Locale Data Repository, by way of Tinycast. Used under the [Unicode License](https://www.unicode.org/license.txt).
 
 ## Blood
 

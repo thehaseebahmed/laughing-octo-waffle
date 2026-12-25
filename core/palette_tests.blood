@@ -492,3 +492,45 @@ test "a card that says what is wrong has nothing to copy" {
     let _ = p.on(.ToggleActions)
     assert p.menu is .None
 }
+
+fn rated(taken: f64) -> core.Exchange { core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.8 }], taken } }
+
+test "a question about money waits for rates, and gets its answer when they come" {
+    let p = sample()
+    p.now = 1785000000.0
+    let _ = p.on(.Query { text: "3 + 4" })
+    assert p.rating() is .None && !p.wants_rates()
+    let _ = p.on(.Query { text: "10 usd to eur" })
+    assert p.rating() == .Some(.Fetching) && p.wants_rates()
+    // Nothing to copy yet, and one who is asking already does not ask again.
+    assert p.verb() is .None && p.on(.Activate) == .None
+    p.asking = true
+    assert !p.wants_rates() && p.on(.RefreshRates) == .None
+    p.reprice(rated(p.now))
+    assert p.rating() == .Some(.Updated { at: p.now }) && !p.wants_rates() && !p.asking
+    assert p.on(.Activate) == .Copy { text: "8.00 EUR" }
+    assert p.on(.RefreshRates) == .FetchRates
+}
+
+test "without a connection the old rates answer, and without any the card says so" {
+    let p = sample()
+    p.now = 1785000000.0
+    let _ = p.on(.Query { text: "10 usd to eur" })
+    let e = rated(p.now - 200000.0)
+    e.failed(true, p.now)
+    p.reprice(e)
+    assert p.rating() == .Some(.Saved { at: p.now - 200000.0 }) && p.on(.Activate) == .Copy { text: "8.00 EUR" }
+    let none = core.Exchange {}
+    none.failed(true, p.now)
+    p.reprice(none)
+    assert p.rating() == .Some(.Nothing) && p.verb() is .None
+    assert p.answer.clone() is .Some(a) && a.problem == "No exchange rates. Check your connection."
+}
+
+test "the card says how old its rates are" {
+    let now = 1785000000.0
+    let place = calc.Place { whole_day_clock: true }
+    assert core.Rating.Updated { at: now - 60.0 }.said(place, now) == "Updated today at 17:19"
+    assert core.Rating.Saved { at: now - 86400.0 }.said(place, now) == "Using rates from yesterday at 17:20"
+    assert core.Rating.Saved { at: now - 432000.0 }.said(place, now) == "Using rates from 20 July at 17:20"
+}

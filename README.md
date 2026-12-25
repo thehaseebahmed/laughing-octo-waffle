@@ -25,8 +25,13 @@ that stays in one file on your machine.
 It calculates as you type: `20% off 1,249`, `0xff to binary`, `average of 3, 9 and 12`. It knows units too:
 `72 f to c`, `5'10" in cm`, `how many feet in a mile`, `500 GB / 100 Mbps`.
 And dates: `days until christmas`, `today + 3 weeks`, `9:15 to 17:45`, `week number`. And other places: `time in tokyo`,
-`5pm london in sf`, `9am-5pm et in cet`, `diff sydney`. Return copies the answer, and the main key with
+`5pm london in sf`, `9am-5pm et in cet`, `diff sydney`. And money: `$20 in euros`, `€5 + $10`, `25 USD/hr to EUR/hr`.
+Return copies the answer, and the main key with
 Return puts it back in the search field for the next step.
+
+**What it sends.** Nothing, until you turn money into other money. Then it asks [Frankfurter](https://frankfurter.dev),
+an open project that gathers the rates of central banks, for all of today's rates, at most once a day unless you
+press the arrow for newer ones. It never sends what you typed. `--rates URL` takes them from a server or a file of your own, and `orlok rates` prints them.
 
 Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
 

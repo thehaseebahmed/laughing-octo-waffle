@@ -35,8 +35,10 @@ uint64_t orlok_place(uint8_t *out, uint64_t room) {
     int first = (setting(LOCALE_IFIRSTDAYOFWEEK) + 1) % 7;
     // The week with 1 January, the first full week, or the first with four days.
     int rule = setting(LOCALE_IFIRSTWEEKOFYEAR);
+    wchar_t money[9] = L"";
+    GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SINTLSYMBOL, money, 9);
     char text[256];
-    int used = snprintf(text, sizeof text, "%s\t%ld\t%d\t%d\t%d", zone, -west, whole_day, first, rule == 1 ? 7 : rule == 2 ? 4 : 1);
+    int used = snprintf(text, sizeof text, "%s\t%ld\t%d\t%d\t%d\t%.3ls", zone, -west, whole_day, first, rule == 1 ? 7 : rule == 2 ? 4 : 1, money);
     if (used < 0 || (size_t)used >= sizeof text) return 0;
     if ((uint64_t)used <= room) memcpy(out, text, (size_t)used);
     return (uint64_t)used;

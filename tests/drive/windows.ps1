@@ -49,8 +49,8 @@ function Open-Panel([string[]]$with) {
 # As above, for the steps that type into it. Windows decides whether a program that a script starts
 # may take the keyboard, and now and then it says no: then click the panel, as a person would.
 # That it takes the keyboard by itself is checked on the first start and with the shortcut.
-function Open-To-Type {
-    Open-Panel
+function Open-To-Type([string[]]$with) {
+    Open-Panel $with
     if ([Win]::GetForegroundWindow() -eq $win) { return }
     Write-Output "Windows kept the keyboard from this start, so clicking the panel"
     Click-In $win 300 24
@@ -223,7 +223,7 @@ Press 0x26; Press 0x0D  # up to the last row, Quit
 Ended "Quit in the tray menu"
 
 # It remembers a favorite after a restart. In a folder of its own, so nothing of the person's is touched.
-$env:APPDATA = "$Out\appdata"
+$env:APPDATA = "$Out\appdata"; $env:LOCALAPPDATA = "$Out\appdata\local"
 Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
 Open-Panel
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
@@ -271,6 +271,13 @@ $london = [TimeZoneInfo]::FindSystemTimeZoneById("GMT Standard Time")
 $five = [TimeZoneInfo]::ConvertTime([DateTime]::UtcNow, [TimeZoneInfo]::Utc, $london).Date.AddHours(17)
 $want = [TimeZoneInfo]::ConvertTime($five, $london, [TimeZoneInfo]::FindSystemTimeZoneById("Tokyo Standard Time")).ToString("h:mm", [cultureinfo]::InvariantCulture)
 if ((Get-Clipboard) -ne "$want AM" -and (Get-Clipboard) -ne "0$want") { Fail "the clipboard has '$(Get-Clipboard)' and not $want" }
+& $Bin quit; Ended "quit"
+Open-To-Type @("--rates", "file:///$("$PSScriptRoot/rates.json".Replace("\", "/"))")
+[System.Windows.Forms.SendKeys]::SendWait("20 eur to pounds"); Start-Sleep -Milliseconds 1500
+$null = Shot "18-money"
+Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "18.75 GBP") { Fail "the clipboard has '$(Get-Clipboard)' and not the pounds" }
+if (-not (Test-Path "$env:LOCALAPPDATA\Orlok\rates.json")) { Fail "the rates were not kept" }
 & $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.

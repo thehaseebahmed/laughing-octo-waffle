@@ -1,0 +1,34 @@
+namespace platform
+
+fn fetched(from: str, to: str) -> platform.Arrival needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let .Some(d) = platform.download(from, to) else { return .Failed }
+    while !d.has_ended() { std.sys.Clock.sleep(std.time.millis(5)) }
+    d.end()
+}
+
+/// Runs the real curl on files, so it needs no network.
+test "a download brings a file, or says that it did not" {
+    provide { std.sys.Host } {
+        let folder = "${or_else(env("TMPDIR"), or_else(env("TEMP"), "/tmp"))}/orlok-download-${std.sys.Process.pid()}"
+        std.sys.Fs.make_dir_all(folder)?
+        defer { let _ = (try std.sys.Fs.remove_tree(folder)).is_ok() }
+        let slashes = folder.replace("\\", "/")
+        let base = if slashes.starts_with("/") { "file://$slashes" } else { "file:///$slashes" }
+        std.sys.Fs.write("$folder/from", std.bytes.of_str("some rates"))?
+        assert fetched("$base/from", "$folder/to") == .Ok
+        assert platform.take_incoming("$folder/to") == "some rates"
+        assert fetched("$base/nothing", "$folder/to") == .Failed
+        // Port 9 of this machine: nobody is there.
+        assert fetched("http://127.0.0.1:9/", "$folder/to") == .Offline
+        assert platform.take_incoming("$folder/to") == ""
+    }
+}
+
+test "a download can be stopped" {
+    provide { std.sys.Host } {
+        // An address that never answers, set aside for examples.
+        let .Some(d) = platform.download("http://192.0.2.1/", "never") else { assert false; return }
+        assert !d.has_ended()
+        d.stop()
+    }
+}

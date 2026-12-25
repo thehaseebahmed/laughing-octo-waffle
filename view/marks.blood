@@ -53,6 +53,23 @@ pub fn search_icon<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color)
     }
 }
 
+/// An arrow that goes round, which asks for the same thing again. `turn` is how far round it is, from 0 to 1.
+pub fn again_sign<Msg>(mut v: ui.View<Msg>, key: str, size: f32, turn: f32, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: size, h: size }) { mut ctx, _ =>
+        let line = ui.canvas.StrokeStyle { width: 1.25, ink }
+        let middle = size / 2.0
+        let radius = size * 0.36
+        let start = turn * 6.2832 - 0.6
+        ctx.arc(ui.canvas.Pt.new(middle, middle), radius, start - 5.0, start, line)
+        // The two sides of its point, on the end of the arc.
+        let tip = ui.canvas.Pt.new(middle + radius * std.f32.cos(start), middle + radius * std.f32.sin(start))
+        for side in [-2.3f32, 2.3] {
+            let a = start + 1.5708 + side
+            ctx.line(tip, ui.canvas.Pt.new(tip.x + size * 0.27 * std.f32.cos(a), tip.y + size * 0.27 * std.f32.sin(a)), line)
+        }
+    }
+}
+
 /// From a question to its answer.
 pub fn arrow<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
     v.canvas_static(key, ui.Size { w: size, h: size }) { mut ctx =>

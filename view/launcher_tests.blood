@@ -220,6 +220,26 @@ test "the keys copy an answer, and put it back in the search field" {
     assert d.palette.query == "42"
 }
 
+test "the arrow beside the age of the rates asks for new ones, and the rest of the card copies" {
+    let d = Desk.open(Sample.Money.palette())
+    let card = ui.key(view.ROOT).child("panel").child("list").index(1)
+    let arrow = d.place(card.child("rates").child("note").child("again"))
+    assert arrow.w > 0.0
+    d.click(arrow.x + arrow.w / 2.0, arrow.y + arrow.h / 2.0)
+    assert d.last == .FetchRates
+    d.click(200.0, arrow.y - 40.0)
+    assert d.last == .Copy { text: "17.17 GBP" }
+}
+
+test "while rates are on their way the card says only that" {
+    let d = Desk.open(Sample.Fetching.palette())
+    let card = ui.key(view.ROOT).child("panel").child("list").index(1)
+    assert d.place(card.child("rates")).w <= 0.0
+    assert d.place(card.child("sides").child("busy")).w > 0.0
+    d.click(200.0, 150.0)
+    assert d.last == .None
+}
+
 test "a side of the card lends only what it does not need" {
     assert view.lent(100.0, 80.0, 90.0) == 0.0
     assert view.lent(100.0, 40.0, 130.0) == 30.0

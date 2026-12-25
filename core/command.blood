@@ -5,9 +5,9 @@ namespace core
 pub enum Command {
     /// Open the launcher, in the running copy if there is one. The copy that opens it stays, ready for
     /// the shortcut.
-    Open { shortcut: str }
+    Open { shortcut: str, rates: str }
     /// Get ready for the shortcut without showing anything, as at login.
-    Start { shortcut: str }
+    Start { shortcut: str, rates: str }
     /// Ask the running copy for something.
     Ask { call: core.Call }
     Version
@@ -16,29 +16,49 @@ pub enum Command {
     Demo
     /// Print every app it finds, one per line.
     Apps
+    /// Ask for exchange rates and print them, one per line.
+    Rates { from: str }
     /// Draw every sample screen to PNG files in `dir`, with no window.
     Pictures { dir: str }
     /// Print why the arguments make no sense, and fail.
     Refused { why: str }
 }
 
-pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS]   open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | apps | demo | pictures DIR"
+pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | apps | rates [URL] | demo | pictures DIR"
+
+/// Rates that central banks publish, gathered by an open project that wants no key and keeps no log of who asks.
+pub const RATES_URL: str = "https://api.frankfurter.dev/v2/rates?base=USD"
+
+/// A web address, or a file for somebody who has their own rates.
+priv fn is_address(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") || text.starts_with("file://") }
 
 priv fn opening(args: [str], hidden: bool) -> core.Command {
     let shortcut = core.DEFAULT_SHORTCUT.clone()
-    if args.len() > 0 {
-        if args[0] != "--shortcut" { return .Refused { why: "unexpected '${args[0]}'" } }
-        if args.len() < 2 { return .Refused { why: "--shortcut needs keys, like option+space" } }
-        if args.len() > 2 { return .Refused { why: "unexpected '${args[2]}'" } }
-        let wanted = core.Shortcut.parse(args[1]) ?? return .Refused { why: "'${args[1]}' is not a shortcut" }
-        shortcut = wanted.text()
+    let rates = RATES_URL.clone()
+    let at: u64 = 0
+    while at < args.len() {
+        let last = at + 1 == args.len()
+        match args[at] {
+            "--shortcut" => {
+                if last { return .Refused { why: "--shortcut needs keys, like option+space" } }
+                let wanted = core.Shortcut.parse(args[at + 1]) ?? return .Refused { why: "'${args[at + 1]}' is not a shortcut" }
+                shortcut = wanted.text()
+            }
+            "--rates" => {
+                if last || !is_address(args[at + 1]) { return .Refused { why: "--rates needs an address, like https://example.org/rates" } }
+                rates = args[at + 1].clone()
+            }
+            other => return .Refused { why: "unexpected '$other'" }
+        }
+        at += 2
     }
-    if hidden { .Start { shortcut } } else { .Open { shortcut } }
+    if hidden { .Start { shortcut, rates } } else { .Open { shortcut, rates } }
 }
 
 pub fn Command.parse(args: [str]) -> core.Command {
-    if args.len() == 0 || args[0] == "--shortcut" { return opening(args, false) }
+    if args.len() == 0 || args[0] == "--shortcut" || args[0] == "--rates" { return opening(args, false) }
     if args[0] == "start" { return opening(args[1..args.len()], true) }
+    if args[0] == "rates" && args.len() == 2 && is_address(args[1]) { return .Rates { from: args[1].clone() } }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
     if args.len() < want { return .Refused { why: "pictures needs a folder" } }
     if args.len() > want { return .Refused { why: "unexpected '${args[want]}'" } }
@@ -47,6 +67,7 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "quit" { return .Ask { call: .Quit } }
     if args[0] == "demo" { return .Demo }
     if args[0] == "apps" { return .Apps }
+    if args[0] == "rates" { return .Rates { from: RATES_URL.clone() } }
     if args[0] == "--help" || args[0] == "-h" { return .Help }
     if args[0] == "pictures" { return .Pictures { dir: args[1].clone() } }
     .Refused { why: "unknown command '${args[0]}'" }

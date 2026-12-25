@@ -152,25 +152,10 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
     let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: view.CARD_RADIUS, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
     let half = (core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - view.CARD_ARROW) / 2.0
     let lent = lent(half - 2.0 * view.LIST_INSET, wanted(mut v, a.question, Face.Medium, a.source), wanted(mut v, a.shown, Face.Bold, a.target) + 2.0 * view.MARKER_PAD_X)
-    let most = half - 2.0 * view.LIST_INSET - lent
-    let most_shown = most + 2.0 * lent
-    v.row_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box, align: .Center, justify: .Center }) { mut v =>
-        if !a.problem.is_empty() {
-            let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)) })
-            title_text(mut v, a.problem, core.PANEL_W - 4.0 * view.LIST_INSET, ink)
-            return
-        }
-        side(mut v, "question", half - lent, a.source, c) { mut v => calculation(mut v, a.question, most, c) }
-        view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
-        side(mut v, "answer", half + lent, a.target, c) { mut v =>
-            let size = fitted(mut v, a.shown, Face.Bold, most_shown - 2.0 * view.MARKER_PAD_X)
-            if selected && p.menu is .None {
-                view.marker(mut v, "marker", a.shown, size, most_shown, c)
-            } else {
-                let ink = v.style(ui.Style { font: Face.Bold.font(size), color: .Some(view.solid(c.ink)) })
-                one_line(mut v, a.shown, most_shown, ink)
-            }
-        }
+    let rating = p.rating()
+    v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
+        sides(mut v, a, p, rating, half, lent, look)
+        if rating is .Some(now) && now != .Fetching { rates_note(mut v, now, p, c) }
     }
     v.on_input() { move ev =>
         match ev.kind {
@@ -179,6 +164,55 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
             .Up { button: .Left } => if ev.x >= 0.0 && ev.x <= ev.rect.w && ev.y >= 0.0 && ev.y <= ev.rect.h { .Send(.PickRow { row: 0 }) } else { .Take }
             .Wheel { dy, .. } => .Send(.Scroll { by: dy })
             _ => .Pass
+        }
+    }
+}
+
+/// How old the rates in an answer are, in the card's corner, with a button for newer ones.
+priv fn rates_note(mut v: ui.View<core.Event>, rating: core.Rating, p: core.Palette, c: view.Colors) {
+    let words = rating.said(p.place, p.now)
+    let ink = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(if rating is .Saved { c.ink_dim } else { c.ink_faint })) })
+    v.col("rates", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 4.0), justify: .End, align: .End }) { mut v =>
+        v.row("note", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+            if !words.is_empty() { v.text("age", words, ink) }
+            v.row("again", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(2.0, 2.0) }) { mut v => view.again_sign(mut v, "sign", 12.0, turn(p), view.solid(c.ink_faint)) }
+            v.on_input() { move ev =>
+                match ev.kind {
+                    .Down { button: .Left, .. } => .Take
+                    .Up { button: .Left } => .Send(.RefreshRates)
+                    .Wheel { dy, .. } => .Send(.Scroll { by: dy })
+                    _ => .Pass
+                }
+            }
+        }
+    }
+}
+
+/// How far round the arrow is: once a second while somebody asks for rates.
+priv fn turn(p: core.Palette) -> f32 { if p.asking { (p.now - std.f64.floor(p.now)).to_f32() } else { 0.0 } }
+
+/// The two sides of the card, or the one thing there is to say instead.
+priv fn sides(mut v: ui.View<core.Event>, a: calc.Answer, p: core.Palette, rating: Option<core.Rating>, half: f32, lent: f32, look: view.Look) {
+    let c = look.colors()
+    let most = half - 2.0 * view.LIST_INSET - lent
+    let most_shown = most + 2.0 * lent
+    v.row("sides", ui.Box { w: .Fill, h: .Fill, gap: if a.problem.is_empty() { 0.0 } else { 8.0 }, align: .Center, justify: .Center }) { mut v =>
+        if rating == .Some(.Fetching) { view.again_sign(mut v, "busy", 14.0, turn(p), view.solid(c.ink_dim)) }
+        if !a.problem.is_empty() {
+            let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)) })
+            title_text(mut v, if rating == .Some(.Fetching) { core.Rating.Fetching.said(p.place, p.now) } else { a.problem }, core.PANEL_W - 4.0 * view.LIST_INSET, ink)
+            return
+        }
+        side(mut v, "question", half - lent, a.source, c) { mut v => calculation(mut v, a.question, most, c) }
+        view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
+        side(mut v, "answer", half + lent, a.target, c) { mut v =>
+            let size = fitted(mut v, a.shown, Face.Bold, most_shown - 2.0 * view.MARKER_PAD_X)
+            if p.selected == 0 && p.menu is .None {
+                view.marker(mut v, "marker", a.shown, size, most_shown, c)
+            } else {
+                let ink = v.style(ui.Style { font: Face.Bold.font(size), color: .Some(view.solid(c.ink)) })
+                one_line(mut v, a.shown, most_shown, ink)
+            }
         }
     }
 }

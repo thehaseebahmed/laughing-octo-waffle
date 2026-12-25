@@ -10,8 +10,8 @@ uint64_t orlok_place(uint8_t *out, uint64_t room) {
         // The switch for a 24-hour clock is in here too.
         NSString *hour = [NSDateFormatter dateFormatFromTemplate:@"j" options:0 locale:NSLocale.currentLocale];
         int whole_day = [hour rangeOfString:@"a"].location == NSNotFound;
-        NSString *text = [NSString stringWithFormat:@"%@\t%ld\t%d\t%lu\t%lu", zone.name, (long)(zone.secondsFromGMT / 60), whole_day,
-            (unsigned long)(calendar.firstWeekday - 1), (unsigned long)calendar.minimumDaysInFirstWeek];
+        NSString *text = [NSString stringWithFormat:@"%@\t%ld\t%d\t%lu\t%lu\t%@", zone.name, (long)(zone.secondsFromGMT / 60), whole_day,
+            (unsigned long)(calendar.firstWeekday - 1), (unsigned long)calendar.minimumDaysInFirstWeek, NSLocale.currentLocale.currencyCode ?: @""];
         NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
         if (data.length <= room) memcpy(out, data.bytes, data.length);
         return data.length;

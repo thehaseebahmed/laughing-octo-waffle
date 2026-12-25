@@ -55,6 +55,9 @@ pub struct Palette {
     pub answer: Option<calc.Answer> = .None
     /// How the time is told here. Its clock is `now`.
     pub place: calc.Place = calc.Place {}
+    pub exchange: core.Exchange = core.Exchange {}
+    /// Whether somebody is asking for rates right now.
+    pub asking: bool = false
     /// Counts selectable rows only, in the order they are shown.
     pub selected: u64 = 0
     pub scroll: f32 = 0.0
@@ -82,6 +85,8 @@ pub enum Event {
     /// The answer becomes the query, so that the next step goes on from it.
     UseAnswer
     CopyCalculation
+    /// Asks for new exchange rates now, whatever the age of the ones there are.
+    RefreshRates
     CloseMenu
     PickRow { row: u64 }
     /// A right click selects the row and opens its actions.
@@ -100,6 +105,7 @@ pub enum Outcome {
     Launch { id: str }
     /// Put this on the clipboard and hide.
     Copy { text: str }
+    FetchRates
     Quit
 }
 
@@ -247,11 +253,26 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
     }
 }
 
+priv fn Palette.calculate(mut p: core.Palette) { p.answer = calc.answer(p.query, calc.Place { now: p.now, rates: p.exchange.rates(p.now), ..p.place.clone() }) }
+
+/// What to say about the exchange rates in the answer. None when it needs none.
+pub fn Palette.rating(p: core.Palette) -> Option<core.Rating> { if p.answer.clone() is .Some(a) && a.priced { .Some(p.exchange.rating(p.now)) } else { .None } }
+
+/// Whether the answer waits for rates that nobody is asking for yet.
+pub fn Palette.wants_rates(p: core.Palette) -> bool { !p.asking && p.rating() == .Some(.Fetching) }
+
+/// New rates came, or none will: the same question gets its new answer.
+pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
+    p.exchange = move exchange
+    p.asking = false
+    if p.answer is .Some { p.calculate() }
+}
+
 /// Rebuilds the sections from the query. An empty query shows favorites, suggestions and then
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 priv fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    p.answer = calc.answer(p.query, calc.Place { now: p.now, ..p.place.clone() })
+    p.calculate()
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
     let query = SearchText.of(p.query.trim())
     if query.is_empty() {
@@ -454,6 +475,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         }
         .UseAnswer => return p.do_action(.UseAnswer)
         .CopyCalculation => return p.do_action(.CopyCalculation)
+        .RefreshRates => if !p.asking { return .FetchRates }
         .CloseMenu => p.menu = .None
         .PickRow { row } => {
             if row >= p.row_count() { return .None }
