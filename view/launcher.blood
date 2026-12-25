@@ -2,7 +2,6 @@
 /// The launcher's one window: the list, the two bars floating over it, and the menu over those.
 namespace view
 
-pub const PLACEHOLDER: str = "Search for apps and commands…"
 pub const MENU_PLACEHOLDER: str = "Search for actions…"
 
 /// `icons` has one image per entry, in the same order, or none where there is no picture for it.
@@ -15,7 +14,7 @@ pub fn launcher(p: core.Palette, icons: [ui.ImageId], look: view.Look, mut v: ui
         v.space()
         footer(mut v, p, look)
     }
-    if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, open, content, look) }
+    if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, p, open, content, look) }
     v.end(move panel)
     v.on_input() { move e =>
         match e.kind {
@@ -37,13 +36,21 @@ pub fn focus_target(p: core.Palette) -> ui.Id {
 }
 
 /// Keys that work while a field has the keyboard. They come before the field's own.
-priv fn keys(mut v: ui.View<core.Event>) {
+priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     // Blood's ui calls the main key `cmd` everywhere: Command on a Mac, Control on Windows and Linux.
     let main = ui.Mods { cmd: true }
     v.on_key(ui.KeyIn.Up, ui.Mods {}, .Move { down: false })
     v.on_key(ui.KeyIn.Down, ui.Mods {}, .Move { down: true })
     v.on_key(ui.KeyIn.Enter, ui.Mods {}, .Activate)
     v.on_key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
+    v.on_key(ui.KeyIn.Escape, main, .Home)
+    if p.mode != .Launcher {
+        let control = if look.mac { ui.Mods { ctrl: true } } else { main }
+        v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropPast)
+        v.on_key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { shift: true, ..control }, .DropAllPast)
+        // Only in an empty field, where there is nothing to take away.
+        if p.menu is .None && p.query.is_empty() { v.on_key(ui.KeyIn.Backspace, ui.Mods {}, .Back) }
+    }
     v.on_key(ui.KeyIn.Char { ch: 'k' }, main, .ToggleActions)
     v.on_key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { shift: true, ..main }, .ToggleFavorite)
     v.on_key(ui.KeyIn.Char { ch: 'h' }, ui.Mods { shift: true, ..main }, .HideEntry)
@@ -68,16 +75,23 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let pad = ui.Insets { left: 2.0 * view.LIST_INSET, top: view.HEADER_TOP, right: 2.0 * view.LIST_INSET, bottom: 0.0, specified: true }
     let text = field_style(mut v, if p.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(0.0, 0.0), c)
     v.row("header", ui.Box { h: .Fixed { pt: core.HEADER_H }, pad, gap: view.HEADER_GAP, align: .Center }) { mut v =>
-        view.search_icon(mut v, "icon", view.HEADER_ICON, view.solid(c.ink_dim))
-        v.field("search", view.PLACEHOLDER, p.query, ui.FieldSpec { h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
-        keys(mut v)
+        if p.mode == .Launcher {
+            view.search_icon(mut v, "icon", view.HEADER_ICON, view.solid(c.ink_dim))
+        } else {
+            v.row("back", ui.Box { w: .Fixed { pt: view.HEADER_ICON }, h: .Fill, align: .Center }) { mut v =>
+                v.on_click(.Back)
+                view.back_icon(mut v, "icon", view.HEADER_ICON, view.solid(c.ink_dim))
+            }
+        }
+        v.field("search", p.mode.prompt(), p.query, ui.FieldSpec { h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
+        keys(mut v, p, look)
     }
 }
 
 priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], look: view.Look) {
     let c = look.colors()
     let lines = p.lines()
-    if p.row_count() == 0 { empty(mut v, look); return }
+    if p.row_count() == 0 { empty(mut v, p, look); return }
     // Only lines that touch the panel are drawn.
     let first: u64 = 0
     while first < lines.len() && core.HEADER_H + lines[first].top + lines[first].height - p.scroll < 0.0 { first += 1 }
@@ -89,15 +103,16 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
             match lines[i].line {
                 .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
+                .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
                 .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
             }
         }
     }
 }
 
-priv fn empty(mut v: ui.View<core.Event>, look: view.Look) {
+priv fn empty(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(look.colors().ink_dim)) })
-    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("words", "No apps found", ink) }
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("words", p.mode.nothing(!p.query.trim().is_empty()), ink) }
 }
 
 priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: view.Colors) {
@@ -133,6 +148,11 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
         v.space()
         v.text("kind", e.kind.label(), kind)
     }
+    row_input(mut v, row)
+}
+
+/// A click runs a row, a right click opens its actions, and the wheel goes on to the list.
+priv fn row_input(mut v: ui.View<core.Event>, row: u64) {
     v.on_input() { move ev =>
         match ev.kind {
             .Down { button: .Left, .. } => .Take
@@ -143,6 +163,27 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
             _ => .Pass
         }
     }
+}
+
+/// An earlier calculation: its question on the left, and on the right the answer, which Return copies.
+priv fn past_row(mut v: ui.View<core.Event>, i: u64, e: core.Past, row: u64, p: core.Palette, c: view.Colors) {
+    let selected = row == p.selected
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(view.ROW_PAD_X, view.ROW_PAD_Y) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
+    let question = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let answer = v.style(ui.Style { font: Face.Bold.font(13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let room = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 3.0 * view.ROW_GAP
+    // The answer is what the row is for, so it gives way last.
+    let shown_w = std.num.min<f32>(std.f32.ceil(v.measure_text(e.shown, Face.Bold.font(13.0))) + 2.0 * view.MARKER_PAD_X, room * view.PAST_ANSWER_SHARE)
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => view.equals_sign(mut v, "sign", view.solid(c.blood_text)) }
+        title_text(mut v, e.question, room - shown_w, question)
+        v.space()
+        if selected && p.menu is .None { view.marker(mut v, "marker", e.shown, 13.0, shown_w, c) } else { v.row("answer", ui.Box { w: .Hug, max_w: shown_w }) { mut v => v.text("words", e.shown, answer) } }
+    }
+    row_input(mut v, row)
 }
 
 /// A row's title, cut with an ellipsis when it needs more than `most` points.
@@ -165,15 +206,7 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
         sides(mut v, a, p, rating, half, lent, look)
         if rating is .Some(now) && now != .Fetching { rates_note(mut v, now, p, c) }
     }
-    v.on_input() { move ev =>
-        match ev.kind {
-            .Down { button: .Left, .. } => .Take
-            .Down { button: .Right, .. } => .Send(.RowActions { row: 0 })
-            .Up { button: .Left } => if ev.x >= 0.0 && ev.x <= ev.rect.w && ev.y >= 0.0 && ev.y <= ev.rect.h { .Send(.PickRow { row: 0 }) } else { .Take }
-            .Wheel { dy, .. } => .Send(.Scroll { by: dy })
-            _ => .Pass
-        }
-    }
+    row_input(mut v, 0)
 }
 
 /// How old the rates in an answer are, in the card's corner, with a button for newer ones.
@@ -341,7 +374,7 @@ priv fn bar_button(mut v: ui.View<core.Event>, key: str, words: str, primary: bo
     }
 }
 
-priv fn menu(mut v: ui.View<core.Event>, open: core.OpenMenu, content: core.Menu, look: view.Look) {
+priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, content: core.Menu, look: view.Look) {
     let c = look.colors()
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.MENU_RADIUS, clip_children: true })
     let head = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
@@ -362,7 +395,7 @@ priv fn menu(mut v: ui.View<core.Event>, open: core.OpenMenu, content: core.Menu
             v.rect("rule", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
             let ink = field_style(mut v, if open.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(18.0, 0.0), c)
             v.field("search", view.MENU_PLACEHOLDER, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
-            keys(mut v)
+            keys(mut v, p, look)
         }
         // A click on the menu's own padding must not reach what is behind it.
         v.on_input() { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }

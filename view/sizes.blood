@@ -58,6 +58,8 @@ pub const SETTINGS_W: f32 = 900.0
 pub const SETTINGS_H: f32 = 700.0
 pub const SETTINGS_LEAST_W: f32 = 760.0
 pub const SETTINGS_LEAST_H: f32 = 440.0
+/// The most of a row that an earlier answer takes from its question.
+pub const PAST_ANSWER_SHARE: f32 = 0.6
 pub const SIDEBAR_W: f32 = 232.0
 /// A Mac draws its three window buttons over the top of the sidebar.
 pub const MAC_BUTTONS_H: f32 = 28.0

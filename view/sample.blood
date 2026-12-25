@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty }
 
-pub const SAMPLES: [view.Sample; 25] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings]
+pub const SAMPLES: [view.Sample; 28] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -35,6 +35,9 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Commas => "commas"
         .Alias => "alias"
         .BadSettings => "bad-settings"
+        .History => "history"
+        .HistoryActions => "history-actions"
+        .HistoryEmpty => "history-empty"
     }
 }
 
@@ -121,6 +124,16 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             let read = core.Settings {}.read("{ \"appearance\": { \"theme\": \"blue\" }, \"clipboard\": {} }")
             p.apply(read.settings, read.problems, true)
             for _ in 0..4 { let _ = p.on(.Move { down: true }) }
+        }
+        .History | .HistoryActions | .HistoryEmpty => {
+            // From the last one back: now, an hour ago, then one to forty days.
+            let sums: Vec<(str, f64)> = [("average of 12.5, 18.25 and 1200000 / 7", 3456000.0), ("51.4772° to dms", 864000.0), ("2^64", 172800.0), ("how many feet in a mile", 86400.0), ("12 * 12", 7200.0), ("20% off 1,249", 60.0)]
+            for (question, ago) in sums {
+                if s == .HistoryEmpty { break }
+                if calc.answer(question, p.place) is .Some(a) { let _ = core.keep_answer(mut p.history, a, p.now - ago) }
+            }
+            p.push(.CalculatorHistory)
+            if s == .HistoryActions { let _ = p.on(.Move { down: true }); let _ = p.on(.ToggleActions) }
         }
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }

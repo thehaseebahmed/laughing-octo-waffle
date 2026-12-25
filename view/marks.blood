@@ -53,6 +53,24 @@ pub fn search_icon<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color)
     }
 }
 
+/// An arrow to the left, where the search icon is on the first screen.
+pub fn back_icon<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 2.0, ink }
+        let tip = ui.canvas.Pt.new(size * 0.18, size * 0.5)
+        ctx.line(tip, ui.canvas.Pt.new(size * 0.84, size * 0.5), line)
+        ctx.line(tip, ui.canvas.Pt.new(size * 0.45, size * 0.23), line)
+        ctx.line(tip, ui.canvas.Pt.new(size * 0.45, size * 0.77), line)
+    }
+}
+
+pub fn equals_sign<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+        for y in [5.0f32, 9.0] { ctx.line(ui.canvas.Pt.new(2.5, y), ui.canvas.Pt.new(11.5, y), line) }
+    }
+}
+
 /// An arrow that goes round, which asks for the same thing again. `turn` is how far round it is, from 0 to 1.
 pub fn again_sign<Msg>(mut v: ui.View<Msg>, key: str, size: f32, turn: f32, ink: ui.Color) {
     v.canvas(key, ui.Size { w: size, h: size }) { mut ctx, _ =>
