@@ -1,0 +1,52 @@
+// Ports the cases of Tinycast's ActionMenuSearchTests.swift that a menu without submenus can have.
+namespace core
+
+priv fn item(title: str) -> core.MenuItem { core.MenuItem { title: title.clone(), action: .Run } }
+
+priv fn menu() -> core.Menu {
+    core.Menu { header: "Clip", items: [
+        item("Paste to Finder")
+        item("Paste")
+        core.MenuItem { title: "Copy to Clipboard", action: .Run, starts_section: true }
+        item("Paste as Plain Text")
+    ] }
+}
+
+priv fn titles(m: core.Menu) -> Vec<str> { [i.title.clone() for i in m.items] }
+
+test "an empty or blank search keeps every row and highlights the first" {
+    for query in ["", "  \n"] {
+        let (all, best) = menu().matching(query)
+        assert all == menu()
+        assert best == 0
+    }
+}
+
+test "a search keeps menu order and highlights the best match" {
+    let (found, best) = menu().matching("paste")
+    assert titles(found) == ["Paste to Finder", "Paste", "Paste as Plain Text"]
+    assert found.items[best].title == "Paste"
+}
+
+test "scattered letters match, and rows without them go" {
+    assert titles(menu().matching("ptxt").0) == ["Paste as Plain Text"]
+    assert menu().matching("zzz").0.items.is_empty()
+}
+
+test "spaces around the search do not matter" { assert menu().matching("  paste  ") == menu().matching("paste") }
+
+test "a section keeps its line when the row that carried it is gone, but never at the top" {
+    let (found, _) = menu().matching("paste")
+    assert !found.items[0].starts_section
+    assert found.items[2].starts_section
+    let (only, _) = menu().matching("copy")
+    assert !only.items[0].starts_section
+}
+
+test "keycaps follow the system" {
+    let c = core.Chord { key: "F", main: true, shift: true }
+    assert c.caps(true) == ["⇧", "⌘", "F"]
+    assert c.caps(false) == ["Ctrl", "Shift", "F"]
+    assert Chord.main("K").caps(true) == ["⌘", "K"]
+    assert Chord.enter().caps(false) == ["⏎"]
+}

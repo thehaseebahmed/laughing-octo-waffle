@@ -1,0 +1,37 @@
+namespace core
+
+/// What a launcher row is. It decides the row's label, its section and what Return does.
+@derive(Copy, Eq, Show)
+pub enum Kind { Application, SystemSetting, SystemAction, Command }
+
+/// In the order their sections appear.
+pub const KINDS: [core.Kind; 4] = [.Application, .SystemSetting, .SystemAction, .Command]
+
+pub fn Kind.label(k: core.Kind) -> str {
+    match k {
+        .Application => "Application"
+        .SystemSetting => "System Setting"
+        .SystemAction => "System Action"
+        .Command => "Command"
+    }
+}
+
+pub fn Kind.section(k: core.Kind) -> str { "${k.label()}s" }
+
+/// What Return says it will do.
+pub fn Kind.verb(k: core.Kind) -> str {
+    match k {
+        .Application => "Open Application"
+        .SystemSetting => "Open System Setting"
+        .SystemAction => "Run System Action"
+        .Command => "Run Command"
+    }
+}
+
+/// One thing the launcher can open or run. `id` never changes, so favorites and ranking hang on it.
+@derive(Eq, Show)
+pub struct Entry {
+    pub id: str
+    pub title: str
+    pub kind: core.Kind
+}

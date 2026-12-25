@@ -1,0 +1,46 @@
+// Follows PopoverMenuContent in Tinycast's PaletteScreen.swift and PopoverMenu.swift.
+namespace core
+
+/// What a menu row does. The app carries it out; the palette only picks it.
+@derive(Copy, Eq, Show)
+pub enum Action { Run, ToggleFavorite, ToggleTheme, Quit }
+
+@derive(Eq, Show)
+pub struct MenuItem {
+    pub title: str
+    pub action: core.Action
+    pub chord: Option<core.Chord> = .None
+    /// A line is drawn above it, unless it comes first.
+    pub starts_section: bool = false
+    pub danger: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Menu {
+    pub header: str
+    pub items: Vec<core.MenuItem>
+}
+
+/// The rows whose title matches `query`, still in menu order, and the best of them to highlight. A
+/// row keeps its section's line even when the row that carried it is filtered out.
+pub fn Menu.matching(m: core.Menu, query: str) -> (core.Menu, u64) {
+    let needle = core.fold_letters(query.trim())
+    if needle.is_empty() { return (m.clone(), 0) }
+    let items: Vec<core.MenuItem> = []
+    let best: u64 = 0
+    let best_score: Option<i64> = .None
+    let pending = false
+    for item in m.items {
+        if item.starts_section { pending = true }
+        let found = core.Fuzzy.find(needle, core.fold_letters(item.title)) ?? continue
+        let kept = item.clone()
+        kept.starts_section = pending && !items.is_empty()
+        pending = false
+        items.push(move kept)
+        if best_score is .None || found.score() > (best_score ?? 0) {
+            best = items.len() - 1
+            best_score = .Some(found.score())
+        }
+    }
+    (core.Menu { header: m.header.clone(), items: move items }, best)
+}

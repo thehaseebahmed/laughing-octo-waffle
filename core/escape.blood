@@ -1,0 +1,11 @@
+// Follows Tinycast's PaletteEscapeAction.swift.
+namespace core
+
+/// What one press of Escape undoes: always the innermost step the person can still see.
+@derive(Copy, Eq, Show)
+pub enum Escape { ClearMenuQuery, CloseMenu, ClearQuery, Hide }
+
+pub fn Escape.resolve(menu_open: bool, menu_query: str, query: str) -> core.Escape {
+    if menu_open { return if menu_query.is_empty() { .CloseMenu } else { .ClearMenuQuery } }
+    if query.is_empty() { .Hide } else { .ClearQuery }
+}

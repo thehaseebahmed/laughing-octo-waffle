@@ -1,0 +1,44 @@
+// Ports Tinycast's ScrollRevealTests.swift, and pins the numbers of EdgeDissolve.swift.
+namespace core
+
+const BAND: f32 = 369.0
+const ROW: f32 = 36.0
+
+/// Where a list scrolled to 1000 ends up for a row `top` points below the window's top.
+priv fn moved(top: f32, height: f32) -> f32 { core.reveal(1000.0, 1000.0 + top, 1000.0 + top + height, BAND) - 1000.0 }
+
+test "a row inside the window moves nothing" { for top in [0.0f32, 180.0, BAND - ROW] { assert moved(top, ROW) == 0.0 } }
+
+test "a fraction of a point past an edge is still inside" { for top in [-0.3f32, BAND - ROW + 0.3] { assert moved(top, ROW) == 0.0 } }
+
+test "a row above lines up with the top" { for top in [-1.0f32, -36.0, -900.0] { assert moved(top, ROW) == top } }
+
+test "a row below lines up with the bottom" {
+    for top in [BAND - ROW + 1.0, BAND, BAND + 900.0] { assert moved(top, ROW) == top + ROW - BAND }
+}
+
+test "a row taller than the window settles at its top" {
+    assert moved(0.0, BAND + 100.0) == 0.0
+    assert moved(-50.0, BAND + 100.0) == -50.0
+    assert moved(20.0, BAND + 100.0) == 20.0
+}
+
+test "a second look never moves a revealed row" {
+    for top in [-400.0f32, -1.0, 0.0, 200.0, 340.0, 900.0] {
+        let once = core.reveal(1000.0, 1000.0 + top, 1000.0 + top + ROW, BAND)
+        assert core.reveal(once, 1000.0 + top, 1000.0 + top + ROW, BAND) == once
+    }
+}
+
+test "the fade deepens as content passes, then holds" {
+    assert core.fade_alpha(0.0, 78.0, 0.15) == 1.0
+    assert core.fade_alpha(-20.0, 78.0, 0.15) == 1.0
+    assert std.f32.abs(core.fade_alpha(39.0, 78.0, 0.15) - 0.575) < 0.001
+    assert std.f32.abs(core.fade_alpha(78.0, 78.0, 0.15) - 0.15) < 0.001
+    assert std.f32.abs(core.fade_alpha(900.0, 78.0, 0.15) - 0.15) < 0.001
+}
+
+test "a list that fits cannot scroll" {
+    assert core.scroll_limit(100.0, BAND) == 0.0
+    assert core.scroll_limit(BAND + 10.0, BAND) == 10.0
+}

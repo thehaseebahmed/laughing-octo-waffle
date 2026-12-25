@@ -1,0 +1,49 @@
+namespace core
+
+test "case, accents and widths fold away" {
+    for (raw, want) in [
+        ("Visual Studio Code", "visual studio code")
+        ("Café Noir", "cafe noir")
+        ("Résumé", "resume")
+        ("ｃａｆｅ", "cafe")
+        ("ＳＡＦＡＲＩ", "safari")
+        ("Straße", "strasse")
+        ("ﬁle", "file")
+        ("ÅNGSTRÖM", "angstrom")
+        ("Телеграм", "телеграм")
+        ("ΣΊΣΥΦΟΣ", "σισυφοσ")
+        ("微信", "微信")
+        ("", "")
+    ] { std.test.assert_eq(raw, core.fold(raw), want) }
+}
+
+test "accents typed as separate marks fold like the joined letter" {
+    assert core.fold("Cafe\u{301}") == "cafe"
+    assert core.fold("Vie\u{323}\u{302}t") == core.fold("Việt")
+}
+
+test "invisible marks are not searched" { assert core.fold("\u{200E}Safari\u{200B}") == "safari" }
+
+test "a Korean syllable sent in parts folds like the whole one" {
+    assert core.fold("\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}") == "한글"
+    assert core.fold("한글") == "한글"
+}
+
+test "a Turkish capital I folds to a plain i" {
+    assert core.fold("I") == "i"
+    assert core.fold("İstanbul") == "istanbul"
+}
+
+test "folding what is folded changes nothing" {
+    for raw in ["Café", "ｃａｆｅ", "Straße", "한글", "Việt Nam", "ÅNGSTRÖM", "メモ帳", "ǅ"] {
+        assert core.fold(core.fold(raw)) == core.fold(raw)
+    }
+}
+
+test "every letter folds the same twice over" (seed: u64) {
+    for i in 0..8192u64 {
+        let c = std.text.Char.check((seed * 8192 + i).to_u32()) ?? continue
+        let once = core.fold(std.text.from_scalar(c))
+        assert core.fold(once) == once
+    }
+}

@@ -36,6 +36,11 @@ request that ports the code it covers:
 
 Tinycast's AI provider marks are third-party trademarks and are not copied.
 
+## Unicode
+
+`core/fold_table.blood` is made from the Unicode Character Database, version 15.1. Copyright © 1991-2023
+Unicode, Inc. Used under the [Unicode License](https://www.unicode.org/license.txt).
+
 ## Blood
 
 The compiler, standard library and `ui` package come from
