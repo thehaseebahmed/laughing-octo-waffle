@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Brand New Zither
+GenericName=Proof Keeper
+Exec=sh -c "pwd > '/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/opened.txt'; sleep 1; echo still here >> '/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/opened.txt'"
+Path=/usr
