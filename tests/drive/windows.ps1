@@ -333,14 +333,15 @@ Start-Sleep -Milliseconds 500; if ([Win]::FindWindowW("OrlokTray", [NullString]:
 Summon-Again "it did not open after a mistake in the file"
 $null = Shot "21-bad-settings"
 # The settings open in whatever this machine has for such files.
-$known = @(Get-Process | Where-Object MainWindowHandle -ne 0).Id
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0xBC; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep 3
 if (On-Screen) { Fail "opening the settings did not hide it" }
 $null = Shot "22-settings-opened"
-$opened = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -notin $known })
+# A large program can take a minute to show a window, so look for one that was started with the file.
+$opened = @()
+for ($i = 0; $i -lt 20 -and -not $opened; $i++) { $opened = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*settings.json*' }); Start-Sleep -Milliseconds 500 }
 if (-not $opened) { Fail "the settings did not open in anything" }
-Write-Output "the settings opened in $($opened.ProcessName -join ', ')"
-$opened | Stop-Process
+Write-Output "the settings opened in $($opened.Name -join ', ')"
+$opened | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 & $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
