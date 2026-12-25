@@ -10,6 +10,8 @@ pub const HEADER_H: f32 = 46.0
 pub const FOOTER_H: f32 = 52.0
 
 pub const ROW_H: f32 = 38.0
+/// The card with an answer on it, which comes before every row.
+pub const CARD_H: f32 = 110.0
 /// A section title with its gaps. The first one needs less room above it.
 pub const FIRST_HEAD_H: f32 = 22.0
 pub const HEAD_H: f32 = 30.0

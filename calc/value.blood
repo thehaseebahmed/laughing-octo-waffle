@@ -1,0 +1,166 @@
+// Follows CalcExpressionParser.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// What an expression comes to.
+@derive(Copy, Eq, Show)
+pub struct Value {
+    pub amount: f64
+    /// "20%" keeps its sign, because 450 + 20% is not 450.2.
+    pub percent: bool = false
+    /// A yes or a no, which nothing can be calculated with.
+    pub truth: bool = false
+}
+
+pub fn Value.number(v: calc.Value) -> f64 { if v.percent { v.amount / 100.0 } else { v.amount } }
+
+struct Reader {
+    tokens: Vec<calc.Token>
+    at: u64 = 0
+}
+
+/// How tightly a sign in front holds its value: more than times, less than a power, so -2^2 is -4.
+const SIGN_STRENGTH: u64 = 25
+
+/// The value of an expression that uses every token, a truth included.
+pub fn read_any(tokens: [calc.Token]) -> Option<calc.Value> {
+    let r = Reader { tokens: [t.clone() for t in tokens] }
+    let v = r.expression(0)?
+    if r.at == tokens.len() && v.number().is_finite() { .Some(v) } else { .None }
+}
+
+/// The same, for a number only.
+pub fn read(tokens: [calc.Token]) -> Option<calc.Value> { let v = calc.read_any(tokens)?; if v.truth { .None } else { .Some(v) } }
+
+pub fn number(tokens: [calc.Token]) -> Option<f64> { .Some(calc.read(tokens)?.number()) }
+
+priv fn plain_value(amount: f64) -> Option<calc.Value> { if amount.is_finite() { .Some(calc.Value { amount }) } else { .None } }
+
+priv fn Reader.peek(r: Reader, ahead: u64) -> Option<calc.Token> { if r.at + ahead < r.tokens.len() { .Some(r.tokens[r.at + ahead].clone()) } else { .None } }
+
+/// Steps over the next token when it is this word.
+priv fn Reader.took(mut r: Reader, word: str) -> bool {
+    let found = r.peek(0) is .Some(t) && t.is_word(word)
+    if found { r.at += 1 }
+    found
+}
+
+/// The operator that comes next, and whether it is written. "2(3)" and "2 pi" multiply without a sign.
+priv fn Reader.operator(r: Reader) -> Option<(calc.Op, bool)> {
+    match r.peek(0)? {
+        .Sign { op: .Open } => .Some((.Multiply, false))
+        .Sign { op } => if op.strength() is .Some { .Some((op, true)) } else { .None }
+        .Word { text } => {
+            if text == "of" { return .Some((.Multiply, true)) }
+            let root = (text == "square" || text == "cube") && r.peek(1) is .Some(next) && next.is_word("root")
+            if root || calc.constant(text) is .Some || calc.is_function(text) { .Some((.Multiply, false)) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+priv fn Reader.expression(mut r: Reader, least: u64) -> Option<calc.Value> {
+    let left = r.operand()?
+    while r.operator() is .Some((op, written)) {
+        let strength = op.strength()?
+        if strength < least { break }
+        if written { r.at += 1 }
+        let right = r.expression(if op == .Power { strength } else { strength + 1 })?
+        if left.truth || right.truth { return .None }
+        left = calc.applied(op, left, right)?
+        if !left.amount.is_finite() { return .None }
+    }
+    .Some(left)
+}
+
+priv fn applied(op: calc.Op, left: calc.Value, right: calc.Value) -> Option<calc.Value> {
+    let a = left.number()
+    let b = right.number()
+    let holds = match op {
+        .Equal => a == b
+        .NotEqual => a != b
+        .Less => a < b
+        .Greater => a > b
+        .LessEqual => a <= b
+        .GreaterEqual => a >= b
+        // A percentage is one of what stands before it.
+        .Add => return plain_value(if right.percent { a * (1.0 + b) } else { a + b })
+        .Subtract => return plain_value(if right.percent { a * (1.0 - b) } else { a - b })
+        .Multiply => return plain_value(a * b)
+        .Divide => return if b == 0.0 { .None } else { plain_value(a / b) }
+        .Remainder => return if b == 0.0 { .None } else { plain_value(a % b) }
+        .Power => return plain_value(std.f64.pow(a, b))
+        _ => return plain_value(calc.bits(op, a, b)?)
+    }
+    .Some(calc.Value { amount: if holds { 1.0 } else { 0.0 }, truth: true })
+}
+
+/// One value with the signs that follow it: 5!, 20%.
+priv fn Reader.operand(mut r: Reader) -> Option<calc.Value> {
+    let v = r.front()?
+    while r.peek(0) is .Some(.Sign { op }) {
+        if op != .Percent && op != .Factorial { break }
+        if v.percent || v.truth { return .None }
+        if op == .Percent { v.percent = true } else { v.amount = calc.factorial(v.amount)? }
+        r.at += 1
+    }
+    .Some(v)
+}
+
+priv fn Reader.front(mut r: Reader) -> Option<calc.Value> {
+    let t = r.peek(0)?
+    r.at += 1
+    match move t {
+        .Number { value } | .Short { value } => plain_value(value)
+        .Whole { value, .. } => plain_value(value.to_f64())
+        .Sign { op: .Open } => { let v = r.expression(0)?; if r.closes() { .Some(v) } else { .None } }
+        .Sign { op: .Add } => r.signed()
+        .Sign { op: .Subtract } => { let v = r.signed()?; plain_value(-v.number()) }
+        .Sign { op: .BitNot } => { let v = r.signed()?; plain_value(calc.bits(.BitNot, v.number(), 0.0)?) }
+        .Word { text } => r.named(text)
+        _ => .None
+    }
+}
+
+priv fn Reader.signed(mut r: Reader) -> Option<calc.Value> { let v = r.expression(SIGN_STRENGTH)?; if v.truth { .None } else { .Some(v) } }
+
+priv fn Reader.closes(mut r: Reader) -> bool {
+    let found = r.peek(0) is .Some(t) && t.is_sign(.Close)
+    if found { r.at += 1 }
+    found
+}
+
+/// The number that a word with no operator goes to work on: "sqrt 64 + 36" is 44.
+priv fn Reader.argument(mut r: Reader) -> Option<f64> { let v = r.operand()?; if v.truth { .None } else { .Some(v.number()) } }
+
+/// A value that begins with a word: a constant, a function or a root said in words.
+priv fn Reader.named(mut r: Reader, word: str) -> Option<calc.Value> {
+    if (word == "square" || word == "cube") && r.took("root") {
+        let _ = r.took("of")
+        return plain_value(calc.root(r.argument()?, if word == "square" { 2.0 } else { 3.0 }))
+    }
+    if word == "root" && r.peek(0) is .Some(t) && t.decimal() is .Some(degree) {
+        r.at += 1
+        if degree < 2.0 || !calc.is_whole(degree) || !r.took("of") { return .None }
+        return plain_value(calc.root(r.argument()?, degree))
+    }
+    if calc.constant(word) is .Some(value) { return plain_value(value) }
+    if calc.takes_list(word) && r.peek(0) is .Some(t) && t.is_sign(.Open) { return plain_value(calc.call(word, r.list()?)?) }
+    if !calc.is_function(word) { return .None }
+    let x = r.argument()?
+    if word == "log" && r.took("base") { return plain_value(calc.call("log", [x, r.argument()?])?) }
+    plain_value(calc.call(word, [x])?)
+}
+
+/// The values between a function's brackets.
+priv fn Reader.list(mut r: Reader) -> Option<Vec<f64>> {
+    r.at += 1
+    let out: Vec<f64> = []
+    while true {
+        let v = r.expression(0)?
+        if v.truth { return .None }
+        out.push(v.number())
+        if r.closes() { return .Some(out) }
+        if r.peek(0) is .Some(.Comma) { r.at += 1 } else { return .None }
+    }
+    .None
+}

@@ -165,6 +165,15 @@ shot 13-remembered
 xdotool key ctrl+1
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the digit did not open the favorite after a restart"
 until_true 30 gone || fail "opening a favorite did not hide it"
+
+# A calculation: its answer goes to the clipboard, for other programs to paste, while it stays hidden.
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 '(1249 - 20%) * 3'
+shot 14-calculator
+xdotool key ctrl+Return; sleep 0.2; xdotool type --delay 30 ' / 2'; sleep 0.2; xdotool key Return
+until_true 30 gone || fail "copying an answer did not hide it"
+copied() { [ "$(timeout 2 xclip -o -selection clipboard)" = 1498.8 ]; }
+until_true 10 copied || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the answer"
 "$bin" quit; ended 0 quit
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 

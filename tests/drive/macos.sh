@@ -135,5 +135,12 @@ shot 13-remembered
 press 'keystroke "1" using command down'
 sees "hidden Calculator" "the digit did not open the favorite after a restart"
 pkill -x Calculator || true
+# A calculation: its answer goes to the clipboard.
+sleep 0.5; summon; sees "shown Orlok" "the shortcut did not open it to calculate"
+press 'keystroke "(1249 - 20%) * 3"'
+shot 14-calculator
+press 'key code 36 using command down'; press 'keystroke " / 2"'; press 'key code 36'
+sleep 0.5
+[ "$(pbpaste)" = 1498.8 ] || fail "the clipboard has '$(pbpaste)' and not the answer"
 "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

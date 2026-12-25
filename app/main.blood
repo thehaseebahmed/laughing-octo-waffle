@@ -23,6 +23,8 @@ struct State {
     turn: core.Turn = .Show
     /// The app to open once the panel is gone.
     opening: Option<core.Run> = .None
+    /// What to put on the clipboard once the panel is gone.
+    copying: Option<str> = .None
     /// The app to give the keyboard back to, on a Mac.
     before: i32 = 0
     /// How often it may still ask for the keyboard. It can take a moment after showing.
@@ -59,6 +61,13 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         .None => {}
         .Hide => s.turn = .Hide { give_back: true }
         .Quit => s.turn = .Quit
+        .Copy { text } => if s.demo {
+            s.picked = .Some(move text)
+            s.turn = .Quit
+        } else {
+            s.copying = .Some(move text)
+            s.turn = .Hide { give_back: true }
+        }
         .Launch { id } => {
             if s.demo {
                 s.picked = .Some(move id)
@@ -268,6 +277,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         }
         if demo && turn is .Hide { break }
         if !(turn is .Stay) { r.invalidate(.Launcher); continue }
+        if s.copying.take() is .Some(text) {
+            let copied = false
+            r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
+            if !copied { say("${core.SLUG}: it could not be copied") }
+        }
         if s.opening.take() is .Some(run) && !platform.open_app(run) { say("${core.SLUG}: it could not be opened") }
         if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
         if s.scan_due && s.focus_tries == 0 && !s.field_due {

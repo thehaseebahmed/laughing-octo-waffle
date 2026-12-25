@@ -16,6 +16,7 @@ its source in Blood's `site/`, both read on 25 December 2026.
 | Header | 36 high, padding 10; search icon lines up with row icons, query with row titles |
 | Bottom bar | 52 high, floats over the list |
 | Row | 26 icon slot, gap 10, insets 8 across and 6 down, corner 10 |
+| Answer card | 110 high, corner 10, two equal halves around an arrow, text 22 shrinking to 13 before it is cut |
 | Keycap | 18 square, corner 6, gap 2 |
 | Menu button | 36 circle |
 | Action menu | 320 wide, corner 16, rows 36 high with corner 10, inset 8 from the panel edge |
@@ -84,7 +85,8 @@ the kind label, never the other way round.
 ## Texture
 
 - **The marker.** The site's signature is a torn-edged red block behind bold, near-black capitals. In the
-  launcher it sits behind the title Return acts on: the selected row's, or the open menu's.
+  launcher it sits behind the title Return acts on: the selected row's, the
+  calculator's answer, or the open menu's.
 - **Torn edges** are drawn as one line per point of height, each a little longer or shorter than the
   last. Triangles would look rough, because Blood's Linux renderer does not smooth them.
 - **Fading rows.** Blood mixes colours as light and macOS mixes them as numbers, so the fade is

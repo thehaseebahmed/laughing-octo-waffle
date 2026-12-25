@@ -212,3 +212,10 @@ test "the main key and a digit open a favorite, and with the option key the arro
     d.key(.Char { ch: '3' }, MAIN)
     assert d.palette.visits[d.palette.visits.len() - 1].id == "app.Visual Studio Code"
 }
+
+test "the keys copy an answer, and put it back in the search field" {
+    let d = Desk.open(view.sample_palette())
+    d.type("6*7")
+    d.key(.Enter, MAIN)
+    assert d.palette.query == "42"
+}

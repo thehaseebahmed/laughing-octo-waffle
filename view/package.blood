@@ -3,5 +3,5 @@ Package {
     name: "view"
     src: "."
     caps: []
-    deps: [Dep { name: "core" }, Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }]
+    deps: [Dep { name: "calc" }, Dep { name: "core" }, Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }]
 }

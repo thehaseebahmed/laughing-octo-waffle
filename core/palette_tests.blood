@@ -443,3 +443,42 @@ test "reset opens it as the first time: no search, no menu, the first row" {
     assert p.scroll == 0.0
     assert p.sections == first.sections
 }
+
+test "a calculation leads with its answer, which Return copies and the main key builds on" {
+    let p = sample()
+    let _ = p.on(.Query { text: "20% off 1,249" })
+    assert p.sections[0].title == "Calculator" && p.row_count() == 1
+    assert p.verb() == .Some("Copy Answer")
+    assert p.entry_at(0) is .None
+    assert p.on(.Activate) == .Copy { text: "999.2" }
+    assert p.on(.CopyCalculation) == .Copy { text: "20% off 1,249 = 999.2" }
+    assert p.changes == 0
+    assert p.on(.UseAnswer) == .None
+    assert p.query == "999.2" && p.row_count() == 0
+    // With nothing calculated, neither key does anything.
+    assert p.on(.UseAnswer) == .None && p.on(.CopyCalculation) == .None
+}
+
+test "apps that match stand below the answer, and keep their own actions" {
+    let p = core.Palette.new([core.Entry { id: "seven", title: "7 + 1 Zip", kind: .Application }], [])
+    let _ = p.on(.Query { text: "7 + 1" })
+    assert p.row_count() == 2
+    assert p.lines()[1].line == .Card
+    assert p.lines()[3].line == .Row { row: 1, entry: 0 }
+    assert p.content_height() == core.LIST_TOP + core.FIRST_HEAD_H + core.CARD_H + core.HEAD_H + core.ROW_H + core.LIST_BOTTOM
+    let _ = p.on(.Move { down: true })
+    assert p.verb() == .Some("Open Application")
+    assert p.on(.UseAnswer) == .None && p.query == "7 + 1"
+    assert p.on(.Activate) == .Launch { id: "seven" }
+}
+
+test "an answer that means nothing typed back does not offer to be" {
+    let p = sample()
+    let _ = p.on(.Query { text: "5 > 3" })
+    let _ = p.on(.ToggleActions)
+    let .Some(menu) = p.menu_content() else { assert false; return }
+    assert menu.header == "5 > 3"
+    assert [i.title.clone() for i in menu.items] == ["Copy Answer", "Copy Calculation"]
+    let _ = p.on(.Move { down: true })
+    assert p.on(.Activate) == .Copy { text: "5 > 3 = true" }
+}

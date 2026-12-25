@@ -14,6 +14,14 @@ pub const ROW_RADIUS: f32 = 10.0
 pub const ROW_ICON: f32 = 26.0
 pub const ICON_RADIUS: f32 = 6.0
 
+/// The card with an answer: its text, how far that may shrink to fit, and the word under it.
+pub const CARD_RADIUS: f32 = 10.0
+pub const CARD_PAD: f32 = 12.0
+pub const CARD_TEXT: f32 = 22.0
+pub const CARD_TEXT_LEAST: f32 = 13.0
+pub const CARD_GAP: f32 = 8.0
+pub const CARD_ARROW: f32 = 18.0
+
 /// The search icon's slot and the gap after it, which starts the query near where row titles do.
 pub const HEADER_ICON: f32 = 22.0
 pub const HEADER_GAP: f32 = 12.0

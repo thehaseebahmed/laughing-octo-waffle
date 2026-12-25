@@ -1,0 +1,151 @@
+// Follows CalcEngine.swift and CalcResult.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// What the card shows: a question on its left and an answer on its right, each with a word under it.
+@derive(Eq, Show)
+pub struct Answer {
+    pub question: str
+    pub source: str = "Expression"
+    pub target: str = "Result"
+    /// The answer as it is read, and as it is copied.
+    pub shown: str
+    pub copied: str
+    /// Whether the copied text means the same when it is typed back.
+    pub chains: bool = true
+}
+
+/// An answer still without its number.
+pub fn Answer.phrase(query: str, target: str) -> calc.Answer { calc.Answer { question: calc.squeezed(query), target: target.clone(), shown: "", copied: "" } }
+
+pub fn Answer.number(query: str, value: f64, target: str) -> calc.Answer {
+    let text = calc.plain(value)
+    calc.Answer { shown: calc.grouped(text), copied: text, ..calc.Answer.phrase(query, target) }
+}
+
+/// The longest query worth reading.
+const LONGEST: u64 = 256
+
+/// Answers a query, or says nothing when it is not a calculation. Half a calculation is none either.
+pub fn answer(query: str) -> Option<calc.Answer> {
+    let text = query.trim()
+    if text.ends_with("?") { text = text[0..text.len() - 1].trim() }
+    if text.is_empty() || std.text.char_count(text) > LONGEST { return .None }
+    if calc.solve(text) is .Some(a) { return .Some(a) }
+    if text.contains("(") { calc.solve_brackets(text) } else { .None }
+}
+
+const LEADS: [str; 7] = ["what is ", "what's ", "whats ", "how much is ", "calculate ", "compute ", "evaluate "]
+
+priv fn solve(text: str) -> Option<calc.Answer> {
+    let bare = true
+    for b in std.bytes.of_str(text) { if !std.text.is_ascii_alpha(b) { bare = false } }
+    // One plain word is somebody looking for an app, "e" and "pi" included.
+    if bare { return .None }
+    let low = text.lower()
+    for lead in LEADS {
+        if low.starts_with(lead) && calc.answer(text[lead.len()..text.len()]) is .Some(a) { return .Some(a) }
+    }
+    let tokens = calc.tokens(text)?
+    calc.solve_tokens(tokens, text)
+}
+
+priv fn solve_tokens(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
+    if tokens.is_empty() { return .None }
+    let last = tokens[tokens.len() - 1].clone()
+    // An operator at the end keeps the answer so far, while the person goes on typing.
+    if last is .Sign { op } && (op == .Add || op == .Subtract || op == .Multiply || op == .Divide || op == .Power) {
+        let before = tokens[0..tokens.len() - 1].to_vec()
+        if before.len() == 1 && before[0].decimal() is .Some(value) { return .Some(calc.Answer { question: calc.echoed(text), ..calc.Answer.number(text, value, "Result") }) }
+        let a = calc.solve_tokens(before, text)?
+        return .Some(calc.Answer { question: calc.echoed(text), ..a })
+    }
+    if tokens.len() == 1 { return calc.alone(tokens[0], text) }
+    if calc.split(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.rebased(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.read_any(tokens) is .Some(v) {
+        let question = calc.echoed(text)
+        if !v.truth { return .Some(calc.Answer { question, ..calc.Answer.number(text, v.number(), "Result") }) }
+        let word: str = if v.amount == 0.0 { "false" } else { "true" }
+        return .Some(calc.Answer { question, target: "Boolean", shown: word.clone(), copied: word, chains: false })
+    }
+    if calc.percent_phrase(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.rounding_phrase(tokens, text) is .Some(a) { return .Some(a) }
+    calc.list_phrase(tokens, text)
+}
+
+/// A lone number looks like a search for an app. One in another base, or written short, does not.
+priv fn alone(token: calc.Token, text: str) -> Option<calc.Answer> {
+    match token {
+        .Whole { value, base } => .Some(calc.Answer { question: text.clone(), source: base.name(), target: "Decimal", shown: calc.grouped("$value"), copied: "$value" })
+        .Short { value } => .Some(calc.Answer.number(text, value, "Result"))
+        _ => .None
+    }
+}
+
+/// "255 to hex", "0xff to decimal", "2*128 to base 7".
+priv fn rebased(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
+    let n = tokens.len()
+    if n < 3 { return .None }
+    let radix: u64 = 0
+    let end: u64 = 0
+    if tokens[n - 2].joins() && tokens[n - 1] is .Word { text: name } && calc.Base.named(name) is .Some(base) {
+        radix = base.radix()
+        end = n - 2
+    } else if n >= 4 && tokens[n - 3].joins() && tokens[n - 2].is_word("base") && tokens[n - 1].decimal() is .Some(value) {
+        if !calc.is_whole(value) || value < 2.0 || value > 36.0 { return .None }
+        radix = value.to_u64()
+        end = n - 3
+    } else {
+        return .None
+    }
+    let literal = calc.first_word(text)
+    let from: str = "Decimal"
+    let value: u64 = 0
+    if end == 1 && tokens[0] is .Whole { value: whole, base } {
+        value = whole
+        from = base.name()
+    } else {
+        let v = calc.number(tokens[0..end])?
+        if !calc.is_whole(v) || v < 0.0 || v > EXACT { return .None }
+        value = v.to_u64()
+        if end > 1 { literal = calc.grouped("$value") }
+    }
+    let target = "Base $radix"
+    let prefix = ""
+    for b in calc.BASES { if b.radix() == radix { target = b.name(); prefix = b.prefix() } }
+    let out = if radix == 10 { "$value" } else { "$prefix${calc.in_base(value, radix)}" }
+    .Some(calc.Answer { question: literal, source: from.clone(), target, shown: if radix == 10 { calc.grouped(out) } else { out.clone() }, copied: out })
+}
+
+/// Puts the answer of each phrase in brackets in its place, then solves the rest: "(15% off 80) + 2".
+priv fn solve_brackets(query: str) -> Option<calc.Answer> {
+    let text = calc.letters(query)
+    let from: u64 = 0
+    let changed = false
+    while from < text.len() {
+        if text[from] != ')' { from += 1; continue }
+        let open = from
+        while open > 0 && text[open] != '(' { open -= 1 }
+        let inner = if text[open] == '(' { calc.spell(text[open + 1..from]) } else { "" }
+        let a: Option<calc.Answer> = if calc.is_phrase(inner) { calc.answer(inner) } else { .None }
+        let after = text[from + 1..text.len()].to_vec()
+        if a is .Some(done) && done.chains {
+            let value = if done.copied.starts_with("-") { "(-(${done.copied[1..done.copied.len()]}))" } else { "(${done.copied})" }
+            text = calc.letters("${calc.spell(text[0..open])}$value")
+            from = text.len()
+            text.append_copy(after)
+            changed = true
+        } else {
+            from += 1
+        }
+    }
+    if !changed { return .None }
+    let a = calc.solve(calc.spell(text))?
+    .Some(calc.Answer { question: calc.echoed(query), ..a })
+}
+
+/// Not one value, and not half an expression.
+priv fn is_phrase(inner: str) -> bool {
+    let tokens = calc.tokens(inner) ?? return false
+    tokens.len() > 2 && !(tokens[tokens.len() - 1] is .Sign { .. })
+}

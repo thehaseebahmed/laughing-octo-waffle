@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum }
 
-pub const SAMPLES: [view.Sample; 11] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu]
+pub const SAMPLES: [view.Sample; 14] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -21,6 +21,9 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Actions => "actions"
         .ActionsSearch => "actions-search"
         .AppMenu => "app-menu"
+        .Sum => "sum"
+        .SumActions => "sum-actions"
+        .LongSum => "long-sum"
     }
 }
 
@@ -81,6 +84,11 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             let _ = p.on(.MenuQuery { text: "fav" })
         }
         .AppMenu => { let _ = p.on(.ToggleAppMenu) }
+        .Sum | .SumActions => {
+            let _ = p.on(.Query { text: "20% off 1,249" })
+            if s == .SumActions { let _ = p.on(.ToggleActions) }
+        }
+        .LongSum => { let _ = p.on(.Query { text: "average of 12.5, 18.25, 31.75, 44.125 and 1200000 / 7" }) }
     }
     p
 }

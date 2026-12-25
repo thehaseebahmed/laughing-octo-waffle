@@ -1,0 +1,6 @@
+/// The inline calculator: a query in, an answer out. No window, no files, no clock and no network.
+Package {
+    name: "calc"
+    src: "."
+    caps: []
+}

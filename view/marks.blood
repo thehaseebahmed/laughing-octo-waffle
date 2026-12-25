@@ -53,6 +53,17 @@ pub fn search_icon<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color)
     }
 }
 
+/// From a question to its answer.
+pub fn arrow<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 2.0, ink }
+        let middle = size / 2.0
+        ctx.line(ui.canvas.Pt.new(1.0, middle), ui.canvas.Pt.new(size - 1.5, middle), line)
+        ctx.line(ui.canvas.Pt.new(size - 7.0, middle - 5.5), ui.canvas.Pt.new(size - 1.5, middle), line)
+        ctx.line(ui.canvas.Pt.new(size - 7.0, middle + 5.5), ui.canvas.Pt.new(size - 1.5, middle), line)
+    }
+}
+
 /// Two lines, the lower one shorter: the footer's menu.
 pub fn menu_icon<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     v.canvas_static(key, ui.Size { w: 14.0, h: 10.0 }) { mut ctx =>
