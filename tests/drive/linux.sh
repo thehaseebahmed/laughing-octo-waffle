@@ -326,7 +326,7 @@ xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "i
 set="$XDG_CONFIG_HOME/orlok/settings.json"
 [ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 22 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 23 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -383,6 +383,28 @@ until_true 30 [ ! -e "$out/files/letters/brand new.txt" ] || fail "it did not go
 sleep 0.3; shot 41-files-trashed
 xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the search for files"
 edit 's["fileSearch"]["enabled"] = False'; until_true 30 [ ! -e "$index" ] || fail "switched off, the list is still there"
+# Quicklinks: what is typed goes to a web search, and one made in the form asks for its value.
+again() { xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
+opened() { until_true 30 gone || fail "opening $1 did not hide it"; until_true 30 grep -qxF "$1" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "$1 was not opened"; }; }
+links="$XDG_DATA_HOME/orlok/quicklinks.json"; [ ! -e "$links" ] || fail "it wrote quicklinks before anybody changed one"
+again; xdotool type --delay 30 'zqx b&c'; sleep 0.3; shot 42-web-search; xdotool key Return
+opened 'https://www.google.com/search?q=zqx%20b%26c'
+again; xdotool type --delay 30 'new quicklink'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key Return; sleep 0.2; shot 43-quicklink-form-empty
+xdotool type --delay 30 'https://example.com/?q={argument}'; xdotool key Tab; xdotool type --delay 30 'Mail Archive'; sleep 0.2; shot 44-quicklink-form
+xdotool key Return; until_true 30 [ -e "$links" ] || fail "the quicklink was not written down"
+python3 -c 'import json, sys; q = json.load(open(sys.argv[1]))["quicklinks"]; assert len(q) == 4 and any(l["name"] == "Mail Archive" and l["link"] == "https://example.com/?q={argument}" for l in q)' "$links" || { cat "$links"; fail "something else was written down"; }
+xdotool key ctrl+a; xdotool type --delay 30 'mail arch'; sleep 0.2; xdotool key Return; sleep 0.3; on_screen || fail "it opened without its value"
+shot 45-quicklink-missing
+xdotool type --delay 30 'a b&c'; sleep 0.2; xdotool key Return; opened 'https://example.com/?q=a%20b%26c'
+again; xdotool type --delay 30 'search quicklinks'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 mail; sleep 0.3; shot 46-quicklinks
+xdotool key ctrl+x; sleep 0.2; xdotool key Tab Return; sleep 0.4
+grep -q 'Mail Archive' "$links" && fail "it was not deleted"
+xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the quicklinks"
+# A file with a mistake in it is left as it is.
+printf '{ "quicklinks": [ oops' > "$links"; again; until_true 30 said "quicklinks.json in" || fail "it did not say that the quicklinks cannot be read"
+xdotool type --delay 30 'search quicklinks'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key ctrl+n; sleep 0.2; xdotool type --delay 20 'x.dev'; xdotool key Tab; xdotool type x; xdotool key Return; sleep 0.4
+[ "$(cat "$links")" = '{ "quicklinks": [ oops' ] || fail "it wrote over a file that it could not read"
+xdotool key ctrl+Escape Escape; until_true 30 gone || fail "it did not hide after the broken file"; rm "$links"
 # Hidden from inside, it is gone from the search and noted in the file.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 zither; xdotool key ctrl+shift+h; sleep 0.4

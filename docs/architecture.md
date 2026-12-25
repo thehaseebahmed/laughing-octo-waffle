@@ -107,6 +107,19 @@ through the folders in `fileSearch.scopes`, writes one file of names and ends, s
   quarter of an hour. There are no watchers: they need one handle per folder on Linux, and a big home runs out of them.
 - **The trash, never a delete.** `NSFileManager`, `IFileOperation` and `gio trash` do it, and only after a question.
 
+## Quicklinks and places to fill in
+
+`core/template.blood` fills in `{argument}`, `{clipboard}`, `{date}`, `{uuid}` and their like. It reads nothing itself: all
+that can be filled in is handed to it. What it cannot understand stays as it was written. Month and day names are English.
+
+- **A value cannot end an address or add to it.** Whatever goes into a web address is encoded, after `| uppercase` and the
+  others, unless the link says `| raw`. A path is taken as it is.
+- **What a link is** follows from its shape alone (`core.destination`). `javascript:` and `data:` lead nowhere.
+- **The file is never lost.** When `quicklinks.json` cannot be read, Orlok leaves it as it is, writes nothing and says so.
+- **Values are asked for beside the search,** only for the selected row, and drawing the fields reads neither the
+  clipboard nor the clock.
+- Three searches are there until somebody changes one. Nothing is sent before Return.
+
 ## What it remembers
 
 `core.Saved` is everything that outlives the program without being a setting: the favorites, the answers that
