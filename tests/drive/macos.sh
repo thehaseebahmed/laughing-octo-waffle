@@ -287,7 +287,7 @@ fi
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open again"
 press 'keystroke "second"'; press 'key code 48'; press 'keystroke "." using command down'; sleep 0.5; shot 35-clipboard-pin
 grep 'com/second' "$clips" | tail -1 | grep -q '"pinned":0' && fail "it was not pinned"
-press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+press 'key code 53'; press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 pkill -x TextEdit || true
 # Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 wait_for() { why=$1; shift; n=0; until "$@"; do n=$((n + 1)); [ $n -lt 80 ] || fail "$why"; sleep 0.1; done; }
