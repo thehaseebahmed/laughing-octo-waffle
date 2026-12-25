@@ -1,13 +1,13 @@
 {
   "general": {
-    "launcherShortcut": "ctrl+shift+k",
+    "launcherShortcut": "option+space",
     "showInTray": true,
     "launchAtLogin": false,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "dark",
+    "theme": "system",
     "followCursorAcrossDisplays": true
   },
   "calculator": {
@@ -19,12 +19,7 @@
   },
   "applications": {
     "enabled": true,
-    "apps": {
-      "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe": {
-        "alias": "qq",
-        "showInLauncher": true
-      }
-    }
+    "apps": {}
   },
   "commands": {
     "builtInEnabled": true,
@@ -43,9 +38,9 @@
     "disabledApps": []
   },
   "fileSearch": {
-    "enabled": true,
+    "enabled": false,
     "scopes": [
-      "D:\\a\\laughing-octo-waffle\\laughing-octo-waffle\\out\\driven\\docs"
+      "~"
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
