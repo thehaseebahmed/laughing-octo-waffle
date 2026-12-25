@@ -57,7 +57,7 @@ priv fn rounded(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
         .Step { by } => how.apply(value.amount / by) * by
         .Places { n } => how.apply(value.amount * std.f64.pow(10.0, n)) / std.f64.pow(10.0, n)
     }
-    if out.is_finite() { .Some(calc.Answer.number(query, out, "Rounded")) } else { .None }
+    if out.is_finite() { .Some(calc.Answer.value(query, calc.Value { amount: out, ..value }, "Rounded")) } else { .None }
 }
 
 /// "nearest 5", "next 10", "nearest 8th", "2 dp". A bare "10" is a step only after "up" or "down".

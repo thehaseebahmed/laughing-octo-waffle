@@ -1,0 +1,93 @@
+// Follows UnitCategory.swift and CalcDimension.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// What a unit measures.
+@derive(Copy, Eq, Show)
+pub enum Measure {
+    Length, Weight, Temperature, Time, Area, Volume, VolumeFlow, DigitalStorage, DataRate, Angle, Speed
+    Acceleration, Force, Pressure, Energy, Power, Frequency, ElectricCurrent, Voltage, Resistance
+    ElectricCharge, Capacitance, Inductance, Conductance, MagneticFlux, MagneticFluxDensity, Torque
+    Substance, FuelEconomy, FuelConsumption, Pixels, PixelArea, PixelDensity, Compound
+}
+
+pub fn Measure.name(m: calc.Measure) -> str {
+    match m {
+        .DigitalStorage => "Digital Storage"
+        .DataRate => "Data Transfer Rate"
+        .ElectricCurrent => "Electric Current"
+        .ElectricCharge => "Electric Charge"
+        .VolumeFlow => "Volume Flow Rate"
+        .MagneticFlux => "Magnetic Flux"
+        .MagneticFluxDensity => "Magnetic Flux Density"
+        .Substance => "Amount of Substance"
+        .FuelEconomy => "Fuel Economy"
+        .FuelConsumption => "Fuel Consumption"
+        .PixelArea => "Pixel Area"
+        .PixelDensity => "Pixel Density"
+        .Compound => "Compound Units"
+        _ => "$m".replace("Measure.", "")
+    }
+}
+
+/// How often each basic measure is in a unit: a speed is one length and minus one time. Two units can be
+/// turned into each other when these are the same.
+@derive(Copy, Eq, Show)
+pub struct Size {
+    pub length: f64 = 0.0
+    pub mass: f64 = 0.0
+    pub time: f64 = 0.0
+    pub data: f64 = 0.0
+    pub current: f64 = 0.0
+    pub pixels: f64 = 0.0
+    pub substance: f64 = 0.0
+}
+
+pub fn Size.is_none(s: calc.Size) -> bool { s == calc.Size {} }
+
+pub fn Size.plus(s: calc.Size, other: calc.Size, times: f64) -> calc.Size {
+    calc.Size {
+        length: s.length + other.length * times
+        mass: s.mass + other.mass * times
+        time: s.time + other.time * times
+        data: s.data + other.data * times
+        current: s.current + other.current * times
+        pixels: s.pixels + other.pixels * times
+        substance: s.substance + other.substance * times
+    }
+}
+
+/// Temperatures and angles have none, because they do not multiply.
+pub fn Measure.size(m: calc.Measure) -> Option<calc.Size> {
+    .Some(match m {
+        .Length => calc.Size { length: 1.0 }
+        .Weight => calc.Size { mass: 1.0 }
+        .Time => calc.Size { time: 1.0 }
+        .Area | .FuelConsumption => calc.Size { length: 2.0 }
+        .Volume => calc.Size { length: 3.0 }
+        .VolumeFlow => calc.Size { length: 3.0, time: -1.0 }
+        .FuelEconomy => calc.Size { length: -2.0 }
+        .DigitalStorage => calc.Size { data: 1.0 }
+        .DataRate => calc.Size { data: 1.0, time: -1.0 }
+        .Speed => calc.Size { length: 1.0, time: -1.0 }
+        .Acceleration => calc.Size { length: 1.0, time: -2.0 }
+        .Force => calc.Size { length: 1.0, mass: 1.0, time: -2.0 }
+        .Pressure => calc.Size { length: -1.0, mass: 1.0, time: -2.0 }
+        .Energy | .Torque => calc.Size { length: 2.0, mass: 1.0, time: -2.0 }
+        .Power => calc.Size { length: 2.0, mass: 1.0, time: -3.0 }
+        .Frequency => calc.Size { time: -1.0 }
+        .ElectricCurrent => calc.Size { current: 1.0 }
+        .Voltage => calc.Size { length: 2.0, mass: 1.0, time: -3.0, current: -1.0 }
+        .Resistance => calc.Size { length: 2.0, mass: 1.0, time: -3.0, current: -2.0 }
+        .ElectricCharge => calc.Size { time: 1.0, current: 1.0 }
+        .Capacitance => calc.Size { length: -2.0, mass: -1.0, time: 4.0, current: 2.0 }
+        .Inductance => calc.Size { length: 2.0, mass: 1.0, time: -2.0, current: -2.0 }
+        .Conductance => calc.Size { length: -2.0, mass: -1.0, time: 3.0, current: 2.0 }
+        .MagneticFlux => calc.Size { length: 2.0, mass: 1.0, time: -2.0, current: -1.0 }
+        .MagneticFluxDensity => calc.Size { mass: 1.0, time: -2.0, current: -1.0 }
+        .Substance => calc.Size { substance: 1.0 }
+        .Pixels => calc.Size { pixels: 1.0 }
+        .PixelArea => calc.Size { pixels: 2.0 }
+        .PixelDensity => calc.Size { pixels: 1.0, length: -1.0 }
+        .Temperature | .Angle | .Compound => return .None
+    })
+}

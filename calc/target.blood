@@ -1,0 +1,81 @@
+// Follows CalcQuantity.swift and CalcMixedUnits.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// What an expression has to be turned into: "to lb", "in feet and inches", "as timespan".
+pub struct Target {
+    /// Where the word "to" stands.
+    pub start: u64
+    /// The only word after it, when there is one.
+    pub word: str
+    pub unit: Option<calc.Unit>
+    /// Two units of one kind, the larger one first.
+    pub pair: Option<(calc.Unit, calc.Unit)>
+}
+
+pub fn target_of(tokens: [calc.Token]) -> Option<calc.Target> {
+    let depth: u64 = 0
+    let n = tokens.len()
+    for i in 0..n {
+        if tokens[i].is_sign(.Open) { depth += 1 }
+        if tokens[i].is_sign(.Close) { depth = depth.saturating_sub(1) }
+        if depth != 0 || i + 1 >= n || !tokens[i].joins() { continue }
+        let after = tokens[i + 1..n]
+        if after.len() == 1 && after[0] is .Word { text } { return .Some(calc.Target { start: i, word: text.clone(), unit: calc.unit(text), pair: .None }) }
+        if calc.pair_of(after) is .Some(pair) { return .Some(calc.Target { start: i, word: "", unit: .None, pair: .Some(pair) }) }
+        if calc.whole_unit(after) is .Some(u) { return .Some(calc.Target { start: i, word: "", unit: .Some(u), pair: .None }) }
+    }
+    .None
+}
+
+priv fn pair_of(tokens: [calc.Token]) -> Option<(calc.Unit, calc.Unit)> {
+    let units: Vec<calc.Unit> = []
+    for t in tokens {
+        if t.is_word("and") || t.is_sign(.BitAnd) { continue }
+        let .Word { text } = t.clone() else { return .None }
+        units.push(calc.unit(text)?)
+    }
+    if units.len() != 2 || tokens.len() > 3 { return .None }
+    let a = units[0].clone()
+    let b = units[1].clone()
+    if a.measure != b.measure || a.factor == b.factor || a.measure == .Temperature || a.measure == .Compound { return .None }
+    .Some(if a.factor > b.factor { (a, b) } else { (b, a) })
+}
+
+/// "5 ft 8.9 in". Time keeps whole seconds, and everything else its fraction.
+pub fn in_both(amount: f64, unit: calc.Unit, large: calc.Unit, small: calc.Unit) -> Option<str> {
+    let ratio = large.factor / small.factor
+    let total = std.f64.abs(amount) * unit.factor / small.factor
+    if !total.is_finite() { return .None }
+    if unit.measure == .Time { total = std.f64.round(total) }
+    let whole = std.f64.floor(total / ratio)
+    let rest = total - whole * ratio
+    if rest < ratio * 1.0e-10 { rest = 0.0 }
+    // 11.9999999999 in is a foot, because that is how it would be written.
+    if (std.num.parse_f64(calc.plain(rest)) ?? 0.0) >= ratio { whole += 1.0; rest = 0.0 }
+    let parts: Vec<str> = []
+    if whole > 0.0 { parts.push("${calc.grouped(calc.plain(whole))} ${large.symbol}") }
+    if rest > 0.0 || parts.is_empty() { parts.push("${calc.grouped(calc.plain(rest))} ${small.symbol}") }
+    .Some("${if amount < 0.0 { "-" } else { "" }}${calc.joined(parts)}")
+}
+
+pub fn joined(parts: [str]) -> str {
+    let out = ""
+    for p in parts { if !out.is_empty() { out.push(" ") }; out.push(p) }
+    out
+}
+
+const STEPS: [(f64, str); 5] = [(604800.0, "wk"), (86400.0, "day"), (3600.0, "hr"), (60.0, "min"), (1.0, "s")]
+
+/// Seconds in the largest units that fit: 8700 is "2 hr 25 min".
+pub fn timespan(seconds: f64) -> str {
+    let rest = std.f64.round(std.f64.abs(seconds))
+    let parts: Vec<str> = []
+    for (step, symbol) in STEPS {
+        if rest < step { continue }
+        let count = std.f64.trunc(rest / step)
+        rest -= count * step
+        parts.push("${calc.grouped(calc.plain(count))} $symbol")
+    }
+    if parts.is_empty() { return "${calc.grouped(calc.plain(seconds))} s" }
+    "${if seconds < 0.0 { "-" } else { "" }}${calc.joined(parts)}"
+}

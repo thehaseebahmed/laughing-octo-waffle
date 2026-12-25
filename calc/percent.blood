@@ -1,13 +1,17 @@
 // Follows CalcPercent.swift in Tinycast's CalculatorEngine.
 namespace calc
 
-/// A number that an amount in a phrase comes to, and the word for it.
+/// What an amount in a phrase comes to, and the word for it.
 pub struct Found {
-    pub value: f64
+    pub value: calc.Value
     pub badge: str
 }
 
-priv fn found(value: f64, badge: str) -> Option<calc.Found> { if value.is_finite() { .Some(calc.Found { value, badge: badge.clone() }) } else { .None } }
+/// An amount made so many times larger. It keeps its unit.
+priv fn found(amount: calc.Value, times: f64, badge: str) -> Option<calc.Found> {
+    let value = calc.Value { amount: amount.amount * times, ..amount.clone() }
+    if value.amount.is_finite() { .Some(calc.Found { value, badge: badge.clone() }) } else { .None }
+}
 
 /// What a percentage makes of an amount.
 @derive(Copy)
@@ -90,8 +94,8 @@ const SHARES: [(str, Ask, str); 28] = [
     ("_ is what %", .Alone, "Percentage")
 ]
 
-/// A number and not a percentage.
-priv fn amount(tokens: [calc.Token]) -> Option<f64> { let v = calc.read(tokens)?; if v.percent { .None } else { .Some(v.amount) } }
+/// An amount with or without a unit, and not a percentage.
+priv fn amount(tokens: [calc.Token]) -> Option<calc.Value> { let v = calc.read(tokens)?; if v.percent { .None } else { .Some(v) } }
 
 /// Words that name a percentage without changing it: "20% markup on 50" is "20% on 50".
 priv fn without_names(tokens: [calc.Token]) -> Vec<calc.Token> {
@@ -110,7 +114,7 @@ priv fn without_names(tokens: [calc.Token]) -> Vec<calc.Token> {
     match text {
         "tip" | "of" | "on" | "off" | "is" | "what" | "with" | "change" | "increase" | "decrease" | "after" => return out
         "tax" | "vat" | "gst" => if next.is_word("in") { return out }
-        _ => {}
+        _ => if calc.unit(text) is .Some { return out }
     }
     [out[i].clone() for i in 0..out.len() if i != sign + 1]
 }
@@ -124,7 +128,7 @@ pub fn adjusted(all: [calc.Token]) -> Option<calc.Found> {
         let first = phrase.starts_with("_ is")
         let base = calc.amount(if first { parts[0] } else { parts[1] }) ?? continue
         let percent = calc.number(if first { parts[1] } else { parts[0] }) ?? continue
-        return calc.found(base * scale.factor(percent), badge)
+        return calc.found(base, scale.factor(percent), badge)
     }
     .None
 }
@@ -135,59 +139,78 @@ priv fn with_tax(tokens: [calc.Token]) -> Option<calc.Found> {
     if n < 4 || !tokens[n - 2].is_sign(.Percent) { return .None }
     let last = tokens[n - 1].clone()
     if !(last.is_word("tax") || last.is_word("vat") || last.is_word("gst")) { return .None }
-    calc.found(calc.amount(tokens[0..n - 1])?, "Total")
+    calc.found(calc.amount(tokens[0..n - 1])?, 1.0, "Total")
 }
 
+/// Two expressions in brackets with a sign between them.
+priv fn between(a: [calc.Token], op: calc.Op, b: [calc.Token]) -> Vec<calc.Token> {
+    let out: Vec<calc.Token> = [.Sign { op: .Open }]
+    for t in a { out.push(t.clone()) }
+    for sign in [calc.Op.Close, op, calc.Op.Open] { out.push(.Sign { op: sign }) }
+    for t in b { out.push(t.clone()) }
+    out.push(.Sign { op: .Close })
+    out
+}
+
+/// Divided as one expression, so that units cancel: 750 m of 3 km is a quarter.
+priv fn share(part: [calc.Token], whole: [calc.Token]) -> Option<f64> { .Some(calc.number(calc.between(part, .Divide, whole))? * 100.0) }
+
 priv fn asked(ask: Ask, parts: [Vec<calc.Token>]) -> Option<f64> {
-    let a = calc.number(parts[0])?
-    if ask is .Alone { return .Some(a * 100.0) }
-    let b = calc.number(parts[1])?
-    let (part, whole) = match ask {
-        .Change => (b, a)
-        .Together => (a, a + b)
-        .Growth => (b, a - b)
-        _ => (a, b)
-    }
-    if whole == 0.0 { return .None }
-    let share = part / whole * 100.0
     .Some(match ask {
-        .Below => 100.0 - share
-        .Above | .Change => share - 100.0
-        _ => share
+        .Alone => calc.number(parts[0])? * 100.0
+        .Share => calc.share(parts[0], parts[1])?
+        .Below => 100.0 - calc.share(parts[0], parts[1])?
+        .Above => calc.share(parts[0], parts[1])? - 100.0
+        .Change => calc.share(parts[1], parts[0])? - 100.0
+        .Together => calc.share(parts[0], calc.between(parts[0], .Add, parts[1]))?
+        .Growth => calc.share(parts[1], calc.between(parts[0], .Subtract, parts[1]))?
     })
 }
 
-priv fn percentage(tokens: [calc.Token]) -> Option<calc.Found> {
+/// A percentage and the word for it.
+priv fn percentage(tokens: [calc.Token]) -> Option<(f64, str)> {
     for (phrase, ask, badge) in SHARES {
         let parts = calc.blanks(tokens, phrase) ?? continue
         let value = calc.asked(ask, parts) ?? continue
-        if value.is_finite() { return calc.found(value, badge) }
+        if value.is_finite() { return .Some((value, badge.clone())) }
     }
     .None
 }
 
 /// "if 30 is 20%, what is 50%" and the same the other way round. Answers what is known, its percentage and
 /// what is asked about.
-priv fn proportion(tokens: [calc.Token], of_percent: bool) -> Option<(f64, f64, f64)> {
+priv fn proportion(tokens: [calc.Token], of_percent: bool) -> Option<(Vec<calc.Token>, f64, Vec<calc.Token>)> {
     let words: Vec<calc.Token> = []
     for i in 0..tokens.len() { if !(tokens[i] is .Comma || (i == 0 && tokens[i].is_word("if"))) { words.push(tokens[i].clone()) } }
     let tail: str = if of_percent { " what is _ %" } else { " what is _" }
-    if calc.blanks(words, "_ is _ %$tail") is .Some(p) { return .Some((calc.amount(p[0])?, calc.number(p[1])?, calc.number(p[2])?)) }
+    if calc.blanks(words, "_ is _ %$tail") is .Some(p) { return .Some((p[0].clone(), calc.number(p[1])?, p[2].clone())) }
     let p = calc.blanks(words, "_ % is _$tail")?
-    .Some((calc.amount(p[1])?, calc.number(p[0])?, calc.number(p[2])?))
+    .Some((p[1].clone(), calc.number(p[0])?, p[2].clone()))
+}
+
+priv fn proportional_amount(tokens: [calc.Token]) -> Option<calc.Found> {
+    let (known, percent, wanted) = calc.proportion(tokens, true)?
+    if percent == 0.0 { .None } else { calc.found(calc.amount(known)?, calc.number(wanted)? / percent, "Proportion") }
+}
+
+priv fn proportional_share(tokens: [calc.Token]) -> Option<(f64, str)> {
+    let (known, percent, wanted) = calc.proportion(tokens, false)?
+    let value = calc.share(wanted, known)? / 100.0 * percent
+    if value.is_finite() { .Some((value, "Percentage")) } else { .None }
 }
 
 /// Percentages said in words that a plain expression does not cover.
 pub fn percent_phrase(all: [calc.Token], query: str) -> Option<calc.Answer> {
     let tokens = without_names(all)
-    if calc.adjusted(tokens) is .Some(f) { return .Some(calc.Answer.number(query, f.value, f.badge)) }
-    if calc.proportion(tokens, true) is .Some((known, percent, wanted)) && percent != 0.0 { return .Some(calc.Answer.number(query, known * wanted / percent, "Proportion")) }
-    if calc.with_tax(tokens) is .Some(f) { return .Some(calc.Answer.number(query, f.value, f.badge)) }
+    let found = calc.adjusted(tokens)
+    if found is .None { found = calc.proportional_amount(tokens) }
+    if found is .None { found = calc.with_tax(tokens) }
+    if found is .Some(f) { return .Some(calc.Answer.value(query, f.value, f.badge)) }
     let share = calc.percentage(tokens)
-    if share is .None && calc.proportion(tokens, false) is .Some((known, percent, wanted)) && known != 0.0 { share = calc.found(wanted / known * percent, "Percentage") }
-    if share is .Some(f) {
-        let text = "${calc.plain(f.value)}"
-        return .Some(calc.Answer { shown: "${calc.grouped(text)}%", copied: "$text%", ..calc.Answer.phrase(query, f.badge) })
+    if share is .None { share = calc.proportional_share(tokens) }
+    if share is .Some((value, badge)) {
+        let text = calc.plain(value)
+        return .Some(calc.Answer { shown: "${calc.grouped(text)}%", copied: "$text%", ..calc.Answer.phrase(query, badge) })
     }
     calc.ratio(tokens, query)
 }
