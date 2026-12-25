@@ -102,6 +102,21 @@ osascript -e 'tell application "Finder" to activate'
 sees "hidden Finder" "it did not hide when another app took the keyboard"
 pkill -x Calculator || true
 
+# The item in the menu bar: its menu opens the launcher.
+sees "hidden Finder" "it did not stay hidden"
+tray() { perl -e 'alarm 15; exec @ARGV' osascript -e "tell application \"System Events\" to tell (first process whose unix id is $app) to $1"; }
+tray 'get {name, description} of every menu bar item of every menu bar' > "$out/menu-bar.txt" 2>&1 || true
+cat "$out/menu-bar.txt"
+shot 11-tray
+bar=2; tray 'get menu bar 2' >/dev/null 2>&1 || bar=1
+(tray "click menu bar item 1 of menu bar $bar" >/dev/null 2>&1 || true) & clicking=$!
+sleep 2; shot 12-tray-menu
+press 'key code 125'; press 'key code 36'
+wait $clicking
+sees "shown Orlok" "Open in the menu bar did not open it"
+press 'key code 53'
+sees "hidden Finder" "Escape did not hide it after the menu bar"
+
 "$bin" quit || fail "quit found no running copy"
 ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

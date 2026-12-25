@@ -31,7 +31,7 @@ Darwin)
     mkdir -p "$app/MacOS" "$app/Resources/fonts"
     cp "$bin" "$app/MacOS/orlok"
     cp assets/fonts/* "$app/Resources/fonts/"
-    cp LICENSE NOTICE.md assets/icon/macos/Orlok.icns "$app/Resources/"
+    cp LICENSE NOTICE.md assets/icon/macos/* "$app/Resources/"
     # LSUIElement: like Tinycast, it lives in the menu bar, not in the Dock.
     cat > "$app/Info.plist" <<END
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,7 +56,8 @@ END
     echo "$app/MacOS/orlok"
     ;;
 *)
-    mkdir -p "$out/fonts"
+    mkdir -p "$out/fonts" "$out/icons"
+    cp assets/icon/windows/orlok-tray-*.ico "$out/icons/"
     cp "$bin" "$out/orlok.exe"
     cp assets/fonts/* "$out/fonts/"
     cp LICENSE NOTICE.md "$out/"

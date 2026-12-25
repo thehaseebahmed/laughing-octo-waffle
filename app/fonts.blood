@@ -1,5 +1,27 @@
 namespace app
 
+/// Where the tray's pictures may be, best first, for a program at `exe`, with one of the files that has to be there.
+pub fn tray_folders(exe: str, on: core.System) -> (Vec<str>, str) {
+    let flavor = std.path.host_flavor()
+    let here = std.path.parent_in(flavor, exe) ?? "."
+    let up = std.path.join_in(flavor, here, "..")
+    let icon = std.path.join_in(flavor, "assets", "icon")
+    match on {
+        .Mac => ([std.path.join_in(flavor, up, "Resources"), std.path.join_in(flavor, icon, "macos")], "orlokTemplate.png")
+        .Windows => ([std.path.join_in(flavor, here, "icons"), std.path.join_in(flavor, icon, "windows")], "orlok-tray-dark-taskbar.ico")
+        // A folder of icon themes, where the desktop itself finds the size and colour it wants.
+        .Linux => ([std.path.join_in(flavor, std.path.join_in(flavor, up, "share"), "icons"), std.path.join_in(flavor, icon, "linux")], "hicolor/symbolic/apps/orlok-symbolic.svg")
+    }
+}
+
+/// The first folder that has `file`.
+pub fn folder_with(folders: [str], file: str) -> Option<str> needs { std.sys.Fs } {
+    for folder in folders {
+        if std.sys.Fs.exists(std.path.join_in(std.path.host_flavor(), folder, file)) ?? false { return .Some(folder.clone()) }
+    }
+    .None
+}
+
 /// The folders that may hold the app's fonts, best first, for a program at `exe`.
 /// A Mac bundle keeps them in Resources; Windows and Linux next to the program or under share.
 pub fn font_folders(exe: str) -> Vec<str> {

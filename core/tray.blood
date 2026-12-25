@@ -1,0 +1,7 @@
+// Follows Tinycast's MenuBarItem.swift, with the rows for what is already here.
+namespace core
+
+/// The menu of the icon in the menu bar or tray. None is a line between rows.
+pub fn tray_menu() -> Vec<Option<(core.Call, str)>> {
+    [.Some((.Show, "Open ${core.NAME}")), .None, .Some((.Quit, "Quit ${core.NAME}"))]
+}

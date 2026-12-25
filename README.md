@@ -18,6 +18,8 @@ orlok toggle                   # open or hide the copy that is running
 orlok quit
 ```
 
+Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
+
 On Linux, many desktops use Alt+Space themselves. Orlok then says so, and `--shortcut` picks other keys. On
 Wayland it cannot take a shortcut yet, so make one in your desktop's settings that runs `orlok toggle`.
 

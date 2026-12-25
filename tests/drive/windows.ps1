@@ -12,6 +12,7 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
     public struct Rect { public int Left, Top, Right, Bottom; }
@@ -162,8 +163,23 @@ $null = [Win]::SetCursorPos($r.Left + 60, $r.Top + 10)
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
 
-& $Bin quit; if ($LASTEXITCODE -ne 0) { Fail "quit found no running copy" }
-Ended "quit"
+# The tray icon. Windows 11 keeps new ones behind the arrow, so open that to see it.
+[Win]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); Press 0x42; [Win]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 500; Press 0x0D; Start-Sleep 1
+$null = Shot "11-tray"
+Press 0x1B; Start-Sleep -Milliseconds 300
+# What the taskbar tells it about a click, and about a right click, which opens the menu.
+$tray = [Win]::FindWindowW("OrlokTray", $null)
+if ($tray -eq [IntPtr]::Zero) { Fail "it has no tray icon" }
+$null = [Win]::PostMessageW($tray, 0x8001, [IntPtr]::Zero, [IntPtr]0x400)
+for ($i = 0; $i -lt 30 -and -not (On-Screen); $i++) { Start-Sleep -Milliseconds 100 }
+if (-not (On-Screen)) { Fail "a click on the tray icon did not open it" }
+Start-Sleep -Milliseconds 500; Press 0x1B; Start-Sleep -Milliseconds 300
+$null = [Win]::PostMessageW($tray, 0x8001, [IntPtr](700 + 500 * 65536), [IntPtr]0x7B)
+Start-Sleep 1
+$null = Shot "12-tray-menu"
+Press 0x26; Press 0x0D  # up to the last row, Quit
+Ended "Quit in the tray menu"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru

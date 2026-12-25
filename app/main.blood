@@ -175,7 +175,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -228,6 +228,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { ui.WindowHost, 
                 // Like Tinycast, it lives in the menu bar and not in the Dock.
                 r.with_window(.Launcher) { mut sh => let _ = sh.set_dock_icon_visible(false) }
                 presses = take_shortcut(shortcut, mut r)
+                let (folders, file) = app.tray_folders(std.sys.Process.self_path() ?? "", system())
+                if !platform.show_tray(app.folder_with(folders, file) ?? "", core.tray_menu()) { say("${core.SLUG}: there is no tray here for its icon") }
             }
         }
         let turn = s.turn
@@ -249,11 +251,12 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { ui.WindowHost, 
             r.invalidate(.Launcher)
         }
     }
+    if !demo { platform.Tray.hide() }
     if s.picked is .Some(id) { answer(id) } else { 0 }
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -277,7 +280,7 @@ priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -303,5 +306,5 @@ priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Calls, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

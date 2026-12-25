@@ -1,0 +1,7 @@
+namespace core
+
+test "the tray menu opens and quits, and names the app" {
+    let said: Vec<str> = []
+    for row in core.tray_menu() { said.push(if row is .Some((call, label)) { "${call.number()} $label" } else { "-" }) }
+    assert said == ["2 Open ${core.NAME}", "-", "3 Quit ${core.NAME}"]
+}
