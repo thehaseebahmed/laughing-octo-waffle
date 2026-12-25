@@ -29,8 +29,8 @@ Darwin)
 *)
     file="$out/Orlok-$version-windows-x64.zip"; rm -f "$file"
     cp -R "$pack" "$work/in/Orlok"
-    pwsh -NoProfile -Command 'Compress-Archive -Path $args[0] -DestinationPath $args[1]' "$(cygpath -w "$work/in/Orlok")" "$(cygpath -w "$file")"
-    pwsh -NoProfile -Command 'Expand-Archive -Path $args[0] -DestinationPath $args[1]' "$(cygpath -w "$file")" "$(cygpath -w "$work/back")"
+    FROM=$(cygpath -w "$work/in/Orlok") TO=$(cygpath -w "$file") pwsh -NoProfile -Command '$ErrorActionPreference = "Stop"; Compress-Archive -LiteralPath $env:FROM -DestinationPath $env:TO'
+    FROM=$(cygpath -w "$file") TO=$(cygpath -w "$work/back") pwsh -NoProfile -Command '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:FROM -DestinationPath $env:TO'
     program="$work/back/Orlok/orlok.exe"
     ;;
 esac
