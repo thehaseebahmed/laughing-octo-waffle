@@ -34,6 +34,15 @@ uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint6
 // Opens the app at exactly this path, even while another copy of it runs. Answers 1 once it is open.
 uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
     @autoreleasepool {
+        if (len > 1 && !what[0]) {
+            NSURL *file = [NSURL fileURLWithPath:text_of(what + 1, len - 1) ?: @"/"];
+            if ([NSWorkspace.sharedWorkspace openURL:file]) return 1;
+            // Nothing is set to open such files. Every Mac has TextEdit.
+            NSURL *editor = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.apple.TextEdit"];
+            if (!editor) return 0;
+            [NSWorkspace.sharedWorkspace openURLs:@[file] withApplicationAtURL:editor configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+            return 1;
+        }
         NSString *path = text_of(what, len);
         if (!path) return 0;
         NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];

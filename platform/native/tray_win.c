@@ -93,4 +93,8 @@ void orlok_hide_tray(void) {
     if (!window) return;
     PostMessageW(window, WM_CLOSE, 0, 0);
     WaitForSingleObject(thread, 1000); // an icon left behind stays until the mouse passes over it
+    CloseHandle(thread);
+    thread = NULL;
+    window = NULL;
+    row_count = 0;
 }

@@ -2,6 +2,7 @@
 #define COBJMACROS
 #include <initguid.h>
 #include <windows.h>
+#include <shlwapi.h>
 #include <ole2.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -52,7 +53,25 @@ uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint6
 }
 
 // 'what' is an app's id from the list. Answers 1 once Windows has started it.
+// A file goes to whatever is set to edit or open such files, and otherwise to Notepad.
+static bool open_file(const char *path, int len) {
+    WCHAR file[MAX_PATH + 2] = L"\"";
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, len, file + 1, MAX_PATH - 1);
+    if (n <= 0) return false;
+    AllowSetForegroundWindow(ASFW_ANY);
+    WCHAR program[MAX_PATH];
+    DWORD room = MAX_PATH;
+    const WCHAR *kind = wcsrchr(file + 1, L'.');
+    file[n + 1] = 0;
+    // Asked to open a file that no program is set for, Windows would show a question first.
+    if (kind && SUCCEEDED(AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_EXECUTABLE, kind, L"open", program, &room))
+        && (INT_PTR)ShellExecuteW(NULL, NULL, file + 1, NULL, NULL, SW_SHOWNORMAL) > 32) return true;
+    lstrcatW(file, L"\"");
+    return (INT_PTR)ShellExecuteW(NULL, NULL, L"notepad.exe", file, NULL, SW_SHOWNORMAL) > 32;
+}
+
 uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
+    if (len > 1 && !what[0]) return open_file((const char *)what + 1, (int)len - 1);
     WCHAR target[2048] = L"shell:AppsFolder\\";
     int start = (int)wcslen(target);
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)what, (int)len, target + start, 2047 - start);

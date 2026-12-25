@@ -260,11 +260,11 @@ test "only a favorite in the list on top can move" {
 test "the menu offers only the moves there are" {
     let p = sample()
     let _ = p.on(.ToggleActions)
-    assert [i.title.clone() for i in menu_rows(p).items] == ["Open Application", "Remove from Favorites", "Move Favorite Down", "Reset Ranking"]
+    assert [i.title.clone() for i in menu_rows(p).items] == ["Open Application", "Remove from Favorites", "Move Favorite Down", "Reset Ranking", "Hide from Search"]
     let _ = p.on(.CloseMenu)
     times(mut p, 1, true)
     let _ = p.on(.ToggleActions)
-    assert [i.title.clone() for i in menu_rows(p).items] == ["Open Application", "Remove from Favorites", "Move Favorite Up"]
+    assert [i.title.clone() for i in menu_rows(p).items] == ["Open Application", "Remove from Favorites", "Move Favorite Up", "Hide from Search"]
 }
 
 test "a digit opens that favorite, only while nothing is typed and only when there is one" {
@@ -322,15 +322,11 @@ test "the launcher never suggests itself" {
 
 test "what is remembered comes back the same" {
     let p = sample()
-    let _ = p.on(.ToggleAppMenu)
-    let _ = p.on(.Activate)
-    assert !p.dark
     let saved = p.saved()
     let q = Palette.new([e.clone() for e in p.entries], [])
     q.restore(saved.clone(), p.now)
     p.reset()
     assert q.sections == p.sections
-    assert !q.dark
     assert q.saved() == saved
 }
 
@@ -360,7 +356,7 @@ test "rows light up only once the pointer has really moved" {
 test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
     let p = sample()
     for _ in 0..60u64 {
-        let event: core.Event = match t.pick(13) {
+        let event: core.Event = match t.pick(14) {
             0 => .Query { text: ["", "m", "ma", "xyz", "e", "lock"][t.pick(6)].clone() }
             1 => .MenuQuery { text: ["", "q", "fav", "zzz"][t.pick(4)].clone() }
             2 | 3 => .Move { down: true }
@@ -371,6 +367,7 @@ test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
             8 => .ToggleAppMenu
             9 => .PickMenuItem { item: t.pick(4) }
             10 => .RowActions { row: t.pick(20) }
+            12 => .HideEntry
             11 => .Scroll { by: t.pick(400).to_f32() - 200.0 }
             _ => .Pointer { x: t.pick(700).to_f32(), y: t.pick(400).to_f32() }
         }
@@ -378,7 +375,7 @@ test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
         assert p.selected == 0 || p.selected < p.row_count()
         assert p.scroll >= 0.0
         assert p.scroll <= p.scroll_limit()
-        if p.query.is_empty() { assert p.row_count() == p.entries.len() }
+        if p.query.is_empty() { assert p.row_count() == p.entries.len() - [c.id.clone() for c in p.settings.choices if !c.shown].len() }
         if p.menu.clone() is .Some(open) {
             let count = menu_rows(p).items.len()
             assert open.selected == 0 || open.selected < count
@@ -389,7 +386,7 @@ test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
 test "the favorites shortcut works with no menu open" {
     let p = core.Palette.new(core.own_commands(), [])
     let _ = p.on(.ToggleFavorite)
-    assert p.favorites == [core.QUIT.clone()]
+    assert p.favorites == [core.SETTINGS.clone()]
 }
 
 test "the launcher's own commands can be found and run" {

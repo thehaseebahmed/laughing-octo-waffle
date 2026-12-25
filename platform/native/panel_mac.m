@@ -27,4 +27,15 @@ int32_t orlok_app_in_front(void) {
 
 // Blood's ui takes shortcuts itself here.
 int32_t orlok_grab_keys(uint32_t keysym, uint32_t mods) { (void)keysym; (void)mods; return -2; }
+void orlok_release_keys(void) { }
 uint32_t orlok_key_presses(void) { return 0; }
+
+// The room that the menu bar and the Dock leave on the main display, in points.
+uint32_t orlok_main_display(int32_t out[5], uint64_t room) {
+    NSScreen *main = NSScreen.screens.firstObject;
+    if (room < 5 || !main) return 0;
+    NSRect r = main.visibleFrame;
+    int32_t at[5] = { (int32_t)r.origin.x, (int32_t)r.origin.y, (int32_t)r.size.width, (int32_t)r.size.height, 100 };
+    memcpy(out, at, sizeof at);
+    return 1;
+}

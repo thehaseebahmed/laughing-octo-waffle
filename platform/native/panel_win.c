@@ -1,6 +1,7 @@
 // Windows: takes away the backdrop Windows paints behind the panel, which fills its rounded corners.
 // Blood's ui asks for that backdrop on every window.
 #include <stdint.h>
+#include <string.h>
 #include <windows.h>
 #include <dwmapi.h>
 
@@ -35,3 +36,12 @@ uint32_t orlok_focus_panel(void) {
 
 // Windows itself goes back to the app before when the panel hides.
 int32_t orlok_app_in_front(void) { return 0; }
+
+// Where the main display has room beside the taskbar, in pixels, and its scale in percent.
+uint32_t orlok_main_display(int32_t out[5], uint64_t room) {
+    MONITORINFO m = { .cbSize = sizeof m };
+    if (room < 5 || !GetMonitorInfoW(MonitorFromPoint((POINT){ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &m)) return 0;
+    int32_t at[5] = { m.rcWork.left, m.rcWork.top, m.rcWork.right - m.rcWork.left, m.rcWork.bottom - m.rcWork.top, MulDiv((int)GetDpiForSystem(), 100, 96) };
+    memcpy(out, at, sizeof at);
+    return 1;
+}

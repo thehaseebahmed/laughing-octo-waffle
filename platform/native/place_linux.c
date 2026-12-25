@@ -54,8 +54,22 @@ uint64_t orlok_place(uint8_t *out, uint64_t room) {
         snprintf(money, sizeof money, "%.3s", nl_langinfo_l(INT_CURR_SYMBOL, trade));
         freelocale(trade);
     }
+    char point[8] = ".", between[8] = ",";
+    int last = 3, others = 3;
+    locale_t digits = newlocale(LC_NUMERIC_MASK, "", (locale_t)0);
+    if (digits) {
+        snprintf(point, sizeof point, "%s", nl_langinfo_l(RADIXCHAR, digits));
+        const char *mark = nl_langinfo_l(THOUSEP, digits);
+        // The plain C locale has no mark between thousands, and is what a machine has when nobody chose.
+        if (*mark || strcmp(point, ".")) snprintf(between, sizeof between, "%s", mark);
+#ifdef __GLIBC__
+        const char *sizes = nl_langinfo_l(GROUPING, digits);
+        if (sizes[0] > 0 && sizes[0] < 10) { last = sizes[0]; others = sizes[1] > 0 && sizes[1] < 10 ? sizes[1] : last; }
+#endif
+        freelocale(digits);
+    }
     char text[256];
-    int used = snprintf(text, sizeof text, "%s\t%ld\t%d\t%d\t%d\t%s", zone, here.tm_gmtoff / 60, whole_day, first % 7, least, money);
+    int used = snprintf(text, sizeof text, "%s\t%ld\t%d\t%d\t%d\t%s\t%s\t%s\t%d\t%d", zone, here.tm_gmtoff / 60, whole_day, first % 7, least, money, point, between, last, others);
     if (used < 0 || (size_t)used >= sizeof text) return 0;
     if ((uint64_t)used <= room) memcpy(out, text, (size_t)used);
     return (uint64_t)used;

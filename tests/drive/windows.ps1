@@ -30,6 +30,9 @@ function Screen() {
 }
 
 $before = Screen
+# A folder of its own, so nothing of the person's is touched.
+$env:APPDATA = "$Out\appdata"
+Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
 
 # Starts the program and waits for its panel.
 function Open-Panel([string[]]$with) {
@@ -222,9 +225,7 @@ $null = Shot "12-tray-menu"
 Press 0x26; Press 0x0D  # up to the last row, Quit
 Ended "Quit in the tray menu"
 
-# It remembers a favorite after a restart. In a folder of its own, so nothing of the person's is touched.
-$env:APPDATA = "$Out\appdata"
-Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
+# It remembers a favorite after a restart.
 Open-To-Type
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero); Press 0x46
@@ -288,6 +289,55 @@ Open-To-Type
 $null = Shot "19-loan"
 Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the payment" }
+& $Bin quit; Ended "quit"
+
+# The settings file: written at the first start, and followed from then on while the program runs.
+$set = & $Bin settings
+if ($set -ne "$env:APPDATA\Orlok\settings.json") { Fail "it looks for its settings in $set" }
+if (-not (Select-String -Quiet '"launcherShortcut": "option\+space"' $set)) { Get-Content $set; Fail "the first start did not write the settings down" }
+function Said($text, $why) {
+    for ($i = 0; $i -lt 50 -and -not (Select-String -Quiet $text "$Out\log.txt" -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
+    if (-not (Select-String -Quiet $text "$Out\log.txt")) { Get-Content $set; Fail $why }
+}
+Open-To-Type
+Press 0x1B; Start-Sleep -Milliseconds 300
+if (On-Screen) { Fail "Escape did not hide it before the settings" }
+$notepad = ((Select-String "^Notepad`t" "$Out\apps.txt")[0].Line -split "`t")[1]
+$s = Get-Content -Raw $set | ConvertFrom-Json
+$s.general.launcherShortcut = "ctrl+f8"; $s.general.showInTray = $false; $s.appearance.theme = "light"
+$s.applications.apps | Add-Member $notepad ([pscustomobject]@{ alias = "zz" })
+# With a new file in the old one's place, as many editors save.
+$s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set
+Said "ready, press ctrl\+f8" "it did not notice the new shortcut"
+Summon; Start-Sleep -Milliseconds 300; if (On-Screen) { Fail "the old shortcut still opens it" }
+if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -ne [IntPtr]::Zero) { Fail "the tray icon stayed" }
+function Summon-Again($why) {
+    [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x77; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
+    if (-not (On-Screen)) { Fail $why }
+}
+Summon-Again "the new shortcut did not open it"
+Press 0x5A; Press 0x5A
+$null = Shot "20-alias"
+$count = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
+Press 0x0D
+for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count; $i++) { Start-Sleep -Milliseconds 100 }
+if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count) { Fail "the alias did not open its app" }
+Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+# A mistake is said, and costs nothing. This time written in place.
+(Get-Content -Raw $set).Replace('"light"', '"blue"').Replace('"showInTray": false', '"showInTray": true') | Set-Content $set
+Said "appearance.theme. has a value" "it did not say what is wrong in the file"
+Start-Sleep -Milliseconds 500; if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -eq [IntPtr]::Zero) { Fail "the tray icon did not come back" }
+Summon-Again "it did not open after a mistake in the file"
+$null = Shot "21-bad-settings"
+# The settings open in whatever this machine has for such files.
+$known = @(Get-Process | Where-Object MainWindowHandle -ne 0).Id
+[Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0xBC; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep 3
+if (On-Screen) { Fail "opening the settings did not hide it" }
+$null = Shot "22-settings-opened"
+$opened = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -notin $known })
+if (-not $opened) { Fail "the settings did not open in anything" }
+Write-Output "the settings opened in $($opened.ProcessName -join ', ')"
+$opened | Stop-Process
 & $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.

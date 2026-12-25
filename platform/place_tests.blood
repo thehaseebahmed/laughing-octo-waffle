@@ -1,10 +1,11 @@
 namespace platform
 
 test "a place is read from the words of the system" {
-    let home = platform.place_from("Europe/Amsterdam\t60\t1\t1\t4\tEUR")
+    let home = platform.place_from("Europe/Amsterdam\t60\t1\t1\t4\tEUR\t,\t.\t3\t3")
     assert home.zone.name == "Europe/Amsterdam" && home.whole_day_clock && home.weeks == calc.Weeks { first: 1, least: 4 } && home.money == "EUR"
-    let odd = platform.place_from("Mars/Olympus\t-210\t0\t0\t1\t")
-    assert odd.zone.name == "UTC-3:30" && odd.zone.offset(0.0) == -12600.0 && !odd.whole_day_clock && odd.money.is_empty()
+    assert home.numbers == calc.Numbers { decimal: 0x2C, group: 0x2E } && !home.numbers.is_plain()
+    let odd = platform.place_from("Mars/Olympus\t-210\t0\t0\t1\t\t٫\t\t0\t0")
+    assert odd.zone.name == "UTC-3:30" && odd.zone.offset(0.0) == -12600.0 && !odd.whole_day_clock && odd.money.is_empty() && odd.numbers.is_plain()
     assert platform.place_from("") == calc.Place {}
 }
 

@@ -1,0 +1,222 @@
+// Follows Tinycast's SettingsFileKey.swift, SettingsFileSchema.swift, SettingsFileFormat.swift and LauncherFileFormat.swift.
+/// What the person has set, and the file they can write it in themselves.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Theme { System, Light, Dark }
+
+/// What the person decided about one row: another name for it, and whether a search finds it.
+@derive(Eq, Show)
+pub struct Choice {
+    pub id: str
+    pub alias: str = ""
+    pub shown: bool = true
+}
+
+@derive(Eq, Show)
+pub struct Settings {
+    /// Empty when no keys open it.
+    pub shortcut: str = core.DEFAULT_SHORTCUT
+    pub tray: bool = true
+    /// How many seconds after closing it still opens with the last search.
+    pub keeps_search: i64 = 0
+    /// Whether Escape in an empty search field forgets the last search at once.
+    pub escape_forgets: bool = false
+    pub theme: core.Theme = .System
+    /// Whether it opens on the display with the pointer, or always on the main one.
+    pub follows_pointer: bool = true
+    /// 1,234.5 whatever the system says.
+    pub english_numbers: bool = false
+    pub suggestions: bool = true
+    pub sensitivity: core.Sensitivity = .Medium
+    pub apps: bool = true
+    pub commands: bool = true
+    pub choices: Vec<core.Choice> = []
+}
+
+/// Everything the file can say, in the order it is written.
+const KEYS: [(str, str); 13] = [
+    ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
+    ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
+    ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn")
+]
+
+const WAITS: [i64; 6] = [0, 5, 15, 30, 60, 90]
+
+/// What a file said, and what in it could not be used.
+pub struct Reading {
+    pub settings: core.Settings
+    pub problems: Vec<str>
+}
+
+/// Whether this row is one of the launcher's own commands.
+priv fn is_command(id: str) -> bool { id.starts_with("${core.SLUG}.") }
+
+/// Some editors on Windows put a mark in front that says it is UTF-8.
+priv fn without_mark(text: str) -> str { if text.starts_with("\u{FEFF}") { text[3..text.len()].clone() } else { text.clone() } }
+
+/// Whether a file is JSON at all. If not, somebody may still want what they wrote in it.
+pub fn is_json(text: str) -> bool { (try std.json.Value.parse(core.without_mark(text))).is_ok() }
+
+/// Reads a settings file on top of the settings there are. Whatever is wrong in it is said, and costs nothing:
+/// that setting stays as it was.
+pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
+    let out = core.Reading { settings: s.clone(), problems: [] }
+    let parsed = try std.json.Value.parse(core.without_mark(text))
+    let .Ok(file) = parsed else {
+        let line: u64 = 1
+        if parsed is .Err(std.json.Bad { at, .. }) { for b in std.bytes.of_str(text)[0..std.num.min(at, text.len())] { if b == '\n' { line += 1 } } }
+        out.problems.push("not valid JSON, line $line")
+        return out
+    }
+    let .Object { keys: sections, values } = file else { out.problems.push("the file must hold one JSON object"); return out }
+    // What the file leaves out about an app that it names is not set.
+    let choices: Vec<core.Choice> = []
+    let named = false
+    for i in 0..sections.len() {
+        let section = sections[i].clone()
+        let known = false
+        for (own, _) in KEYS { known = known || own == section }
+        if !known { out.problems.push("unknown setting “$section”"); continue }
+        let .Object { keys, values: members } = values[i] else { out.problems.push("“$section” must be an object"); continue }
+        for j in 0..keys.len() {
+            let key = "$section.${keys[j]}"
+            if key == "applications.apps" || key == "commands.builtIn" {
+                named = true
+                core.read_choices(members[j], key, s.choices, mut choices, mut out.problems)
+                continue
+            }
+            match out.settings.take(key, members[j]) {
+                .Taken => {}
+                .Unknown => out.problems.push("unknown setting “$key”")
+                .Useless => out.problems.push("“$key” has a value ${core.NAME} can't use")
+            }
+        }
+    }
+    if named { out.settings.choices = choices }
+    out
+}
+
+@derive(Copy)
+enum Verdict { Taken, Unknown, Useless }
+
+priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verdict {
+    match key {
+        "general.launcherShortcut" => {
+            if v is .Null { s.shortcut = ""; return .Taken }
+            let wanted = core.Shortcut.parse(v.as_str() ?? "") ?? return .Useless
+            s.shortcut = wanted.text()
+        }
+        "general.showInTray" => s.tray = v.as_bool() ?? return .Useless
+        "general.popToRootSeconds" => {
+            let seconds = v.as_i64() ?? return .Useless
+            for wait in WAITS { if wait == seconds { s.keeps_search = seconds; return .Taken } }
+            return .Useless
+        }
+        "general.escapeKeyBehavior" => s.escape_forgets = match v.as_str() ?? "" { "navigateBackOrClose" => false, "closeAndPopToRoot" => true, _ => return .Useless }
+        "appearance.theme" => s.theme = match v.as_str() ?? "" { "system" => .System, "light" => .Light, "dark" => .Dark, _ => return .Useless }
+        "appearance.followCursorAcrossDisplays" => s.follows_pointer = v.as_bool() ?? return .Useless
+        "calculator.numberStyle" => s.english_numbers = match v.as_str() ?? "" { "system" => false, "english" => true, _ => return .Useless }
+        "search.showsSuggestions" => s.suggestions = v.as_bool() ?? return .Useless
+        "search.sensitivity" => s.sensitivity = match v.as_str() ?? "" { "low" => .Low, "medium" => .Medium, "high" => .High, _ => return .Useless }
+        "applications.enabled" => s.apps = v.as_bool() ?? return .Useless
+        "commands.builtInEnabled" => s.commands = v.as_bool() ?? return .Useless
+        _ => return .Unknown
+    }
+    .Taken
+}
+
+/// { "firefox.desktop": { "alias": "ff", "showInLauncher": true } }. An app that is not here now keeps its line.
+priv fn read_choices(v: std.json.Value, key: str, before: [core.Choice], mut out: Vec<core.Choice>, mut problems: Vec<str>) {
+    let .Object { keys: ids, values } = v else { problems.push("“$key” must be an object"); return }
+    for i in 0..ids.len() {
+        let c = core.Choice { id: ids[i].clone() }
+        for old in before { if old.id == ids[i] { c = old.clone() } }
+        let .Object { keys, values: fields } = values[i] else {
+            problems.push("“$key”: “${ids[i]}” needs an object")
+            out.push(c)
+            continue
+        }
+        for j in 0..keys.len() {
+            match keys[j] {
+                "alias" => match fields[j] {
+                    .Null => c.alias = ""
+                    .Str { value } => c.alias = value.trim().clone()
+                    _ => problems.push("“$key”: “${ids[i]}”: “alias” needs quotes, or null")
+                }
+                "showInLauncher" => if fields[j].as_bool() is .Some(shown) { c.shown = shown } else { problems.push("“$key”: “${ids[i]}”: “showInLauncher” needs true or false") }
+                other => problems.push("“$key”: “${ids[i]}”: unknown field “$other”")
+            }
+        }
+        out.push(c)
+    }
+}
+
+/// The whole file, with a line for every setting there is.
+pub fn Settings.written(s: core.Settings) -> str {
+    let out = "{"
+    let open = ""
+    for (section, key) in KEYS {
+        if section != open {
+            out.push(if open.is_empty() { "" } else { "}," })
+            out.push("${std.json.encode(section)}:{")
+            open = section.clone()
+        } else {
+            out.push(",")
+        }
+        out.push("${std.json.encode(key)}:${s.value("$section.$key")}")
+    }
+    out.push("}}")
+    "${std.json.format_pretty(out) ?? out}\n"
+}
+
+priv fn Settings.value(s: core.Settings, key: str) -> str {
+    match key {
+        "general.launcherShortcut" => if s.shortcut.is_empty() { "null" } else { std.json.encode(s.shortcut) }
+        "general.showInTray" => "${s.tray}"
+        "general.popToRootSeconds" => "${s.keeps_search}"
+        "general.escapeKeyBehavior" => if s.escape_forgets { "\"closeAndPopToRoot\"" } else { "\"navigateBackOrClose\"" }
+        "appearance.theme" => match s.theme { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" }
+        "appearance.followCursorAcrossDisplays" => "${s.follows_pointer}"
+        "calculator.numberStyle" => if s.english_numbers { "\"english\"" } else { "\"system\"" }
+        "search.showsSuggestions" => "${s.suggestions}"
+        "search.sensitivity" => match s.sensitivity { .Low => "\"low\"", .Medium => "\"medium\"", .High => "\"high\"" }
+        "applications.enabled" => "${s.apps}"
+        "commands.builtInEnabled" => "${s.commands}"
+        _ => {
+            let out = "{"
+            for c in s.choices {
+                if core.is_command(c.id) != (key == "commands.builtIn") || (c.alias.is_empty() && c.shown) { continue }
+                if out != "{" { out.push(",") }
+                let alias = if c.alias.is_empty() { "null" } else { std.json.encode(c.alias) }
+                out.push("${std.json.encode(c.id)}:{\"alias\":$alias,\"showInLauncher\":${c.shown}}")
+            }
+            "$out}"
+        }
+    }
+}
+
+pub fn Settings.choice(s: core.Settings, id: str) -> core.Choice {
+    for c in s.choices { if c.id == id { return c.clone() } }
+    core.Choice { id: id.clone() }
+}
+
+/// Whether an entry is to be found at all.
+pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool {
+    (match e.kind { .Application => s.apps, .Command => s.commands, _ => true }) && s.choice(e.id).shown
+}
+
+pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) {
+    for i in 0..s.choices.len() { if s.choices[i].id == id { s.choices[i].shown = shown; return } }
+    s.choices.push(core.Choice { id: id.clone(), shown })
+}
+
+/// The problems in one line, as short as a row of the launcher needs it.
+pub fn problem_line(problems: [str]) -> str {
+    if problems.is_empty() { return "" }
+    let first = std.text.chars(problems[0])
+    let out = ""
+    let n: u64 = 0
+    for c in first { n += 1; if n <= 60 { std.text.push_char(mut out, c) } }
+    "${out}${if n > 60 { "…" } else { "" }}${if problems.len() > 1 { " (+${problems.len() - 1} more)" } else { "" }}"
+}

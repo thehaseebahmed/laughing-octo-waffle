@@ -5,6 +5,7 @@ namespace core
 pub enum Command {
     /// Open the launcher, in the running copy if there is one. The copy that opens it stays, ready for
     /// the shortcut.
+    /// An empty shortcut leaves it to the settings.
     Open { shortcut: str, rates: str }
     /// Get ready for the shortcut without showing anything, as at login.
     Start { shortcut: str, rates: str }
@@ -16,6 +17,8 @@ pub enum Command {
     Demo
     /// Print every app it finds, one per line.
     Apps
+    /// Print where the settings file is.
+    Settings
     /// Ask for exchange rates and print them, one per line.
     Rates { from: str }
     /// Draw every sample screen to PNG files in `dir`, with no window.
@@ -24,7 +27,7 @@ pub enum Command {
     Refused { why: str }
 }
 
-pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | apps | rates [URL] | demo | pictures DIR"
+pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | settings | apps | rates [URL] | demo | pictures DIR"
 
 /// Rates that central banks publish, gathered by an open project that wants no key and keeps no log of who asks.
 pub const RATES_URL: str = "https://api.frankfurter.dev/v2/rates?base=USD"
@@ -33,7 +36,7 @@ pub const RATES_URL: str = "https://api.frankfurter.dev/v2/rates?base=USD"
 priv fn is_address(text: str) -> bool { text.starts_with("https://") || text.starts_with("http://") || text.starts_with("file://") }
 
 priv fn opening(args: [str], hidden: bool) -> core.Command {
-    let shortcut = core.DEFAULT_SHORTCUT.clone()
+    let shortcut = ""
     let rates = RATES_URL.clone()
     let at: u64 = 0
     while at < args.len() {
@@ -67,6 +70,7 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "quit" { return .Ask { call: .Quit } }
     if args[0] == "demo" { return .Demo }
     if args[0] == "apps" { return .Apps }
+    if args[0] == "settings" { return .Settings }
     if args[0] == "rates" { return .Rates { from: RATES_URL.clone() } }
     if args[0] == "--help" || args[0] == "-h" { return .Help }
     if args[0] == "pictures" { return .Pictures { dir: args[1].clone() } }

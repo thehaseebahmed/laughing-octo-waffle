@@ -38,6 +38,21 @@ struct State {
     /// Where it remembers things, and how much of it is written.
     folder: str = ""
     written: u64 = 0
+    /// The folder of the settings file, what the file said when it was last read or written, and how many of the
+    /// changes made here are in it.
+    home: str = ""
+    file: str = ""
+    saved: u64 = 0
+    /// A shortcut from the command line goes before the one in the settings.
+    keys: str = ""
+    /// The shortcut that opens the panel now, and what to watch for its presses on X11.
+    held: str = ""
+    presses: i32 = -1
+    in_tray: bool = false
+    system_dark: bool = true
+    hidden_at: f64 = 0.0
+    /// The settings file changed.
+    edited: bool = false
     /// Where exchange rates come from, and the folder that keeps them.
     source: str = ""
     cache: str = ""
@@ -88,6 +103,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
                 s.turn = .Quit
             } else {
                 for a in s.apps { if a.entry.id == id { s.opening = .Some(a.run.clone()) } }
+                if id == core.SETTINGS { s.opening = .Some(.File { path: platform.settings_file(s.home) }) }
                 s.turn = .Hide { give_back: false }
             }
         }
@@ -117,11 +133,17 @@ priv fn origin(at: Option<core.Spot>) -> Option<ui.app.Point> {
     if at is .Some(p) { .Some(ui.app.Point.new(p.x, p.y)) } else { .None }
 }
 
-/// The panel's place on the display that has the pointer. None where the system decides, as on Wayland.
-priv fn home(sh: ui.Window) -> Option<core.Spot> needs { ui.WindowHost } {
+/// The panel's place on the display that has the pointer, or on the main one. None where the system decides, as on Wayland.
+priv fn home(sh: ui.Window, follows_pointer: bool) -> Option<core.Spot> needs { ui.WindowHost, platform.Chrome } {
     let d = sh.display_at_pointer() ?? return .None
     let r = d.visible_rect()
-    .Some(core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }.home(core.PANEL_W, core.PANEL_H))
+    let on = core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }
+    let main: [i32; 5] = [0, 0, 0, 0, 0]
+    if !follows_pointer && !d.is_primary() && platform.Chrome.main_display(mut main) > 0 {
+        let scale = if main[4] > 0 { main[4].to_f32() / 100.0 } else { d.scale }
+        on = core.Display { x: main[0].to_f32() / scale, y: main[1].to_f32() / scale, w: main[2].to_f32() / scale, h: main[3].to_f32() / scale, ..on }
+    }
+    .Some(on.home(core.PANEL_W, core.PANEL_H))
 }
 
 priv fn now() -> f64 needs { std.sys.Clock } { std.time.wall_ns().to_f64() / 1.0e9 }
@@ -143,6 +165,70 @@ priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         .Broken { kept } => say("${core.SLUG}: could not read what it remembered. That is in $kept now")
         .Nothing => {}
     }
+}
+
+/// Where the machine is, and how numbers are written there or as the settings want them.
+priv fn State.settle_in(mut s: State) needs { platform.Here } {
+    s.palette.place = platform.place()
+    if s.palette.settings.english_numbers { s.palette.place.numbers = calc.Numbers {} }
+}
+
+/// Reads the settings file when it says something new, and lets the launcher follow it.
+priv fn State.reload(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    if s.demo { return }
+    // Missing for a moment is how some editors save.
+    let text = platform.read_settings(s.home) ?? s.file.clone()
+    if text == s.file { return }
+    s.file = move text
+    let reading = s.palette.settings.read(s.file)
+    for p in reading.problems { say("${core.SLUG}: settings: $p") }
+    s.follow(reading.settings, reading.problems, mut r)
+}
+
+/// Makes everything outside the palette as the settings have it.
+priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, ui.WindowHost, platform.Here, platform.Keys, platform.Tray, std.sys.Stdio, std.sys.Process } {
+    let all = problems.to_vec()
+    let keys = if s.keys.is_empty() { settings.shortcut } else { s.keys }
+    if keys != s.held && !s.change_shortcut(keys, mut r) {
+        let name = if core.Shortcut.parse(keys) is .Some(k) { k.said(system()) } else { keys }
+        all.push("another program has $name")
+    }
+    if settings.tray != s.in_tray { s.switch_tray(settings.tray) }
+    s.palette.settings.english_numbers = settings.english_numbers
+    s.settle_in()
+    s.palette.apply(settings, all, s.system_dark)
+    r.invalidate(.Launcher)
+}
+
+/// Takes another shortcut. When another program has it, the one before stays.
+priv fn State.change_shortcut(mut s: State, keys: str, mut r: ui.app.Runner<Win, Msg>) -> bool needs { ui.WindowHost, platform.Keys, std.sys.Stdio } {
+    let before = s.held.clone()
+    if !before.is_empty() { give_back_shortcut(mut r) }
+    let (taken, presses) = take_shortcut(keys, mut r)
+    s.held = if taken { keys.clone() } else { "" }
+    s.presses = presses
+    if taken || keys.is_empty() || before.is_empty() { return taken || keys.is_empty() }
+    let (again, watch) = take_shortcut(before, mut r)
+    if again { s.held = before }
+    s.presses = watch
+    false
+}
+
+priv fn State.switch_tray(mut s: State, on: bool) needs { std.sys.Fs, platform.Tray, std.sys.Stdio, std.sys.Process } {
+    s.in_tray = on
+    if !on { platform.Tray.hide(); return }
+    let (folders, file) = app.tray_folders(std.sys.Process.self_path() ?? "", system())
+    if !platform.show_tray(app.folder_with(folders, file) ?? "", core.tray_menu()) { say("${core.SLUG}: there is no tray here for its icon") }
+}
+
+/// Writes the settings down when they were changed here, or when there is no file yet.
+priv fn State.save(mut s: State) needs { std.sys.Fs, std.sys.Stdio } {
+    if s.demo || s.home.is_empty() || (s.saved == s.palette.settings_changes && !s.file.is_empty()) { return }
+    s.saved = s.palette.settings_changes
+    let broken = !s.file.is_empty() && !core.is_json(s.file)
+    if broken { say("${core.SLUG}: nobody could read the settings file. It is in ${platform.keep_broken(s.home, s.file)} now") }
+    s.file = s.palette.settings.written()
+    if !platform.write_settings(s.home, s.file) { say("${core.SLUG}: could not write ${platform.settings_file(s.home)}") }
 }
 
 /// How long a question that needs exchange rates has to stand before it asks for them.
@@ -188,29 +274,33 @@ priv fn State.settle(mut s: State, how: platform.Arrival) needs { std.sys.Fs } {
     s.palette.reprice(move e)
 }
 
-/// Shows the panel as if for the first time, where the pointer is.
-priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Here } {
+/// Shows the panel as if for the first time, or with the search of a moment ago.
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if !s.demo {
         // Somebody may have travelled since the last time.
-        s.palette.place = platform.place()
+        s.settle_in()
         s.palette.now = now()
+        // Not everywhere can the file be watched.
+        s.reload(mut r)
     }
-    s.palette.reset()
+    let away = s.palette.now - s.hidden_at
+    if away >= 0.0 && away < s.palette.settings.keeps_search.to_f64() { s.palette.resume() } else { s.palette.reset() }
     s.before = platform.Chrome.app_in_front()
     let _ = platform.Chrome.prepare_panel()
-    r.with_window(.Launcher) { mut sh => s.at = home(sh) }
+    r.with_window(.Launcher) { mut sh => s.at = home(sh, s.palette.settings.follows_pointer) }
     s.panel.set(true)
     s.focus_tries = 100
     s.field_due = true
     s.scan_due = !s.demo
 }
 
-priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost } {
+priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock } {
     if give_back && std.os.target_os() == TARGET_MAC {
         let before = s.before
         r.with_window(.Launcher) { mut sh => let _ = sh.hide_to_app(before) }
     }
     s.panel.set(false)
+    s.hidden_at = now()
 }
 
 /// Looks for apps that came or went since the last time. The icons it has stay.
@@ -240,9 +330,9 @@ priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { u
     }
 }
 
-/// Takes the shortcut. Answers what to watch for presses on X11, and says so when another app has it.
-priv fn take_shortcut(text: str, mut r: ui.app.Runner<Win, Msg>) -> i32 needs { ui.WindowHost, platform.Keys, std.sys.Stdio } {
-    let keys = core.Shortcut.parse(text) ?? return -1
+/// Takes the shortcut. Answers whether it has it, and what to watch for presses on X11.
+priv fn take_shortcut(text: str, mut r: ui.app.Runner<Win, Msg>) -> (bool, i32) needs { ui.WindowHost, platform.Keys, std.sys.Stdio } {
+    let keys = core.Shortcut.parse(text) ?? return (false, -1)
     let watch = platform.Keys.grab(keys.key.x11, platform.x11_mods(keys))
     let taken = watch >= 0
     if watch == -2 {
@@ -253,8 +343,13 @@ priv fn take_shortcut(text: str, mut r: ui.app.Runner<Win, Msg>) -> i32 needs { 
         r.with_window(.Launcher) { mut sh => taken = sh.register_hotkey(core.Call.Toggle.number(), code, mods) }
     }
     let name = keys.said(system())
-    say(if taken { "${core.SLUG}: ready, press $name" } else { "${core.SLUG}: another program has $name, so pick another with --shortcut" })
-    watch
+    say(if taken { "${core.SLUG}: ready, press $name" } else { "${core.SLUG}: another program has $name, so pick another in the settings" })
+    (taken, watch)
+}
+
+priv fn give_back_shortcut(mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Keys } {
+    platform.Keys.release()
+    let _ = r.with_window(.Launcher) { mut sh => let _ = sh.unregister_hotkey(core.Call.Toggle.number()) }
 }
 
 /// How the launcher begins.
@@ -266,7 +361,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -277,11 +372,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
     let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, []) }, apps: move apps, icons, demo }
     if !demo { s.recall() }
     if way is .Resident { hidden: true, .. } { s.turn = .Stay }
-    if way is .Resident { rates, .. } { s.source = rates.clone() }
+    if way is .Resident { rates, shortcut, .. } { s.source = rates.clone(); s.keys = shortcut.clone() }
     let download: Option<platform.Download> = .None
     defer if move download is .Some(d) { d.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
-    let presses: i32 = -1
     let ready = false
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
@@ -290,7 +384,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         })
         shell.on_change({ info => .Keyboard { has: info.focused } })
         if calls >= 0 { shell.fd(calls, .Arrived) }
-        if presses >= 0 { shell.fd(presses, .Arrived) }
+        if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
         if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
@@ -313,10 +407,16 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
                 let turn = if has { core.Turn.Stay } else { s.panel.lost_keyboard(s.palette.menu is .Some) }
                 if !(turn is .Stay) { s.turn = turn }
             }
-            .Call { call } => s.turn = s.panel.on_call(call)
+            .Call { call } => {
+                if call == .Reload { s.edited = true }
+                s.turn = s.panel.on_call(call)
+            }
             .Arrived => {
                 if platform.Keys.presses() % 2 == 1 { s.turn = s.panel.on_call(.Toggle) }
-                if core.Call.numbered(platform.Calls.next()) is .Some(call) { s.turn = s.panel.on_call(call) }
+                if core.Call.numbered(platform.Calls.next()) is .Some(call) {
+                    if call == .Reload { s.edited = true }
+                    s.turn = s.panel.on_call(call)
+                }
             }
         }
     }) {
@@ -324,18 +424,24 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         if !r.is_open(.Launcher) { continue }
         if !ready {
             ready = true
-            if way is .Resident { shortcut, .. } {
+            if way is .Resident {
                 // Like Tinycast, it lives in the menu bar and not in the Dock.
                 r.with_window(.Launcher) { mut sh => let _ = sh.set_dock_icon_visible(false) }
-                presses = take_shortcut(shortcut, mut r)
-                let (folders, file) = app.tray_folders(std.sys.Process.self_path() ?? "", system())
-                if !platform.show_tray(app.folder_with(folders, file) ?? "", core.tray_menu()) { say("${core.SLUG}: there is no tray here for its icon") }
+                s.home = platform.settings_folder()
+                s.system_dark = platform.Here.dark() != 0
+                s.reload(mut r)
+                // With no file there is nothing to reload, and still a shortcut to take.
+                if s.file.is_empty() { s.follow(core.Settings {}, [], mut r) }
+                s.save()
+                if !platform.watch_settings(s.home) { say("${core.SLUG}: changes in the settings file show when the launcher opens") }
             }
         }
         s.remember()
+        s.save()
         let asking = s.palette.asking
         download = s.tend(move download)
         if s.palette.asking != asking { r.invalidate(.Launcher) }
+        if s.edited { s.edited = false; s.reload(mut r) }
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show { s.load_icons(mut r) }
@@ -357,6 +463,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         if s.scan_due && s.focus_tries == 0 && !s.field_due {
             s.scan_due = false
             s.scan()
+            s.system_dark = platform.Here.dark() != 0
+            s.palette.apply(s.palette.settings.clone(), s.palette.problems.clone(), s.system_dark)
             r.invalidate(.Launcher)
         }
     }
@@ -365,7 +473,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -401,13 +509,14 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
         .Help => return answer(core.USAGE)
         .Refused { why } => { say("${core.SLUG}: $why\n${core.USAGE}"); return 1 }
         .Apps => return list_apps()
+        .Settings => return answer(platform.settings_file(platform.settings_folder()))
         .Rates { from } => return list_rates(from)
         .Ask { call } => return ask(call)
         .Open | .Start | .Demo | .Pictures => {}
@@ -428,5 +537,5 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Ch
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

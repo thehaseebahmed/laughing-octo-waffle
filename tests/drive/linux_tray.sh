@@ -27,6 +27,12 @@ openbox >/dev/null 2>&1 & kids="$kids $!"
 until_true 100 grep -q ready "$out/tray.txt" || fail "it did not get ready"
 xfce4-panel --disable-wm-check >/dev/null 2>&1 & kids="$kids $!"
 until_true 200 registered || fail "the panel does not know the icon"
+# Taken away and put back in the settings, while it runs.
+settings="$XDG_CONFIG_HOME/orlok/settings.json"
+sed -i 's/"showInTray": true/"showInTray": false/' "$settings"
+until_true 30 sh -c "! $(command -v gdbus) call --session -d org.kde.StatusNotifierWatcher -o /StatusNotifierWatcher -m org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems | grep -q $app-1" || fail "the icon stayed when the settings said no"
+sed -i 's/"showInTray": false/"showInTray": true/' "$settings"
+until_true 50 registered || fail "the icon did not come back"
 sleep 1.5
 shot 11-tray
 

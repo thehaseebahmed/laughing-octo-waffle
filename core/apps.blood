@@ -9,6 +9,8 @@ pub enum Run {
     Program { argv: Vec<str>, dir: str }
     /// macOS: the path of the app. Windows: its id in the system's own list of apps.
     System { id: str }
+    /// Not an app: a file, in whatever the person edits such files with.
+    File { path: str }
 }
 
 @derive(Eq, Show)

@@ -3,8 +3,11 @@ namespace platform
 pub extern service Here {
     /// The zone's name, its minutes east of Greenwich now, 1 for a 24-hour clock, the first day of the week
     /// (0 is Sunday), how many days a year's first week needs, and the money used here ("EUR", or nothing when nobody
-    /// said), with tabs between. Answers how many bytes.
+    /// said), its decimal mark, the mark between thousands, and how many digits its last group and the others have,
+    /// with tabs between. Answers how many bytes.
     fn place(mut out: [u8]) -> u64 = "orlok_place"
+    /// 1 when this machine is set to dark, 0 for light, and less when nobody says.
+    fn dark() -> i32 = "orlok_dark"
 }
 
 /// The time zone, clock, weeks and money this machine is set to.
@@ -17,8 +20,8 @@ pub fn place() -> calc.Place needs { platform.Here } {
 /// A zone that nobody knows by name keeps the offset it has now.
 pub fn place_from(words: str) -> calc.Place {
     let fields = [f.clone() for f in words.split("\t")]
-    if fields.len() != 6 { return calc.Place {} }
+    if fields.len() != 10 { return calc.Place {} }
     let numbers = [f.parse_i64() ?? 0 for f in fields]
     let zone = calc.zone(fields[0]) ?? calc.Zone.fixed(numbers[1])
-    calc.Place { zone, whole_day_clock: numbers[2] > 0, weeks: calc.Weeks { first: std.i64.rem_floor(numbers[3], 7), least: std.num.clamp(numbers[4], 1, 7) }, money: fields[5].trim().clone() }
+    calc.Place { zone, whole_day_clock: numbers[2] > 0, weeks: calc.Weeks { first: std.i64.rem_floor(numbers[3], 7), least: std.num.clamp(numbers[4], 1, 7) }, money: fields[5].trim().clone(), numbers: calc.numbers_of(fields[6], fields[7], std.num.max(numbers[8], 0).to_u64(), std.num.max(numbers[9], 0).to_u64()) ?? calc.Numbers {} }
 }

@@ -3,9 +3,11 @@
 # usage: macos.sh PROGRAM OUT_DIR
 set -eu
 bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); mkdir -p "$2"; out=$(cd "$2" && pwd)
+# A home of its own, so nothing of the person's is touched.
+home="$out/home"; rm -rf "$home"; mkdir -p "$home/Applications"
 fail() { echo "FAILED: $*"; cat "$out/log.txt"; kill $app 2>/dev/null; exit 1; }
 # open ARGS...: starts the program. Its panel takes a moment to appear and to get the keyboard.
-open() { "$bin" "$@" > "$out/log.txt" 2>&1 & app=$!; sleep 3; kill -0 $app 2>/dev/null || fail "it did not stay open"; }
+open() { HOME="$home" "$bin" "$@" > "$out/log.txt" 2>&1 & app=$!; sleep 3; kill -0 $app 2>/dev/null || fail "it did not stay open"; }
 shot() { sleep 0.5; screencapture -x "$out/$1.png" || echo "this Mac allows no screen capture"; }
 press() { perl -e 'alarm 10; exec @ARGV' osascript -e "tell application \"System Events\" to $1" || fail "this Mac allows no key events"; sleep 0.3; }
 ended() {
@@ -31,10 +33,10 @@ ended Return
 grep -qx app.Calendar "$out/log.txt" || fail "Return did not open what was selected"
 
 # Real apps.
-# Ourselves, as if installed. Only on a Mac made for this run: elsewhere it could replace somebody's own copy.
-if [ -n "${CI:-}" ]; then mkdir -p ~/Applications; cp -R "$(dirname "$bin")/../.." ~/Applications/Orlok.app; fi
-"$bin" apps > "$out/apps.txt"
-[ -z "${CI:-}" ] || grep -q "^Orlok	" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find itself"; }
+# Ourselves, as if installed.
+cp -R "$(dirname "$bin")/../.." "$home/Applications/Orlok.app"
+HOME="$home" "$bin" apps > "$out/apps.txt"
+grep -q "^Orlok	" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find itself"; }
 # The icon Finder shows for the app.
 osascript -l JavaScript - "$(dirname "$bin")/../.." "$out/icon.png" > /dev/null <<'END' || fail "the app has no icon to read"
 ObjC.import("AppKit")
@@ -68,7 +70,7 @@ summon() { press 'key code 49 using option down'; }
 
 # Give another app the keyboard, to see that it gets it back.
 osascript -e 'tell application "Finder" to activate'; sleep 1
-"$bin" start > "$out/log.txt" 2>&1 & app=$!
+HOME="$home" "$bin" start > "$out/log.txt" 2>&1 & app=$!
 n=0; until grep -q "ready, press option+space" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || fail "it did not get ready"; sleep 0.1; done
 sees "hidden Finder" "start showed the panel, or took the keyboard"
 for i in 1 2 3 4; do
@@ -84,11 +86,11 @@ press 'key code 53'; press 'key code 53'
 sees "hidden Finder" "Escape did not hide it and give the keyboard back"
 
 # Another copy hands over what it was asked and ends.
-"$bin" toggle || fail "toggle found no running copy"
+HOME="$home" "$bin" toggle || fail "toggle found no running copy"
 sees "shown Orlok" "toggle did not open it"
-"$bin" || fail "a second copy did not hand over"
+HOME="$home" "$bin" || fail "a second copy did not hand over"
 sleep 0.5; sees "shown Orlok" "opening it again hid it"
-"$bin" toggle; sees "hidden Finder" "toggle did not hide it"
+HOME="$home" "$bin" toggle; sees "hidden Finder" "toggle did not hide it"
 
 # Open an app from there. It hides, the app gets the keyboard, and it is still ready.
 summon; sees "shown Orlok" "the shortcut did not open it before an app"
@@ -117,18 +119,17 @@ sees "shown Orlok" "Open in the menu bar did not open it"
 press 'key code 53'
 sees "hidden Finder" "Escape did not hide it after the menu bar"
 
-"$bin" quit || fail "quit found no running copy"
+HOME="$home" "$bin" quit || fail "quit found no running copy"
 ended quit
 
-# It remembers a favorite after a restart. In a home of its own, so nothing of the person's is touched.
+# It remembers a favorite after a restart.
 rates="file://$(cd "$(dirname "$0")" && pwd)/rates.json"
-remember() { HOME="$out/home" "$bin" start --rates "$rates" > "$out/log.txt" 2>&1 & app=$!; n=0; until grep -q "ready, press" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || fail "it did not get ready again"; sleep 0.1; done; }
-rm -rf "$out/home"; mkdir -p "$out/home"
+remember() { HOME="$home" "$bin" start --rates "$rates" > "$out/log.txt" 2>&1 & app=$!; n=0; until grep -q "ready, press" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || fail "it did not get ready again"; sleep 0.1; done; }
 remember
 summon; sees "shown Orlok" "the shortcut did not open it to pick a favorite"
 press 'keystroke "calcu"'; press 'keystroke "f" using {command down, shift down}'; press 'key code 53'; press 'key code 53'
 sees "hidden Finder" "Escape did not hide it after a favorite"
-"$bin" quit; ended quit
+HOME="$home" "$bin" quit; ended quit
 grep -q 'Calculator.app' "$out/home/Library/Application Support/Orlok/memory.json" || fail "the favorite was not written down"
 remember
 summon; sees "shown Orlok" "the shortcut did not open it after a restart"
@@ -171,5 +172,31 @@ press 'keystroke "monthly payment on 200000 over 30 years at 4%"'; sleep 0.3
 shot 19-loan
 press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = "954.8305909" ] || fail "the clipboard has '$(pbpaste)' and not the payment"
-"$bin" quit; ended quit
+# The settings file: written at the first start, and followed from then on while the program runs.
+set="$home/.config/orlok/settings.json"
+grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
+# edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
+edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
+said() { n=0; until grep -q "$1" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || { cat "$set"; fail "$2"; }; sleep 0.1; done; }
+edit 's["general"]["launcherShortcut"] = "ctrl+option+k"; s["general"]["showInTray"] = False; s["appearance"]["theme"] = "light"; s["applications"]["apps"]["/System/Applications/Calculator.app"] = {"alias": "zz"}'
+said "ready, press ctrl+option+k" "it did not notice the new shortcut"
+sleep 0.5; tray 'get menu bar 2' >/dev/null 2>&1 && fail "the icon stayed in the menu bar"
+summon; sleep 0.5; sees "hidden Finder" "the old shortcut still opens it"
+again() { press 'key code 40 using {control down, option down}'; sees "shown Orlok" "$1"; }
+again "the new shortcut did not open it"
+press 'keystroke "zz"'
+shot 20-alias
+press 'key code 36'; sees "hidden Calculator" "the alias did not open its app"
+pkill -x Calculator || true
+# A mistake is said, and costs nothing. An editor that writes in place is noticed as well.
+python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"light\"", "\"blue\"").replace("\"showInTray\": false", "\"showInTray\": true"); open(f, "w").write(t)' "$set"
+said "“appearance.theme” has a value" "it did not say what is wrong in the file"
+sleep 0.5; tray 'get menu bar 2' >/dev/null 2>&1 || fail "the icon did not come back to the menu bar"
+again "it did not open after a mistake in the file"
+shot 21-bad-settings
+# The settings open in whatever this Mac has for such files.
+press 'keystroke "," using command down'; sleep 4
+see | grep -q "^hidden" || fail "opening the settings did not hide it"
+see; shot 22-settings-opened
+HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

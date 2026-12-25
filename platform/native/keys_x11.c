@@ -31,7 +31,7 @@ static void let_go(void) {
 }
 
 static bool take(void) {
-    code = code_of(want_key);
+    code = want_key ? code_of(want_key) : 0;
     bool ours = code != 0;
     for (int i = 0; ours && i < 4; i++) {
         xcb_generic_error_t *e = xcb_request_check(conn, xcb_grab_key_checked(
@@ -44,16 +44,22 @@ static bool take(void) {
     return ours;
 }
 
+// The connection stays for as long as the program runs, so what is watched for presses stays the same.
 int32_t orlok_grab_keys(uint32_t keysym, uint32_t mods) {
-    conn = xcb_connect(NULL, NULL);
+    if (!conn) conn = xcb_connect(NULL, NULL);
     if (xcb_connection_has_error(conn)) { xcb_disconnect(conn); conn = NULL; return -1; }
     root = xcb_setup_roots_iterator(xcb_get_setup(conn)).data->root;
+    let_go();
     want_key = keysym;
     want_mods = mods;
-    if (take()) return xcb_get_file_descriptor(conn);
-    xcb_disconnect(conn);
-    conn = NULL;
-    return -1;
+    return take() ? xcb_get_file_descriptor(conn) : -1;
+}
+
+void orlok_release_keys(void) {
+    if (!conn) return;
+    let_go();
+    want_key = 0; // so that another keyboard layout does not take it back
+    xcb_flush(conn);
 }
 
 uint32_t orlok_key_presses(void) {

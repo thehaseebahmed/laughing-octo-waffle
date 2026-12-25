@@ -1,0 +1,45 @@
+/// The settings file: where it is, reading and writing it, and noticing that somebody else did.
+namespace platform
+
+pub extern service Watch {
+    /// Zero-terminated: the folder and the name of a file. From then on the running copy gets a call to reload when
+    /// it changes. Answers 1 when that works.
+    fn begin(what: [u8]) -> u32 = "orlok_watch"
+}
+
+const SETTINGS_FILE: str = "settings.json"
+
+/// The folder for what a person sets themselves, and may keep with their other settings.
+pub fn settings_folder() -> str needs { std.sys.Env } {
+    match std.os.target_os() {
+        WINDOWS => "${env("APPDATA")}\\${core.NAME}"
+        MACOS => "${env("HOME")}/.config/${core.SLUG}"
+        _ => "${or_else(env("XDG_CONFIG_HOME"), "${env("HOME")}/.config")}/${core.SLUG}"
+    }
+}
+
+pub fn settings_file(folder: str) -> str { in_folder(folder, SETTINGS_FILE) }
+
+/// None when there is no file, or nobody can read it.
+pub fn read_settings(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(platform.settings_file(folder))
+    text
+}
+
+/// Replaces the file. A link stays a link, and what it leads to is replaced.
+pub fn write_settings(folder: str, text: str) -> bool needs { std.sys.Fs } {
+    let path = platform.settings_file(folder)
+    for _ in 0..8 {
+        let next = std.sys.Fs.read_link(path) ?? break
+        path = std.path.join_in(std.path.host_flavor(), folder_of(path), next)
+    }
+    (try put_at(path, text)).is_ok()
+}
+
+/// Puts a file that nobody can read out of the way of the next one. Answers its new name.
+pub fn keep_broken(folder: str, text: str) -> str needs { std.sys.Fs } {
+    let path = "${platform.settings_file(folder)}.broken"
+    if (try std.sys.Fs.write(path, std.bytes.of_str(text))).is_ok() { path } else { "" }
+}
+
+pub fn watch_settings(folder: str) -> bool needs { platform.Watch } { platform.Watch.begin(std.bytes.of_str("$folder\0$SETTINGS_FILE\0")) > 0 }

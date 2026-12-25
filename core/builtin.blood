@@ -2,11 +2,13 @@
 namespace core
 
 pub const SWITCH_THEME: str = "orlok.theme"
+pub const SETTINGS: str = "orlok.settings"
 pub const QUIT: str = "orlok.quit"
 
 pub fn own_commands() -> Vec<core.Entry> {
     [
         core.Entry { id: core.SWITCH_THEME.clone(), title: "Switch Theme", kind: .Command }
+        core.Entry { id: core.SETTINGS.clone(), title: "Open Settings File", kind: .Command, keywords: ["preferences", "options", "json"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }

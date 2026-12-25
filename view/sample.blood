@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings }
 
-pub const SAMPLES: [view.Sample; 22] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees]
+pub const SAMPLES: [view.Sample; 25] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -32,6 +32,9 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Fetching => "fetching"
         .Loan => "loan"
         .Degrees => "degrees"
+        .Commas => "commas"
+        .Alias => "alias"
+        .BadSettings => "bad-settings"
     }
 }
 
@@ -46,8 +49,11 @@ const LONG: [str; 2] = [
 const SAMPLE_NOW: f64 = 2000000000.0
 
 /// A palette as someone who has used it for a while sees it.
-pub fn sample_palette() -> core.Palette {
+pub fn sample_palette() -> core.Palette { palette_with([]) }
+
+priv fn palette_with(more: [core.Entry]) -> core.Palette {
     let entries: Vec<core.Entry> = [core.Entry { id: "app.$name", title: name.clone(), kind: .Application } for name in APPS]
+    for e in more { entries.push(e.clone()) }
     for (title, kind) in [
         ("Search Snippets", core.Kind.Command), ("Search Quicklinks", core.Kind.Command)
         ("Toggle Microphone Mute", core.Kind.SystemAction), ("Lock Screen", core.Kind.SystemAction), ("Toggle Hidden Files", core.Kind.SystemAction)
@@ -102,6 +108,20 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
         .World => { let _ = p.on(.Query { text: "1pm et in london, tokyo, sydney" }) }
         .Loan => { let _ = p.on(.Query { text: "monthly payment on $$200,000 over 30 years at 4%" }) }
         .Degrees => { let _ = p.on(.Query { text: "51.4772° to dms" }) }
+        .Commas => {
+            p.place.numbers = calc.Numbers { decimal: 0x2C, group: 0x2E }
+            let _ = p.on(.Query { text: "1.249,50 * 3" })
+        }
+        .Alias => {
+            p.apply(core.Settings { choices: [core.Choice { id: "app.Calendar", alias: "ma" }, core.Choice { id: "app.Maps", alias: "where" }] }, [], true)
+            let _ = p.on(.Query { text: "ma" })
+        }
+        .BadSettings => {
+            p = palette_with(core.own_commands())
+            let read = core.Settings {}.read("{ \"appearance\": { \"theme\": \"blue\" }, \"clipboard\": {} }")
+            p.apply(read.settings, read.problems, true)
+            for _ in 0..4 { let _ = p.on(.Move { down: true }) }
+        }
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }
             let _ = p.on(.Query { text: "€20 to pounds" })

@@ -2,9 +2,9 @@ namespace core
 
 fn opened(shortcut: str, rates: str) -> core.Command { .Open { shortcut: shortcut.clone(), rates: rates.clone() } }
 
-test "no arguments open the launcher" { assert Command.parse([]) == core.opened("option+space", core.RATES_URL) }
+test "no arguments open the launcher" { assert Command.parse([]) == core.opened("", core.RATES_URL) }
 
-test "start gets ready without opening" { assert Command.parse(["start"]) == .Start { shortcut: "option+space", rates: core.RATES_URL.clone() } }
+test "start gets ready without opening" { assert Command.parse(["start"]) == .Start { shortcut: "", rates: core.RATES_URL.clone() } }
 
 test "another shortcut can be asked for" {
     assert Command.parse(["--shortcut", "Ctrl+Alt+K"]) == core.opened("ctrl+option+k", core.RATES_URL)
@@ -14,7 +14,7 @@ test "another shortcut can be asked for" {
 }
 
 test "the rates can come from somewhere else" {
-    assert Command.parse(["--rates", "https://example.org/r"]) == core.opened("option+space", "https://example.org/r")
+    assert Command.parse(["--rates", "https://example.org/r"]) == core.opened("", "https://example.org/r")
     assert Command.parse(["--shortcut", "f13", "--rates", "file:///tmp/r.json"]) == core.opened("f13", "file:///tmp/r.json")
     assert Command.parse(["--rates", "file:///tmp/r.json", "--shortcut", "f13"]) == core.opened("f13", "file:///tmp/r.json")
     assert Command.parse(["rates"]) == .Rates { from: core.RATES_URL.clone() }
