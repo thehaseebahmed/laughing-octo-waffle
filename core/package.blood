@@ -1,0 +1,6 @@
+/// Every decision the launcher makes, with no window, no files and no clock.
+Package {
+    name: "core"
+    src: "."
+    caps: []
+}

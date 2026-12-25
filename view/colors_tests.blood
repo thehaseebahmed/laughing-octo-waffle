@@ -1,0 +1,33 @@
+namespace view
+
+/// WCAG 2.1 AA: 4.5 for text, 3.0 for bold or large text.
+priv fn reads(ink: u32, paper: u32, least: f32) -> bool { ui.tokens.contrast_ratio(ink, paper) >= least }
+
+test "text reads on every surface it is drawn on, in both themes" {
+    for c in [view.DARK, view.LIGHT] {
+        for paper in [c.ground, c.slab, c.slab_hover] {
+            assert reads(c.ink, paper, 4.5)
+            assert reads(c.ink_dim, paper, 4.5)
+        }
+        assert reads(c.ink_faint, c.ground, 4.5)
+        assert reads(c.blood_text, c.ground, 4.5)
+    }
+}
+
+test "bold text on the red marker reads" {
+    assert reads(view.DARK.blood_ink, view.DARK.blood, 3.0)
+    assert reads(view.LIGHT.blood_ink, view.LIGHT.blood, 4.5)
+}
+
+test "a selected row stands out more than a hovered one" {
+    for c in [view.DARK, view.LIGHT] {
+        assert ui.tokens.contrast_ratio(c.slab, c.ground) > ui.tokens.contrast_ratio(c.slab_hover, c.ground)
+        assert ui.tokens.contrast_ratio(c.slab_hover, c.ground) > 1.0
+    }
+}
+
+test "each theme has its own colours" {
+    assert Colors.of(.Dark) == view.DARK
+    assert Colors.of(.Light) == view.LIGHT
+    assert view.DARK != view.LIGHT
+}

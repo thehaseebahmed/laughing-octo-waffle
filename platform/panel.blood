@@ -1,0 +1,10 @@
+namespace platform
+
+/// Finishes what Blood's ui leaves undone on a floating panel, so nothing shows around our own shape.
+pub extern service Chrome {
+    /// Call it while the panel is hidden, before every show. Answers how many windows it changed;
+    /// none is normal on a Mac, on Wayland, and before the window exists.
+    fn prepare_panel() -> u32 = "waffle_prepare_panel"
+    /// Asks for the keyboard. Answers none while the panel is not on the screen yet: ask again.
+    fn focus_panel() -> u32 = "waffle_focus_panel"
+}

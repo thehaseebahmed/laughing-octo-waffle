@@ -1,0 +1,27 @@
+// Follows Tinycast's Tinycast/Palette/PalettePlacement.swift.
+namespace core
+
+/// The part of a display that apps may use, in points.
+@derive(Copy, Eq, Show)
+pub struct Display {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    /// Whether y runs down from the top, as on Linux and Windows. On a Mac it runs up from the bottom.
+    pub down: bool = true
+}
+
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: f32, pub y: f32 }
+
+/// The share of the display left free above the panel's top edge. The panel grows downward from there.
+pub const TOP_MARGIN: f32 = 0.18
+
+/// Where a panel nobody has moved goes: centred, its top edge `TOP_MARGIN` of the way down. The spot
+/// is the corner the system places windows by, top left or, on a Mac, bottom left.
+pub fn Display.home(d: core.Display, w: f32, h: f32) -> core.Spot {
+    let x = std.f32.round(d.x + (d.w - w) / 2.0)
+    let margin = std.f32.round(d.h * core.TOP_MARGIN)
+    core.Spot { x, y: if d.down { d.y + margin } else { d.y + d.h - margin - h } }
+}

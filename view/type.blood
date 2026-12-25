@@ -1,0 +1,27 @@
+/// The app's typeface. It ships with the app, so text looks and measures the same everywhere.
+namespace view
+
+/// One slot per weight. Blood leaves slots 16 and up to the app.
+@derive(Copy, Eq, Show)
+pub enum Face { Regular, Medium, Bold }
+
+pub const FACES: [view.Face; 3] = [.Regular, .Medium, .Bold]
+
+pub fn Face.slot(f: view.Face) -> u8 {
+    match f {
+        .Regular => 16
+        .Medium => 17
+        .Bold => 18
+    }
+}
+
+/// The font's file in the app's `fonts` folder.
+pub fn Face.file(f: view.Face) -> str {
+    match f {
+        .Regular => "JetBrainsMono-Regular.ttf"
+        .Medium => "JetBrainsMono-Medium.ttf"
+        .Bold => "JetBrainsMono-Bold.ttf"
+    }
+}
+
+pub fn Face.font(f: view.Face, size: f32) -> ui.Font { ui.Font { face: f.slot(), size_pt: size } }

@@ -1,0 +1,78 @@
+namespace app
+
+@derive(Copy, Eq) enum Win { Launcher }
+@derive(Copy, Eq) enum Msg { Quit, Tick }
+
+/// `focus_due` lasts from showing the panel until the system has been asked to give it the keyboard.
+@derive(Copy) struct State { shown: bool = false, focus_due: bool = false, at: Option<core.Spot> = .None }
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+/// Prints an answer that was asked for. A closed pipe is the reader's business, not an error.
+priv fn answer(line: str) -> u8 needs { std.sys.Stdio } {
+    if (try std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str("$line\n"))).is_ok() { 0 } else { 2 }
+}
+
+priv fn origin(at: Option<core.Spot>) -> Option<ui.app.Point> {
+    if at is .Some(p) { .Some(ui.app.Point.new(p.x, p.y)) } else { .None }
+}
+
+/// The panel's place on the display that has the pointer. None where the system decides, as on Wayland.
+priv fn home(sh: ui.Window) -> Option<core.Spot> needs { ui.WindowHost } {
+    let d = sh.display_at_pointer() ?? return .None
+    let r = d.visible_rect()
+    .Some(core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }.home(view.PANEL_W, view.PANEL_H))
+}
+
+/// Opens the panel and runs until it is closed.
+priv fn open(move fonts: ui.app.FontSet) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.Stdio } {
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    r.set_fonts(move fonts)
+    let s = State {}
+    while r.next(mut s, { s, mut shell =>
+        shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
+            kind: .FloatingPanel { size: ui.app.Size.new(view.PANEL_W, view.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.shown }
+        })
+        if s.focus_due { shell.every("focus", std.time.millis(10), .Tick) }
+    }, { _, _, mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .Quit)
+        view.blank(mut v, .Dark)
+    }, { mut _s, move msg, mut cmds => match msg { .Quit => cmds.quit(), .Tick => {} } }) {
+        if !s.shown && r.is_open(.Launcher) {
+            let _ = platform.Chrome.prepare_panel()
+            r.with_window(.Launcher) { mut sh => s.at = home(sh) }
+            s.shown = true
+            s.focus_due = true
+            r.invalidate(.Launcher)
+        }
+        if s.focus_due && platform.Chrome.focus_panel() > 0 { s.focus_due = false }
+        if r.open_error_count() > 0 { say("${core.SLUG}: no window could be opened"); return 2 }
+    }
+    0
+}
+
+priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+    let command = core.Command.parse(args)
+    match command {
+        .Version => return answer("${core.SLUG} ${core.VERSION}")
+        .Help => return answer(core.USAGE)
+        .Refused { why } => { say("${core.SLUG}: $why\n${core.USAGE}"); return 1 }
+        .Open | .Pictures => {}
+    }
+    let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
+        say("${core.SLUG}: its fonts folder is missing, so the install is not complete")
+        return 2
+    }
+    let fonts = app.font_set(folder)
+    let .Pictures { dir } = command else { return open(move fonts) }
+    if (try std.sys.Fs.make_dir_all(dir)).is_err() { say("${core.SLUG}: cannot write to $dir"); return 2 }
+    match app.draw_pictures(dir, fonts) {
+        .Some(n) => { say("wrote $n pictures to $dir"); 0 }
+        .None => { say("${core.SLUG}: nothing here can draw, or a font would not load"); 2 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, platform.Chrome, std.sys.Host } { run(std.os.args()) }
+}
