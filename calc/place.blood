@@ -10,6 +10,9 @@ pub struct Place {
     /// 17:00, and not 5:00 PM.
     pub whole_day_clock: bool = false
     pub weeks: calc.Weeks = calc.Weeks {}
+    /// The money used there: "EUR". Empty when nobody said.
+    pub money: str = ""
+    pub rates: calc.Rates = calc.Rates {}
 }
 
 const DAY: f64 = 86400.0

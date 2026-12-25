@@ -20,7 +20,7 @@ pub fn target_of(tokens: [calc.Token]) -> Option<calc.Target> {
         if tokens[i].is_sign(.Close) { depth = depth.saturating_sub(1) }
         if depth != 0 || i + 1 >= n || !tokens[i].joins() { continue }
         let after = tokens[i + 1..n]
-        if after.len() == 1 && after[0] is .Word { text } { return .Some(calc.Target { start: i, word: text.clone(), unit: calc.unit(text), pair: .None }) }
+        if after.len() == 1 && after[0] is .Word { text } { return .Some(calc.Target { start: i, word: text.clone(), unit: calc.unit_or_money(text), pair: .None }) }
         if calc.pair_of(after) is .Some(pair) { return .Some(calc.Target { start: i, word: "", unit: .None, pair: .Some(pair) }) }
         if calc.whole_unit(after) is .Some(u) { return .Some(calc.Target { start: i, word: "", unit: .Some(u), pair: .None }) }
     }

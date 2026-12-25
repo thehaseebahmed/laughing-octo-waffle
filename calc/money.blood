@@ -1,0 +1,162 @@
+// Follows CurrencyConverter.swift, CurrencyFeed.swift and CalcCurrency.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// What one `base` buys of every other kind of money.
+@derive(Eq, Show)
+pub struct Rates {
+    pub base: str = "USD"
+    /// Empty when nobody knows them.
+    pub quotes: Vec<(str, f64)> = []
+}
+
+/// Why money could not be turned into other money.
+@derive(Eq, Show)
+pub enum Lack {
+    Nothing
+    /// There are no rates at all.
+    Rates
+    /// There are, but not for this one.
+    Quote { code: str, wanted: bool }
+}
+
+pub fn Lack.said(l: calc.Lack) -> str {
+    match l {
+        .Nothing => ""
+        .Rates => "No exchange rates. Check your connection."
+        .Quote { code, .. } => "No exchange rate for $code."
+    }
+}
+
+const SATS_IN_COIN: f64 = 100000000.0
+
+priv fn Rates.of(r: calc.Rates, code: str) -> Option<f64> {
+    if code == r.base { return .Some(1.0) }
+    for (own, rate) in r.quotes { if own == code && rate.is_finite() && rate > 0.0 { return .Some(rate) } }
+    .None
+}
+
+/// A satoshi is a fixed part of a bitcoin, so nobody has to quote it.
+priv fn priced_as(code: str) -> (str, f64) { if code == "SATS" { ("BTC", SATS_IN_COIN) } else { (code.clone(), 1.0) } }
+
+/// Whether the two need no rate at all.
+pub fn same_money(a: str, b: str) -> bool { calc.priced_as(a).0 == calc.priced_as(b).0 }
+
+/// How much `to` one `from` is worth.
+pub fn Rates.worth(r: calc.Rates, from: str, to: str) -> Result<f64, calc.Lack> {
+    let (source, many) = calc.priced_as(from)
+    let (target, parts) = calc.priced_as(to)
+    if source == target { return .Ok(parts / many) }
+    if r.quotes.is_empty() { return .Err(.Rates) }
+    let .Some(a) = r.of(source) else { return .Err(.Quote { code: source, wanted: false }) }
+    let .Some(b) = r.of(target) else { return .Err(.Quote { code: target, wanted: true }) }
+    .Ok(b * parts / (a * many))
+}
+
+/// The money that a word means, whatever its capitals.
+pub fn money(word: str) -> Option<calc.Unit> {
+    if word.is_empty() || word.contains("|") { return .None }
+    let wanted = "|${word.lower()}|"
+    for (code, name, words) in MONIES { if words.contains(wanted) { return .Some(calc.Unit { symbol: code.clone(), name: name.clone(), measure: .Currency, factor: 1.0, money: code.clone() }) } }
+    .None
+}
+
+/// The unit or the money that a word means. "Pounds" weigh something, unless money is turned into them.
+pub fn unit_or_money(word: str) -> Option<calc.Unit> { let u = calc.unit(word); if u is .Some { u } else { calc.money(word) } }
+
+pub fn money_sign(c: std.text.Char) -> Option<str> {
+    let written = calc.spell([c])
+    for (sign, code) in SIGNS { if sign == written { return .Some(code.clone()) } }
+    .None
+}
+
+/// Two digits after the point. Below a cent, as many as show four that count.
+pub fn coins(value: f64) -> str {
+    let size = std.f64.abs(value)
+    if size < 1.0e-9 { return "0.00" }
+    if size >= 0.01 { return std.text.fmt_f64_fixed(value, 2) }
+    let text = std.text.fmt_f64_fixed(value, (3.0 - std.f64.floor(std.f64.log10(size))).to_u64())
+    let end = text.len()
+    while text[0..end].ends_with("0") { end -= 1 }
+    text[0..end].clone()
+}
+
+/// The unit with other money in it: "USD/gal" as "GBP/gal".
+pub fn Unit.priced_in(u: calc.Unit, m: calc.Unit) -> calc.Unit {
+    if u.measure == .Currency { return m.clone() }
+    calc.Unit { symbol: u.symbol.replace(u.money, m.money), money: m.money.clone(), ..u.clone() }
+}
+
+/// What a lone amount is turned into: the money of the place, or the dollar where it is in that already.
+pub fn Place.other_money(p: calc.Place, from: str) -> Option<calc.Unit> {
+    let own = calc.money(p.money)?
+    if own.money != from { return .Some(own) }
+    calc.money(if from == "USD" { "eur" } else { "usd" })
+}
+
+priv fn money_word(t: calc.Token) -> Option<calc.Unit> { if t is .Word { text } { calc.money(text) } else { .None } }
+
+/// An amount of one kind of money and the kind to turn it into: "10 usd to eur", "usd to eur", "€20 to gbp", "100 usd nzd".
+priv fn money_pair(tokens: [calc.Token]) -> Option<(f64, calc.Unit, calc.Unit)> {
+    let t = calc.amount_first(tokens)
+    let n = t.len()
+    if n < 3 { return .None }
+    let to = calc.money_word(t[n - 1])?
+    let from_at = if t[n - 2].joins() { n - 3 } else { n - 2 }
+    let from = calc.money_word(t[from_at])?
+    // An amount can only be left out before a "to", because "try all" is a search.
+    .Some((if from_at == 0 { 1.0 } else { calc.number(t[0..from_at])? }, from, to))
+}
+
+pub fn is_money_pair(tokens: [calc.Token]) -> bool { calc.money_pair(tokens) is .Some }
+
+/// The same everywhere in an expression, for showing it: "$10 + €5" is "10 USD + 5 EUR".
+pub fn amounts_first(tokens: [calc.Token]) -> Vec<calc.Token> {
+    let out: Vec<calc.Token> = []
+    let at: u64 = 0
+    while at < tokens.len() {
+        let money = tokens[at] is .Word { text } && calc.unit(text) is .None && calc.money(text) is .Some
+        if money && at + 1 < tokens.len() && tokens[at + 1].decimal() is .Some {
+            out.push(tokens[at + 1].clone())
+            out.push(tokens[at].clone())
+            at += 2
+        } else {
+            out.push(tokens[at].clone())
+            at += 1
+        }
+    }
+    out
+}
+
+/// A sign stands before its amount.
+priv fn amount_first(tokens: [calc.Token]) -> Vec<calc.Token> {
+    let out = tokens.to_vec()
+    if out.len() < 2 || calc.money_word(tokens[0]) is .None || tokens[1].decimal() is .None { return out }
+    out[0] = tokens[1].clone()
+    out[1] = tokens[0].clone()
+    out
+}
+
+pub fn money_conversion(tokens: [calc.Token], text: str, p: calc.Place) -> Option<calc.Answer> {
+    if calc.money_pair(tokens) is .Some((amount, from, to)) { return .Some(calc.exchanged(amount, from, to, text, p)) }
+    let t = calc.amount_first(tokens)
+    let n = t.len()
+    if n < 3 || !t[n - 2].joins() { return .None }
+    // Money on one side only.
+    let (from, to) = (calc.money_word(t[n - 3]), calc.money_word(t[n - 1]))
+    if (from is .Some) == (to is .Some) { return .None }
+    let a = if from is .Some { from? } else { calc.unit_word(t, n - 3)? }
+    let b = if to is .Some { to? } else { calc.unit_word(t, n - 1)? }
+    .Some(calc.Answer.wrong(text, calc.cannot_turn(a, b)))
+}
+
+priv fn exchanged(amount: f64, from: calc.Unit, to: calc.Unit, text: str, p: calc.Place) -> calc.Answer {
+    let asked = !calc.same_money(from.money, to.money)
+    let worth = p.rates.worth(from.money, to.money)
+    match move worth {
+        .Err(lack) => calc.Answer { priced: true, ..calc.Answer.wrong(text, lack.said()) }
+        .Ok(rate) => calc.Answer {
+            question: "${calc.grouped(calc.plain(amount))} ${from.symbol}", source: from.name.clone(), priced: asked
+            ..calc.Answer.value(text, calc.Value { amount: amount * rate, unit: .Some(to.clone()) }, to.name)
+        }
+    }
+}

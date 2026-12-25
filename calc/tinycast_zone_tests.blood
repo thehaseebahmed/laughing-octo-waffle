@@ -2,7 +2,7 @@
 namespace calc
 
 /// What is checked, the query, what it has to be, the place's zone (UTC when empty), and the moment it is asked.
-const ZONE_CASES: [(str, str, str, str, i64); 431] = [
+const ZONE_CASES: [(str, str, str, str, i64); 433] = [
     // the time in a zone
     ("shown", "time in tokyo", "9:18 AM", "", 1784852280),
     ("shown", "time in sf", "5:18 PM (yesterday)", "", 1784852280),
@@ -85,6 +85,7 @@ const ZONE_CASES: [(str, str, str, str, i64); 431] = [
     ("shown", "time in sfo", "5:18 PM (yesterday)", "", 1784852280),
     ("words", "time in vie", "UTC to Vienna", "", 1784852280),
     ("shown", "5pm vie in nrt", "12:00 AM (tomorrow)", "", 1784852280),
+    ("wrong", "10 mad to usd", "No exchange rate for MAD.", "", 1784852280),
     ("words", "time in ist", "UTC to Kolkata", "", 1784852280),
     // a trailing offset shifts a zone answer
     ("shown", "5pm london in sf + 2h", "11:00 AM", "", 1784852280),
@@ -171,6 +172,7 @@ const ZONE_CASES: [(str, str, str, str, i64); 431] = [
     ("shown", "TimeZone\nIn\tTokyo", "9:18 AM", "", 1784852280),
     ("shown", "Canada\tTiMe\u{A0}ZoNe\tTo\nChina", "8:00 PM", "", 1789473600),
     // a clock at a named place converts to another
+    ("shown", "5:30pm SF to London", "1:30 AM (tomorrow)", "", 1789473600),
     ("words", "5:30pm SF to London", "Los Angeles to London", "", 1789473600),
     ("shown", "5:30 pm SF to London", "1:30 AM (tomorrow)", "", 1789473600),
     ("words", "5:30 pm SF to London", "Los Angeles to London", "", 1789473600),

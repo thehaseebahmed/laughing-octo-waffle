@@ -1,0 +1,55 @@
+namespace calc
+
+/// The rates that Tinycast's own cases are written for. Nepal's are left out on purpose.
+fn test_rates() -> calc.Rates {
+    calc.Rates { quotes: [
+        ("EUR", 0.92), ("GBP", 0.79), ("JPY", 157.0), ("INR", 83.5), ("CAD", 1.36), ("KRW", 1330.0), ("IDR", 18053.0), ("CHF", 0.81), ("AED", 3.6725)
+        ("SGD", 1.35), ("XOF", 603.48), ("XRP", 2.0), ("BTC", 1.0 / 60000.0), ("ETH", 0.0005), ("SOL", 0.01), ("DOGE", 10.0)
+    ] }
+}
+
+fn asked_in(query: str, money: str, rates: calc.Rates) -> calc.Answer {
+    calc.answer(query, calc.Place { money: money.clone(), rates: rates.clone() }) ?? calc.Answer.wrong(query, "no answer")
+}
+
+test "only money turned into other money asks for rates" {
+    for query in ["$$10 + $$5", "$$100 * 3%", "$$10 / $$2", "$$10 +", "1 btc to sats", "10 pounds to kg", "10 usd to kg", "3 + 4"] {
+        for rates in [calc.Rates {}, calc.test_rates()] { assert !calc.asked_in(query, "INR", rates).priced }
+    }
+    for query in [
+        "10 usd to eur", "1 usd", "5 usd per gallon", "25 USD/hr to EUR/hr", "1000 usd in eur > 900 eur", "$$10 + €5", "1000 usd in eur / 12"
+        "(exchange rate for USD to EUR) * 2", "(how much is 1 eur to usd) * 2", "1 btc to usd", "1 eth to sats", "1 BTC", "split 120 usd to eur between 4"
+    ] {
+        let cold = calc.asked_in(query, "INR", calc.Rates {})
+        assert cold.priced && cold.problem == "No exchange rates. Check your connection."
+        let warm = calc.asked_in(query, "INR", calc.test_rates())
+        assert warm.priced && warm.problem.is_empty()
+    }
+}
+
+test "a rate that makes no sense is no rate" {
+    for bad in [0.0f64, -1.0, std.f64.INFINITY, std.f64.NAN] {
+        let rates = calc.Rates { quotes: [("EUR", bad), ("GBP", 0.8)] }
+        assert calc.asked_in("5 eur to gbp", "", rates).problem == "No exchange rate for EUR."
+        assert calc.asked_in("5 gbp to eur", "", rates).problem == "No exchange rate for EUR."
+    }
+}
+
+test "every word for money means one kind, and every sign and code is known" {
+    let seen: Set<str> = Set.new()
+    for (code, name, words) in calc.MONIES {
+        assert !name.is_empty() && calc.money(code) is .Some(m) && m.symbol == code
+        for word in words.split("|") { if !word.is_empty() { assert seen.insert(word.clone()) } }
+    }
+    for (_, code) in calc.SIGNS { assert calc.money(code) is .Some }
+}
+
+/// There and back again, through any two kinds with a rate, for any amount.
+test "money turned there and back is the same" (seed: u64, mut t: std.Tape) {
+    let rates = calc.test_rates()
+    let a = rates.quotes[t.pick(rates.quotes.len())].0.clone()
+    let b = rates.quotes[t.pick(rates.quotes.len())].0.clone()
+    let there = rates.worth(a, b)
+    let back = rates.worth(b, a)
+    assert there is .Ok(x) && back is .Ok(y) && std.f64.abs(x * y - 1.0) < 1.0e-12
+}

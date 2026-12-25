@@ -42,7 +42,7 @@ const JOINERS: str = "between among by into in"
 const HEADS: str = "people persons person ways way guests friends diners"
 
 /// An amount shared out: "85 + 20% split 3", "split 120 between 4", "120 / 4 people".
-pub fn split(all: [calc.Token], query: str) -> Option<calc.Answer> {
+pub fn split(all: [calc.Token], query: str, p: calc.Place) -> Option<calc.Answer> {
     let end = all.len()
     if end < 3 { return .None }
     let counted = all[end - 1].is_one_of(HEADS)
@@ -71,6 +71,6 @@ pub fn split(all: [calc.Token], query: str) -> Option<calc.Answer> {
     divided.push(.Sign { op: .Divide })
     divided.push(.Number { value: people })
     for t in amount[to..amount.len()] { divided.push(t.clone()) }
-    let each = calc.quantity(divided, query, true)?
-    if each.problem.is_empty() && each.chains { .Some(calc.Answer { question: expression, target: "Per Person", ..each }) } else { .None }
+    let each = calc.quantity(divided, query, true, p)?
+    if (each.problem.is_empty() && each.chains) || each.priced { .Some(calc.Answer { question: expression, target: "Per Person", ..each }) } else { .None }
 }

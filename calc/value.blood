@@ -26,14 +26,20 @@ pub struct Read {
     /// How many operators and functions it has, and how many units.
     pub steps: u64
     pub units: u64
+    /// Whether it took an exchange rate, and which one there was not.
+    pub priced: bool = false
+    pub lack: calc.Lack = .Nothing
 }
 
 struct Reader {
     tokens: Vec<calc.Token>
+    rates: calc.Rates
     at: u64 = 0
     steps: u64 = 0
     units: u64 = 0
     problem: str = ""
+    priced: bool = false
+    lack: calc.Lack = .Nothing
 }
 
 /// How tightly a sign in front holds its value: more than times, less than a power, so -2^2 is -4.
@@ -43,8 +49,8 @@ const TOGETHER: u64 = 40
 /// "2 * 500 g in lb" turns the product into pounds, and "10 kg + 2 lb to kg - 1 kg" only the 2 lb.
 const TURNING: u64 = 15
 
-pub fn read_whole(tokens: [calc.Token]) -> calc.Read {
-    let r = Reader { tokens: tokens.to_vec() }
+pub fn read_whole(tokens: [calc.Token], rates: calc.Rates) -> calc.Read {
+    let r = Reader { tokens: tokens.to_vec(), rates: rates.clone() }
     let found: Option<calc.Value> = .None
     if r.expression(0) is .Some(v) && r.at == tokens.len() && v.number().is_finite() {
         found = .Some(v.clone())
@@ -53,12 +59,21 @@ pub fn read_whole(tokens: [calc.Token]) -> calc.Read {
             found = .Some(calc.Value { amount: v.number() * u.factor })
             r.steps += 1
         }
+        // And "USD/hr × hr" is only dollars.
+        if v.unit.clone() is .Some(u) && u.measure == .Compound && u.size() == .Some(ONLY_MONEY) {
+            found = calc.derived(v.number() * u.factor, ONLY_MONEY, .Some(u))
+            r.steps += 1
+        }
     }
-    calc.Read { value: found, problem: r.problem.clone(), steps: r.steps, units: r.units }
+    r.done(found)
 }
 
-/// The value of an expression that uses every token, a truth left out.
-pub fn read(tokens: [calc.Token]) -> Option<calc.Value> { let v = calc.read_whole(tokens).value?; if v.truth { .None } else { .Some(v) } }
+priv fn Reader.done(r: Reader, move value: Option<calc.Value>) -> calc.Read {
+    calc.Read { value: move value, problem: r.problem.clone(), steps: r.steps, units: r.units, priced: r.priced, lack: r.lack.clone() }
+}
+
+/// The value of an expression that uses every token, a truth left out. It knows no exchange rates.
+pub fn read(tokens: [calc.Token]) -> Option<calc.Value> { let v = calc.read_whole(tokens, calc.Rates {}).value?; if v.truth { .None } else { .Some(v) } }
 
 /// The same, for a number without a unit.
 pub fn number(tokens: [calc.Token]) -> Option<f64> { let v = calc.read(tokens)?; if v.unit is .Some { .None } else { .Some(v.number()) } }
@@ -70,6 +85,7 @@ priv fn in_unit(amount: f64, unit: Option<calc.Unit>) -> Option<calc.Value> { if
 /// A value given in a measure's own unit. Without a `unit` to say it in, the measure's own one is used.
 priv fn derived(own: f64, size: calc.Size, unit: Option<calc.Unit>) -> Option<calc.Value> {
     if size.is_none() { return plain_value(own) }
+    if size == ONLY_MONEY && unit is .Some(priced) { return in_unit(own, calc.money(priced.money)) }
     let u = if unit is .Some(given) { given.clone() } else { calc.own_unit(size)? }
     in_unit(own / u.factor, .Some(u))
 }
@@ -97,15 +113,16 @@ struct Join {
 /// The operator that comes next after `left`.
 priv fn Reader.operator(r: Reader, left: calc.Value) -> Option<Join> {
     let times = Join { op: .Multiply, strength: 20, written: false }
+    let together = Join { op: .Add, strength: TOGETHER, written: false }
     match r.peek(0)? {
         .Sign { op: .Open } => .Some(times)
         .Sign { op } => .Some(Join { op, strength: op.strength()? })
         .Word { text } => {
             if text == "of" { return .Some(Join { op: .Multiply, strength: 20 }) }
             let root = (text == "square" || text == "cube") && r.peek(1) is .Some(next) && next.is_word("root")
-            if root || calc.constant(text) is .Some || calc.is_function(text) { .Some(times) } else { .None }
+            if root || calc.constant(text) is .Some || calc.is_function(text) { .Some(times) } else if left.unit is .Some && r.is_money_here() { .Some(together) } else { .None }
         }
-        .Number { .. } | .Short { .. } | .Whole { .. } => if left.unit is .Some { .Some(Join { op: .Add, strength: TOGETHER, written: false }) } else { .None }
+        .Number { .. } | .Short { .. } | .Whole { .. } => if left.unit is .Some { .Some(together) } else { .None }
         _ => .None
     }
 }
@@ -139,9 +156,31 @@ priv fn Reader.expression(mut r: Reader, least: u64) -> Option<calc.Value> {
     .Some(left)
 }
 
+/// Whether an amount comes here with its money before it: "$5".
+priv fn Reader.is_money_here(r: Reader) -> bool {
+    r.peek(0) is .Some(.Word { text }) && calc.unit(text) is .None && calc.money(text) is .Some && r.peek(1) is .Some(t) && t.decimal() is .Some
+}
+
+/// How much `to` one `from` is worth. Without a rate for them it remembers why.
+priv fn Reader.worth(mut r: Reader, from: str, to: str) -> Option<f64> {
+    if from == to { return .Some(1.0) }
+    r.priced = r.priced || !calc.same_money(from, to)
+    match r.rates.worth(from, to) {
+        .Ok(rate) => .Some(rate)
+        .Err(lack) => { r.lack = lack.clone(); .None }
+    }
+}
+
+/// An amount in another unit that measures the same, and in its money.
+priv fn Reader.measured(mut r: Reader, amount: f64, from: calc.Unit, to: calc.Unit) -> Option<f64> {
+    let rate = if from.money.is_empty() || to.money.is_empty() { 1.0 } else { r.worth(from.money, to.money)? }
+    .Some(from.turned(if rate == 1.0 { amount } else { amount * std.f64.pow(rate, from.size()?.money) }, to))
+}
+
 /// Turns a value into another unit of the same kind.
-priv fn Reader.turned(mut r: Reader, v: calc.Value, to: calc.Unit) -> Option<calc.Value> {
+priv fn Reader.turned(mut r: Reader, v: calc.Value, wanted: calc.Unit) -> Option<calc.Value> {
     let from = v.unit.clone()?
+    let to = if from.measure == .Currency && calc.money(wanted.twin) is .Some(pounds) { pounds } else { wanted.clone() }
     if !from.matches(to) {
         if calc.is_upside_down(from, to, v.fuel) {
             let own = v.number() * from.factor
@@ -150,14 +189,14 @@ priv fn Reader.turned(mut r: Reader, v: calc.Value, to: calc.Unit) -> Option<cal
         if calc.along_globe(v.number(), from, to) is .Some(x) { return in_unit(x, .Some(to.clone())) }
         return r.fail(calc.cannot_turn(from, to))
     }
-    in_unit(from.turned(v.number(), to), .Some(to.clone()))
+    in_unit(r.measured(v.number(), from, to)?, .Some(to.clone()))
 }
 
 /// The same outside an expression.
-pub fn turn(v: calc.Value, to: calc.Unit) -> calc.Read {
-    let r = Reader { tokens: [] }
+pub fn turn(v: calc.Value, to: calc.Unit, rates: calc.Rates) -> calc.Read {
+    let r = Reader { tokens: [], rates: rates.clone() }
     let out = r.turned(v, to)
-    calc.Read { value: out, problem: r.problem.clone(), steps: 0, units: 0 }
+    r.done(move out)
 }
 
 pub fn cannot_turn(from: calc.Unit, to: calc.Unit) -> str { "Cannot convert ${from.measure.name()} to ${to.measure.name()}." }
@@ -166,7 +205,7 @@ pub fn cannot_turn(from: calc.Unit, to: calc.Unit) -> str { "Cannot convert ${fr
 priv fn Reader.alike(mut r: Reader, v: calc.Value, like: calc.Value) -> Option<f64> {
     if v.unit is .None && like.unit is .None { return .Some(v.number()) }
     if v.unit.clone() is .Some(from) && like.unit.clone() is .Some(to) && from.matches(to) {
-        let x = from.turned(v.number(), to)
+        let x = r.measured(v.number(), from, to)?
         return if x.is_finite() { .Some(x) } else { .None }
     }
     r.problem = "Cannot compare values with different dimensions."
@@ -210,7 +249,7 @@ priv fn Reader.added(mut r: Reader, left: calc.Value, right: calc.Value, sign: f
     if !from.matches(to) { return r.fail("Cannot ${if sign > 0.0 { "add" } else { "subtract" }} ${from.measure.name()} and ${to.measure.name()}.") }
     if from.measure == .Temperature && from.symbol != to.symbol { return r.fail("Cannot combine temperatures with different units.") }
     // "5 ft 3 in" is said in feet. A sum is said in the unit that was typed last.
-    if written { in_unit(from.turned(a, to) + sign * b, .Some(to)) } else { in_unit(a + sign * to.turned(b, from), .Some(from)) }
+    if written { in_unit(r.measured(a, from, to)? + sign * b, .Some(to)) } else { in_unit(a + sign * r.measured(b, to, from)?, .Some(from)) }
 }
 
 /// Multiplies or divides two values that may both have units.
@@ -222,12 +261,17 @@ priv fn Reader.combined(mut r: Reader, left: calc.Value, right: calc.Value, divi
         let own = calc.own_unit(size)
         return calc.derived(left.number() / (right.number() * b.factor), size, if own is .Some { own } else { .Some(turned) })
     }
+    let count = right.number()
+    if !a.money.is_empty() && !b.money.is_empty() && a.money != b.money {
+        count *= std.f64.pow(r.worth(b.money, a.money)?, b.size()?.money)
+        b = b.priced_in(calc.money(a.money)?)
+    }
     if divide && a.matches(b) {
         if a.measure == .Temperature { return r.fail("Division of temperature values is not supported.") }
-        return plain_value(left.amount * a.factor / (right.amount * b.factor))
+        return plain_value(left.amount * a.factor / (count * b.factor))
     }
     let .Some(both) = a.with(b, divide) else { return r.fail("Multiplication of these unit values is not supported.") }
-    let own = if divide { left.number() * a.factor / (right.number() * b.factor) } else { left.number() * a.factor * right.number() * b.factor }
+    let own = if divide { left.number() * a.factor / (count * b.factor) } else { left.number() * a.factor * count * b.factor }
     let size = both.size()?
     let said = if divide { calc.own_unit(size) } else { calc.over_time(a, b) }
     if said is .None { said = calc.own_unit(size) }
@@ -238,6 +282,7 @@ priv fn Reader.combined(mut r: Reader, left: calc.Value, right: calc.Value, divi
 
 priv fn raised(v: calc.Value, n: f64) -> Option<calc.Value> {
     let .Some(u) = v.unit.clone() else { return plain_value(std.f64.pow(v.number(), n)) }
+    if u.measure == .Currency { return .None }
     let size = calc.Size {}.plus(u.size()?, n)
     let own = calc.own_unit(size)
     calc.derived(std.f64.pow(v.amount * u.factor, n), size, if own is .Some { own } else { u.power(n) })
@@ -258,7 +303,7 @@ priv fn Reader.operand(mut r: Reader) -> Option<calc.Value> {
         match move t {
             .Word { text } => {
                 if !v.is_plain() { break }
-                if calc.unit(text) is .None { break }
+                if calc.unit_or_money(text) is .None { break }
                 // Raises the unit, not the value: "5 m^2" is five square metres. "(5 m)^2" is 25 of them.
                 let (u, end) = calc.unit_part(r.tokens, r.at)?
                 v.unit = .Some(u)
@@ -358,11 +403,14 @@ priv fn Reader.named(mut r: Reader, word: str) -> Option<calc.Value> {
     if calc.constant(word) is .Some(value) { return plain_value(value) }
     if calc.takes_list(word) && r.peek(0) is .Some(t) && t.is_sign(.Open) { return r.listed_call(word) }
     if calc.is_function(word) { return r.called(word) }
-    // "100 / s" is a hundred per second.
-    if r.at < 2 || !r.tokens[r.at - 2].is_sign(.Divide) { return .None }
-    let u = calc.unit(word)?
     r.units += 1
-    .Some(calc.Value { amount: 1.0, unit: .Some(u) })
+    // "100 / s" is a hundred per second.
+    if calc.unit(word) is .Some(u) { return if r.at < 2 || !r.tokens[r.at - 2].is_sign(.Divide) { .None } else { .Some(calc.Value { amount: 1.0, unit: .Some(u) }) } }
+    // "$5" has its money first.
+    let m = calc.money(word)?
+    let amount = r.peek(0)?.decimal()?
+    r.at += 1
+    .Some(calc.Value { amount, unit: .Some(m) })
 }
 
 /// A function of one value. Some of them can work on a value with a unit.

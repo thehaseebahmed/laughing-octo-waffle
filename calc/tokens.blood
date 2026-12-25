@@ -13,7 +13,8 @@ struct Scan {
 
 /// The parts of a query, or none when something in it can never be calculated.
 pub fn tokens(query: str) -> Option<Vec<calc.Token>> {
-    let s = Scan { q: calc.letters(query) }
+    // A mark written after its letter says nothing more here: "colón" is a colon either way.
+    let s = Scan { q: [c for c in query.chars() if c < 0x300 || c > 0x36F] }
     while s.at < s.q.len() {
         if calc.is_space(s.q[s.at]) { s.at += 1; continue }
         if !s.step() { return .None }
@@ -35,6 +36,7 @@ priv fn Scan.step(mut s: Scan) -> bool {
     if calc.is_digit(c) || (c == '.' && calc.is_digit(s.here(1))) { return s.number() }
     if (c == 'x' || c == 'X') && s.is_times() { return s.sign(.Multiply, 1) }
     if calc.is_letter(c) || c == '°' { return s.word() }
+    if calc.money_sign(c) is .Some(code) { s.out.push(.Word { text: code }); s.at += 1; return true }
     if s.at > 0 && calc.is_digit(s.q[s.at - 1]) && calc.length_mark(c) is .Some(name) {
         s.out.push(.Word { text: name })
         s.at += 1
@@ -96,11 +98,12 @@ priv fn Scan.number(mut s: Scan) -> bool {
     }
     let value = std.num.parse_f64("0$text${if text.ends_with(".") { "0" } else { "" }}") ?? return false
     // A k that touches the number is a thousand. "10kg" is a unit, and "10 k" and "273K to C" are kelvin.
-    if (s.here(0) == 'k' || s.here(0) == 'K') && !calc.is_letter(s.here(1)) && !s.is_to_temperature() {
+    let after_k = if s.at < s.q.len() { calc.spell(s.q[s.at + 1..calc.word_end(s.q, s.at + 1)]) } else { "" }
+    if (s.here(0) == 'k' || s.here(0) == 'K') && (after_k.is_empty() || calc.money(after_k) is .Some) && !s.is_to_temperature() {
         value *= 1000.0
         short = true
         s.at += 1
-    } else if calc.magnitude(s.q, s.at) is .Some((scale, end)) {
+    } else if s.magnitude_here() is .Some((scale, end)) {
         value *= scale
         short = true
         s.at = end
@@ -188,6 +191,22 @@ priv fn two_part_unit(q: [std.text.Char], at: u64, first: str) -> Option<(str, u
     if calc.unit(low) is .Some { .Some((low, end)) } else { .None }
 }
 
+priv fn Scan.magnitude_here(s: Scan) -> Option<(f64, u64)> {
+    let said = calc.magnitude(s.q, s.at)
+    if said is .Some || s.out.is_empty() { return said }
+    // "$5M" and "€2bn". Only after money, where they cannot be metres or bytes.
+    let .Word { text } = s.out[s.out.len() - 1].clone() else { return .None }
+    let end = calc.word_end(s.q, s.at)
+    if calc.money(text) is .None || calc.is_digit(calc.letter_at(s.q, end)) { return .None }
+    let scale: f64 = match calc.spell(s.q[s.at..end]) {
+        "m" | "M" => 1.0e6
+        "b" | "B" | "bn" => 1.0e9
+        "t" | "T" | "tn" => 1.0e12
+        _ => return .None
+    }
+    .Some((scale, end))
+}
+
 /// How many times a word such as "million" makes the number before it, and where the word ends.
 priv fn magnitude(q: [std.text.Char], at: u64) -> Option<(f64, u64)> {
     let start = calc.skip_space(q, at)
@@ -218,7 +237,8 @@ priv fn Scan.has_value(s: Scan) -> bool {
 /// Whether an x is a times sign: "3x3", "3 x 3" and "2xpi", but not "3x" or "x3".
 priv fn Scan.is_times(s: Scan) -> bool {
     if s.at == 0 || calc.is_letter(s.q[s.at - 1]) || !s.has_value() { return false }
-    if calc.spell(s.q[s.at..calc.word_end(s.q, s.at)]).lower() == "xor" { return false }
+    let word = calc.spell(s.q[s.at..calc.word_end(s.q, s.at)]).lower()
+    if word == "xor" || (word != "x" && calc.money(word) is .Some) { return false }
     let next = calc.skip_space(s.q, s.at + 1)
     if next >= s.q.len() { return calc.is_space(s.q[s.at - 1]) }
     match s.q[next] {
@@ -229,6 +249,14 @@ priv fn Scan.is_times(s: Scan) -> bool {
 
 priv fn Scan.word(mut s: Scan) -> bool {
     let start = s.at
+    // "usd100" and "BTC1K"
+    let letters = calc.word_end(s.q, start)
+    let front = calc.spell(s.q[start..letters]).lower()
+    if letters > start && calc.is_digit(calc.letter_at(s.q, letters)) && calc.unit(front) is .None && calc.money(front) is .Some {
+        s.out.push(.Word { text: front })
+        s.at = letters
+        return true
+    }
     while true {
         match s.here(0) {
             '°' | '²' | '³' => {}

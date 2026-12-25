@@ -14,6 +14,8 @@ pub struct Answer {
     pub chains: bool = true
     /// Said in place of an answer, when the query can only be a mistake: "1 kg + 1 m".
     pub problem: str = ""
+    /// Whether it took an exchange rate, or needs one that nobody has.
+    pub priced: bool = false
 }
 
 /// An answer still without its number.
@@ -24,10 +26,14 @@ pub fn Answer.number(query: str, value: f64, target: str) -> calc.Answer {
     calc.Answer { shown: calc.grouped(text), copied: text, ..calc.Answer.phrase(query, target) }
 }
 
-/// A value with its unit. Lengths for a screen are copied without the space, as a stylesheet wants them.
+/// A value with its unit, and money with its cents. Lengths for a screen are copied without the space, as a stylesheet wants them.
 pub fn Answer.value(query: str, v: calc.Value, target: str) -> calc.Answer {
     let a = calc.Answer.number(query, v.number(), target)
     let .Some(u) = v.unit.clone() else { return a }
+    if u.measure == .Currency {
+        let text = calc.coins(v.amount)
+        return calc.Answer { shown: "${calc.grouped(text)} ${u.symbol}", copied: "$text ${u.symbol}", ..a }
+    }
     let space: str = if u.measure == .Pixels { "" } else { " " }
     calc.Answer { shown: "${a.shown} ${u.symbol}", copied: "${a.copied}$space${u.symbol}", ..a }
 }
@@ -82,7 +88,7 @@ priv fn solve_tokens(tokens: [calc.Token], text: str, p: calc.Place) -> Option<c
     if last is .Sign { op } && (op == .Add || op == .Subtract || op == .Multiply || op == .Divide || op == .Power) {
         let before = tokens[0..tokens.len() - 1].to_vec()
         if before.len() == 1 && before[0].decimal() is .Some(value) { return .Some(calc.Answer { question: calc.echoed(text), ..calc.Answer.number(text, value, "Result") }) }
-        if calc.quantity(before, text, true) is .Some(a) {
+        if calc.quantity(before, text, true, p) is .Some(a) {
             let sign: str = match op { .Multiply => "×", .Divide => "÷", .Add => "+", .Subtract => "-", _ => "^" }
             return .Some(calc.Answer { question: if calc.has_unit(before) { "${a.question} $sign" } else { calc.echoed(text) }, ..a })
         }
@@ -90,10 +96,13 @@ priv fn solve_tokens(tokens: [calc.Token], text: str, p: calc.Place) -> Option<c
         return .Some(calc.Answer { question: calc.echoed(text), ..a })
     }
     if tokens.len() == 1 { return calc.alone(tokens[0], text) }
-    if calc.split(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.split(tokens, text, p) is .Some(a) { return .Some(a) }
     if calc.rebased(tokens, text) is .Some(a) { return .Some(a) }
-    if calc.quantity(tokens, text, false) is .Some(a) { return .Some(a) }
+    // "100/4 usd to eur" and "5 pounds to eur" are money, whatever else is wrong with them.
+    if calc.quantity(tokens, text, false, p) is .Some(a) && (a.problem.is_empty() || !calc.is_money_pair(tokens)) { return .Some(a) }
     if calc.conversion(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.money_conversion(tokens, text, p) is .Some(a) { return .Some(a) }
+    if calc.partnered(tokens, text) is .Some(a) { return .Some(a) }
     if calc.percent_phrase(tokens, text) is .Some(a) { return .Some(a) }
     if calc.rounding_phrase(tokens, text) is .Some(a) { return .Some(a) }
     calc.list_phrase(tokens, text)
@@ -148,6 +157,7 @@ priv fn solve_brackets(query: str, p: calc.Place) -> Option<calc.Answer> {
     let text = calc.letters(query)
     let from: u64 = 0
     let changed = false
+    let priced = false
     while from < text.len() {
         if text[from] != ')' { from += 1; continue }
         let open = from
@@ -161,15 +171,18 @@ priv fn solve_brackets(query: str, p: calc.Place) -> Option<calc.Answer> {
             from = text.len()
             text.append_copy(after)
             changed = true
+            priced = priced || done.priced
         } else {
+            // The rates may still be on their way, and then the whole of it waits for them.
+            if a is .Some(waiting) && waiting.priced && !waiting.problem.is_empty() { return .Some(calc.Answer { question: calc.echoed(query), ..waiting }) }
             from += 1
         }
     }
     // "(2m)" is 2 m, where a bare "2m" is turned into feet.
-    let whole = if text[0] == '(' && text[text.len() - 1] == ')' && calc.has_digit(text) { calc.quantity(calc.tokens(calc.spell(text))?, query, true) } else { Option<calc.Answer>.None }
+    let whole = if text[0] == '(' && text[text.len() - 1] == ')' && calc.has_digit(text) { calc.quantity(calc.tokens(calc.spell(text))?, query, true, p) } else { Option<calc.Answer>.None }
     if whole is .None && !changed { return .None }
-    let a = if whole is .Some(w) && w.problem.is_empty() { w } else { calc.solve(calc.spell(text), p)? }
-    .Some(calc.Answer { question: calc.echoed(query), ..a })
+    let a = if whole is .Some(w) && (w.problem.is_empty() || w.priced) { w } else { calc.solve(calc.spell(text), p)? }
+    .Some(calc.Answer { question: calc.echoed(query), priced: priced || a.priced, ..a })
 }
 
 priv fn has_digit(text: [std.text.Char]) -> bool {
