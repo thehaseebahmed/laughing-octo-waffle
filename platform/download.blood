@@ -1,0 +1,55 @@
+/// Fetches one address into one file, in the background. It runs curl, which macOS and Windows bring with them
+/// and nearly every Linux has: Blood's own TLS is not meant for real use yet, and curl trusts what the system trusts.
+namespace platform
+
+pub struct Download {
+    priv child: std.sys.IoChild
+}
+
+/// How a download ended.
+@derive(Copy, Eq, Show)
+pub enum Arrival {
+    Ok
+    /// The name could not be looked up or nobody could be reached, as without a connection.
+    Offline
+    Failed
+}
+
+const LONGEST_WAIT: str = "10"
+const LARGEST: str = "1000000"
+
+/// Starts one. None when there is no curl.
+pub fn download(from: str, to: str) -> Option<platform.Download> needs { std.sys.Process, std.sys.Env } {
+    let cmd = std.sys.command(match std.os.target_os() {
+        MACOS => "/usr/bin/curl"
+        WINDOWS => "${or_else(env("SystemRoot"), "C:\\Windows")}\\System32\\curl.exe"
+        _ => "curl"
+    })
+    // No settings of the person's own, no redirects, and nothing about them in it.
+    for a in ["-q", "--silent", "--fail", "--max-time", LONGEST_WAIT, "--max-filesize", LARGEST, "--user-agent", "${core.NAME}/${core.VERSION}", "--output", to.clone(), "--url", from.clone()] { std.sys.arg(mut cmd, a) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.Download { child: move child }) } else { .None }
+}
+
+/// Whether it has ended. It never waits.
+pub fn Download.has_ended(mut d: platform.Download) -> bool { !((try d.child.try_wait()) is .Ok(.None)) }
+
+pub fn Download.end(move d: platform.Download) -> platform.Arrival needs { std.sys.Process } {
+    let platform.Download { child } = move d
+    platform.arrival(try child.close_exit())
+}
+
+/// curl's own numbers: 6 and 7 are a name that is not found and a machine that cannot be reached.
+priv fn arrival(ended: Result<std.sys.Exit, std.sys.IoError>) -> platform.Arrival {
+    match ended {
+        .Ok(.Code { code: 0 }) => .Ok
+        .Ok(.Code { code: 5 | 6 | 7 }) => .Offline
+        _ => .Failed
+    }
+}
+
+/// Stops one that is still going.
+pub fn Download.stop(move d: platform.Download) needs { std.sys.Process } {
+    let platform.Download { child } = move d
+    child.abort()
+}

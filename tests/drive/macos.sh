@@ -121,7 +121,8 @@ sees "hidden Finder" "Escape did not hide it after the menu bar"
 ended quit
 
 # It remembers a favorite after a restart. In a home of its own, so nothing of the person's is touched.
-remember() { HOME="$out/home" "$bin" start > "$out/log.txt" 2>&1 & app=$!; n=0; until grep -q "ready, press" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || fail "it did not get ready again"; sleep 0.1; done; }
+rates="file://$(cd "$(dirname "$0")" && pwd)/rates.json"
+remember() { HOME="$out/home" "$bin" start --rates "$rates" > "$out/log.txt" 2>&1 & app=$!; n=0; until grep -q "ready, press" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || fail "it did not get ready again"; sleep 0.1; done; }
 rm -rf "$out/home"; mkdir -p "$out/home"
 remember
 summon; sees "shown Orlok" "the shortcut did not open it to pick a favorite"
@@ -159,5 +160,11 @@ shot 17-world
 press 'key code 36'; sleep 0.5
 want=$(TZ=Asia/Tokyo date -r "$(TZ=Europe/London date -j -f %H:%M:%S 17:00:00 +%s)" +%-I:%M)
 [ "$(pbpaste)" = "$want AM" ] || [ "$(pbpaste)" = "0$want" ] || fail "the clipboard has '$(pbpaste)' and not $want"
+summon; sees "shown Orlok" "the shortcut did not open it for money"
+press 'keystroke "20 eur to pounds"'; sleep 1
+shot 18-money
+press 'key code 36'; sleep 0.5
+[ "$(pbpaste)" = "18.75 GBP" ] || fail "the clipboard has '$(pbpaste)' and not the pounds"
+[ -s "$out/home/Library/Caches/Orlok/rates.json" ] || fail "the rates were not kept"
 "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

@@ -35,3 +35,23 @@ test "a file from an earlier version may miss things" {
         assert recalled("/d") == .Some(core.Saved { favorites: ["a"] })
     }
 }
+
+test "exchange rates are read back, and a file nobody can read is no rates" {
+    provide { std.sys.MemFs } {
+        assert platform.recall_rates("/cache/orlok") == core.Exchange {}
+        let e = core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }], taken: 1785000000.5, retry_at: 7.0 }
+        assert platform.remember_rates("/cache/orlok", e)
+        assert platform.recall_rates("/cache/orlok") == e
+        std.sys.Fs.write("/cache/orlok/rates.json", std.bytes.of_str("{\"quotes\": 3}"))?
+        assert platform.recall_rates("/cache/orlok") == core.Exchange {}
+    }
+}
+
+test "a download is read once" {
+    provide { std.sys.MemFs } {
+        let path = platform.incoming_rates("/cache/orlok") ?? ""
+        assert platform.take_incoming(path) == ""
+        std.sys.Fs.write(path, std.bytes.of_str("[]"))?
+        assert platform.take_incoming(path) == "[]" && platform.take_incoming(path) == ""
+    }
+}

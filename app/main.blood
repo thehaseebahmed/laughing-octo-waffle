@@ -8,6 +8,8 @@ enum Msg {
     Keyboard { has: bool }
     /// The shortcut, or a call that arrives like one.
     Call { call: core.Call }
+    /// Time to look whether the exchange rates have arrived.
+    Rates
     /// Something is waiting to be read: calls from other copies, or X11's word on the shortcut.
     Arrived
 }
@@ -36,6 +38,13 @@ struct State {
     /// Where it remembers things, and how much of it is written.
     folder: str = ""
     written: u64 = 0
+    /// Where exchange rates come from, and the folder that keeps them.
+    source: str = ""
+    cache: str = ""
+    /// The question that waits for rates, and since when. Somebody still typing changes it.
+    waiting: Option<(str, f64)> = .None
+    /// The button for new rates was pressed.
+    asked: bool = false
     at: Option<core.Spot> = .None
     picked: Option<str> = .None
 }
@@ -61,6 +70,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         .None => {}
         .Hide => s.turn = .Hide { give_back: true }
         .Quit => s.turn = .Quit
+        .FetchRates => s.asked = true
         .Copy { text } => if s.demo {
             s.picked = .Some(move text)
             s.turn = .Quit
@@ -125,12 +135,57 @@ priv fn State.remember(mut s: State) needs { std.sys.Fs, std.sys.Stdio } {
 
 priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     s.folder = platform.memory_folder()
+    s.cache = platform.cache_folder()
+    s.palette.exchange = platform.recall_rates(s.cache)
     s.palette.now = now()
     match platform.recall(s.folder) {
         .Found { saved } => s.palette.restore(saved, now())
         .Broken { kept } => say("${core.SLUG}: could not read what it remembered. That is in $kept now")
         .Nothing => {}
     }
+}
+
+/// How long a question that needs exchange rates has to stand before it asks for them.
+const PAUSE: f64 = 0.2
+
+/// Whether it is time to ask for exchange rates: the panel shows a question that needs them, and has for a moment.
+priv fn State.must_ask(mut s: State) -> bool {
+    if s.palette.asking || s.demo { return false }
+    if s.asked { return true }
+    if !s.panel.shown || !s.palette.wants_rates() { s.waiting = .None; return false }
+    let since: Option<f64> = match s.waiting.clone() {
+        .Some((question, at)) => if question == s.palette.query { .Some(at) } else { .None }
+        .None => .None
+    }
+    let .Some(at) = since else { s.waiting = .Some((s.palette.query.clone(), s.palette.now)); return false }
+    // The clock can be put back meanwhile.
+    s.palette.now >= at + PAUSE || s.palette.now < at
+}
+
+priv fn State.ask_for_rates(mut s: State) -> Option<platform.Download> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    s.waiting = .None
+    s.asked = false
+    s.palette.asking = true
+    if platform.incoming_rates(s.cache) is .Some(file) && platform.download(s.source, file) is .Some(d) { return .Some(d) }
+    s.settle(.Failed)
+    .None
+}
+
+/// Asks for exchange rates when it is time to, and takes them in when they have come.
+priv fn State.tend(mut s: State, move download: Option<platform.Download>) -> Option<platform.Download> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let .Some(d) = move download else { return if s.must_ask() { s.ask_for_rates() } else { .None } }
+    if !d.has_ended() { return .Some(move d) }
+    s.settle(d.end())
+    .None
+}
+
+/// Takes what came of asking, and keeps it for the next run.
+priv fn State.settle(mut s: State, how: platform.Arrival) needs { std.sys.Fs } {
+    let e = s.palette.exchange.clone()
+    let text = if platform.incoming_rates(s.cache) is .Some(file) { platform.take_incoming(file) } else { "" }
+    if how == .Ok && core.quotes_from(text) is .Some(quotes) { e.arrived("USD", quotes, s.palette.now) } else { e.failed(how == .Offline, s.palette.now) }
+    let _ = platform.remember_rates(s.cache, e)
+    s.palette.reprice(move e)
 }
 
 /// Shows the panel as if for the first time, where the pointer is.
@@ -207,7 +262,7 @@ enum Way {
     /// On made-up entries, once.
     Demo
     /// As the running copy, which stays until it is told to quit.
-    Resident { shortcut: str, hidden: bool }
+    Resident { shortcut: str, rates: str, hidden: bool }
 }
 
 /// Opens the window and runs until it is told to stop.
@@ -222,6 +277,9 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
     let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, []) }, apps: move apps, icons, demo }
     if !demo { s.recall() }
     if way is .Resident { hidden: true, .. } { s.turn = .Stay }
+    if way is .Resident { rates, .. } { s.source = rates.clone() }
+    let download: Option<platform.Download> = .None
+    defer if move download is .Some(d) { d.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let presses: i32 = -1
     let ready = false
@@ -235,6 +293,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         if presses >= 0 { shell.fd(presses, .Arrived) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
+        if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
     }, { _, s, mut v =>
         for call in core.CALLS { v.key(ui.KeyIn.Hotkey { id: call.number() }, ui.Mods {}, .Call { call }) }
         v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.look(), mut v) })
@@ -244,6 +303,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
                 s.field_due = false
                 cmds.focus(view.focus_target(s.palette))
             }
+            .Rates => s.palette.now = now()
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
                 s.take(move event, mut cmds)
@@ -273,6 +333,9 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
             }
         }
         s.remember()
+        let asking = s.palette.asking
+        download = s.tend(move download)
+        if s.palette.asking != asking { r.invalidate(.Launcher) }
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show { s.load_icons(mut r) }
@@ -302,12 +365,12 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
     }
-    open(move fonts, .Resident { shortcut: shortcut.clone(), hidden })
+    open(move fonts, .Resident { shortcut: shortcut.clone(), rates: rates.clone(), hidden })
 }
 
 priv fn ask(call: core.Call) -> u8 needs { platform.Calls, platform.Here, std.sys.Stdio } {
@@ -326,6 +389,18 @@ priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.
     answer(text.trim_end())
 }
 
+/// Asks for exchange rates, waits for them and prints what one dollar buys.
+priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let file = platform.incoming_rates(platform.cache_folder()) ?? ""
+    let .Some(d) = platform.download(from, file) else { say("${core.SLUG}: there is no curl here to fetch them with"); return 2 }
+    while !d.has_ended() { std.sys.Clock.sleep(std.time.millis(20)) }
+    let how = d.end()
+    let .Some(quotes) = core.quotes_from(platform.take_incoming(file)) else { say("${core.SLUG}: ${if how == .Offline { "nobody could be reached" } else { "no rates came" }} at $from"); return 2 }
+    let text = ""
+    for q in quotes { text.push("${q.code}\t${q.rate}\n") }
+    answer(text.trim_end())
+}
+
 priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
@@ -333,6 +408,7 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Ch
         .Help => return answer(core.USAGE)
         .Refused { why } => { say("${core.SLUG}: $why\n${core.USAGE}"); return 1 }
         .Apps => return list_apps()
+        .Rates { from } => return list_rates(from)
         .Ask { call } => return ask(call)
         .Open | .Start | .Demo | .Pictures => {}
     }
@@ -341,8 +417,8 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Ch
         return 2
     }
     let fonts = app.font_set(folder)
-    if command is .Open { shortcut } { return begin(move fonts, shortcut, false) }
-    if command is .Start { shortcut } { return begin(move fonts, shortcut, true) }
+    if command is .Open { shortcut, rates } { return begin(move fonts, shortcut, rates, false) }
+    if command is .Start { shortcut, rates } { return begin(move fonts, shortcut, rates, true) }
     let .Pictures { dir } = command else { return open(move fonts, .Demo) }
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { say("${core.SLUG}: cannot write to $dir"); return 2 }
     match app.draw_pictures(dir, fonts) {

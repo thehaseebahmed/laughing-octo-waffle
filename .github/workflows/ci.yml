@@ -37,6 +37,11 @@ jobs:
           mkdir -p out/drawn out/driven publish
           cp -R out/drawn out/driven publish/
           ./scripts/publish-pictures.sh publish "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}/$RUNNER_OS"
+      # Somebody else's service, so this only shows whether it answers here and never fails the build.
+      - name: Ask for real exchange rates
+        if: always()
+        continue-on-error: true
+        run: ./out/orlok.exe rates > rates.txt; wc -l < rates.txt; paste -sd' ' rates.txt
       # The app itself, to try by hand. In a tar file, which keeps programs runnable.
       - name: Pack the app
         if: always()

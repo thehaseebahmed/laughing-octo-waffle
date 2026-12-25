@@ -114,7 +114,7 @@ priv fn without_names(tokens: [calc.Token]) -> Vec<calc.Token> {
     match text {
         "tip" | "of" | "on" | "off" | "is" | "what" | "with" | "change" | "increase" | "decrease" | "after" => return out
         "tax" | "vat" | "gst" => if next.is_word("in") { return out }
-        _ => if calc.unit(text) is .Some { return out }
+        _ => if calc.unit_or_money(text) is .Some { return out }
     }
     [out[i].clone() for i in 0..out.len() if i != sign + 1]
 }

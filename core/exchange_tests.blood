@@ -1,0 +1,50 @@
+namespace core
+
+const NOON: f64 = 1785000000.0
+
+const ANSWER: str = r#"[{"date":"2026-12-25","base":"USD","quote":"USD","rate":1.0},{"date":"2026-12-25","base":"USD","quote":"EUR","rate":0.92},{"date":"2026-12-24","base":"EUR","quote":"GBP","rate":0.8},{"date":"2026-12-25","base":"USD","quote":"BAD","rate":-1}]"#
+
+fn filled() -> core.Exchange {
+    let e = core.Exchange {}
+    e.arrived("USD", core.quotes_from(ANSWER) ?? [], NOON)
+    e
+}
+
+test "an answer gives the rates that make sense and drops the others" {
+    assert core.quotes_from(ANSWER) == .Some([core.Quote { code: "EUR", rate: 0.92 }])
+    for nothing in ["", "[]", "{}", "<html>", r#"{"status":422,"message":"no"}"#, r#"[{"base":"USD","quote":"EUR"}]"#, r#"[{"base":"USD","quote":"EUR","rate":0}]"#, r#"[{"base":"EUR","quote":"USD","rate":1.1}]"#] {
+        assert core.quotes_from(nothing) is .None
+    }
+}
+
+test "rates are good for a day, and then somebody has to ask" {
+    let e = filled()
+    assert core.Exchange {}.is_due(NOON) && core.Exchange {}.rating(NOON) == .Fetching
+    assert e.rating(NOON + 86399.0) == .Updated { at: NOON } && !e.rates(NOON + 86399.0).quotes.is_empty()
+    // An old rate is not shown as if it were today's.
+    assert e.rating(NOON + 86400.0) == .Fetching && e.rates(NOON + 86400.0).quotes.is_empty()
+    // Neither is one from the future, after a clock was put back.
+    assert e.is_due(NOON - 1.0)
+}
+
+test "without an answer it uses what it has, and leaves the service alone for a while" {
+    let e = filled()
+    let later = NOON + 90000.0
+    e.failed(false, later)
+    assert e.rating(later) == .Saved { at: NOON } && !e.rates(later).quotes.is_empty()
+    assert !e.is_due(later + 1799.0) && e.is_due(later + 1800.0)
+    let new = core.Exchange {}
+    new.failed(true, NOON)
+    assert new.rating(NOON) == .Nothing && !new.is_due(NOON + 59.0) && new.is_due(NOON + 60.0)
+    // A clock that was put back a year does not make it wait a year.
+    assert new.is_due(NOON - 31536000.0)
+    // An answer ends the waiting.
+    e.arrived("USD", [core.Quote { code: "EUR", rate: 0.9 }], later)
+    assert e.rating(later) == .Updated { at: later } && e.retry_at == 0.0
+}
+
+test "what is written down reads back" {
+    let e = filled()
+    e.failed(true, NOON)
+    assert (try std.json.decode<core.Exchange>(std.json.encode(e))) is .Ok(back) && back == e
+}

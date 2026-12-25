@@ -2,19 +2,26 @@
 namespace calc
 
 pub fn has_unit(tokens: [calc.Token]) -> bool {
-    for t in tokens { if t is .Word { text } && calc.unit(text) is .Some { return true } }
+    for t in tokens { if t is .Word { text } && calc.unit_or_money(text) is .Some { return true } }
     false
 }
 
 /// An expression, which may have units and may end in one to turn it into. `keep` answers a lone "2 m" as it
 /// is, where it is otherwise left to be turned into feet.
-pub fn quantity(tokens: [calc.Token], text: str, keep: bool) -> Option<calc.Answer> {
+pub fn quantity(tokens: [calc.Token], text: str, keep: bool, p: calc.Place) -> Option<calc.Answer> {
     let target = calc.target_of(tokens)
     let before = if target is .Some(t) { tokens[0..t.start].to_vec() } else { tokens.to_vec() }
     // "10 km to mi" is better said as kilometres and miles, which `conversion` does.
     if target is .Some(t) && !t.word.is_empty() && t.unit is .Some && calc.is_one_amount(before) { return .None }
-    let read = calc.read_whole(before)
+    let read = calc.read_whole(before, p.rates)
     if !read.problem.is_empty() { return .Some(calc.Answer.wrong(text, read.problem)) }
+    if !(read.lack is .Nothing) { return .Some(calc.Answer { priced: true, ..calc.Answer.wrong(text, read.lack.said()) }) }
+    let a = calc.said_whole(before, target, read, text, keep, p)?
+    .Some(calc.Answer { priced: a.priced || read.priced, ..a })
+}
+
+/// What an expression comes to, as a card.
+priv fn said_whole(before: [calc.Token], target: Option<calc.Target>, read: calc.Read, text: str, keep: bool, p: calc.Place) -> Option<calc.Answer> {
     let v = read.value.clone()?
     let question = calc.said(before)
     if v.truth {
@@ -23,20 +30,46 @@ pub fn quantity(tokens: [calc.Token], text: str, keep: bool) -> Option<calc.Answ
         return .Some(calc.Answer { question, target: "Boolean", shown: word.clone(), copied: word, chains: false })
     }
     if read.units == 0 {
-        if target is .Some || (read.steps == 0 && (keep || tokens.len() < 2)) { return .None }
+        if target is .Some || (read.steps == 0 && (keep || before.len() < 2)) { return .None }
         return .Some(calc.Answer { question: calc.echoed(text), ..calc.Answer.number(text, v.number(), "Result") })
     }
     if target is .Some(t) {
         let source: str = if read.steps == 0 && v.unit.clone() is .Some(u) { u.name } else { "Expression" }
-        return .Some(calc.Answer { question, source, ..calc.said_in(t, v, text)? })
+        return .Some(calc.Answer { question, source, ..calc.said_in(t, v, text, p)? })
     }
     let .Some(u) = v.unit.clone() else { return .Some(calc.Answer { question, ..calc.Answer.number(text, v.number(), "Result") }) }
+    if u.measure == .Currency && read.steps == 0 {
+        // A lone amount is typed to know it in the money of the place.
+        let lone = "${calc.grouped(calc.plain(v.amount))} ${u.symbol}"
+        if !keep && p.other_money(u.money) is .Some(own) && calc.priced(v, u, own, lone, text, p) is .Some(a) { return .Some(a) }
+        return .Some(calc.Answer { question: lone, ..calc.Answer.value(text, v, u.name) })
+    }
     if !keep && read.steps == 0 && read.units == 1 { return .None }
+    // "5 usd per gallon" is as lone as "5 usd".
+    if !keep && !u.money.is_empty() && calc.is_rate(before, u) && p.other_money(u.money) is .Some(own) && calc.priced(v, u, u.priced_in(own), question, text, p) is .Some(a) {
+        return .Some(calc.Answer { source: "Expression", ..a })
+    }
     .Some(calc.Answer { question, ..calc.Answer.value(text, v, u.name) })
 }
 
+/// "5 usd / gal": an amount, its money and a unit.
+priv fn is_rate(tokens: [calc.Token], u: calc.Unit) -> bool {
+    if tokens.len() < 4 || !tokens[2].is_sign(.Divide) || !u.symbol.starts_with("${u.money}/") { return false }
+    let first = tokens[0] is .Word { text } && calc.unit(text) is .None && calc.money(text) is .Some && tokens[1] is .Number { .. }
+    let second = tokens[1] is .Word { text: after } && calc.unit(after) is .None && calc.money(after) is .Some && tokens[0] is .Number { .. }
+    (first || second) && calc.whole_unit(tokens[3..tokens.len()]) is .Some
+}
+
+/// An amount in the money of the place. None when there is no rate for that, which is not what was asked.
+priv fn priced(v: calc.Value, from: calc.Unit, to: calc.Unit, question: str, text: str, p: calc.Place) -> Option<calc.Answer> {
+    let out = calc.turn(v, to, p.rates)
+    if out.lack is .Quote { wanted: true, .. } { return .None }
+    if !(out.lack is .Nothing) { return .Some(calc.Answer { priced: true, ..calc.Answer.wrong(text, out.lack.said()) }) }
+    .Some(calc.Answer { question: question.clone(), source: from.name.clone(), priced: out.priced, ..calc.Answer.value(text, out.value?, to.name) })
+}
+
 /// A value turned into what "to" asks for.
-priv fn said_in(t: calc.Target, v: calc.Value, text: str) -> Option<calc.Answer> {
+priv fn said_in(t: calc.Target, v: calc.Value, text: str, p: calc.Place) -> Option<calc.Answer> {
     let from = v.unit.clone()
     if t.word == "timespan" || t.word == "duration" {
         if from?.measure != .Time { return .None }
@@ -51,10 +84,14 @@ priv fn said_in(t: calc.Target, v: calc.Value, text: str) -> Option<calc.Answer>
     }
     let to = t.unit.clone()?
     if from is .None { return .None }
-    let out = calc.turn(v, to)
+    let out = calc.turn(v, to, p.rates)
     if !out.problem.is_empty() { return .Some(calc.Answer.wrong(text, out.problem)) }
+    if !(out.lack is .Nothing) { return .Some(calc.Answer { priced: true, ..calc.Answer.wrong(text, out.lack.said()) }) }
     // The card names both sides only when the source is one amount, and here it is not.
-    .Some(calc.Answer { source: "Expression", ..calc.Answer.value(text, out.value?, to.name) })
+    let value = out.value?
+    // "Pounds" are money here when the value is.
+    let name = value.unit.clone()?.name
+    .Some(calc.Answer { source: "Expression", priced: out.priced, ..calc.Answer.value(text, value, name) })
 }
 
 /// "10 km", "km" and nothing longer.
@@ -66,9 +103,9 @@ priv fn is_one_amount(tokens: [calc.Token]) -> bool {
     }
 }
 
-priv fn unit_word(tokens: [calc.Token], at: u64) -> Option<calc.Unit> { if tokens[at] is .Word { text } { calc.unit(text) } else { .None } }
+pub fn unit_word(tokens: [calc.Token], at: u64) -> Option<calc.Unit> { if tokens[at] is .Word { text } { calc.unit(text) } else { .None } }
 
-/// One amount turned into another unit: "10 km to mi", "m to ft", "day s", or "5 kg" into what goes with it.
+/// One amount turned into another unit: "10 km to mi", "m to ft" and "day s".
 pub fn conversion(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
     let n = tokens.len()
     if n < 2 { return .None }
@@ -78,9 +115,16 @@ pub fn conversion(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
         return calc.converted(amount, from, to, text)
     }
     if n == 2 && calc.unit_word(tokens, 0) is .Some(from) { return if from.measure == to.measure { calc.converted(1.0, from, to, text) } else { .None } }
+    .None
+}
+
+/// "5 kg", into the unit that goes with it.
+pub fn partnered(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
+    let n = tokens.len()
+    if n < 2 { return .None }
     // "5 k" is somebody looking for an app.
     if tokens[n - 1].is_word("k") { return .None }
-    let from = to
+    let from = calc.unit_word(tokens, n - 1)?
     let amount = calc.number(tokens[0..n - 1])?
     let a = calc.converted(amount, from, calc.partner(from)?, text)?
     if from.symbol != "m" { return .Some(a) }
@@ -92,7 +136,7 @@ priv fn converted(amount: f64, from: calc.Unit, to: calc.Unit, text: str) -> Opt
     let v = calc.Value { amount, unit: .Some(from.clone()) }
     // A torque and an energy have the same size, and still are not the same thing.
     if from.measure != to.measure && !calc.is_upside_down(from, to, false) && calc.along_globe(amount, from, to) is .None { return .Some(calc.Answer.wrong(text, calc.cannot_turn(from, to))) }
-    let out = calc.turn(v, to).value?
+    let out = calc.turn(v, to, calc.Rates {}).value?
     .Some(calc.Answer { question: "${calc.grouped(calc.plain(amount))} ${from.symbol}", source: from.name.clone(), ..calc.Answer.value(text, out, to.name) })
 }
 
@@ -107,9 +151,10 @@ priv fn feet_and_inches(feet: f64) -> str {
 }
 
 /// The expression as the card shows it, with every unit's own symbol: "10 kg × 3%".
-pub fn said(tokens: [calc.Token]) -> str {
+pub fn said(written: [calc.Token]) -> str {
     let out = ""
     let attach = true
+    let tokens = calc.amounts_first(written)
     for i in 0..tokens.len() {
         let after = false
         let next = false
@@ -118,7 +163,7 @@ pub fn said(tokens: [calc.Token]) -> str {
             .Whole { value, .. } => "$value"
             .Word { text } => {
                 next = calc.is_function(text) && i + 1 < tokens.len() && tokens[i + 1].is_sign(.Open)
-                if calc.unit(text) is .Some(u) { u.symbol } else { text }
+                if calc.unit_or_money(text) is .Some(u) { u.symbol } else { text }
             }
             .Arrow => "→"
             .Comma => { after = true; "," }
@@ -140,7 +185,7 @@ priv fn is_sign_of_value(tokens: [calc.Token], at: u64) -> bool {
     if at == 0 { return true }
     match tokens[at - 1] {
         .Sign { op } => op != .Close && op != .Percent && op != .Factorial
-        .Word { text } => calc.unit(text) is .None && calc.constant(text) is .None
+        .Word { text } => calc.unit_or_money(text) is .None && calc.constant(text) is .None
         _ => false
     }
 }
@@ -157,7 +202,17 @@ pub fn asked_conversion(tokens: [calc.Token]) -> Option<Vec<calc.Token>> {
             joined = joined || word.joins()
             rest.push(word)
         }
-        return if joined { .Some(rest) } else { .None }
+        return if joined || calc.is_money_pair(rest) { .Some(rest) } else { .None }
+    }
+    if tokens[0].is_one_of("exchange rate") {
+        // "exchange rate for usd to eur"
+        let at: u64 = if tokens[0].is_word("exchange") { 1 } else { 0 }
+        if !tokens[at].is_word("rate") { return .None }
+        at += if tokens[at + 1].is_one_of("for from of") { 2 } else { 1 }
+        if n != at + 3 || !tokens[at + 1].joins() || !calc.is_money_pair(tokens[at..n]) { return .None }
+        let rest: Vec<calc.Token> = [.Number { value: 1.0 }]
+        for t in tokens[at..n] { rest.push(t.clone()) }
+        return .Some(rest)
     }
     if tokens[0].is_word("how") {
         if !tokens[1].is_one_of("many much") { return .None }
@@ -179,7 +234,7 @@ pub fn asked_conversion(tokens: [calc.Token]) -> Option<Vec<calc.Token>> {
 /// "feet in a mile" and "cm in 5 inches": the amount comes after the unit that is asked about.
 priv fn unit_in(tokens: [calc.Token]) -> Option<Vec<calc.Token>> {
     let n = tokens.len()
-    if n < 4 || !tokens[1].is_word("in") || calc.unit_word(tokens, 0) is .None { return .None }
+    if n < 4 || !tokens[1].is_word("in") || !calc.has_unit(tokens[0..1]) { return .None }
     let out: Vec<calc.Token> = []
     if tokens[2].is_one_of("a an one") { out.push(.Number { value: 1.0 }) } else if tokens[2].decimal() is .Some || tokens[2].is_sign(.Open) { out.push(tokens[2].clone()) } else { return .None }
     for t in tokens[3..n] { out.push(t.clone()) }

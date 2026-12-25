@@ -71,8 +71,8 @@ ended 0 Return
 grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did not open what was selected"; }
 
 # Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
-export XDG_DATA_HOME="$out/data"
-rm -rf "$XDG_DATA_HOME"; mkdir -p "$XDG_DATA_HOME/applications"
+export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache"
+rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME"; mkdir -p "$XDG_DATA_HOME/applications"
 cat > "$XDG_DATA_HOME/applications/proof.desktop" <<END
 [Desktop Entry]
 Type=Application
@@ -194,6 +194,40 @@ xdotool key Return
 until_true 30 gone || fail "copying a time did not hide it"
 want=$(TZ=Asia/Tokyo date -d "@$(TZ=Europe/London date -d 17:00 +%s)" +%H:%M)
 until_true 10 copied "$want" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not $want"
+"$bin" quit; ended 0 quit
+
+# Money, with rates from a server here that takes its time, so nothing depends on somebody else's.
+cat > "$out/server.py" <<'END'
+import http.server, sys, time
+class Slow(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(1.5)
+        self.send_response(200); self.end_headers(); self.wfile.write(open(sys.argv[1], "rb").read())
+http.server.HTTPServer(("127.0.0.1", 8797), Slow).serve_forever()
+END
+python3 "$out/server.py" "$(dirname "$0")/rates.json" 2> "$out/asked.txt" & server=$!; kids="$kids $server"
+open --rates http://127.0.0.1:8797/
+xdotool type --delay 30 '10 kg to lb'; sleep 0.5
+grep -q GET "$out/asked.txt" && fail "it asked for rates when nobody mentioned money"
+xdotool key ctrl+a; xdotool type --delay 30 '20 eur to pounds'; sleep 0.4
+shot 18-fetching
+until_true 40 test -s "$XDG_CACHE_HOME/orlok/rates.json" || fail "the rates were not kept"
+shot 19-money
+xdotool key Return
+until_true 30 gone || fail "copying money did not hide it"
+until_true 10 copied "18.75 GBP" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the pounds"
+"$bin" quit; ended 0 quit
+[ "$(grep -c GET "$out/asked.txt")" = 1 ] || fail "it asked for rates $(grep -c GET "$out/asked.txt") times"
+kill $server
+# The day after, with nobody to ask, it uses the ones it has and says how old they are.
+python3 - "$XDG_CACHE_HOME/orlok/rates.json" <<'END'
+import json, sys
+rates = json.load(open(sys.argv[1])); rates["taken"] -= 90000; json.dump(rates, open(sys.argv[1], "w"))
+END
+open --rates http://127.0.0.1:8797/
+xdotool type --delay 30 '20 eur to pounds'
+until_true 40 grep -q '"retry_at":1' "$XDG_CACHE_HOME/orlok/rates.json" || { cat "$XDG_CACHE_HOME/orlok/rates.json"; fail "it did not notice that nobody answers"; }
+shot 20-old-rates
 "$bin" quit; ended 0 quit
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 

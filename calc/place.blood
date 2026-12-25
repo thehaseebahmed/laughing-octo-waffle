@@ -10,6 +10,9 @@ pub struct Place {
     /// 17:00, and not 5:00 PM.
     pub whole_day_clock: bool = false
     pub weeks: calc.Weeks = calc.Weeks {}
+    /// The money used there: "EUR". Empty when nobody said.
+    pub money: str = ""
+    pub rates: calc.Rates = calc.Rates {}
 }
 
 const DAY: f64 = 86400.0
@@ -37,6 +40,12 @@ pub fn Place.clock(p: calc.Place, at: f64) -> str {
     let hour = whole / 3600
     let minute = "${calc.two_digits(whole / 60 % 60)}${if whole % 60 == 0 { "" } else { ":${calc.two_digits(whole % 60)}" }}"
     if p.whole_day_clock { "${calc.two_digits(hour)}:$minute" } else { "${if hour % 12 == 0 { 12 } else { hour % 12 }}:$minute ${if hour < 12 { "AM" } else { "PM" }}" }
+}
+
+/// "today at 5:00 PM", for something that was a moment or some days ago.
+pub fn Place.lately(p: calc.Place, at: f64) -> str {
+    let ago = p.today() - p.day(at)
+    "${if ago == 0 { "today" } else if ago == 1 { "yesterday" } else { p.date(p.day(at)) }} at ${p.wall(at)}"
 }
 
 pub fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }

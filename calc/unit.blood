@@ -13,6 +13,10 @@ pub struct Unit {
     pub zero: f64 = 0.0
     /// The size of a unit made of others.
     made: calc.Size = calc.Size {}
+    /// The money in it, for money itself and for "USD/gal".
+    money: str = ""
+    /// The money that the same word means as well: "pounds".
+    twin: str = ""
 }
 
 pub fn Unit.size(u: calc.Unit) -> Option<calc.Size> { if u.measure == .Compound { .Some(u.made) } else { u.measure.size() } }
@@ -68,7 +72,8 @@ priv fn listed(word: str) -> Option<calc.Unit> {
     for (symbol, name, measure, factor, words) in UNITS {
         if !words.contains(wanted) { continue }
         let zero = match symbol { "°C" => 273.15, "°F" => 255.3722222222222, _ => 0.0 }
-        return .Some(calc.Unit { symbol: symbol.clone(), name: name.clone(), measure, factor, zero })
+        let twin: str = match word { "pound" | "pounds" => "GBP", "cup" => "CUP", _ => "" }
+        return .Some(calc.Unit { symbol: symbol.clone(), name: name.clone(), measure, factor, zero, twin })
     }
     .None
 }
@@ -127,23 +132,27 @@ pub fn along_globe(amount: f64, from: calc.Unit, to: calc.Unit) -> Option<f64> {
     .None
 }
 
-/// Two units as one: "kg/m³", "N·m".
+/// Two units as one: "kg/m³", "N·m". Money goes with other money only once it is the same, and money by money is nothing.
 pub fn Unit.with(a: calc.Unit, b: calc.Unit, divide: bool) -> Option<calc.Unit> {
+    if !a.money.is_empty() && !b.money.is_empty() && a.money != b.money { return .None }
     let size = a.size()?.plus(b.size()?, if divide { -1.0 } else { 1.0 })
     let factor = if divide { a.factor / b.factor } else { a.factor * b.factor }
-    if !factor.is_finite() || factor <= 0.0 { return .None }
+    if !factor.is_finite() || factor <= 0.0 || std.f64.abs(size.money) > 1.0 { return .None }
     let right = if divide { calc.bracketed(b.symbol) } else { b.symbol.clone() }
-    .Some(calc.Unit { symbol: "${a.symbol}${if divide { "/" } else { "·" }}$right", name: "Compound Units", measure: .Compound, factor, made: size })
+    .Some(calc.Unit { symbol: "${a.symbol}${if divide { "/" } else { "·" }}$right", name: "Compound Units", measure: .Compound, factor, made: size, money: calc.money_left(size, if a.money.is_empty() { b.money } else { a.money }) })
 }
+
+/// What "USD/hr" keeps of its dollars when it is multiplied by "1/USD" is nothing.
+priv fn money_left(size: calc.Size, money: str) -> str { if size.money == 0.0 { "" } else { money.clone() } }
 
 priv fn bracketed(symbol: str) -> str { if symbol.contains("/") || symbol.contains("·") { "($symbol)" } else { symbol.clone() } }
 
 pub fn Unit.power(u: calc.Unit, n: f64) -> Option<calc.Unit> {
     let size = calc.Size {}.plus(u.size()?, n)
     let factor = std.f64.pow(u.factor, n)
-    if !factor.is_finite() || factor <= 0.0 { return .None }
+    if !factor.is_finite() || factor <= 0.0 || std.f64.abs(size.money) > 1.0 || !calc.is_whole(size.money) { return .None }
     let raised = if n == 2.0 { "²" } else if n == 3.0 { "³" } else { "^${calc.plain(n)}" }
-    .Some(calc.Unit { symbol: "${calc.bracketed(u.symbol)}$raised", name: "Compound Units", measure: .Compound, factor, made: size })
+    .Some(calc.Unit { symbol: "${calc.bracketed(u.symbol)}$raised", name: "Compound Units", measure: .Compound, factor, made: size, money: calc.money_left(size, u.money) })
 }
 
 /// The unit written from `at` on, as far as it goes, and the place after it.
@@ -162,7 +171,7 @@ pub fn unit_part(tokens: [calc.Token], at: u64) -> Option<(calc.Unit, u64)> {
     if at >= tokens.len() { return .None }
     let found: Option<calc.Unit> = .None
     let end = at + 1
-    if tokens[at] is .Word { text } { found = calc.unit(text) }
+    if tokens[at] is .Word { text } { found = calc.unit_or_money(text) }
     if tokens[at].is_sign(.Open) {
         let (inner, close) = calc.unit_from(tokens, at + 1)?
         if close >= tokens.len() || !tokens[close].is_sign(.Close) { return .None }

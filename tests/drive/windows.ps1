@@ -49,8 +49,8 @@ function Open-Panel([string[]]$with) {
 # As above, for the steps that type into it. Windows decides whether a program that a script starts
 # may take the keyboard, and now and then it says no: then click the panel, as a person would.
 # That it takes the keyboard by itself is checked on the first start and with the shortcut.
-function Open-To-Type {
-    Open-Panel
+function Open-To-Type([string[]]$with) {
+    Open-Panel $with
     if ([Win]::GetForegroundWindow() -eq $win) { return }
     Write-Output "Windows kept the keyboard from this start, so clicking the panel"
     Click-In $win 300 24
@@ -225,13 +225,14 @@ Ended "Quit in the tray menu"
 # It remembers a favorite after a restart. In a folder of its own, so nothing of the person's is touched.
 $env:APPDATA = "$Out\appdata"
 Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
-Open-Panel
+Open-To-Type
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero); Press 0x46
 [Win]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero); [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+$null = Shot "13-favorite"
 & $Bin quit; Ended "quit"
 if (-not (Select-String -Quiet "notepad" "$env:APPDATA\Orlok\memory.json")) { Fail "the favorite was not written down" }
-Open-Panel
+Open-To-Type
 $null = Shot "13-remembered"
 $count = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x31; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
@@ -272,6 +273,16 @@ $five = [TimeZoneInfo]::ConvertTime([DateTime]::UtcNow, [TimeZoneInfo]::Utc, $lo
 $want = [TimeZoneInfo]::ConvertTime($five, $london, [TimeZoneInfo]::FindSystemTimeZoneById("Tokyo Standard Time")).ToString("h:mm", [cultureinfo]::InvariantCulture)
 if ((Get-Clipboard) -ne "$want AM" -and (Get-Clipboard) -ne "0$want") { Fail "the clipboard has '$(Get-Clipboard)' and not $want" }
 & $Bin quit; Ended "quit"
+# The rates go in that folder too. Only here: with it, the runs above never wrote the favorite down.
+$own = $env:LOCALAPPDATA; $env:LOCALAPPDATA = "$Out\appdata\local"
+Open-To-Type @("--rates", "file:///$("$PSScriptRoot/rates.json".Replace("\", "/"))")
+[System.Windows.Forms.SendKeys]::SendWait("20 eur to pounds"); Start-Sleep -Milliseconds 1500
+$null = Shot "18-money"
+Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "18.75 GBP") { Fail "the clipboard has '$(Get-Clipboard)' and not the pounds" }
+if (-not (Test-Path "$env:LOCALAPPDATA\Orlok\rates.json")) { Fail "the rates were not kept" }
+& $Bin quit; Ended "quit"
+$env:LOCALAPPDATA = $own
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru

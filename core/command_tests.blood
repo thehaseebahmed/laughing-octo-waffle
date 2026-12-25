@@ -1,14 +1,29 @@
 namespace core
 
-test "no arguments open the launcher" { assert Command.parse([]) == .Open { shortcut: "option+space" } }
+fn opened(shortcut: str, rates: str) -> core.Command { .Open { shortcut: shortcut.clone(), rates: rates.clone() } }
 
-test "start gets ready without opening" { assert Command.parse(["start"]) == .Start { shortcut: "option+space" } }
+test "no arguments open the launcher" { assert Command.parse([]) == core.opened("option+space", core.RATES_URL) }
+
+test "start gets ready without opening" { assert Command.parse(["start"]) == .Start { shortcut: "option+space", rates: core.RATES_URL.clone() } }
 
 test "another shortcut can be asked for" {
-    assert Command.parse(["--shortcut", "Ctrl+Alt+K"]) == .Open { shortcut: "ctrl+option+k" }
-    assert Command.parse(["start", "--shortcut", "f13"]) == .Start { shortcut: "f13" }
+    assert Command.parse(["--shortcut", "Ctrl+Alt+K"]) == core.opened("ctrl+option+k", core.RATES_URL)
+    assert Command.parse(["start", "--shortcut", "f13"]) == .Start { shortcut: "f13", rates: core.RATES_URL.clone() }
     for wrong in [["--shortcut", "k"], ["start", "--shortcut"], ["start", "now"], ["toggle", "--shortcut"]] { assert Command.parse(wrong) is .Refused }
     assert Command.parse(["--shortcut", "f13", "x"]) is .Refused
+}
+
+test "the rates can come from somewhere else" {
+    assert Command.parse(["--rates", "https://example.org/r"]) == core.opened("option+space", "https://example.org/r")
+    assert Command.parse(["--shortcut", "f13", "--rates", "file:///tmp/r.json"]) == core.opened("f13", "file:///tmp/r.json")
+    assert Command.parse(["--rates", "file:///tmp/r.json", "--shortcut", "f13"]) == core.opened("f13", "file:///tmp/r.json")
+    assert Command.parse(["rates"]) == .Rates { from: core.RATES_URL.clone() }
+    assert Command.parse(["rates", "https://example.org/r"]) == .Rates { from: "https://example.org/r" }
+    // Nothing else can be passed on to the program that fetches them.
+    for wrong in ["", "-o/etc/passwd", "ftp://example.org", "example.org"] {
+        assert Command.parse(["--rates", wrong.clone()]) is .Refused
+        assert Command.parse(["rates", wrong.clone()]) is .Refused
+    }
 }
 
 test "toggle and quit are for the running copy" {

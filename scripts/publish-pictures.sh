@@ -28,9 +28,9 @@ publish() {
 }
 
 # Each system publishes on its own, so another job can win the push. Start over from its result.
-for try in 1 2 3 4 5; do
+for try in 1 2 3 4 5 6 7 8 9 10 11 12; do
     if publish; then exit 0; fi
     echo "publish try $try lost the race or failed" >&2
-    sleep $((try * 3))
+    sleep $((try + $$ % 7)) # not in step with the others
 done
 exit 1

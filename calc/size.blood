@@ -7,7 +7,7 @@ pub enum Measure {
     Length, Weight, Temperature, Time, Area, Volume, VolumeFlow, DigitalStorage, DataRate, Angle, Speed
     Acceleration, Force, Pressure, Energy, Power, Frequency, ElectricCurrent, Voltage, Resistance
     ElectricCharge, Capacitance, Inductance, Conductance, MagneticFlux, MagneticFluxDensity, Torque
-    Substance, FuelEconomy, FuelConsumption, Pixels, PixelArea, PixelDensity, Compound
+    Substance, FuelEconomy, FuelConsumption, Pixels, PixelArea, PixelDensity, Currency, Compound
 }
 
 pub fn Measure.name(m: calc.Measure) -> str {
@@ -40,7 +40,10 @@ pub struct Size {
     pub current: f64 = 0.0
     pub pixels: f64 = 0.0
     pub substance: f64 = 0.0
+    pub money: f64 = 0.0
 }
+
+pub const ONLY_MONEY: calc.Size = calc.Size { money: 1.0 }
 
 pub fn Size.is_none(s: calc.Size) -> bool { s == calc.Size {} }
 
@@ -53,6 +56,7 @@ pub fn Size.plus(s: calc.Size, other: calc.Size, times: f64) -> calc.Size {
         current: s.current + other.current * times
         pixels: s.pixels + other.pixels * times
         substance: s.substance + other.substance * times
+        money: s.money + other.money * times
     }
 }
 
@@ -86,6 +90,7 @@ pub fn Measure.size(m: calc.Measure) -> Option<calc.Size> {
         .MagneticFluxDensity => calc.Size { mass: 1.0, time: -2.0, current: -1.0 }
         .Substance => calc.Size { substance: 1.0 }
         .Pixels => calc.Size { pixels: 1.0 }
+        .Currency => calc.Size { money: 1.0 }
         .PixelArea => calc.Size { pixels: 2.0 }
         .PixelDensity => calc.Size { pixels: 1.0, length: -1.0 }
         .Temperature | .Angle | .Compound => return .None

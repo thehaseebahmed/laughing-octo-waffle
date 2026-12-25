@@ -57,6 +57,14 @@ place. A file that cannot be read is kept as `memory.json.broken`.
 | Windows | `%APPDATA%\Orlok` |
 | Linux | `$XDG_DATA_HOME/orlok`, or `~/.local/share/orlok` |
 
+## Exchange rates
+
+The only thing it asks the network for. `core.Exchange` decides when: a question about money that stands for a fifth
+of a second asks for a table when the last one is a day old. After trouble it waits half an hour, or a minute without a
+connection, and goes on with the old table, whose age is on the card. The table is in `rates.json` in the system's
+cache folder. `platform.Download` runs curl, which every Mac and Windows 10 bring along: Blood's own TLS says not
+to rely on it yet. The question itself never leaves the machine.
+
 ## Native code
 
 | Need | macOS | Windows | Linux |
