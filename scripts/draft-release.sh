@@ -10,6 +10,8 @@ notes="docs/releases/$version.md"
 [ -f "$notes" ] || { echo "write $notes first: it is what people read on the release" >&2; exit 1; }
 cd "$dir"
 set -- "Orlok-$version-mac-arm64.zip" "Orlok-$version-windows-x64.zip" "Orlok-$version-linux-x86_64.tar.gz"
+cp "$OLDPWD/install.sh" "$OLDPWD/install.ps1" . 2>/dev/null || { echo "the installers are missing" >&2; exit 1; }
+set -- "$@" install.sh install.ps1
 for f in "$@"; do [ -s "$f" ] || { echo "$f is missing" >&2; exit 1; }; done
 sha256sum "$@" > SHA256SUMS.txt
 cd - > /dev/null

@@ -966,6 +966,16 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
+/// Takes back what was set up in the system. Where there is nothing of it, that is fine too.
+priv fn unhook() -> u8 needs { platform.Login, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let done = platform.start_at_login(std.sys.Process.self_path() ?? "", false)
+    let gnome = system() == .Linux && platform.gnome_keys(opening_command()) is .Some(keys) && !keys.is_empty()
+    if gnome { done = platform.set_gnome_keys(opening_command(), .None) && done }
+    if done { return 0 }
+    say("${core.SLUG}: it may still start at login, or have its shortcut")
+    1
+}
+
 priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
@@ -974,6 +984,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Refused { why } => { say("${core.SLUG}: $why\n${core.USAGE}"); return 1 }
         .Apps => return list_apps()
         .Settings => return answer(platform.settings_file(platform.settings_folder()))
+        .Unhook => return unhook()
         .Rates { from } => return list_rates(from)
         .Index => return index()
         .Files { query } => return list_files(query)
