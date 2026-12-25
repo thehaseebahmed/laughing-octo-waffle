@@ -46,6 +46,8 @@ test "a permission taken away meanwhile counts" {
 test "with no app there is nothing to wait for" {
     let p = core.Pasting { target: 0, since: 100.0 }
     assert p.next(0, .Allowed, 100.0) == .GiveUp { why: .NoApp }
+    // GNOME tells nobody which app was in front, and it would not let us paste either. The second is what counts.
+    assert p.next(0, .Unable, 100.0) == .GiveUp { why: .Refused { permit: .Unable } }
 }
 
 test "a clock put back does not make it wait for long" {
