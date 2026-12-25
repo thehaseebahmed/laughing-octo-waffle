@@ -38,7 +38,7 @@ printf '\n== package\n'
 app=$(./scripts/package.sh out/orlok.exe out/package)
 echo "$app"
 case $os in
-    linux) step ./tests/drive/linux.sh "$app" out/driven; step ./tests/drive/linux_tray.sh "$app" out/driven ;;
+    linux) step ./tests/drive/linux.sh "$app" out/driven; step ./tests/drive/linux_tray.sh "$app" out/driven; step ./tests/drive/linux_wayland.sh "$app" out/driven ;;
     macos) step ./tests/drive/macos.sh "$app" out/driven ;;
     windows) step pwsh -File tests/drive/windows.ps1 -Bin "$app" -Out out/driven ;;
 esac

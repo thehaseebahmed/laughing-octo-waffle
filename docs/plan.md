@@ -81,7 +81,7 @@ on blur: the panel is almost opaque, as blood-lang.org is, so a system without i
   code is run under sanitizers in CI.
 - **Its cryptography and TLS are unaudited.** Features that need them (AI, updates, Raycast import) use
   the system's own libraries, or wait.
-- **Wayland blocks some features by design**: placing a window, reading other apps' windows, watching the
+- **Wayland leaves some features to the desktop**: placing a window, reading other apps' windows, watching the
   clipboard and typing into other apps. The matrix marks each.
 - **No Mac or Windows machine is in the loop.** CI builds, tests and screenshots both, but real use of
   shortcuts, focus and permissions there needs a person.

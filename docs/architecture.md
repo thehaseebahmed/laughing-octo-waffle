@@ -60,6 +60,22 @@ A step that cannot be taken back asks first. `core/question.blood` says which on
 something was done after the launcher is gone, or could not be done, `core.Notice` says so for 2.4 seconds. It has a
 window of its own that never takes the keyboard.
 
+## On Wayland
+
+`WAYLAND_DISPLAY` decides at the start. Then the X11 files hand every question over to `platform/native/wayland.c`,
+which has a connection and a thread of its own, or to `shortcut_portal.c`. A desktop offers what it wants to:
+
+| Part | How | Where |
+| --- | --- | --- |
+| The panel above everything, with the keyboard | layer-shell, in `ui`. We ask for all keys, or some desktops would wait for a click | sway, Hyprland, niri, KDE. Elsewhere it is a window without a frame, and the desktop places it |
+| The shortcut | the portal for global shortcuts. The desktop asks the person, and may pick other keys | meant for KDE, GNOME from 48 and Hyprland, and seen only with a stand-in. KDE 5.27 answered without any keys. Elsewhere, and when the portal does not say which keys, the settings show the command to bind: `orlok toggle` |
+| What is copied | data-control, under its old or its new name | sway, Hyprland, niri, KDE. Not GNOME |
+| The app in front, and pasting | the list of windows and a virtual keyboard, as wlroots has them | sway, Hyprland, niri. Elsewhere it copies, and says so |
+
+A layer with all keys keeps them when somebody clicks elsewhere, so there a click does not close the launcher. Escape
+and the shortcut do. A blink without the keyboard, as when a second keyboard is used, does not close it either.
+The files in `platform/native/protocols` are made by `wayland-scanner` from the desktops' public descriptions.
+
 ## Pasting into another app
 
 The launcher notes which app is in front before it shows itself. To paste, it puts the words on the clipboard, hides,
@@ -72,7 +88,7 @@ Nothing asks for a permission before a person chose to paste.
 | macOS | ⌘V, to that process only | Accessibility. A build that is not signed can lose it with every update |
 | Windows | Ctrl+V | An app with no more rights than Orlok |
 | Linux, X11 | Ctrl+V, and Ctrl+Shift+V in a terminal | The XTest extension |
-| Linux, Wayland | None | It copies, and says so |
+| Linux, Wayland | The same, through a virtual keyboard | A desktop made with wlroots. Elsewhere it copies, and says so |
 
 ## The clipboard history
 
@@ -186,7 +202,7 @@ to rely on it yet. The question itself never leaves the machine.
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |
 | Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland |
-| Paste into another app | Accessibility | `SendInput` | XTest; portal on Wayland |
+| Paste into another app | Accessibility | `SendInput` | XTest; a virtual keyboard on Wayland |
 
 Each file stays small, exposes a flat C interface, and is tested by a C smoke test as well as through
 its Blood service.

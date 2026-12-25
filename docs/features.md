@@ -14,7 +14,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 
 | Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
 |---|---|---|---|---|---|
-| Palette and navigation | Yes | Yes | Yes | Partly | On GNOME the compositor places the window |
+| Palette and navigation | Yes | Yes | Yes | Yes | On GNOME the compositor places the window. On Wayland a click elsewhere does not close it |
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
 | System settings panes | Native | Native | Partly | Partly | Linux differs per desktop |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
@@ -33,11 +33,11 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Emoji and symbols | Yes | Yes | Yes | Yes | Colour emoji depend on the font; the spike checks the renderer |
 | File search | Native | Native | Native | Native | Names only, never what is inside. Off until switched on. A new list each time the screen opens, and every quarter of an hour |
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
-| Clipboard history | Native | Native | Native | Partly | Text only so far. Pictures, files and colours come next. Wayland: only compositors with data-control |
+| Clipboard history | Native | Native | Native | Partly | Text only so far. Pictures, files and colours come next. Wayland: not on GNOME |
 | Quicklinks | Yes | Yes | Yes | Yes | Web addresses, folders and searches by name. What is selected cannot be filled in yet |
 | Snippets from the launcher | Yes | Yes | Yes | Yes | |
 | Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |
-| Paste into the previous app | Native | Native | Native | Partly | Wayland: needs a portal grant, else copy only |
+| Paste into the previous app | Native | Native | Native | Partly | Wayland: sway, Hyprland, niri and others made with wlroots. Elsewhere it copies |
 | Dictionary | Native | No | No | No | Uses Apple's dictionaries. Elsewhere, a web lookup |
 
 ## Commands and windows

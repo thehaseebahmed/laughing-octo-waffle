@@ -33,6 +33,8 @@ uint32_t orlok_focus_settings(void) {
 
 // Blood's ui takes shortcuts itself here.
 int32_t orlok_grab_keys(uint32_t keysym, uint32_t mods) { (void)keysym; (void)mods; return -2; }
+uint32_t orlok_keys_way(uint8_t *out, uint64_t room) { (void)out; (void)room; return 0; }
+void orlok_stage_panel(float from_top, float from_bottom) { (void)from_top; (void)from_bottom; }
 void orlok_release_keys(void) { }
 uint32_t orlok_key_presses(void) { return 0; }
 

@@ -117,3 +117,30 @@ test "the welcome is no tab, and Start closes it" {
     assert p.on(mut s, .Flip { setting: .Login }) == .Changed && s.login
     assert p.on(mut s, .Press { setting: .Begin }) == .Nothing && !p.open
 }
+
+priv fn first_row(p: core.Preferences) -> core.Row { core.Settings {}.groups(p, false, 0, .Linux)[0].rows[0].clone() }
+
+test "where the desktop takes the shortcut, the row says who holds it or how to make one" {
+    let s = core.Settings {}
+    for tab in [Tab.General, Tab.Welcome] {
+        assert first_row(core.Preferences { tab, keys_way: .Asking }).control is .Keys
+        let held = first_row(core.Preferences { tab, keys_way: .Desktop, keys_words: "Meta+Space" })
+        assert held.control == .Press { label: "Meta+Space", able: false }
+        let own = first_row(core.Preferences { tab, keys_way: .ByHand, keys_words: "orlok toggle" })
+        assert own.note.ends_with(": orlok toggle") && own.control == .Press { label: "Copy", able: true }
+    }
+    let p = core.Preferences { open: true, keys_way: .ByHand }
+    assert p.on(mut s, .Press { setting: .Shortcut }) == .CopyCommand && p.open
+}
+
+test "the command for a shortcut is short where the shell finds the program" {
+    assert core.toggle_command("/usr/bin/orlok", "/bin:/usr/bin") == "orlok toggle"
+    assert core.toggle_command("/opt/orlok/bin/orlok", "/bin:/usr/bin") == "/opt/orlok/bin/orlok toggle"
+    assert core.toggle_command("/usr/bin/orlok-2", "/usr/bin") == "/usr/bin/orlok-2 toggle"
+    assert core.toggle_command("/home/a b/orlok", "/usr/bin") == "\"/home/a b/orlok\" toggle"
+    assert core.toggle_command("orlok", "") == "orlok toggle"
+}
+
+test "ways are numbered as the desktop's part numbers them" {
+    assert KeysWay.numbered(0) == .Ours && KeysWay.numbered(1) == .Asking && KeysWay.numbered(2) == .Desktop && KeysWay.numbered(3) == .ByHand
+}
