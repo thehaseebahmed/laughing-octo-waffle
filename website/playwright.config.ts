@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const url = "http://localhost:4321";
+// The same folder the build was made for, so the tests see the addresses that visitors will.
+const url = `http://localhost:4321${process.env["BASE_PATH"] ?? ""}/`;
 const at = (width: number, height: number) => ({
   ...devices["Desktop Chrome"],
   viewport: { width, height },

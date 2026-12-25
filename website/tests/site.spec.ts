@@ -4,7 +4,7 @@ import { shots } from "../src/data/shots.ts";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("./");
   await page.evaluate(() => document.fonts.ready);
 });
 
@@ -103,6 +103,21 @@ test("every link inside the page leads somewhere", async ({ page }) => {
       .filter((href) => !href.startsWith("https://") && !(href.length > 1 && document.querySelector(href))),
   );
   expect(dead).toEqual([]);
+});
+
+test("every file the page names is there", async ({ page, request }) => {
+  const missing: string[] = [];
+  const files = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("link[href], img[src], source[srcset]")].flatMap((el) =>
+      (el.getAttribute("srcset") ?? el.getAttribute("src") ?? el.getAttribute("href") ?? "")
+        .split(", ")
+        .map((part) => new URL(part.split(" ")[0]!, document.baseURI).href),
+    ),
+  );
+  for (const file of files.filter((file) => file.startsWith("http://localhost")))
+    if (!(await request.get(file)).ok()) missing.push(file);
+  expect(files.length).toBeGreaterThan(20);
+  expect(missing).toEqual([]);
 });
 
 test("without scripts, everything is still there", async ({ browser, baseURL }) => {

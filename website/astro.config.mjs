@@ -1,6 +1,6 @@
 import { defineConfig } from "astro/config";
 
-// Where the site will live is not decided yet, so both come from the environment.
+// The workflow that puts the site online sets both. Without them it builds for the root of any host.
 // SITE_URL adds the canonical and social-card addresses. BASE_PATH is for a host that serves it from a folder.
 const { SITE_URL, BASE_PATH } = process.env;
 

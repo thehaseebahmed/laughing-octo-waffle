@@ -30,11 +30,14 @@ Only the real app goes in a slot. Never a drawing of it.
   passes its checks on a system.
 - `src/data/keys.ts` lists the keys.
 
-## Where it will live
+## Where it lives
 
-Not decided, and nothing deploys it. Two settings fit it to a host at build time:
+On GitHub Pages. A push to `main` that changes `website/` builds it, tests it and puts it online. A pull
+request only builds and tests. The repository needs one setting: Settings, Pages, Source: GitHub Actions.
 
-| Setting                        | For                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| `SITE_URL=https://example.org` | The canonical address and the social card                               |
-| `BASE_PATH=/some-folder`       | A host that serves it from a folder, as GitHub Pages does for a project |
+Two variables in `.github/workflows/website.yml` hold its address:
+
+| Variable    | For                                                               |
+| ----------- | ----------------------------------------------------------------- |
+| `SITE_URL`  | The canonical address and the social card                         |
+| `BASE_PATH` | The folder it is served from. Take it out for a domain of its own |
