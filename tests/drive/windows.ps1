@@ -6,12 +6,13 @@ $Out = (Resolve-Path $Out).Path; $Bin = (Resolve-Path $Bin).Path
 # A program of our own for .json files, which copies what it is given. Real ones can take minutes to start here.
 $ours = "HKCU:\Software\Classes\OrlokTest.json", "HKCU:\Software\Classes\.json"
 if (Test-Path $ours[1]) { Write-Output "this account has its own program for .json files, and this test would replace it"; exit 1 }
-$null = New-Item -Force "$($ours[0])\shell\open\command" -Value "cmd.exe /c copy /y `"%1`" `"$Out\opened.json`""
+$null = New-Item -Force "$($ours[0])\shell\open\command" -Value "$env:ComSpec /c copy /y `"%1`" `"$Out\opened.json`""
 $null = New-Item $ours[1] -Value "OrlokTest.json"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public static class Win {
+    [DllImport("shell32.dll")] public static extern void SHChangeNotify(int what, uint flags, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -24,6 +25,7 @@ public static class Win {
     public struct Rect { public int Left, Top, Right, Bottom; }
 }
 '@
+[Win]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero) # Programs for files have changed.
 function Fail($why) { Write-Output "FAILED: $why"; Remove-Item -Recurse $ours -ErrorAction SilentlyContinue; Get-Content "$Out\log.txt" -ErrorAction SilentlyContinue; if (!$app.HasExited) { $app.Kill() }; exit 1 }
 function Press([byte]$vk) { [Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }
 
@@ -341,9 +343,16 @@ $null = Shot "21-bad-settings"
 [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0xBC; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep 3
 if (On-Screen) { Fail "opening the settings did not hide it" }
 $null = Shot "22-settings-opened"
-for ($i = 0; $i -lt 50 -and -not (Test-Path "$Out\opened.json"); $i++) { Start-Sleep -Milliseconds 100 }
-if (-not (Test-Path "$Out\opened.json")) { Fail "the settings did not open in the program for such files" }
-if ((Get-FileHash "$Out\opened.json").Hash -ne (Get-FileHash $set).Hash) { Fail "another file than the settings was opened" }
+# Windows may not take our program, and Orlok then uses Notepad.
+function In-Notepad { [Win]::FindWindowW("Notepad", "settings.json - Notepad") -ne [IntPtr]::Zero }
+for ($i = 0; $i -lt 50 -and -not ((Test-Path "$Out\opened.json") -or (In-Notepad)); $i++) { Start-Sleep -Milliseconds 100 }
+if (Test-Path "$Out\opened.json") {
+    if ((Get-FileHash "$Out\opened.json").Hash -ne (Get-FileHash $set).Hash) { Fail "another file than the settings was opened" }
+    Write-Output "the settings opened in the program for such files"
+} elseif (In-Notepad) {
+    Write-Output "the settings opened in Notepad"
+    Get-Process notepad | Where-Object MainWindowTitle -eq "settings.json - Notepad" | Stop-Process
+} else { Fail "the settings did not open in anything" }
 Remove-Item -Recurse $ours
 & $Bin quit; Ended "quit"
 
