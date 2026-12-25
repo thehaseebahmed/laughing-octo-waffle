@@ -93,10 +93,10 @@ test "what is hidden is in no list, and a kind can be switched off" {
     let p = palette(core.Settings { choices: [core.Choice { id: "Files.app", shown: false }] }, [])
     assert found(p, "files").is_empty()
     for s in p.sections { assert s.title != "Favorites" }
-    assert palette(core.Settings { apps: false }, []).row_count() == 3
+    assert palette(core.Settings { apps: false }, []).row_count() == 4
     // The settings can always be opened, or there would be no way back.
     let q = palette(core.Settings { commands: false }, [])
-    assert found(q, "quit").is_empty() && found(q, "settings") == ["Open Settings File"]
+    assert found(q, "quit").is_empty() && found(q, "settings") == ["Settings", "Open Settings File"]
 }
 
 test "hiding a row writes it down and goes on to the next" {
@@ -123,7 +123,7 @@ test "a problem in the file is on the first screen, and leads to the file" {
     let p = palette(core.Settings {}, ["unknown setting “clipboard.enabeld”", "another"])
     assert p.sections[0].title == "Favorites" && p.sections[1].title == "Settings"
     let _ = p.on(.Move { down: true })
-    assert p.on(.Activate) == .Launch { id: core.SETTINGS.clone() }
+    assert p.on(.Activate) == .Launch { id: core.SETTINGS_FILE.clone() }
     assert core.problem_line(p.problems) == "unknown setting “clipboard.enabeld” (+1 more)"
     assert core.problem_line([]) == ""
 }
@@ -147,4 +147,12 @@ test "no file makes reading it fail" (seed: u64, mut t: std.Tape) {
         let r = read(text)
         assert !r.problems.is_empty() || read(r.settings.written()).settings == r.settings
     }
+}
+
+test "a name set to nothing leaves nothing in the file" {
+    let s = core.Settings {}
+    s.set_alias("a.app", "one")
+    assert s.choice("a.app").alias == "one"
+    s.set_alias("a.app", "")
+    assert s == core.Settings {}
 }

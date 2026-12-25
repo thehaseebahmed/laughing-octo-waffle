@@ -52,3 +52,19 @@ pub const GAMMA: f32 = 2.2
 pub const MARKER_PAD_X: f32 = 5.0
 pub const MARKER_PAD_Y: f32 = 2.0
 pub const TORN_W: f32 = 3.0
+
+/// The settings window, with Tinycast's sidebar and the rows of its grouped cards.
+pub const SETTINGS_W: f32 = 900.0
+pub const SETTINGS_H: f32 = 700.0
+pub const SETTINGS_LEAST_W: f32 = 760.0
+pub const SETTINGS_LEAST_H: f32 = 440.0
+pub const SIDEBAR_W: f32 = 232.0
+pub const PANE_PAD: f32 = 20.0
+pub const SETTING_H: f32 = 44.0
+pub const SETTING_NOTED_H: f32 = 56.0
+pub const LISTED_H: f32 = 40.0
+pub const CONTROL_H: f32 = 24.0
+pub const NAME_W: f32 = 150.0
+pub const SWITCH_W: f32 = 36.0
+pub const SWITCH_H: f32 = 20.0
+pub const TICK: f32 = 18.0

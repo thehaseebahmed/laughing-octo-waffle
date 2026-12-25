@@ -92,3 +92,21 @@ priv fn Shortcut.words(s: core.Shortcut, option: str, command: str) -> str {
     out.push(s.key.name)
     out
 }
+
+const SIGNS: [(str, str); 12] = [
+    ("return", "⏎"), ("tab", "⇥"), ("delete", "⌫"), ("forward-delete", "⌦"), ("escape", "Esc"), ("left", "←"), ("up", "↑"), ("right", "→"), ("down", "↓"), ("page-up", "PgUp"), ("page-down", "PgDn"), ("space", "Space")
+]
+
+/// The keycaps to draw for it.
+pub fn Shortcut.caps(s: core.Shortcut, on: core.System) -> Vec<str> {
+    let mac = on == .Mac
+    let out: Vec<str> = []
+    if s.ctrl { out.push(if mac { "⌃" } else { "Ctrl" }) }
+    if s.option { out.push(if mac { "⌥" } else { "Alt" }) }
+    if s.shift { out.push(if mac { "⇧" } else { "Shift" }) }
+    if s.command { out.push(match on { .Mac => "⌘", .Windows => "Win", .Linux => "Super" }) }
+    let key = "${s.key.name[0..1].upper()}${s.key.name[1..s.key.name.len()]}"
+    for (name, sign) in SIGNS { if name == s.key.name { key = sign.clone() } }
+    out.push(key)
+    out
+}

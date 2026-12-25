@@ -272,12 +272,12 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if at is .Some(i) && i + 1 < p.pinned() { items.push(core.MenuItem { title: "Move Favorite Down", action: .FavoriteDown, chord: .Some(core.Chord { key: "↓", main: true, option: true }) }) }
             for v in p.visits { if v.id == e.id { items.push(core.MenuItem { title: "Reset Ranking", action: .ResetRanking, starts_section: true }) } }
             // The way back is in the settings, so those cannot be hidden.
-            if e.id != core.SETTINGS { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items.len() == 2 }) }
+            if !core.is_settings(e.id) { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items.len() == 2 }) }
             .Some(core.Menu { header: e.title.clone(), items })
         }
         .App => .Some(core.Menu { header: "${core.NAME} v${core.VERSION}", items: [
             core.MenuItem { title: if p.dark { "Use Light Theme" } else { "Use Dark Theme" }, action: .ToggleTheme }
-            core.MenuItem { title: "Open Settings File", action: .OpenSettings, chord: .Some(Chord.main(",")) }
+            core.MenuItem { title: "Settings…", action: .OpenSettings, chord: .Some(Chord.main(",")) }
             core.MenuItem { title: "Quit ${core.NAME}", action: .Quit, starts_section: true, danger: true }
         ] })
     }
@@ -312,7 +312,7 @@ priv fn Palette.arrange(mut p: core.Palette) {
             if !used.contains(at) && p.settings.shows(p.entries[at]) { used.push(at) }
         }
         if !used.is_empty() { sections.push(core.Section { title: "Favorites", entries: used.clone() }) }
-        if !p.problems.is_empty() && p.place_of(core.SETTINGS) is .Some(at) && !used.contains(at) {
+        if !p.problems.is_empty() && p.place_of(core.SETTINGS_FILE) is .Some(at) && !used.contains(at) {
             sections.push(core.Section { title: "Settings", entries: [at] })
             used.push(at)
         }
@@ -335,13 +335,28 @@ priv fn Palette.arrange(mut p: core.Palette) {
     p.sections = move sections
 }
 
+/// The rows of a tab's list in the settings window, hidden ones included. They stay in the palette's own order whatever
+/// is typed: a row must not move away from under somebody who is changing it.
+pub fn Palette.listed(p: core.Palette, tab: core.Tab, filter: str) -> Vec<u64> {
+    let query = SearchText.of(filter.trim())
+    let of_kind = [i for i in 0..p.entries.len() if tab.has(p.entries[i])]
+    if query.is_empty() { return of_kind }
+    let signals: Vec<core.Signals> = []
+    for i in of_kind {
+        let alias = p.settings.choice(p.entries[i].id).alias
+        signals.push(core.Signals { alias: if alias.is_empty() { .None } else { .Some(SearchText.of(alias)) }, priority: 0 })
+    }
+    let found = core.rank([p.names[i].clone() for i in of_kind], signals, query, .Medium)
+    [of_kind[n] for n in 0..of_kind.len() if found.contains(n)]
+}
+
 /// Every entry that is not hidden, with what is known about it, in the palette's own order.
 priv fn Palette.candidates(p: core.Palette) -> Vec<core.Candidate> {
     let out: Vec<core.Candidate> = []
     for i in 0..p.entries.len() {
         let e = p.entries[i].clone()
         // What is wrong in the settings can always be reached.
-        if !p.settings.shows(e) && e.id != core.SETTINGS { continue }
+        if !p.settings.shows(e) && !core.is_settings(e.id) { continue }
         let signals = core.Signals { priority: e.kind.priority() }
         let alias = p.settings.choice(e.id).alias
         if !alias.is_empty() { signals.alias = .Some(SearchText.of(alias)) }
@@ -444,6 +459,13 @@ priv fn Palette.forget(mut p: core.Palette) {
     p.select(e.id)
 }
 
+/// Forgets how often everything was opened.
+pub fn Palette.forget_all(mut p: core.Palette) {
+    p.visits = []
+    p.changes += 1
+    p.arrange()
+}
+
 pub fn Palette.switch_theme(mut p: core.Palette) {
     p.dark = !p.dark
     p.settings.theme = if p.dark { .Dark } else { .Light }
@@ -453,7 +475,7 @@ pub fn Palette.switch_theme(mut p: core.Palette) {
 /// Takes the selected entry out of every list. The highlight goes to what takes its place.
 priv fn Palette.hide_entry(mut p: core.Palette) {
     let e = p.entry_at(p.selected) ?? return
-    if e.id == core.SETTINGS { return }
+    if core.is_settings(e.id) { return }
     p.settings.set_shown(e.id, false)
     p.settings_changes += 1
     let row = p.selected

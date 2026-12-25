@@ -164,3 +164,37 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
     }
     .Some(out)
 }
+
+/// The settings window as somebody has it who changed a few things.
+@derive(Copy, Eq, Show)
+pub enum SettingsSample { General, Recording, Applications, Searched, Commands }
+
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 5] = [.General, .Recording, .Applications, .Searched, .Commands]
+
+pub fn SettingsSample.name(s: view.SettingsSample) -> str {
+    match s {
+        .General => "settings"
+        .Recording => "settings-recording"
+        .Applications => "settings-apps"
+        .Searched => "settings-search"
+        .Commands => "settings-commands"
+    }
+}
+
+pub fn settings_palette() -> core.Palette {
+    let p = palette_with(core.own_commands())
+    p.apply(core.Settings { suggestions: false, keeps_search: 15, choices: [core.Choice { id: "app.Calendar", alias: "cal" }, core.Choice { id: "app.GIMP", shown: false }] }, [], true)
+    p
+}
+
+pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
+    let p = core.Preferences { open: true }
+    match s {
+        .General => {}
+        .Recording => { p.recording = true; p.sure = true }
+        .Applications => { p.tab = .Applications; p.naming = .Some(("app.Files", "")) }
+        .Searched => { p.tab = .Applications; p.filter = "ca" }
+        .Commands => p.tab = .Commands
+    }
+    p
+}

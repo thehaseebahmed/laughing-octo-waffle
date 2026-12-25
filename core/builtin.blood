@@ -2,13 +2,18 @@
 namespace core
 
 pub const SWITCH_THEME: str = "orlok.theme"
+/// These two are found even when commands are switched off, or there would be no way back.
 pub const SETTINGS: str = "orlok.settings"
+pub const SETTINGS_FILE: str = "orlok.settings-file"
 pub const QUIT: str = "orlok.quit"
 
 pub fn own_commands() -> Vec<core.Entry> {
     [
         core.Entry { id: core.SWITCH_THEME.clone(), title: "Switch Theme", kind: .Command }
-        core.Entry { id: core.SETTINGS.clone(), title: "Open Settings File", kind: .Command, keywords: ["preferences", "options", "json"] }
+        core.Entry { id: core.SETTINGS.clone(), title: "Settings", kind: .Command, keywords: ["preferences", "options"] }
+        core.Entry { id: core.SETTINGS_FILE.clone(), title: "Open Settings File", kind: .Command, keywords: ["preferences", "json"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }
+
+pub fn is_settings(id: str) -> bool { id == core.SETTINGS || id == core.SETTINGS_FILE }

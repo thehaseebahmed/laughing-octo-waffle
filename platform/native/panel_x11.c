@@ -32,6 +32,16 @@ static bool ours(xcb_window_t w, xcb_atom_t pid) {
     return yes;
 }
 
+// The settings window is an ordinary one, with a frame and a place among the others. Its title ends in this.
+static bool is_settings(xcb_window_t w) {
+    static const char end[] = " Settings";
+    xcb_get_property_reply_t *r = xcb_get_property_reply(conn, xcb_get_property(conn, 0, w, XCB_ATOM_WM_NAME, XCB_GET_PROPERTY_TYPE_ANY, 0, 64), NULL);
+    int length = r ? xcb_get_property_value_length(r) : 0, tail = (int)sizeof end - 1;
+    bool yes = length > tail && !memcmp((char *)xcb_get_property_value(r) + length - tail, end, (size_t)tail);
+    free(r);
+    return yes;
+}
+
 typedef bool (*Change)(xcb_window_t w, xcb_window_t root);
 
 // Runs `change` on every top-level window of this process and answers how many it changed. The
@@ -60,6 +70,7 @@ static uint32_t on_our_windows(Change change) {
 
 static bool prepare(xcb_window_t w, xcb_window_t root) {
     (void)root;
+    if (is_settings(w)) return false;
     xcb_atom_t motif = atom("_MOTIF_WM_HINTS");
     const uint32_t frameless[5] = { 2, 0, 0, 0, 0 }; // flags: decorations; decorations: none
     const xcb_atom_t states[3] = { atom("_NET_WM_STATE_ABOVE"), atom("_NET_WM_STATE_SKIP_TASKBAR"), atom("_NET_WM_STATE_SKIP_PAGER") };
@@ -68,7 +79,7 @@ static bool prepare(xcb_window_t w, xcb_window_t root) {
     return true;
 }
 
-static bool focus(xcb_window_t w, xcb_window_t root) {
+static bool focus_one(xcb_window_t w, xcb_window_t root) {
     xcb_get_window_attributes_reply_t *a = xcb_get_window_attributes_reply(conn, xcb_get_window_attributes(conn, w), NULL);
     bool shown = a && a->map_state == XCB_MAP_STATE_VIEWABLE;
     free(a);
@@ -79,9 +90,13 @@ static bool focus(xcb_window_t w, xcb_window_t root) {
     return true;
 }
 
+static bool focus(xcb_window_t w, xcb_window_t root) { return !is_settings(w) && focus_one(w, root); }
+static bool focus_settings(xcb_window_t w, xcb_window_t root) { return is_settings(w) && focus_one(w, root); }
+
 // Window managers drop these hints when a window hides, so they are written again before each show.
 uint32_t orlok_prepare_panel(void) { return on_our_windows(prepare); }
 uint32_t orlok_focus_panel(void) { return on_our_windows(focus); }
+uint32_t orlok_focus_settings(void) { return on_our_windows(focus_settings); }
 
 // The window manager goes back to the app before when the panel hides.
 int32_t orlok_app_in_front(void) { return 0; }

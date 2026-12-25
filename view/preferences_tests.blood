@@ -1,0 +1,150 @@
+namespace view
+
+/// The settings window drawn with no screen, driven with the same inputs a window sends.
+struct Office { scene: ui.Scene<core.Wish>, palette: core.Palette, state: core.Preferences, last: core.Then = core.Then.Nothing }
+
+priv fn Office.open(state: core.Preferences) -> Office {
+    let o = Office { scene: ui.Scene.open<core.Wish>(1024, view.SETTINGS_W, view.SETTINGS_H), palette: view.settings_palette(), state: state.clone() }
+    o.scene.prefer(.Instant)
+    o.draw()
+    o.focus()
+    o
+}
+
+priv fn Office.draw(mut o: Office) {
+    let sh = ui.FakeShell {}
+    let p = o.palette.clone()
+    let _ = o.scene.step_with(o.state, mut sh, ui.OutlineText {}, { s, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(s, p, [], view.LOOK, .Linux, mut v) }) })
+}
+
+priv fn Office.send(mut o: Office, input: ui.Input) {
+    let all = (o.state.clone(), o.palette.clone(), core.Then.Nothing)
+    o.scene.input_with(mut all, input, { a, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(a.0, a.1, [], view.LOOK, .Linux, mut v) }) }, { mut a, move wish, move cmds =>
+        let next = a.1.settings.clone()
+        a.2 = a.0.on(mut next, move wish)
+        a.1.apply(next, [], true)
+        cmds
+    })
+    o.state = all.0.clone()
+    o.palette = all.1.clone()
+    if all.2 != .Nothing { o.last = all.2 }
+    o.draw()
+    o.focus()
+}
+
+/// What the app does after every wish.
+priv fn Office.focus(mut o: Office) {
+    let id = view.settings_focus(o.state) ?? return
+    let all = (o.state.clone(), o.palette.clone())
+    o.scene.input_with(mut all, .Focus { id }, { a, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(a.0, a.1, [], view.LOOK, .Linux, mut v) }) }, { mut _a, move _wish, move cmds => cmds })
+    o.draw()
+}
+
+priv fn rows_id() -> ui.Id { ui.key(view.SETTINGS_ROOT).child("window").child("pane").child("rows").child("all") }
+
+priv fn Office.click(mut o: Office, id: ui.Id) {
+    let r = o.scene.rect_of(id) ?? ui.Rect.new(-1.0e6, -1.0e6, 0.0, 0.0)
+    assert r.w > 0.0
+    let x = r.x + r.w / 2.0
+    let y = r.y + r.h / 2.0
+    o.send(.Move { x, y })
+    o.send(.Down { x, y })
+    o.send(.Up { x, y })
+}
+
+priv fn Office.key(mut o: Office, key: ui.KeyIn, mods: ui.Mods) { o.send(.Key { key, mods }) }
+
+priv fn listed_row(id: str) -> ui.Id { rows_id().child("list").child("one-$id") }
+
+test "a click on the shortcut waits for keys, and takes the ones a shortcut can be made of" {
+    let o = Office.open(SettingsSample.General.state())
+    o.click(rows_id().child("group-0").child("card").child("row-0").child("keys"))
+    assert o.state.recording
+    // One letter alone would get in the way of typing.
+    o.send(.Commit { text: "k" })
+    o.key(.Char { ch: 'k' }, ui.Mods { shift: true })
+    assert o.state.recording && o.palette.settings.shortcut == core.DEFAULT_SHORTCUT
+    // Return and Space belong to the shortcut now, and not to a button.
+    o.key(.Space, ui.Mods { cmd: true, shift: true })
+    assert !o.state.recording && o.palette.settings.shortcut == "ctrl+shift+space"
+}
+
+test "Escape stops waiting for keys, and Backspace leaves no shortcut" {
+    let o = Office.open(SettingsSample.Recording.state())
+    o.key(.Escape, ui.Mods {})
+    assert !o.state.recording && o.state.open && o.palette.settings.shortcut == core.DEFAULT_SHORTCUT
+    o = Office.open(SettingsSample.Recording.state())
+    o.key(.Backspace, ui.Mods {})
+    assert !o.state.recording && o.palette.settings.shortcut.is_empty()
+}
+
+test "keys are spelled as the settings file has them, on each system" {
+    let all = ui.Mods { cmd: true, ctrl: true, opt: true, shift: true }
+    assert view.pressed(.Char { ch: 'k' }, all, true) == "ctrl+option+shift+cmd+k"
+    assert view.pressed(.F { n: 5 }, ui.Mods { cmd: true }, true) == "cmd+f5"
+    assert view.pressed(.Space, ui.Mods { cmd: true }, false) == "ctrl+space"
+    assert view.pressed(.Backspace, ui.Mods { ctrl: true }, false) == "cmd+delete"
+    for key in [ui.KeyIn.Tab, .Enter, .Escape, .Space, .Insert, .Delete, .Home, .End, .PageUp, .PageDown, .Left, .Right, .Up, .Down, .F { n: 20 }, .Char { ch: '7' }] {
+        assert core.Shortcut.parse(view.pressed(key, all, true)) is .Some
+    }
+}
+
+test "switches, choices and tabs do what they say" {
+    let o = Office.open(SettingsSample.General.state())
+    o.click(rows_id().child("group-1").child("card").child("row-0").child("switch"))
+    assert !o.palette.settings.tray && o.last == .Changed
+    o.click(rows_id().child("group-2").child("card").child("row-0").child("pick").index(1))
+    assert o.palette.settings.theme == .Light
+    o.click(ui.key(view.SETTINGS_ROOT).child("window").child("tabs").index(1))
+    assert o.state.tab == .Applications
+}
+
+test "an app gets another name, and is taken out of the search" {
+    let o = Office.open(core.Preferences { open: true, tab: .Applications })
+    o.click(listed_row("app.Files").child("name-now"))
+    o.send(.Commit { text: "f" })
+    o.key(.Enter, ui.Mods {})
+    assert o.palette.settings.choice("app.Files").alias == "f" && o.state.naming is .None
+    o.click(listed_row("app.Files").child("tick"))
+    assert !o.palette.settings.choice("app.Files").shown
+}
+
+test "Escape in the search field empties it, and then closes the window" {
+    let o = Office.open(core.Preferences { open: true, tab: .Applications })
+    o.click(rows_id().child("list").child("filter").child("search"))
+    o.send(.Commit { text: "ca" })
+    assert o.state.filter == "ca" && o.palette.listed(.Applications, o.state.filter).len() == 3
+    o.key(.Escape, ui.Mods {})
+    assert o.state.filter.is_empty() && o.state.open
+    o.key(.Escape, ui.Mods {})
+    assert !o.state.open
+}
+
+test "the settings' own rows cannot be hidden" {
+    let o = Office.open(SettingsSample.Commands.state())
+    assert o.scene.rect_of(listed_row(core.SETTINGS).child("tick")) is .None
+    assert o.scene.rect_of(listed_row(core.QUIT).child("tick")) is .Some
+}
+
+test "nothing in the window is wider than its card, at its least size too" {
+    let controls: u64 = 0
+    let inside: u64 = 0
+    for s in view.SETTINGS_SAMPLES {
+        let scene = ui.Scene.open<core.Wish>(1024, view.SETTINGS_LEAST_W, view.SETTINGS_LEAST_H)
+        let sh = ui.FakeShell {}
+        let p = view.settings_palette()
+        let _ = scene.step_with(s.state(), mut sh, ui.OutlineText {}, { state, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(state, p, [], view.LOOK, .Linux, mut v) }) })
+        for g in 0..6u64 {
+            for i in 0..3u64 {
+                let row = rows_id().child("group-$g").child("card").child("row-$i")
+                let .Some(r) = scene.rect_of(row) else { continue }
+                for control in ["switch", "pick", "keys", "press"] {
+                    let .Some(c) = scene.rect_of(row.child(control)) else { continue }
+                    controls += 1
+                    if c.x + c.w <= r.x + r.w - view.CARD_PAD + 0.5 && c.x >= r.x + 150.0 { inside += 1 }
+                }
+            }
+        }
+    }
+    assert controls > 20 && inside == controls
+}

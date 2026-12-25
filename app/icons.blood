@@ -15,6 +15,12 @@ pub fn Icons.wanted(i: app.Icons, p: core.Palette) -> Option<u64> {
     .None
 }
 
+/// The next of these entries that still needs its icon.
+pub fn Icons.missing(i: app.Icons, rows: [u64]) -> Option<u64> {
+    for entry in rows { if entry < i.done.len() && !i.done[entry] { return .Some(entry) } }
+    .None
+}
+
 pub fn Icons.keep(mut i: app.Icons, entry: u64, picture: Option<image.Image>, mut sh: ui.Window) needs { ui.WindowHost } {
     i.done[entry] = true
     if picture is .Some(p) { i.images[entry] = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) }

@@ -206,9 +206,21 @@ pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool {
     (match e.kind { .Application => s.apps, .Command => s.commands, _ => true }) && s.choice(e.id).shown
 }
 
-pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) {
-    for i in 0..s.choices.len() { if s.choices[i].id == id { s.choices[i].shown = shown; return } }
-    s.choices.push(core.Choice { id: id.clone(), shown })
+pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }
+pub fn Settings.set_alias(mut s: core.Settings, id: str, alias: str) { s.choose(core.Choice { alias: alias.clone(), ..s.choice(id) }) }
+
+/// A choice that is no different from having made none is not kept.
+priv fn Settings.choose(mut s: core.Settings, move wanted: core.Choice) {
+    let kept: Vec<core.Choice> = []
+    let there = false
+    let plain = wanted == core.Choice { id: wanted.id.clone() }
+    for c in s.choices {
+        if c.id != wanted.id { kept.push(c.clone()); continue }
+        there = true
+        if !plain { kept.push(wanted.clone()) }
+    }
+    if !there && !plain { kept.push(wanted.clone()) }
+    s.choices = move kept
 }
 
 /// The problems in one line, as short as a row of the launcher needs it.

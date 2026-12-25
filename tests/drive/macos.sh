@@ -195,9 +195,39 @@ said "“appearance.theme” has a value" "it did not say what is wrong in the f
 sleep 0.5; tray 'get menu bar 2' >/dev/null 2>&1 || fail "the icon did not come back to the menu bar"
 again "it did not open after a mistake in the file"
 shot 21-bad-settings
-# The settings open in whatever this Mac has for such files.
-press 'keystroke "," using command down'; sleep 4
-see | grep -q "^hidden" || fail "opening the settings did not hide it"
-see; shot 22-settings-opened
+# The settings window: the same things, with the mouse.
+cat > "$out/click.js" <<'END'
+// Clicks at a place in the settings window, counted from under its title.
+ObjC.import("CoreGraphics")
+function run(argv) {
+    const seen = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+    const w = seen.find(w => w.kCGWindowOwnerPID == argv[0] && w.kCGWindowBounds.Width == 900)
+    if (!w) throw "no settings window"
+    const at = { x: w.kCGWindowBounds.X + Number(argv[1]), y: w.kCGWindowBounds.Y + w.kCGWindowBounds.Height - 700 + Number(argv[2]) }
+    for (const kind of [5, 1, 2]) { $.CGEventPost(0, $.CGEventCreateMouseEvent(null, kind, at, 0)); delay(0.1) }
+}
+END
+click() { osascript -l JavaScript "$out/click.js" $app "$1" "$2" || { shot failed; fail "there is no settings window to click in"; }; sleep 0.4; }
+press 'keystroke "," using command down'; sleep 1.5
+see | grep -qx "hidden Orlok" || { see; shot failed; fail "the settings window did not open in front"; }
+shot 22-settings-general
+click 800 97; shot 23-settings-recording
+press 'key code 38 using {control down, option down}'
+said "ready, press ctrl+option+j" "the recorded shortcut does not work"
+click 857 387
+grep -q '"theme": "dark"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
+click 60 120; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
+click 740 195; press 'keystroke "a" using command down'; press 'keystroke "qq"'; press 'key code 36'
+grep -q '"alias": "qq"' "$set" || { cat "$set"; fail "the name given in the window is not in the file"; }
+press 'key code 53'; press 'key code 53'; sleep 0.5
+see | grep -q "^hidden Orlok" && { shot failed; fail "Escape did not close the settings window and give the keyboard back"; }
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "the recorded shortcut did not open it"
+press 'keystroke "qq"'; press 'key code 36'; sees "hidden Calculator" "the name given in the window did not open its app"
+pkill -x Calculator || true
+# The settings file opens in whatever this Mac has for such files.
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the settings file"
+press 'keystroke "settings file"'; press 'key code 36'; sleep 4
+see | grep -q "^hidden" || fail "opening the settings file did not hide it"
+see; shot 25-settings-file
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

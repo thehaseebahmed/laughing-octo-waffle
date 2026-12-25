@@ -332,11 +332,38 @@ Said "appearance.theme. has a value" "it did not say what is wrong in the file"
 Start-Sleep -Milliseconds 500; if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -eq [IntPtr]::Zero) { Fail "the tray icon did not come back" }
 Summon-Again "it did not open after a mistake in the file"
 $null = Shot "21-bad-settings"
-# The settings open in whatever this machine has for such files.
+# The settings window: the same things, with the mouse.
+function Chord([byte[]]$hold, [byte]$key) { foreach ($h in $hold) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }; Press $key; foreach ($h in $hold) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 200 }
+Chord 0x11 0xBC
+$window = [IntPtr]::Zero
+for ($i = 0; $i -lt 50; $i++) { $window = [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings"); if ($window -ne [IntPtr]::Zero -and [Win]::GetForegroundWindow() -eq $window) { break }; Start-Sleep -Milliseconds 100 }
+if ($window -eq [IntPtr]::Zero -or [Win]::GetForegroundWindow() -ne $window) { $null = Shot "failed"; Fail "the settings window did not open in front" }
+if (On-Screen) { Fail "the launcher stayed open over the settings" }
+Start-Sleep -Milliseconds 500
+$null = Shot "22-settings-general"
+# Places are counted from the lower left corner of what is drawn, because the title bar is above it.
+function Click-Setting($x, $y) { $r = New-Object Win+Rect; $null = [Win]::GetWindowRect($window, [ref]$r); $edge = [int](($r.Right - $r.Left - 900) / 2); Click-In $window ($edge + $x) ($y - 700 - $edge) }
+Click-Setting 800 97
+$null = Shot "23-settings-recording"
+Chord 0x11, 0x10 0x4B
+Said "ready, press ctrl\+shift\+k" "the recorded shortcut does not work"
+Click-Setting 857 387
+if (-not (Select-String -Quiet '"theme": "dark"' $set)) { Get-Content $set; Fail "the theme picked in the window is not in the file" }
+Click-Setting 60 120; Click-Setting 480 155
+foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
+$null = Shot "24-settings-search"
+Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D
+if (-not (Select-String -Quiet '"alias": "qq"' $set)) { Get-Content $set; $null = Shot "failed"; Fail "the name given in the window is not in the file" }
+Press 0x1B; Press 0x1B; Start-Sleep -Milliseconds 500
+if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { Fail "Escape did not close the settings window" }
+Chord 0x11, 0x10 0x4B
+for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
+if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }
+# The settings file opens in whatever this machine has for such files.
 $known = @(Get-Process | Where-Object MainWindowHandle -ne 0).Id
-[Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0xBC; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep 3
-if (On-Screen) { Fail "opening the settings did not hide it" }
-$null = Shot "22-settings-opened"
+[System.Windows.Forms.SendKeys]::SendWait("settings file"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep 3
+if (On-Screen) { Fail "opening the settings file did not hide it" }
+$null = Shot "25-settings-file"
 $opened = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -notin $known })
 if (-not $opened) { Fail "the settings did not open in anything" }
 Write-Output "the settings opened in $($opened.ProcessName -join ', ')"
