@@ -140,7 +140,7 @@ The [open issues](https://github.com/thehaseebahmed/laughing-octo-waffle/issues)
 
 - **First, one after the other:** #23, #24, #25, #26, #27, #28
 - **Then the daily features:** #29, #30, #31, #34, #35, #36, #37, #38, #40, #32, #33, #41, #42, #39
-- **Windows, notes and links:** #43, #44, #45, #46, #48, #47
+- **Windows, notes and links:** #43, #44, #65, #45, #46, #48, #47
 - **Any time:** #49, #50
 - **Later:** #51, #52, #53, #54, #55, #56, #57, #58, #59
 - **Only after the owner said yes:** #60, #61, #62

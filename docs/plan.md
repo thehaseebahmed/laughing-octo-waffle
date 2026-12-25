@@ -37,6 +37,7 @@ the daily-use core first and the large, optional features last.
 | 21 | AI chat, quick actions, MCP | |
 | 22 | Uninstall, backup, Raycast import, updates, onboarding | |
 | 23 | Camera, dictation, extensions | Not ported, see "Open choices" |
+| 24 | Automatic tiling in the spirit of Hyprland | Not in Tinycast. Asked for by the owner, for later: #65 |
 
 Pull requests stack: each branch starts from the one before, so work goes on while earlier ones wait for
 review. Merge from the bottom up.

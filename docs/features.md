@@ -49,6 +49,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Window switcher | Native | Native | Native | Partly | Wayland: only compositors that publish a window list |
 | Window management | Native | Native | Native | No | Wayland apps cannot move other apps' windows |
 | Window layouts, rooms | Native | Native | Native | No | Same |
+| Automatic tiling | Native | Native | Native | Partly | Not in Tinycast, see #65. Wayland: only on Hyprland and Sway, through their own commands |
 | Menu bar search | Native | Partly | No | No | Windows: only apps with classic menus |
 | Uninstall an app | Native | Partly | Partly | Partly | Elsewhere, hand over to the system's uninstaller |
 
@@ -70,10 +71,10 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 
 | Feature | Why |
 |---|---|
-| Apple Shortcuts | There is no such library outside macOS. Could return as a macOS-only extra |
-| iCloud Sync | CloudKit needs an Apple developer identity and works only on Apple systems |
-| Support window | It collects money for Tinycast's author. Waffle links to Tinycast in its notices instead |
 | Camera | Costs three native parts and is rarely used. The owner left it out |
 | Dictation | Needs another speech engine and a large download. The owner left it out |
 | Extensions | A platform of its own, about 15,000 lines, and a security risk. The owner left it out |
+| Apple Shortcuts | There is no such library outside macOS. Could return as a macOS-only extra |
+| iCloud Sync | CloudKit needs an Apple developer identity and works only on Apple systems |
+| Support window | It collects money for Tinycast's author. Waffle links to Tinycast in its notices instead |
 | Tinycast's "Won't do" list | Followed as is, apart from "Windows or Linux" |
