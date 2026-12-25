@@ -1,0 +1,163 @@
+// Follows CalcFinance.swift and CalcGrowth.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// What is asked about an amount that earns or costs interest. Payments are for so many months, and 0 is all of them.
+@derive(Copy)
+enum Want { Later, Interest, Before, Payment { months: f64 }, Loan { months: f64 } }
+
+const WANTS: [(str, Want, str); 17] = [
+    ("interest on", .Interest, "Interest")
+    ("present value of", .Before, "Present Value")
+    ("interest repayment on", .Loan { months: 0.0 }, "Total Interest")
+    ("monthly payment on", .Payment { months: 1.0 }, "Monthly Payment"), ("annual payment on", .Payment { months: 12.0 }, "Annual Payment")
+    ("yearly payment on", .Payment { months: 12.0 }, "Annual Payment"), ("total payment on", .Payment { months: 0.0 }, "Total Payment")
+    ("monthly repayment on", .Payment { months: 1.0 }, "Monthly Payment"), ("annual repayment on", .Payment { months: 12.0 }, "Annual Payment")
+    ("yearly repayment on", .Payment { months: 12.0 }, "Annual Payment"), ("total repayment on", .Payment { months: 0.0 }, "Total Payment")
+    ("total payments on", .Payment { months: 0.0 }, "Total Payment"), ("total repayments on", .Payment { months: 0.0 }, "Total Payment")
+    ("monthly interest on", .Loan { months: 1.0 }, "Monthly Interest"), ("annual interest on", .Loan { months: 12.0 }, "Annual Interest")
+    ("yearly interest on", .Loan { months: 12.0 }, "Annual Interest"), ("total interest on", .Loan { months: 0.0 }, "Total Interest")
+]
+
+/// How often something is counted in a year.
+priv fn times_a_year(word: str) -> Option<f64> {
+    match word {
+        "yearly" | "annually" | "annual" | "annualized" => .Some(1.0)
+        "quarterly" => .Some(4.0)
+        "monthly" => .Some(12.0)
+        "weekly" => .Some(52.0)
+        "daily" => .Some(365.0)
+        _ => .None
+    }
+}
+
+/// "$1,000 after 3 years at 7%", "monthly payment on 200000 over 30 years at 4%", "500 invested 1000 returned".
+pub fn finance(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    if !calc.mentions(tokens, "at invested grew") { return .None }
+    if calc.earned(tokens) is .Some(percent) { return calc.Answer.share(query, percent, "Return") }
+    if calc.blanks(tokens, "investment required for _ at _ %") is .Some(p) {
+        let yearly = calc.amount(calc.between(p[0], .Multiply, [.Word { text: "yr" }]))?
+        let percent = calc.number(p[1])?
+        let amount = yearly.amount / percent * 100.0
+        return if percent > 0.0 && amount.is_finite() { .Some(calc.Answer.value(query, calc.Value { amount, ..yearly }, "Investment")) } else { .None }
+    }
+    let rest = tokens.to_vec()
+    let want = Want.Later
+    let badge: str = "Future Value"
+    for (lead, meant, name) in WANTS {
+        let after = calc.after_words(tokens, lead) ?? continue
+        rest = after
+        want = meant
+        badge = name.clone()
+        break
+    }
+    // Interest is added once a year, unless it says "compounding monthly".
+    let often = 1.0
+    let n = rest.len()
+    if n > 2 && rest[n - 2].is_one_of("compounding compounded") && rest[n - 1] is .Word { text } {
+        often = calc.times_a_year(text)?
+        rest.truncate(n - 2)
+    }
+    let (amount, years, rate) = calc.terms(rest)?
+    let times = calc.factor(want, years, rate, often)
+    if (amount.amount * times).is_finite() { .Some(calc.Answer.value(query, calc.Value { amount: amount.amount * times, ..amount }, badge)) } else { .None }
+}
+
+/// How many times the amount the answer is.
+priv fn factor(want: Want, years: f64, rate: f64, often: f64) -> f64 {
+    let grown = std.f64.pow(1.0 + rate / often, often * years)
+    let term = years * 12.0
+    let monthly = if rate == 0.0 { 1.0 / term } else { rate / 12.0 / (1.0 - std.f64.pow(1.0 + rate / 12.0, -term)) }
+    match want {
+        .Later => grown
+        .Interest => grown - 1.0
+        .Before => 1.0 / grown
+        .Payment { months } => monthly * if months == 0.0 { term } else { months }
+        // What the payments add to the amount, spread as the payments are.
+        .Loan { months } => (monthly * term - 1.0) * if months == 0.0 { 1.0 } else { months / term }
+    }
+}
+
+/// An amount, how many years, and the rate of a year. The last two come in either order.
+priv fn terms(written: [calc.Token]) -> Option<(calc.Value, f64, f64)> {
+    let tokens = calc.with_for(written, "after over")
+    let (amount, term, percent) = if calc.blanks(tokens, "_ for _ at _ %") is .Some(p) { (p[0].clone(), p[1].clone(), p[2].clone()) } else {
+        let p = calc.blanks(tokens, "_ at _ % for _")?
+        (p[0].clone(), p[2].clone(), p[1].clone())
+    }
+    let years = calc.years(term)?
+    if years > 0.0 && years <= 1000.0 { .Some((calc.amount(amount)?, years, calc.number(percent)? / 100.0)) } else { .None }
+}
+
+priv fn years(tokens: [calc.Token]) -> Option<f64> { .Some(calc.seconds(calc.read(tokens)?)? / calc.unit("yr")?.factor) }
+
+/// `a` over `b` as one expression, so that units cancel: 10 years of 2 years is 5.
+priv fn over(a: [calc.Token], b: [calc.Token]) -> Option<f64> { calc.number(calc.between(a, .Divide, b)) }
+
+/// "500 invested 1000 returned" and "annual return on 500 that grew to 1000 over 5 years", in percent.
+priv fn earned(written: [calc.Token]) -> Option<f64> {
+    let tokens = calc.with_for(written, "after over")
+    for tail in ["as a %", "as %"] { if calc.blanks(tokens, "_ $tail") is .Some(p) { tokens = p[0].clone(); break } }
+    if calc.blanks(tokens, "_ invested _ returned") is .Some(p) { return .Some((calc.over(p[1], p[0])? - 1.0) * 100.0) }
+    if tokens.len() < 4 { return .None }
+    let .Word { text } = tokens[0].clone() else { return .None }
+    let p = calc.first_fit(tokens[1..tokens.len()], ["return on _ invested _ returned for _", "return on _ that grew to _ for _"])?
+    let gain = calc.over(p[1], p[0])?
+    let periods = calc.years(p[2])? * calc.times_a_year(text)?
+    if gain > 0.0 && periods > 0.0 { .Some((std.f64.pow(gain, 1.0 / periods) - 1.0) * 100.0) } else { .None }
+}
+
+/// The rate of one step, from "5", or from "5" and "decay".
+priv fn step_rate(percent: [calc.Token], word: str) -> Option<f64> {
+    let rate = calc.number(percent)? / 100.0
+    .Some(match word { "growth" => std.f64.abs(rate), "decay" => -std.f64.abs(rate), _ => rate })
+}
+
+/// A steady change: "20 after 5 years at 5% every year", "time from 20 to 30 at 5% every year".
+pub fn growth(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    if !calc.mentions(tokens, "every") { return .None }
+    for word in ["", "growth", "decay"] {
+        let p = calc.blanks(tokens, "_ after _ at _ %${if word.is_empty() { "" } else { " $word" }} every _") ?? continue
+        let start = calc.amount(p[0]) ?? continue
+        let rate = calc.step_rate(p[2], word) ?? continue
+        let steps = calc.over(p[1], p[3]) ?? continue
+        if steps < 0.0 { continue }
+        let amount = start.amount * std.f64.pow(1.0 + rate, steps)
+        return if amount.is_finite() { .Some(calc.Answer.value(query, calc.Value { amount, ..start }, "Future Value")) } else { .None }
+    }
+    if calc.time_to_reach(tokens) is .Some(v) { return .Some(calc.Answer.value(query, v, "Duration")) }
+    for word in ["growth", "decay"] {
+        let p = calc.blanks(tokens, "$word every _ from _ to _ over _") ?? continue
+        let change = calc.over(p[2], p[1])?
+        let steps = calc.over(p[3], p[0])?
+        if change <= 0.0 || steps <= 0.0 { return .None }
+        let rate = (std.f64.pow(change, 1.0 / steps) - 1.0) * 100.0
+        return calc.Answer.share(query, if word == "decay" { -rate } else { rate }, "Growth Rate")
+    }
+    .None
+}
+
+/// "time from 20 to 30 at 5% every year", or in a unit of time: "days from 20 to 30 at 2 every week".
+priv fn time_to_reach(tokens: [calc.Token]) -> Option<calc.Value> {
+    if tokens.len() < 2 { return .None }
+    let .Word { text } = tokens[0].clone() else { return .None }
+    let asked: Option<calc.Unit> = if text == "time" { .None } else { .Some(calc.unit(text)?) }
+    let rest = calc.after_words(tokens[1..tokens.len()], "from")?
+    let (steps, step) = calc.steps_to_reach(rest)?
+    let one = calc.read(calc.in_brackets(step))?
+    if !steps.is_finite() || steps < 0.0 || calc.seconds(one) is .None { return .None }
+    let all = calc.Value { amount: one.amount * steps, ..one }
+    let .Some(unit) = asked else { return .Some(all) }
+    if unit.measure == .Time { calc.turn(all, unit, calc.Rates {}).value } else { .None }
+}
+
+/// How many steps it takes, and how long one step is.
+priv fn steps_to_reach(tokens: [calc.Token]) -> Option<(f64, Vec<calc.Token>)> {
+    for word in ["", "growth", "decay"] {
+        let p = calc.blanks(tokens, "_ to _ at _ %${if word.is_empty() { "" } else { " $word" }} every _") ?? continue
+        let rate = calc.step_rate(p[2], word) ?? continue
+        let change = calc.over(p[1], p[0]) ?? continue
+        if rate > -1.0 && rate != 0.0 && change > 0.0 { return .Some((std.f64.ln(change) / std.f64.ln(1.0 + rate), p[3].clone())) }
+    }
+    let p = calc.blanks(tokens, "_ to _ at _ every _")?
+    .Some((calc.over(calc.between(p[1], .Subtract, p[0]), p[2])?, p[3].clone()))
+}

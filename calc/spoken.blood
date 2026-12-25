@@ -1,0 +1,166 @@
+// Follows CalcSpokenMath.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+const WORDS: str = "remainder prime clamp root to choose combination combinations permutation permutations logarithm log what multiplier"
+
+/// Mathematics asked in words: "is 97 prime", "5 choose 3", "6 is to 600 as 8 is to what".
+pub fn spoken(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
+    if !calc.mentions(tokens, WORDS) { return .None }
+    if calc.blanks(tokens, "remainder of _ / _") is .Some(p) {
+        let by = calc.number(p[1])?
+        return if by == 0.0 { .None } else { .Some(calc.Answer.number(query, calc.number(p[0])? % by, "Remainder")) }
+    }
+    if calc.prime(tokens) is .Some(yes) { return .Some(calc.Answer.words(query, if yes { "true" } else { "false" }, "Prime Number")) }
+    if calc.clamped(tokens) is .Some(v) { return .Some(calc.Answer.value(query, v, "Clamped")) }
+    // "root 5 of 32" is an expression already. This is the other way round.
+    if calc.blanks(tokens, "_ root of _") is .Some(p) {
+        let degree = calc.number(p[0])?
+        if degree < 2.0 || !calc.is_whole(degree) { return .None }
+        return .Some(calc.Answer.number(query, calc.call("root", [calc.number(p[1])?, degree])?, "Root"))
+    }
+    if calc.missing(tokens) is .Some(v) { return .Some(calc.Answer.value(query, v, "Proportion")) }
+    if calc.arranged(tokens) is .Some((n, k, any_order)) { return .Some(calc.Answer.number(query, calc.arrangements(n, k, any_order)?, if any_order { "Combinations" } else { "Permutations" })) }
+    if calc.logarithm(tokens) is .Some(v) { return .Some(calc.Answer.number(query, v, "Logarithm")) }
+    calc.Answer.times(query, calc.multiplier(tokens)?)
+}
+
+priv fn prime(tokens: [calc.Token]) -> Option<bool> {
+    let parts = calc.first_fit(tokens, ["is _ a prime number", "is _ a prime", "is _ prime", "is prime _"])?
+    let n = calc.number(parts[0])?
+    if calc.is_whole(n) && n >= 0.0 && n < EXACT { .Some(calc.is_prime(n.to_u64())) } else { .None }
+}
+
+/// The numbers to try below. Together they are right about every number of 64 bits.
+const WITNESSES: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
+
+/// The test of Miller and Rabin.
+fn is_prime(n: u64) -> bool {
+    if n < 2 { return false }
+    for w in WITNESSES { if n % w == 0 { return n == w } }
+    let odd = n - 1
+    let twos: u64 = 0
+    while odd % 2 == 0 { odd /= 2; twos += 1 }
+    for w in WITNESSES {
+        let x = calc.power_of(w, odd, n)
+        let passed = x == 1 || x == n - 1
+        for _ in 1..twos {
+            if passed { break }
+            x = calc.product(x, x, n)
+            passed = x == n - 1
+        }
+        if !passed { return false }
+    }
+    true
+}
+
+/// a × b, and only what is left of it over whole `n`s. It is added up, because the product can have more than 64 bits.
+priv fn product(a: u64, b: u64, n: u64) -> u64 {
+    let sum: u64 = 0
+    let doubled = a % n
+    let left = b
+    while left > 0 {
+        if left % 2 == 1 { sum = (sum + doubled) % n }
+        doubled = doubled * 2 % n
+        left /= 2
+    }
+    sum
+}
+
+priv fn power_of(base: u64, power: u64, n: u64) -> u64 {
+    let out: u64 = 1
+    let square = base
+    let left = power
+    while left > 0 {
+        if left % 2 == 1 { out = calc.product(out, square, n) }
+        square = calc.product(square, square, n)
+        left /= 2
+    }
+    out
+}
+
+/// "clamp 20 between 5 and 15", "clamp 2 from 5 to 15" and "clamp 10 5 15".
+priv fn clamped(tokens: [calc.Token]) -> Option<calc.Value> {
+    let parts: Vec<Vec<calc.Token>> = []
+    if calc.first_fit(tokens, ["clamp _ between _ and _", "clamp _ from _ to _"]) is .Some(found) {
+        parts = found
+    } else {
+        if tokens.len() != 4 || !tokens[0].is_word("clamp") { return .None }
+        for t in tokens[1..4] {
+            if t.decimal() is .None { return .None }
+            parts.push([t.clone()])
+        }
+    }
+    if calc.read(calc.between(parts[2], .Subtract, parts[1]))?.amount < 0.0 { return .None }
+    calc.read(calc.called("max", [parts[1].clone(), calc.called("min", [parts[0].clone(), parts[2].clone()])]))
+}
+
+/// A function and its values, as they are typed.
+priv fn called(function: str, values: [Vec<calc.Token>]) -> Vec<calc.Token> {
+    let out: Vec<calc.Token> = [.Word { text: function.clone() }, .Sign { op: .Open }]
+    for i in 0..values.len() {
+        if i > 0 { out.push(.Comma) }
+        for t in values[i] { out.push(t.clone()) }
+    }
+    out.push(.Sign { op: .Close })
+    out
+}
+
+/// "6 is to 600 as 8 is to what". It is solved as one expression, so that units cancel or stay.
+priv fn missing(tokens: [calc.Token]) -> Option<calc.Value> {
+    if calc.first_fit(tokens, ["_ is to _ as what is to _", "_ to _ as what to _", "_ to _ is what to _"]) is .Some(p) {
+        return calc.read(calc.between(calc.between(p[0], .Multiply, p[2]), .Divide, p[1]))
+    }
+    let p = calc.first_fit(tokens, ["_ is to _ as _ is to what", "_ to _ as _ to what", "_ to _ is _ to what"])?
+    calc.read(calc.between(calc.between(p[1], .Multiply, p[2]), .Divide, p[0]))
+}
+
+/// What is chosen from, how many are chosen, and whether their order says nothing.
+priv fn arranged(tokens: [calc.Token]) -> Option<(f64, f64, bool)> {
+    for (phrase, any_order) in [("_ combinations of _", true), ("_ combination of _", true), ("_ permutations of _", false), ("_ permutation of _", false)] {
+        if calc.blanks(tokens, phrase) is .Some(p) { return .Some((calc.number(p[1])?, calc.number(p[0])?, any_order)) }
+    }
+    for (phrase, any_order) in [("_ choose _", true), ("_ combination _", true), ("_ permutation _", false)] {
+        if calc.blanks(tokens, phrase) is .Some(p) { return .Some((calc.number(p[0])?, calc.number(p[1])?, any_order)) }
+    }
+    .None
+}
+
+/// Multiplied step by step, so that nothing on the way is larger than the answer.
+priv fn arrangements(n: f64, k: f64, any_order: bool) -> Option<f64> {
+    if !calc.is_whole(n) || !calc.is_whole(k) || k < 0.0 || n < k || n > 1.0e15 { return .None }
+    let steps = if any_order { std.f64.min(k, n - k) } else { k }
+    let out = 1.0
+    let step = 0.0
+    while step < steps {
+        out *= n - step
+        if any_order { out /= step + 1.0 }
+        if !out.is_finite() { return .None }
+        step += 1.0
+    }
+    .Some(if any_order { std.f64.round(out) } else { out })
+}
+
+const OF_VALUE: [str; 4] = ["logarithm _ base _", "logarithm of _ to base _", "logarithm of _ with base _", "_ is _ ^ what"]
+const OF_BASE: [str; 5] = ["logarithm base _ of _", "log base _ of _", "logarithm _ of _", "_ to what ^ is _", "_ with what ^ is _"]
+
+priv fn logarithm(tokens: [calc.Token]) -> Option<f64> {
+    for phrase in OF_VALUE { if calc.blanks(tokens, phrase) is .Some(p) && calc.logarithm_of(p[0], p[1]) is .Some(v) { return .Some(v) } }
+    for phrase in OF_BASE { if calc.blanks(tokens, phrase) is .Some(p) && calc.logarithm_of(p[1], p[0]) is .Some(v) { return .Some(v) } }
+    .None
+}
+
+priv fn logarithm_of(value: [calc.Token], base: [calc.Token]) -> Option<f64> { calc.call("log", [calc.number(value)?, calc.number(base)?]) }
+
+/// "5 as a multiplier of 1", "10 to 20 as multiplier".
+priv fn multiplier(tokens: [calc.Token]) -> Option<f64> {
+    for lead in ["as multiplier", "as a multiplier", "is what multiplier"] {
+        for relation in ["of", "on", "off"] {
+            let p = calc.blanks(tokens, "_ $lead $relation _") ?? continue
+            let ratio = calc.number(calc.between(p[0], .Divide, p[1])) ?? continue
+            return .Some(match relation { "on" => ratio - 1.0, "off" => 1.0 - ratio, _ => ratio })
+        }
+        let p = calc.blanks(tokens, "_ to _ $lead") ?? continue
+        if calc.number(calc.between(p[1], .Divide, p[0])) is .Some(ratio) { return .Some(ratio) }
+    }
+    .None
+}

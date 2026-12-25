@@ -70,9 +70,10 @@ pub fn Token.decimal(t: calc.Token) -> Option<f64> { match t { .Number { value }
 /// "to", "in", "as" and the arrow turn what stands before them into what follows.
 pub fn Token.joins(t: calc.Token) -> bool { t is .Arrow || t.is_word("to") || t.is_word("in") || t.is_word("as") }
 
-/// Reads a phrase such as "_ % off _". A blank takes one run of tokens or more, "%" is the percent sign,
-/// and every other word is itself. Answers what the blanks hold, or none when the phrase does not fit.
+/// Reads a phrase such as "_ % off _". A blank takes one run of tokens or more, "%", "/" and "^" are those
+/// signs, and every other word is itself. Answers what the blanks hold, or none when the phrase does not fit.
 pub fn blanks(tokens: [calc.Token], phrase: str) -> Option<Vec<Vec<calc.Token>>> {
+    if !calc.has_in_order(tokens, phrase) { return .None }
     let parts = [w.clone() for w in phrase.split(" ")]
     let out: Vec<Vec<calc.Token>> = []
     let at: u64 = 0
@@ -95,7 +96,39 @@ pub fn blanks(tokens: [calc.Token], phrase: str) -> Option<Vec<Vec<calc.Token>>>
     if at == tokens.len() { .Some(out) } else { .None }
 }
 
-priv fn fits(t: calc.Token, part: str) -> bool { if part == "%" { t.is_sign(.Percent) } else { t.is_word(part) } }
+priv fn fits(t: calc.Token, part: str) -> bool {
+    match part { "%" => t.is_sign(.Percent), "/" => t.is_sign(.Divide), "^" => t.is_sign(.Power), _ => t.is_word(part) }
+}
+
+/// Whether the words of a phrase are all there, one after the other. Nearly every phrase ends here.
+priv fn has_in_order(tokens: [calc.Token], phrase: str) -> bool {
+    let at: u64 = 0
+    for w in phrase.split(" ") {
+        if w == "_" { continue }
+        while at < tokens.len() && !calc.fits(tokens[at], w) { at += 1 }
+        if at == tokens.len() { return false }
+        at += 1
+    }
+    true
+}
+
+/// What the blanks hold in the first of these phrases that fits.
+pub fn first_fit(tokens: [calc.Token], phrases: [str]) -> Option<Vec<Vec<calc.Token>>> {
+    for phrase in phrases { if calc.blanks(tokens, phrase) is .Some(parts) { return .Some(parts) } }
+    .None
+}
+
+/// Whether any of these words is there. Phrases ask this first, because nearly every query is none of them.
+pub fn mentions(tokens: [calc.Token], words: str) -> bool {
+    for t in tokens { if t.is_one_of(words) { return true } }
+    false
+}
+
+/// What is left after these words, when it begins with them.
+pub fn after_words(tokens: [calc.Token], words: str) -> Option<Vec<calc.Token>> { .Some(calc.blanks(tokens, "$words _")?[0].clone()) }
+
+/// The same tokens with "for" in place of each of these words.
+pub fn with_for(tokens: [calc.Token], words: str) -> Vec<calc.Token> { [if t.is_one_of(words) { calc.Token.Word { text: "for" } } else { t.clone() } for t in tokens] }
 
 pub fn Op.text(op: calc.Op) -> str {
     match op {

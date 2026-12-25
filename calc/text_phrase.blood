@@ -1,0 +1,88 @@
+// Follows CalcText.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// Every word with a capital: "speed of light" is "Speed Of Light".
+pub fn titled(text: str) -> str {
+    let out = ""
+    let inside = false
+    for c in text.chars() {
+        let one = ""
+        one.push_char(c)
+        out.push(if inside { one.lower() } else { one.upper() })
+        inside = calc.is_letter(c) || (inside && (c == '\'' || c == '’'))
+    }
+    out
+}
+
+priv fn is_quote(c: std.text.Char) -> bool { c == '"' || c == '“' || c == '”' }
+
+/// Something done to words in quotes: "length of "hello world"", ""hello" in uppercase".
+pub fn text_phrase(query: str) -> Option<calc.Answer> {
+    let q = calc.letters(query)
+    let open: u64 = 0
+    while open < q.len() && !calc.is_quote(q[open]) { open += 1 }
+    let close = q.len()
+    while close > 0 && !calc.is_quote(q[close - 1]) { close -= 1 }
+    if close < open + 2 { return .None }
+    let inner = calc.spell(q[open + 1..close - 1])
+    let before = calc.squeezed(calc.spell(q[0..open]).lower())
+    let after = calc.squeezed(calc.spell(q[close..q.len()]).lower())
+    let what = before.clone()
+    if before.is_empty() {
+        let (join, rest) = calc.cut(after, " ")?
+        if join != "to" && join != "in" && join != "as" { return .None }
+        what = rest
+    } else if !after.is_empty() {
+        return .None
+    } else if calc.cut_last(before, " ") is .Some((words, last)) && (last == "of" || last == "in") {
+        what = words
+    }
+    let words = [w.clone() for w in calc.squeezed(inner).split(" ") if !w.is_empty()]
+    let count: Option<(u64, str)> = match what {
+        "length" | "len" | "count" | "character count" | "characters" | "chars" | "letters" | "count characters" => .Some((close - open - 2, "Characters"))
+        "word count" | "words" | "count words" => .Some((words.len(), "Words"))
+        _ => .None
+    }
+    if count is .Some((n, badge)) { return .Some(calc.Answer { source: "Text", ..calc.Answer.number(query, n.to_f64(), badge) }) }
+    let out = match what {
+        "uppercase" | "upper case" | "upper" | "caps" => inner.upper()
+        "lowercase" | "lower case" | "lower" => inner.lower()
+        "capitalize" | "capitalized" | "title case" => calc.titled(inner)
+        "reverse" | "reversed" => calc.spell(calc.backwards(q[open + 1..close - 1]))
+        "trim" | "trimmed" => inner.trim().clone()
+        _ => calc.some_of(what, q[open + 1..close - 1], words)?
+    }
+    if out.is_empty() { .None } else { .Some(calc.Answer { source: "Text", ..calc.Answer.words(query, out, "Result") }) }
+}
+
+/// The letters from the last to the first. A mark that is written after its letter stays after it.
+priv fn backwards(text: [std.text.Char]) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    let end = text.len()
+    while end > 0 {
+        let start = end - 1
+        while start > 0 && text[start] >= 0x300 && text[start] <= 0x36F { start -= 1 }
+        for c in text[start..end] { out.push(c) }
+        end = start
+    }
+    out
+}
+
+/// "first 10 characters" and "last 2 words".
+priv fn some_of(what: str, text: [std.text.Char], words: [str]) -> Option<str> {
+    let parts = calc.pieces(what, " ")
+    if parts.len() != 3 || (parts[0] != "first" && parts[0] != "last") { return .None }
+    let wanted = calc.whole(parts[1])?.to_u64()
+    let first = parts[0] == "first"
+    match parts[2] {
+        "characters" | "character" | "chars" | "char" | "letters" => {
+            let n = std.num.min(wanted, text.len())
+            .Some(calc.spell(if first { text[0..n] } else { text[text.len() - n..text.len()] }))
+        }
+        "words" | "word" => {
+            let n = std.num.min(wanted, words.len())
+            .Some(calc.joined(if first { words[0..n] } else { words[words.len() - n..words.len()] }))
+        }
+        _ => .None
+    }
+}

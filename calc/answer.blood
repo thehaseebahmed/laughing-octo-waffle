@@ -26,6 +26,23 @@ pub fn Answer.number(query: str, value: f64, target: str) -> calc.Answer {
     calc.Answer { shown: calc.grouped(text), copied: text, ..calc.Answer.phrase(query, target) }
 }
 
+/// A percentage.
+pub fn Answer.share(query: str, percent: f64, target: str) -> Option<calc.Answer> {
+    if !percent.is_finite() { return .None }
+    let text = calc.plain(percent)
+    .Some(calc.Answer { shown: "${calc.grouped(text)}%", copied: "$text%", ..calc.Answer.phrase(query, target) })
+}
+
+/// How many times larger something is.
+pub fn Answer.times(query: str, times: f64) -> Option<calc.Answer> {
+    if !times.is_finite() { return .None }
+    let text = calc.plain(times)
+    .Some(calc.Answer { shown: "${calc.grouped(text)}x", copied: "${text}x", chains: false, ..calc.Answer.phrase(query, "Multiplier") })
+}
+
+/// Words, which are copied as they are read.
+pub fn Answer.words(query: str, said: str, target: str) -> calc.Answer { calc.Answer { shown: said.clone(), copied: said.clone(), chains: false, ..calc.Answer.phrase(query, target) } }
+
 /// A value with its unit, and money with its cents. Lengths for a screen are copied without the space, as a stylesheet wants them.
 pub fn Answer.value(query: str, v: calc.Value, target: str) -> calc.Answer {
     let a = calc.Answer.number(query, v.number(), target)
@@ -48,6 +65,7 @@ pub fn answer(query: str, p: calc.Place) -> Option<calc.Answer> {
     let text = query.trim()
     if text.ends_with("?") { text = text[0..text.len() - 1].trim() }
     if text.is_empty() || std.text.char_count(text) > LONGEST { return .None }
+    if calc.text_phrase(text) is .Some(a) { return .Some(a) }
     if calc.solve(text, p) is .Some(a) { return .Some(a) }
     if text.contains("(") { calc.solve_brackets(text, p) } else { .None }
 }
@@ -77,6 +95,7 @@ priv fn solve(text: str, p: calc.Place) -> Option<calc.Answer> {
     if calc.date_fact(p, text) is .Some(a) { return .Some(calc.may_move(a, low)) }
     if calc.date_answer(p, text) is .Some(a) { return .Some(calc.may_move(a, low)) }
     if calc.world_answer(p, text) is .Some(a) { return .Some(a) }
+    if calc.science(text, p) is .Some(named) { return named }
     let tokens = calc.tokens(calc.pace_in_minutes(text))?
     calc.solve_tokens(calc.asked_conversion(tokens) ?? tokens, text, p)
 }
@@ -98,6 +117,7 @@ priv fn solve_tokens(tokens: [calc.Token], text: str, p: calc.Place) -> Option<c
     if tokens.len() == 1 { return calc.alone(tokens[0], text) }
     if calc.split(tokens, text, p) is .Some(a) { return .Some(a) }
     if calc.rebased(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.formed(tokens, text) is .Some(a) { return .Some(a) }
     // "100/4 usd to eur" and "5 pounds to eur" are money, whatever else is wrong with them.
     if calc.quantity(tokens, text, false, p) is .Some(a) && (a.problem.is_empty() || !calc.is_money_pair(tokens)) { return .Some(a) }
     if calc.conversion(tokens, text) is .Some(a) { return .Some(a) }
@@ -105,7 +125,14 @@ priv fn solve_tokens(tokens: [calc.Token], text: str, p: calc.Place) -> Option<c
     if calc.partnered(tokens, text) is .Some(a) { return .Some(a) }
     if calc.percent_phrase(tokens, text) is .Some(a) { return .Some(a) }
     if calc.rounding_phrase(tokens, text) is .Some(a) { return .Some(a) }
-    calc.list_phrase(tokens, text)
+    if calc.finance(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.growth(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.spoken(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.list_phrase(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.pace(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.ingredient_phrase(tokens, text) is .Some(a) { return .Some(a) }
+    if calc.on_screen(tokens, text) is .Some(a) { return .Some(a) }
+    calc.pitch(tokens, text)
 }
 
 /// A lone number looks like a search for an app. One in another base, or written short, does not.
