@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, Files, FilesRecent, FilesActions, FilesOff, FilesTrash }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong }
 
-pub const SAMPLES: [view.Sample; 39] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash]
+pub const SAMPLES: [view.Sample; 45] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -47,6 +47,12 @@ pub fn Sample.name(s: view.Sample) -> str {
         .FilesActions => "files-actions"
         .FilesOff => "files-off"
         .FilesTrash => "files-trash"
+        .Words => "web-search"
+        .Arguments => "quicklink-arguments"
+        .Links => "quicklinks"
+        .LinkActions => "quicklinks-actions"
+        .LinkForm => "quicklink-form"
+        .LinkFormWrong => "quicklink-form-problem"
         .HistoryEmpty => "history-empty"
         .Question => "question"
     }
@@ -172,6 +178,27 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if p.chosen_file() is .Some(f) { p.details = .Some(core.FileDetails { path: f.path, size: 2384112, modified: f.modified }) }
             if s == .FilesActions { let _ = p.on(.ToggleActions) }
             if s == .FilesTrash { let _ = p.on(.DropRow) }
+        }
+        .Words | .Arguments | .Links | .LinkActions | .LinkForm | .LinkFormWrong => {
+            let q = core.Quicklinks.first()
+            q.put(core.Quicklink { id: "quicklink:repo", name: "GitHub Issues", link: "https://github.com/{argument name=Owner}/{argument name=Project}/issues", created: p.now - 200000.0, pinned: 1.0 })
+            q.put(core.Quicklink { id: "quicklink:notes", name: "Notes", link: "~/Documents/Notes", created: p.now - 400000.0 })
+            p.set_quicklinks(move q)
+            match s {
+                .Words => { let _ = p.on(.Query { text: "ma" }) }
+                .Arguments => {
+                    let _ = p.on(.Query { text: "github" })
+                    let _ = p.on(.Value { at: 0, text: "anomalyco" })
+                    let _ = p.on(.Activate)
+                }
+                .Links | .LinkActions => { p.push(.Quicklinks); if s == .LinkActions { let _ = p.on(.ToggleActions) } }
+                _ => {
+                    p.set_entries(core.own_commands())
+                    let _ = p.on(.Query { text: "new quicklink" })
+                    let _ = p.on(.Activate)
+                    if s == .LinkForm { let _ = p.on(.FormText { at: 1, text: "Crates" }); let _ = p.on(.FormText { at: 0, text: "docs.rs/{argument name=Crate}" }) } else { let _ = p.on(.FormText { at: 0, text: "my notes" }); let _ = p.on(.Activate) }
+                }
+            }
         }
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }

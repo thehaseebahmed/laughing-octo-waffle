@@ -74,6 +74,14 @@ static bool open_file(const char *path, int len) {
 
 uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
     if (len > 1 && !what[0]) return open_file((const char *)what + 1, (int)len - 1);
+    if (len > 1 && what[0] == 1) {
+        WCHAR address[4096];
+        int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)what + 1, (int)len - 1, address, 4095);
+        if (size <= 0) return 0;
+        address[size] = 0;
+        AllowSetForegroundWindow(ASFW_ANY);
+        return (INT_PTR)ShellExecuteW(NULL, L"open", address, NULL, NULL, SW_SHOWNORMAL) > 32;
+    }
     WCHAR target[2048] = L"shell:AppsFolder\\";
     int start = (int)wcslen(target);
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)what, (int)len, target + start, 2047 - start);

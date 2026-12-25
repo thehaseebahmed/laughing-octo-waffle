@@ -33,11 +33,14 @@ pub const ROOT: str = "launcher"
 /// The field that has to have the keyboard: the open menu's, or else the search field.
 pub fn focus_target(p: core.Palette) -> ui.Id {
     let panel = ui.key(view.ROOT).child("panel")
-    if p.menu is .Some { panel.child("over").child("menu").child("search") } else { panel.child("bars").child("header").child("search") }
+    if p.menu is .Some { return panel.child("over").child("menu").child("search") }
+    if p.form is .Some(f) { return panel.child("form").child("field-${f.at}").child("box").child("text") }
+    let header = panel.child("bars").child("header")
+    if p.caret() is .Some(at) { header.child("value-$at").child("text") } else { header.child("search") }
 }
 
 /// Keys that work while a field has the keyboard. They come before the field's own.
-priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     // Blood's ui calls the main key `cmd` everywhere: Command on a Mac, Control on Windows and Linux.
     let main = ui.Mods { cmd: true }
     v.on_key(ui.KeyIn.Up, ui.Mods {}, .Move { down: false })
@@ -50,7 +53,18 @@ priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         v.on_key(ui.KeyIn.Tab, ui.Mods { shift: true }, .OtherAnswer)
         return
     }
-    if p.menu is .None { v.on_key(ui.KeyIn.Tab, ui.Mods {}, .SwitchScreen) }
+    if p.menu is .None {
+        v.on_key(ui.KeyIn.Tab, ui.Mods {}, .SwitchScreen)
+        v.on_key(ui.KeyIn.Tab, ui.Mods { shift: true }, .FieldBack)
+    }
+    if p.mode == .Launcher || p.mode == .Quicklinks {
+        v.on_key(ui.KeyIn.Char { ch: 'e' }, main, .EditLink)
+        if p.mode == .Quicklinks {
+            v.on_key(ui.KeyIn.Char { ch: 'n' }, main, .NewLink)
+            v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .CopyPath)
+            v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
+        }
+    }
     if p.mode == .Files {
         v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .CopyPath)
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
@@ -59,12 +73,12 @@ priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
     }
-    if p.mode != .Launcher {
+    if p.mode != .Launcher && p.mode != .LinkForm {
         let control = if look.mac { ui.Mods { ctrl: true } } else { main }
         v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropRow)
         v.on_key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { shift: true, ..control }, .DropAll)
         // Only in an empty field, where there is nothing to take away.
-        if p.menu is .None && p.query.is_empty() { v.on_key(ui.KeyIn.Backspace, ui.Mods {}, .Back) }
+        if p.menu is .None && p.query.is_empty() && p.caret() is .None { v.on_key(ui.KeyIn.Backspace, ui.Mods {}, .Back) }
     }
     v.on_key(ui.KeyIn.Char { ch: 'k' }, main, .ToggleActions)
     v.on_key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { shift: true, ..main }, .ToggleFavorite)
@@ -99,8 +113,15 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
                 view.back_icon(mut v, "icon", view.HEADER_ICON, view.solid(c.ink_dim))
             }
         }
-        v.field("search", p.mode.prompt(), p.query, ui.FieldSpec { h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
+        if p.form.clone() is .Some(f) {
+            v.text("title", if f.id.is_empty() { "New Quicklink" } else { "Edit Quicklink" }, v.style(ui.Style { font: Face.Regular.font(20.0), color: .Some(view.solid(c.ink)) }))
+            return
+        }
+        let values = p.arguments()
+        let w: ui.Sizing = if values.is_empty() { .Fill } else { .Fixed { pt: view.search_w(mut v, p, values) } }
+        v.field("search", p.mode.prompt(), p.query, ui.FieldSpec { w, h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
         keys(mut v, p, look)
+        view.value_fields(mut v, p, values, look)
         if p.mode == .Clipboard || p.mode == .Files && p.settings.files { view.filter_button(mut v, p, c) }
     }
 }
@@ -108,13 +129,14 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
 priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], look: view.Look) {
     let c = look.colors()
     let lines = p.lines()
+    if p.form.clone() is .Some(f) { view.link_form(mut v, p, f, look); return }
     if p.row_count() == 0 { empty(mut v, p, look); return }
     if p.has_pane() {
         let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
-            if p.mode == .Files { view.file_pane(mut v, p, look) } else { view.clip_pane(mut v, p, look) }
+            if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, look) }
         }
         return
     }
@@ -132,9 +154,10 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
     v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.LIST_INSET, 0.0) }, at) { mut v =>
         for i in first..end {
             match lines[i].line {
-                .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
+                .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { p.sections[section].title.upper() }, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
+                .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
                 .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
@@ -152,7 +175,7 @@ priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: 
     let height = if first { core.FIRST_HEAD_H } else { core.HEAD_H }
     let ink = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
     let pad = ui.Insets { left: view.ROW_PAD_X, top: 0.0, right: view.ROW_PAD_X, bottom: 4.0, specified: true }
-    v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title.upper(), ink) }
+    v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title, ink) }
 }
 
 priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, c: view.Colors) {
@@ -414,7 +437,7 @@ priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, c
     let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
     v.rect("behind", ui.Box { w: .Fill, h: .Fill })
     v.on_click(.CloseMenu)
-    v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: if open.kind == .Filter { core.HEADER_H + 4.0 } else { view.MENU_PAD }, ..ui.Insets.all(view.MENU_PAD) }, justify: if open.kind == .Filter { .Start } else { .End }, align: if open.kind == .App { .Start } else { .End } }) { mut v =>
+    v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: if open.kind == .Filter || open.kind == .Choice { core.HEADER_H + 4.0 } else { view.MENU_PAD }, ..ui.Insets.all(view.MENU_PAD) }, justify: if open.kind == .Filter || open.kind == .Choice { .Start } else { .End }, align: if open.kind == .App { .Start } else { .End } }) { mut v =>
         v.col("menu", ui.Box { w: .Fixed { pt: view.MENU_W }, style: plate }) { mut v =>
             v.col("rows", ui.Box { pad: ui.Insets.all(view.MENU_PAD) }) { mut v =>
                 v.row("head", ui.Box { h: .Fixed { pt: 22.0 }, pad: ui.Insets.xy(10.0, 0.0), align: .Center }) { mut v => v.text("title", content.header.upper(), head) }
@@ -427,7 +450,7 @@ priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, c
             }
             v.rect("rule", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
             let ink = field_style(mut v, if open.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(18.0, 0.0), c)
-            v.field("search", if open.kind == .Filter { "Search types…" } else { view.MENU_PLACEHOLDER }, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
+            v.field("search", if open.kind == .Filter { "Search types…" } else if open.kind == .Choice { "Search choices…" } else { view.MENU_PLACEHOLDER }, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
             keys(mut v, p, look)
         }
         // A click on the menu's own padding must not reach what is behind it.

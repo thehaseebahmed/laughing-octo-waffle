@@ -64,6 +64,9 @@ struct State {
     field_due: bool = false
     /// From showing the panel until it has looked for new apps.
     scan_due: bool = false
+    /// What the quicklinks' file said when it was last read or written, and how many of the changes are in it.
+    links: str = ""
+    linked: u64 = 0
     /// Where it remembers things, and how much of it is written.
     folder: str = ""
     written: u64 = 0
@@ -144,6 +147,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         .OpenFile { path } => s.file_wish = .OpenFile { path }
         .ShowFile { path } => s.file_wish = .ShowFile { path }
         .Trash { path } => s.file_wish = .Trash { path }
+        .OpenLink { link, values } => if s.demo { s.picked = .Some(link); s.turn = .Quit } else { s.file_wish = .OpenLink { link, values } }
         .Launch { id } => {
             if s.demo {
                 s.picked = .Some(move id)
@@ -253,6 +257,27 @@ priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
     }
     s.palette.clips = platform.recall_clips(s.folder)
     s.palette.home = platform.home_folder()
+    s.palette.set_quicklinks(core.Quicklinks.first())
+    s.read_links()
+}
+
+/// Reads the quicklinks when their file says something new.
+priv fn State.read_links(mut s: State) needs { std.sys.Fs, std.sys.Stdio } {
+    let text = platform.read_links(s.folder) ?? return
+    if text == s.links { return }
+    s.links = move text
+    let links = core.Quicklinks.read(s.links)
+    if links.locked { say("${core.SLUG}: quicklinks.json in ${s.folder} cannot be read, so it is left as it is") }
+    links.changes = s.linked
+    s.palette.set_quicklinks(move links)
+}
+
+/// Writes them down when somebody changed them here.
+priv fn State.keep_links(mut s: State) needs { std.sys.Fs, std.sys.Stdio } {
+    if s.demo || s.linked == s.palette.quicklinks.changes || s.palette.quicklinks.locked { return }
+    s.linked = s.palette.quicklinks.changes
+    s.links = s.palette.quicklinks.written()
+    if !platform.write_links(s.folder, s.links) { say("${core.SLUG}: cannot write in ${s.folder}, so it will forget the quicklinks") }
 }
 
 /// Where the machine is, and how numbers are written there or as the settings want them.
@@ -437,9 +462,18 @@ priv fn State.tend_files(mut s: State, move making: Option<platform.Indexing>) -
 }
 
 /// Does what was asked with a file.
-priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.FileActs, platform.Apps, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Random, ui.WindowHost, platform.FileActs, platform.Apps, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     let wish = s.file_wish.clone()
     s.file_wish = .None
+    if wish.clone() is .OpenLink { link, values } {
+        match s.palette.leads_to(link, values, platform.uuids(core.uuids_in(link))) {
+            .Err(why) => { s.tell(why, .Failed, mut r); return }
+            .Ok((.Path, path)) => if platform.file_details(path) is .None { s.tell("${core.short(path, 60)} is not there", .Failed, mut r); return } else { s.opening = .Some(.File { path }) }
+            .Ok((_, to)) => s.opening = .Some(.Address { to })
+        }
+        s.turn = .Hide { give_back: false }
+        return
+    }
     let path = match wish { .OpenFile { path } => path.clone(), .ShowFile { path } => path.clone(), .Trash { path } => path.clone(), _ => return }
     if platform.file_details(path) is .None { s.tell("That file is not there any more", .Failed, mut r); return }
     match wish {
@@ -461,6 +495,7 @@ priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys
         s.palette.now = now()
         // Not everywhere can the file be watched.
         s.reload(mut r)
+        s.read_links()
     }
     let away = s.palette.now - s.hidden_at
     s.palette.prune_clips()
@@ -590,7 +625,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -704,6 +739,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         s.serve_window(mut r)
         s.remember()
         s.save()
+        s.keep_links()
+        if s.icons.done.len() != s.palette.entries.len() { s.icons = s.icons.sized(s.palette.entries.len()) }
         s.collect(mut r)
         s.act_on_file(mut r)
         let (had, was) = (s.palette.files.count, s.palette.indexing)
@@ -748,7 +785,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -805,7 +842,7 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")

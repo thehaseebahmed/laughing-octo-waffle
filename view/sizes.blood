@@ -94,3 +94,7 @@ pub const FACT_H: f32 = 25.0
 
 /// The large sign of a file.
 pub const FILE_TILE: f32 = 96.0
+
+/// The form that makes a quicklink.
+pub const FORM_PAD: f32 = 90.0
+pub const FORM_FIELD_H: f32 = 38.0

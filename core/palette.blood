@@ -6,6 +6,8 @@ namespace core
 pub struct Section {
     pub title: str
     pub entries: Vec<u64>
+    /// Each of its rows takes what is typed as its value.
+    pub takes_words: bool = false
 }
 
 /// Something the list shows, from the top. Section titles are never selectable and take no row number.
@@ -25,7 +27,7 @@ pub struct Placed {
 }
 
 @derive(Copy, Eq, Show)
-pub enum MenuKind { Actions, App, Filter }
+pub enum MenuKind { Actions, App, Filter, Choice }
 
 @derive(Eq, Show)
 pub struct OpenMenu {
@@ -38,7 +40,7 @@ pub struct OpenMenu {
 pub struct Palette {
     pub entries: Vec<core.Entry>
     /// What each entry can be found by, in the same order.
-    priv names: Vec<core.Names>
+    names: Vec<core.Names>
     /// Ids, in the person's own order.
     pub favorites: Vec<str>
     /// What was opened before.
@@ -69,6 +71,13 @@ pub struct Palette {
     /// Whether a list of files is being made right now.
     pub indexing: bool = false
     pub details: Option<core.FileDetails> = .None
+    pub quicklinks: core.Quicklinks = core.Quicklinks {}
+    /// The quicklink whose field has the keyboard, and which field that is.
+    asked: Option<(str, u64)> = .None
+    /// What is typed for quicklinks so far: whose, the value's name and the value. And the ones left empty.
+    values: Vec<(str, str, str)> = []
+    missed: Vec<str> = []
+    pub form: Option<core.LinkForm> = .None
     /// The person's own folder.
     pub home: str = ""
     /// Nobody here can see what is copied.
@@ -121,6 +130,14 @@ pub enum Event {
     DropAll
     TogglePin
     CopyPath
+    /// The form for the selected quicklink, or for a new one.
+    EditLink
+    NewLink
+    /// Something typed in a field beside the search, or in the form.
+    Value { at: u64, text: str }
+    FormText { at: u64, text: str }
+    /// Shift and Tab: one field back.
+    FieldBack
     /// The menu of kinds in the clipboard history and among files.
     ToggleFilter
     /// Tab: between the launcher and the clipboard history.
@@ -160,6 +177,8 @@ pub enum Outcome {
     OpenFile { path: str }
     /// Hide, and show this in the system's own file manager.
     ShowFile { path: str }
+    /// Hide, and open where this link leads with these values in it.
+    OpenLink { link: str, values: Vec<(str, str)> }
     /// Move this to the trash, and say so with `was_thrown`.
     Trash { path: str }
     /// Hide, and put this into the app that was in front.
@@ -191,8 +210,8 @@ pub fn Palette.apply(mut p: core.Palette, settings: core.Settings, problems: [st
 pub fn Palette.set_entries(mut p: core.Palette, move entries: Vec<core.Entry>) {
     let selected = p.entry_at(p.selected)
     for e in entries { if !p.entries.is_empty() && p.place_of(e.id) is .None { p.new_since.push((e.id.clone(), p.now)) } }
-    p.names = [e.names() for e in entries]
     p.entries = move entries
+    p.relink()
     p.arrange()
     p.select(if selected is .Some(e) { e.id } else { "" })
 }
@@ -203,6 +222,10 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.below = []
     p.clip_filter = .All
     p.file_filter = .All
+    p.form = .None
+    p.asked = .None
+    p.values = []
+    p.missed = []
     p.query = ""
     p.menu = .None
     p.question = .None
@@ -253,6 +276,8 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     if p.files_are_off() { return .Some("Turn On File Search") }
+    if p.mode == .LinkForm { return .Some("Save") }
+    if p.mode == .Quicklinks { return if p.chosen_link() is .Some { .Some("Open Quicklink") } else if p.quicklinks.locked { .None } else { .Some("New Quicklink") } }
     if p.chosen_file() is .Some { return .Some("Open") }
     .Some(p.entry_at(p.selected)?.kind.verb())
 }
@@ -346,12 +371,14 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             }
             if p.chosen_clip() is .Some(c) { return .Some(p.clip_menu(c)) }
             if p.chosen_file() is .Some(f) { return .Some(p.file_menu(f, std.os.target_os() == 1)) }
+            if p.mode == .Quicklinks || p.mode == .LinkForm { return p.link_menu() }
             let e = p.entry_at(p.selected) ?? return .None
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
             let items: Vec<core.MenuItem> = [
                 core.MenuItem { title: e.kind.verb(), action: .Run, chord: .Some(Chord.enter()) }
                 core.MenuItem { title: favorite, action: .ToggleFavorite, chord: .Some(core.Chord { key: "F", main: true, shift: true }), starts_section: true }
             ]
+            if e.kind == .Quicklink { items.push(core.MenuItem { title: "Edit Quicklink…", action: .EditLink, chord: .Some(Chord.main("E")) }) }
             let at = p.favorite_row()
             if at is .Some(i) && i > 0 { items.push(core.MenuItem { title: "Move Favorite Up", action: .FavoriteUp, chord: .Some(core.Chord { key: "↑", main: true, option: true }) }) }
             if at is .Some(i) && i + 1 < p.pinned() { items.push(core.MenuItem { title: "Move Favorite Down", action: .FavoriteDown, chord: .Some(core.Chord { key: "↓", main: true, option: true }) }) }
@@ -361,6 +388,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             .Some(core.Menu { header: e.title.clone(), items })
         }
         .Filter => .Some(p.filter_menu())
+        .Choice => p.choices()
         .App => .Some(core.Menu { header: "${core.NAME} v${core.VERSION}", items: [
             core.MenuItem { title: if p.dark { "Use Light Theme" } else { "Use Dark Theme" }, action: .ToggleTheme }
             core.MenuItem { title: "Settings…", action: .OpenSettings, chord: .Some(Chord.main(",")) }
@@ -392,6 +420,7 @@ fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
     if p.mode == .Clipboard { p.answer = .None; p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.answer = .None; p.sections = p.file_sections(); return }
+    if p.mode == .Quicklinks || p.mode == .LinkForm { p.answer = .None; p.sections = if p.mode == .Quicklinks { p.link_sections() } else { [] }; return }
     p.calculate()
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
     if p.mode == .CalculatorHistory {
@@ -426,6 +455,7 @@ fn Palette.arrange(mut p: core.Palette) {
         let ranked = core.rank([p.names[c.at].clone() for c in all], [c.signals.clone() for c in all], query, p.settings.sensitivity)
         let found = [all[i].at for i in ranked]
         if !found.is_empty() { sections.push(core.Section { title: "Results", entries: move found }) }
+        if p.words_section() is .Some(more) { sections.push(more) }
     }
     p.sections = move sections
 }
@@ -503,6 +533,7 @@ fn Palette.follow(mut p: core.Palette) {
 fn Palette.set_query(mut p: core.Palette, move text: str) {
     if text == p.query { return }
     p.query = move text
+    p.asked = .None
     p.arrange()
     p.land()
 }
@@ -521,6 +552,9 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
     if p.chosen_file() is .Some(f) { return .OpenFile { path: f.path.clone() } }
+    if p.mode == .LinkForm { p.save_form(); return .None }
+    if p.chosen_link() is .Some { return p.open_link() }
+    if p.mode == .Quicklinks { if !p.quicklinks.locked { p.open_form(false) }; return .None }
     let e = p.entry_at(p.selected) ?? return .None
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
@@ -528,6 +562,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
         p.push(mode)
         return .None
     }
+    if e.id == core.NEW_QUICKLINK { p.open_form(false); return .None }
     .Launch { id: e.id }
 }
 
@@ -620,12 +655,17 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .PasteClip | .CopyClip | .PasteKeep => return p.use_clip(action)
         .ShowFile => if p.chosen_file() is .Some(f) { return .ShowFile { path: f.path.clone() } }
         .PastePath => if p.chosen_file() is .Some(f) { return .Paste { text: f.path.clone(), stay: false } }
-        .CopyPath => if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
+        .CopyPath => if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
         .ShowKind { filter } => p.show_files(filter)
-        .TogglePin => p.toggle_pin()
+        .TogglePin => if p.mode == .Quicklinks { p.pin_link() } else { p.toggle_pin() }
+        .EditLink => if p.form is .None { p.open_form(true) }
+        .NewLink => if p.form is .None { p.open_form(false) }
+        .Insert { at } => p.insert(at)
+        .Choose { at } => { let field = p.caret() ?? return .None; p.set_value(field, p.arguments()[field].options[at].clone()) }
         .ShowOnly { filter } => p.show_only(filter)
         .UseAnswer => {
             if p.mode == .Files { return p.do_action(.ShowFile) }
+            if p.mode == .LinkForm { return p.run() }
             // The main key with Return does whatever Return alone does not.
             if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .PasteClip } else { .CopyClip }) }
             if p.chosen_past() is .Some { return p.do_action(.CopyQuestion) }
@@ -633,7 +673,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         }
         .CopyCalculation => if answer is .Some(a) { p.keep(a); return .Copy { text: "${a.question} = ${a.copied}" } }
         .CopyQuestion => if p.chosen_past() is .Some(e) { return .Copy { text: e.question.clone() } }
-        .DropRow => { if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; p.drop_row() }
+        .DropRow => { if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; if p.mode == .Quicklinks { p.drop_link() } else { p.drop_row() } }
         .DropAll => if p.mode == .Clipboard { p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
         .HideEntry => p.hide_entry()
         .ToggleTheme => p.switch_theme()
@@ -671,12 +711,14 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
                 let next = core.stepped(open.selected, count, down)
                 p.menu = .Some(core.OpenMenu { selected: next, ..open })
             } else {
+                p.asked = .None
                 p.selected = core.stepped(p.selected, p.row_count(), down)
                 p.follow()
             }
         }
         .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else { p.run() }
         .Escape => {
+            if p.menu is .None && p.caret() is .Some { p.asked = .None; return .None }
             let menu_query: str = if p.menu.clone() is .Some(open) { open.query } else { "" }
             match Escape.resolve(p.menu is .Some, menu_query, p.query, !p.below.is_empty()) {
                 .ClearMenuQuery => return p.on(.MenuQuery { text: "" })
@@ -706,7 +748,12 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .TogglePin => return p.do_action(.TogglePin)
         .CopyPath => return p.do_action(.CopyPath)
         .ToggleFilter => p.toggle_menu(.Filter)
-        .SwitchScreen => p.switch_screen()
+        .EditLink => return p.do_action(.EditLink)
+        .NewLink => return p.do_action(.NewLink)
+        .Value { at, text } => if p.menu is .None { p.type_value(at, text) }
+        .FormText { at, text } => if p.form.clone() is .Some(f) && at < 2 { f.texts[at] = text; f.at = at; p.form = .Some(f) }
+        .FieldBack => { let _ = p.step_field(true) }
+        .SwitchScreen => if !p.step_field(false) { p.switch_screen() }
         .DropAll => return p.do_action(.DropAll)
         .OpenSettings => return p.do_action(.OpenSettings)
         .UseAnswer => return p.do_action(.UseAnswer)

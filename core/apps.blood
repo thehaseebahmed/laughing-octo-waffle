@@ -11,6 +11,8 @@ pub enum Run {
     System { id: str }
     /// Not an app: a file, in whatever the person edits such files with.
     File { path: str }
+    /// A web address, or another app's link.
+    Address { to: str }
 }
 
 @derive(Eq, Show)

@@ -402,6 +402,16 @@ Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letters"); Start-Sleep -Milliseconds 500; Press 0x0D
 Until-True { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } } "the folder did not open"
 (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } | ForEach-Object { $_.Quit() }
+# Quicklinks: one made in the form asks for its value and opens in the browser.
+$links = "$env:APPDATA\Orlok\quicklinks.json"
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("new quicklink"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("https://example.com/?q={{}argument{}}"); Press 0x09; [System.Windows.Forms.SendKeys]::SendWait("Example Page"); Start-Sleep -Milliseconds 200; $null = Shot "40-quicklink-form"
+Press 0x0D; Until-True { Select-String -Quiet "Example Page" $links -ErrorAction SilentlyContinue } "the quicklink was not written down"
+1..2 | ForEach-Object { Press 0x1B }
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("example page"); Start-Sleep -Milliseconds 300; Press 0x09; [System.Windows.Forms.SendKeys]::SendWait("a b&c"); Start-Sleep -Milliseconds 200; $null = Shot "41-quicklink-value"
+Press 0x0D; Until-True { Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue } "no browser opened"
+Start-Sleep 3; $null = Shot "42-quicklink-opened"
+Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 & $Bin quit; Ended "quit"
 
 # The settings file: written at the first start, and followed from then on while the program runs.
