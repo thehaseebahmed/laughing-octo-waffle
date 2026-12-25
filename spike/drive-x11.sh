@@ -21,8 +21,9 @@ import -window root "$out/1-open.png"
 xdotool key Down; xdotool key Down; sleep 0.4; xdotool key Return; sleep 0.4
 import -window root "$out/2-selected.png"
 xdotool key Escape; sleep 0.6; import -window root "$out/3-hidden.png"
+echo "active after hiding: $(xdotool getactivewindow getwindowname)" > "$out/focus.txt"
 xdotool key super+space; sleep 0.8; import -window root "$out/4-summoned.png"
 xdotool key Up; sleep 0.4
 xdotool search --name '^spike$' | while read -r w; do xprop -id "$w" WM_CLASS _NET_WM_WINDOW_TYPE _NET_WM_STATE _MOTIF_WM_HINTS; xwininfo -id "$w" | grep -E 'Depth|Absolute|Width|Height|Override'; done > "$out/window.txt" 2>&1 || true
 wait $app || true; app=
-cat "$out/log.txt" "$out/window.txt"
+cat "$out/log.txt" "$out/window.txt" "$out/focus.txt"
