@@ -3,6 +3,11 @@ param([string]$Bin, [string]$Out)
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path; $Bin = (Resolve-Path $Bin).Path
+# A program of our own for .json files, which copies what it is given. Real ones can take minutes to start here.
+$ours = "HKCU:\Software\Classes\OrlokTest.json", "HKCU:\Software\Classes\.json"
+if (Test-Path $ours[1]) { Write-Output "this account has its own program for .json files, and this test would replace it"; exit 1 }
+$null = New-Item -Force "$($ours[0])\shell\open\command" -Value "cmd.exe /c copy /y `"%1`" `"$Out\opened.json`""
+$null = New-Item $ours[1] -Value "OrlokTest.json"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -21,7 +26,7 @@ public static class Win {
     public struct Spot { public int X, Y; }
 }
 '@
-function Fail($why) { Write-Output "FAILED: $why"; Get-Content "$Out\log.txt" -ErrorAction SilentlyContinue; if (!$app.HasExited) { $app.Kill() }; exit 1 }
+function Fail($why) { Write-Output "FAILED: $why"; Remove-Item -Recurse $ours -ErrorAction SilentlyContinue; Get-Content "$Out\log.txt" -ErrorAction SilentlyContinue; if (!$app.HasExited) { $app.Kill() }; exit 1 }
 function Press([byte]$vk) { [Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }
 
 function Screen() {
@@ -365,16 +370,14 @@ if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zer
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }
-# The settings file opens in whatever this machine has for such files.
+# The settings file opens in the program for such files.
 [System.Windows.Forms.SendKeys]::SendWait("settings file"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep 3
 if (On-Screen) { Fail "opening the settings file did not hide it" }
 $null = Shot "25-settings-file"
-# A large program can take a minute to show a window, so look for one that was started with the file.
-$opened = @()
-for ($i = 0; $i -lt 20 -and -not $opened; $i++) { $opened = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*settings.json*' }); Start-Sleep -Milliseconds 500 }
-if (-not $opened) { Fail "the settings did not open in anything" }
-Write-Output "the settings opened in $($opened.Name -join ', ')"
-$opened | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+for ($i = 0; $i -lt 50 -and -not (Test-Path "$Out\opened.json"); $i++) { Start-Sleep -Milliseconds 100 }
+if (-not (Test-Path "$Out\opened.json")) { Fail "the settings did not open in the program for such files" }
+if ((Get-FileHash "$Out\opened.json").Hash -ne (Get-FileHash $set).Hash) { Fail "another file than the settings was opened" }
+Remove-Item -Recurse $ours
 & $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
