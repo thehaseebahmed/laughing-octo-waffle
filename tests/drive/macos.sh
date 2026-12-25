@@ -303,7 +303,7 @@ press 'key code 36'; wait_for "the file did not open" pgrep -qx TextEdit; sleep 
 finder; press 'keystroke "letter 7"'; press 'keystroke "x" using control down'; shot 39-files-trash
 [ -e "$home/Documents/letters/letter 7.txt" ] || fail "it went to the trash without a yes"
 press 'key code 48'; press 'key code 36'; wait_for "it did not go to the trash" [ ! -e "$home/Documents/letters/letter 7.txt" ]
-press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+for i in 1 2 3 4; do press 'key code 53'; done; sleep 0.5
 # Quicklinks: a folder by name, and what is typed goes to a web search.
 links="$home/Library/Application Support/Orlok/quicklinks.json"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the quicklinks"
