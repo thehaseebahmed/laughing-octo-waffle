@@ -16,7 +16,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 |---|---|---|---|---|---|
 | Palette and navigation | Yes | Yes | Yes | Partly | On GNOME the compositor places the window |
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
-| System settings panes | Native | Native | Partly | Partly | Linux differs per desktop |
+| System settings panes | Native | Native | Partly | Partly | macOS: ExtensionKit panes; Windows: build-gated `ms-settings:` table; Linux: `NoDisplay=true` `Categories=Settings` `.desktop` files plus GNOME/KDE panels. Admin-only pages are omitted |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
 | Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present, else a desktop shortcut runs `orlok toggle` |
 | Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |

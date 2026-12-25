@@ -72,7 +72,9 @@ grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did n
 
 # Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
 export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" XDG_CONFIG_HOME="$out/config"
-rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications"
+rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications" "$out/bin"
+printf '#!/bin/sh\necho "$@" > "%s"\n' "$out/settings-page.txt" > "$out/bin/gnome-control-center"; chmod +x "$out/bin/gnome-control-center"
+export XDG_CURRENT_DESKTOP=GNOME PATH="$out/bin:$PATH"
 cat > "$XDG_DATA_HOME/applications/proof.desktop" <<END
 [Desktop Entry]
 Type=Application
@@ -81,12 +83,22 @@ GenericName=Proof Keeper
 Exec=sh -c "pwd > '$out/opened.txt'; sleep 1; echo still here >> '$out/opened.txt'"
 Path=/usr
 END
+cat > "$XDG_DATA_HOME/applications/custom-panel.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Custom Panel
+Categories=Settings;
+NoDisplay=true
+Exec=sh -c "echo custom-panel > '$out/settings-page.txt'"
+END
 # Ourselves, as if installed.
 cp -r "$(dirname "$bin")/../share/." "$XDG_DATA_HOME/"
 desktop-file-validate "$XDG_DATA_HOME/applications/orlok.desktop" || fail "the desktop file has mistakes"
 "$bin" apps > "$out/apps.txt"
 grep -q '^Orlok.orlok.desktop$' "$out/apps.txt" || fail "it did not find itself"
 grep -q '^Quite Unlikely Notes.proof.desktop$' "$out/apps.txt" || fail "it did not find the app"
+grep -q '^Displays	setting:gnome:display$' "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find the Displays settings page"; }
+grep -q '^Custom Panel	setting:custom-panel.desktop$' "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find the custom settings page"; }
 
 # From here on it is the resident copy, with a folder of its own to be found in.
 export XDG_RUNTIME_DIR="$out/run"; rm -rf "$XDG_RUNTIME_DIR"; mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -129,6 +141,15 @@ xdotool key Return
 until_true 30 gone || fail "opening an app did not hide it"
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the app did not open"
 grep -qx /usr "$out/opened.txt" || fail "the app did not start in its own folder"
+
+# System settings pages: type display, take a picture, press Return, and check the stand-in was called.
+rm -f "$out/settings-page.txt"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 display; sleep 0.4
+shot 42-settings-page
+xdotool key Return
+until_true 30 gone || fail "opening a settings page did not hide it"
+until_true 30 grep -qx display "$out/settings-page.txt" || { cat "$out/settings-page.txt" 2>/dev/null; fail "gnome-control-center display was not called"; }
 
 # Another copy hands over what it was asked and ends.
 "$bin" toggle || fail "toggle found no running copy"
@@ -326,7 +347,7 @@ xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "i
 set="$XDG_CONFIG_HOME/orlok/settings.json"
 [ "$("$bin" settings)" = "$set" ] || fail "it looks for its settings in $("$bin" settings)"
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 22 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 24 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }

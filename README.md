@@ -22,6 +22,10 @@ It learns what you open: often used apps come first, and so does whatever you op
 letters. The actions menu keeps favorites on top, in your order, and a digit with the main key opens one. All of
 that stays in one file on your machine.
 
+It also finds the system's own settings pages (`Display`, `Sound`, `Bluetooth`, `wifi` for Network) in their own
+**System Settings** section, leaving out pages that need an administrator. Apps always win ties and a page never hides
+an app of the same name.
+
 It calculates as you type: `20% off 1,249`, `0xff to binary`, `average of 3, 9 and 12`. It knows units too:
 `72 f to c`, `5'10" in cm`, `how many feet in a mile`, `500 GB / 100 Mbps`.
 And dates: `days until christmas`, `today + 3 weeks`, `9:15 to 17:45`, `week number`. And other places: `time in tokyo`,
@@ -43,14 +47,15 @@ shows it in its folder, and Control+X moves it to the trash after a question. In
 the best matches.
 
 **Settings** have a window, which the main key with a comma opens from the launcher: the shortcut, the theme, other
-names for apps, what to leave out of the search, how numbers are written. Everything in it counts at once. All of it
+names for apps and system settings pages, what to leave out of the search, how numbers are written. Everything in it counts at once. All of it
 is one file, and a change there counts as soon as you save. **Open Settings File** in the launcher opens it, and
 `orlok settings` prints where it is. If something in it is wrong, the launcher says what, and keeps the setting you had.
 
 ```json
 {
   "general": { "launcherShortcut": "ctrl+space" },
-  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } }
+  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } },
+  "systemSettings": { "enabled": true, "panes": { "ms-settings:sound": { "alias": "vol" } } }
 }
 ```
 

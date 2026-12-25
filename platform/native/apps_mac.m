@@ -1,5 +1,6 @@
 // What macOS knows about an app, and opening one.
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <stdint.h>
 
 static NSString *text_of(const uint8_t *bytes, uint64_t len) {
@@ -10,6 +11,178 @@ static NSString *clean(id value) {
     if (![value isKindOfClass:NSString.class]) return @"";
     NSArray *lines = [value componentsSeparatedByCharactersInSet:NSCharacterSet.controlCharacterSet];
     return [lines componentsJoinedByString:@" "];
+}
+
+static NSString *non_empty_name(id value) {
+    if (![value isKindOfClass:NSString.class]) return nil;
+    NSString *trimmed = [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return trimmed.length > 0 ? clean(trimmed) : nil;
+}
+
+static NSString *display_name_in_info(NSDictionary *info) {
+    if (![info isKindOfClass:NSDictionary.class]) return nil;
+    NSArray *keys = @[@"CFBundleDisplayName-macos", @"CFBundleDisplayName", @"CFBundleName-macos", @"CFBundleName"];
+    for (NSString *key in keys) {
+        NSString *name = non_empty_name(info[key]);
+        if (name) return name;
+    }
+    return nil;
+}
+
+static NSDictionary *read_plist(NSURL *url) {
+    if (!url) return nil;
+    NSDictionary *dict = [NSDictionary dictionaryWithContentsOfURL:url error:nil];
+    return [dict isKindOfClass:NSDictionary.class] ? dict : nil;
+}
+
+static BOOL is_settings_pane(NSDictionary *info) {
+    NSString *const point = @"com.apple.Settings.extension.ui";
+    id ex = info[@"EXAppExtensionAttributes"];
+    if ([ex isKindOfClass:NSDictionary.class] && [ex[@"EXExtensionPointIdentifier"] isEqual:point]) return YES;
+    id ns = info[@"NSExtension"];
+    return [ns isKindOfClass:NSDictionary.class] && [ns[@"NSExtensionPointIdentifier"] isEqual:point];
+}
+
+static NSArray<NSString *> *indexed_languages(NSArray<NSString *> *preferred) {
+    NSMutableArray<NSString *> *codes = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    NSMutableArray<NSString *> *tags = [NSMutableArray arrayWithArray:preferred ?: @[]];
+    [tags addObject:@"en"];
+    for (NSString *tag in tags) {
+        NSArray<NSString *> *parts = [tag componentsSeparatedByString:@"-"];
+        NSString *bare = parts.firstObject ?: tag;
+        NSMutableArray<NSString *> *forms = [NSMutableArray arrayWithObject:tag];
+        NSLocale *loc = [NSLocale localeWithLocaleIdentifier:tag];
+        NSString *lang = [loc objectForKey:NSLocaleLanguageCode];
+        NSString *script = [loc objectForKey:NSLocaleScriptCode];
+        NSString *region = [loc objectForKey:NSLocaleCountryCode];
+        if (lang.length > 0 && script.length > 0) {
+            [forms addObject:[NSString stringWithFormat:@"%@-%@", lang, script]];
+            if (region.length > 0) [forms addObject:[NSString stringWithFormat:@"%@-%@", lang, region]];
+            if ([lang isEqualToString:@"zh"] && [script isEqualToString:@"Hans"]) [forms addObject:@"zh-CN"];
+            if ([lang isEqualToString:@"zh"] && [script isEqualToString:@"Hant"]) [forms addObject:@"zh-TW"];
+        }
+        if (bare.length > 0) [forms addObject:bare];
+        if ([bare isEqualToString:@"nb"]) [forms addObject:@"no"];
+        for (NSString *form in forms) {
+            NSString *under = [form stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
+            for (NSString *code in @[form, under]) {
+                if (code.length > 0 && ![seen containsObject:code]) {
+                    [seen addObject:code];
+                    [codes addObject:code];
+                }
+            }
+        }
+    }
+    return codes;
+}
+
+static NSArray<NSString *> *localized_names(NSURL *url, NSString *base, NSString *devRegion, NSArray<NSString *> *languages) {
+    NSURL *resources = [url URLByAppendingPathComponent:@"Contents/Resources" isDirectory:YES];
+    NSDictionary *table = read_plist([resources URLByAppendingPathComponent:@"InfoPlist.loctable"]);
+    NSString *dev = nil;
+    if (devRegion.length > 0) {
+        NSString *canon = [NSLocale canonicalLanguageIdentifierFromString:devRegion];
+        dev = [[NSLocale localeWithLocaleIdentifier:canon] objectForKey:NSLocaleLanguageCode];
+    }
+    NSString *devAlias = [dev isEqualToString:@"nb"] ? @"no" : nil;
+    NSString *devFallback = nil;
+    if (dev.length > 0) {
+        for (NSString *code in languages) {
+            if ([code caseInsensitiveCompare:dev] == NSOrderedSame || (devAlias && [code isEqualToString:devAlias])) {
+                devFallback = code;
+            }
+        }
+    }
+    NSMutableArray<NSString *> *result = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    BOOL renamed = NO;
+    void (^append)(NSString *) = ^(NSString *name) {
+        NSString *key = [name lowercaseString];
+        if (name.length > 0 && ![seen containsObject:key]) {
+            [seen addObject:key];
+            [result addObject:name];
+        }
+    };
+    for (NSString *code in languages) {
+        id entry = [table[code] isKindOfClass:NSDictionary.class] ? table[code] : nil;
+        NSString *fromTable = entry ? display_name_in_info(entry) : nil;
+        NSURL *stringsURL = [resources URLByAppendingPathComponent:[NSString stringWithFormat:@"%@.lproj/InfoPlist.strings", code]];
+        NSString *fromStrings = display_name_in_info(read_plist(stringsURL));
+        BOOL found = NO;
+        if (fromTable) { append(fromTable); found = YES; }
+        if (fromStrings) { append(fromStrings); found = YES; }
+        if (dev && ([code caseInsensitiveCompare:dev] == NSOrderedSame || (devAlias && [code isEqualToString:devAlias]))) {
+            if (found) renamed = YES;
+            if (devFallback && [code isEqualToString:devFallback] && !renamed) append(base);
+        }
+    }
+    if (!renamed) append(base);
+    return result;
+}
+
+static id settings_lock(void) {
+    static NSObject *lock = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    return lock;
+}
+
+// Writes one line per System Settings extension: bundle id, path, primary name, and alternates,
+// separated by tabs. Cached by directory modification time and preferred languages.
+uint64_t orlok_settings_facts(uint8_t *out, uint64_t room) {
+    @autoreleasepool {
+        static NSDate *cached_mtime = nil;
+        static NSArray<NSString *> *cached_langs = nil;
+        static NSData *cached_data = nil;
+        NSURL *dir = [NSURL fileURLWithPath:@"/System/Library/ExtensionKit/Extensions" isDirectory:YES];
+        NSDate *mtime = nil;
+        [dir getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil];
+        NSArray<NSString *> *preferred = NSLocale.preferredLanguages ?: @[];
+        NSData *data = nil;
+        @synchronized (settings_lock()) {
+            if (cached_data && mtime && cached_mtime && [cached_mtime isEqualToDate:mtime] && [cached_langs isEqualToArray:preferred]) {
+                data = cached_data;
+            }
+        }
+        if (!data) {
+            NSArray<NSURL *> *items = [NSFileManager.defaultManager contentsOfDirectoryAtURL:dir
+                includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+            if (!items) return 0;
+            NSArray<NSString *> *languages = indexed_languages(preferred);
+            NSMutableArray<NSString *> *lines = [NSMutableArray array];
+            for (NSURL *url in items) {
+                if (![url.pathExtension isEqualToString:@"appex"]) continue;
+                NSDictionary *info = read_plist([url URLByAppendingPathComponent:@"Contents/Info.plist"]);
+                if (!info || !is_settings_pane(info)) continue;
+                NSString *bundleID = clean(info[@"CFBundleIdentifier"]);
+                NSString *base = display_name_in_info(info);
+                if (bundleID.length == 0 || !base) continue;
+                NSString *devRegion = [info[@"CFBundleDevelopmentRegion"] isKindOfClass:NSString.class] ? info[@"CFBundleDevelopmentRegion"] : nil;
+                NSMutableArray<NSString *> *fields = [NSMutableArray arrayWithObjects:bundleID, clean(url.path), nil];
+                for (NSString *name in localized_names(url, base, devRegion, languages)) [fields addObject:name];
+                id others = info[@"CFBundleAlternateNames"];
+                if ([others isKindOfClass:NSArray.class]) {
+                    for (id other in others) {
+                        NSString *name = non_empty_name(other);
+                        if (name) [fields addObject:name];
+                    }
+                }
+                [lines addObject:[fields componentsJoinedByString:@"\t"]];
+            }
+            NSString *joined = lines.count > 0 ? [[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"] : @"";
+            data = [joined dataUsingEncoding:NSUTF8StringEncoding] ?: [NSData data];
+            if (mtime) {
+                @synchronized (settings_lock()) {
+                    cached_mtime = mtime;
+                    cached_langs = [preferred copy];
+                    cached_data = data;
+                }
+            }
+        }
+        if (data.length > 0 && data.length <= room) memcpy(out, data.bytes, data.length);
+        return data.length;
+    }
 }
 
 // 'of' is an app's path. Writes its name as Finder shows it, bundle id, version, the name it declares,
@@ -45,6 +218,10 @@ uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
         }
         NSString *path = text_of(what, len);
         if (!path) return 0;
+        if ([path hasPrefix:@"x-apple.systempreferences:"]) {
+            NSURL *url = [NSURL URLWithString:path];
+            return url && [NSWorkspace.sharedWorkspace openURL:url] ? 1 : 0;
+        }
         NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
         how.allowsRunningApplicationSubstitution = NO;
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -65,7 +242,13 @@ uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint
     if (side == 0 || side > 1024 || room < side * side * 4) return 0;
     @autoreleasepool {
         NSString *path = text_of(of, of_len);
-        NSImage *icon = path ? [NSWorkspace.sharedWorkspace iconForFile:path] : nil;
+        NSImage *icon = nil;
+        if ([path hasPrefix:@"uttype:"]) {
+            UTType *type = [UTType typeWithIdentifier:[path substringFromIndex:7]];
+            if (type) icon = [NSWorkspace.sharedWorkspace iconForContentType:type];
+        } else if (path) {
+            icon = [NSWorkspace.sharedWorkspace iconForFile:path];
+        }
         CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         memset(out, 0, side * side * 4);
         CGContextRef to = CGBitmapContextCreate(out, side, side, 8, side * 4, srgb, (uint32_t)kCGImageAlphaPremultipliedLast | (uint32_t)kCGBitmapByteOrder32Big);

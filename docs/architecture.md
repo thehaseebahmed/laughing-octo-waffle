@@ -149,6 +149,7 @@ to rely on it yet. The question itself never leaves the machine.
 | Time zone, clock, weeks, number format | `NSTimeZone`, `NSCalendar`, `NSNumberFormatter` | ICU, `GetLocaleInfoEx` | the zone link, `nl_langinfo` |
 | Dark or light | `AppleInterfaceStyle` | `AppsUseLightTheme` | the desktop portal's `color-scheme` over D-Bus |
 | App list | Tinycast's folders, names from `NSFileManager` | the system's `AppsFolder` | `.desktop` files |
+| System settings pages | ExtensionKit `com.apple.Settings.extension.ui` panes, opened via `x-apple.systempreferences:` | build-gated `ms-settings:` table via `CurrentBuildNumber` | `NoDisplay=true` `Categories=Settings` `.desktop` files, plus `gnome-control-center` / `kcmshell6` |
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |
 | Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland |

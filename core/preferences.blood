@@ -3,17 +3,18 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, Commands, Clipboard, Files }
+pub enum Tab { General, Applications, SystemSettings, Commands, Clipboard, Files }
 
-pub const TABS: [core.Tab; 5] = [.General, .Applications, .Commands, .Clipboard, .Files]
+pub const TABS: [core.Tab; 6] = [.General, .Applications, .SystemSettings, .Commands, .Clipboard, .Files]
 
 /// Whether a list of rows from the launcher is under the settings.
-pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .Commands }
+pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .SystemSettings || t == .Commands }
 
 pub fn Tab.title(t: core.Tab) -> str {
     match t {
         .General => "General"
         .Applications => "Applications"
+        .SystemSettings => "System Settings"
         .Commands => "Commands"
         .Clipboard => "Clipboard"
         .Files => "Files"
@@ -25,13 +26,14 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
         .General | .Clipboard | .Files => false
         .Applications => e.kind == .Application
+        .SystemSettings => e.kind == .SystemSetting
         .Commands => e.kind == .Command
     }
 }
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
+pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -132,6 +134,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             ] }
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
+        .SystemSettings => [core.Group { title: "System Settings", rows: [core.Row { setting: .SystemSettings, title: "Find system settings", control: .Switch { on: s.system_settings } }] }]
         .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }] }]
         .Files => [core.Group { title: "File search", rows: [
             core.Row { setting: .Files, title: "Find files", note: "Keeps a list of names on this machine, never what is in a file.", control: .Switch { on: s.files } }
@@ -202,6 +205,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Pointer => s.follows_pointer = !s.follows_pointer
         .Suggestions => s.suggestions = !s.suggestions
         .Apps => s.apps = !s.apps
+        .SystemSettings => s.system_settings = !s.system_settings
         .Commands => s.commands = !s.commands
         .Clipboard => s.clipboard = !s.clipboard
         .Files => s.files = !s.files

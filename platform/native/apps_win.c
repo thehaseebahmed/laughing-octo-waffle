@@ -52,6 +52,20 @@ uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint6
     return t.used;
 }
 
+// Writes the Windows build number from the registry. Answers how many bytes that is.
+uint64_t orlok_settings_facts(uint8_t *out, uint64_t room) {
+    WCHAR value[64] = { 0 };
+    DWORD size = sizeof value;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+            L"CurrentBuildNumber", RRF_RT_REG_SZ, NULL, value, &size) != ERROR_SUCCESS) return 0;
+    char bytes[64];
+    int n = WideCharToMultiByte(CP_UTF8, 0, value, -1, bytes, sizeof bytes, NULL, NULL);
+    if (n <= 1) return 0;
+    uint64_t len = (uint64_t)(n - 1);
+    if (len <= room) memcpy(out, bytes, len);
+    return len;
+}
+
 // 'what' is an app's id from the list. Answers 1 once Windows has started it.
 // A file goes to whatever is set to edit or open such files, and otherwise to Notepad.
 static bool open_file(const char *path, int len) {
@@ -74,6 +88,17 @@ static bool open_file(const char *path, int len) {
 
 uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
     if (len > 1 && !what[0]) return open_file((const char *)what + 1, (int)len - 1);
+    if (len > 12 && memcmp(what, "ms-settings:", 12) == 0) {
+        WCHAR uri[512];
+        int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)what, (int)len, uri, 511);
+        if (n <= 0) return 0;
+        uri[n] = 0;
+        HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        AllowSetForegroundWindow(ASFW_ANY);
+        INT_PTR got = (INT_PTR)ShellExecuteW(NULL, L"open", uri, NULL, NULL, SW_SHOWNORMAL);
+        if (SUCCEEDED(com)) CoUninitialize();
+        return got > 32;
+    }
     WCHAR target[2048] = L"shell:AppsFolder\\";
     int start = (int)wcslen(target);
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)what, (int)len, target + start, 2047 - start);

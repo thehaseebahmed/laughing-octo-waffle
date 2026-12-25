@@ -10,7 +10,12 @@ pub extern service Icons {
 /// The icon of an app, or none when it has none this machine can draw.
 pub fn icon(app: core.App, side: u64) -> Option<image.Image> needs { std.sys.Fs, std.sys.Env, platform.Icons } {
     match app.run {
-        .System { id } => drawn(id, side)
+        .System { id } => {
+            if app.entry.kind == .SystemSetting {
+                return if app.icon.is_empty() { .None } else { drawn(app.icon, side) }
+            }
+            drawn(id, side)
+        }
         .File => .None
         .Program => {
             let path = platform.icon_file(app.icon, data_folders()) ?? return .None
@@ -45,9 +50,11 @@ priv fn drawn(of: str, side: u64) -> Option<image.Image> needs { platform.Icons 
 
 /// Where icon themes keep apps' icons, the sizes nearest ours first. Tinycast draws them at 26 points,
 /// so 64 pixels is right for a sharp screen. Breeze puts the size last, the others first.
-priv const ICON_FOLDERS: [str; 14] = [
+priv const ICON_FOLDERS: [str; 23] = [
     "64x64/apps", "apps/64", "scalable/apps", "72x72/apps", "96x96/apps", "128x128/apps", "256x256/apps", "512x512/apps"
     "48x48/apps", "apps/48", "scalable/devices", "scalable/mimetypes", "32x32/apps", "24x24/apps"
+    "64x64/categories", "categories/64", "scalable/categories", "48x48/categories", "categories/48", "32x32/categories"
+    "64x64/devices", "devices/64", "48x48/devices"
 ]
 
 /// Every theme's last resort is hicolor, where apps put their own icons.
