@@ -397,6 +397,10 @@ $null = Shot "38-file-opened"; Get-Process notepad | Where-Object MainWindowTitl
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letter 7"); Start-Sleep -Milliseconds 500; Chord 0x11 0x58; Start-Sleep -Milliseconds 300; $null = Shot "39-files-trash"
 if (-not (Test-Path "$docs\letters\letter 7.txt")) { Fail "it went to the trash without a yes" }
 Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt") } "it did not go to the trash"
+# A folder opens in the Explorer, not in an editor.
+Finder; [System.Windows.Forms.SendKeys]::SendWait("letters"); Start-Sleep -Milliseconds 500; Press 0x0D
+Until-True { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } } "the folder did not open"
+(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } | ForEach-Object { $_.Quit() }
 & $Bin quit; Ended "quit"
 
 # The settings file: written at the first start, and followed from then on while the program runs.
