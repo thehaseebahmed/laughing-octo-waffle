@@ -1,0 +1,17 @@
+x11 grab 3
+os 0
+cap ui_scale
+cap panel_origin
+font true bold true
+blur false
+origin 265.0 120.0
+hotkey false
+frameless 1
+ready
+visible true summons 1
+sel 1
+sel 2
+opened 2
+visible false summons 1
+visible true summons 2
+sel 1
