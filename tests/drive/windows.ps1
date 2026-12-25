@@ -310,10 +310,13 @@ $s.applications.apps | Add-Member $notepad ([pscustomobject]@{ alias = "zz" })
 $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set
 Said "ready, press ctrl\+f8" "it did not notice the new shortcut"
 Summon; Start-Sleep -Milliseconds 300; if (On-Screen) { Fail "the old shortcut still opens it" }
+Press 0x1B # what Alt+Space opens instead: the menu of the window in front. While that is open, Windows lets nobody take the keyboard
 if ([Win]::FindWindowW("OrlokTray", [NullString]::Value) -ne [IntPtr]::Zero) { Fail "the tray icon stayed" }
 function Summon-Again($why) {
-    [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x77; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
-    if (-not (On-Screen)) { Fail $why }
+    [Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x77; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+    for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
+    if (-not (On-Screen) -or [Win]::GetForegroundWindow() -ne $script:win) { $null = Shot "failed"; Fail $why }
+    Start-Sleep -Milliseconds 200
 }
 Summon-Again "the new shortcut did not open it"
 Press 0x5A; Press 0x5A
