@@ -239,6 +239,12 @@ $null = Shot "14-calculator"
 Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "1498.8") { Fail "the clipboard has '$(Get-Clipboard)' and not the answer" }
 & $Bin quit; Ended "quit"
+Open-Panel
+[System.Windows.Forms.SendKeys]::SendWait("6 ft 2 in to cm"); Start-Sleep -Milliseconds 300
+$null = Shot "15-units"
+Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "187.96 cm") { Fail "the clipboard has '$(Get-Clipboard)' and not the length" }
+& $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru

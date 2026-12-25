@@ -482,3 +482,13 @@ test "an answer that means nothing typed back does not offer to be" {
     let _ = p.on(.Move { down: true })
     assert p.on(.Activate) == .Copy { text: "5 > 3 = true" }
 }
+
+test "a card that says what is wrong has nothing to copy" {
+    let p = sample()
+    let _ = p.on(.Query { text: "1 kg + 1 m" })
+    assert p.row_count() == 1
+    assert p.verb() is .None
+    assert p.on(.Activate) == .None
+    let _ = p.on(.ToggleActions)
+    assert p.menu is .None
+}

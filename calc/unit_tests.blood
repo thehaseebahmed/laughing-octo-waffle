@@ -1,0 +1,43 @@
+namespace calc
+
+test "every unit can be found by its own words, and by one unit only" {
+    let seen = Set<str>.new()
+    for (symbol, _, measure, factor, words) in UNITS {
+        assert factor > 0.0
+        for w in words.split("|") {
+            if w.is_empty() { continue }
+            assert !seen.contains(w)
+            seen.insert(w.clone())
+            assert calc.unit(w) is .Some(u) && u.symbol == symbol && u.measure == measure
+        }
+    }
+}
+
+test "what a unit is turned into measures the same" {
+    for (symbol, word) in PARTNERS {
+        let .Some(to) = calc.unit(word) else { assert false; return }
+        let from: Option<calc.Unit> = .None
+        for (own, _, _, _, words) in UNITS { if own == symbol { for w in words.split("|") { if from is .None && !w.is_empty() { from = calc.unit(w) } } } }
+        let .Some(u) = from else { assert false; return }
+        assert u.matches(to)
+    }
+}
+
+test "smaller and larger units that nobody listed" {
+    for (word, symbol, name) in [("Mg", "Mg", "Megagrams"), ("ns", "ns", "Nanoseconds"), ("um", "µm", "Micrometers"), ("µs", "µs", "Microseconds"), ("picosecond", "ps", "Picoseconds"), ("GPa", "GPa", "Gigapascals"), ("kilonewtons", "kN", "Kilonewtons")] {
+        let .Some(u) = calc.unit(word) else { assert false; return }
+        assert u.symbol == symbol && u.name == name
+    }
+    for word in ["", "|", "k", "Mk", "x", "met", "safari"] { assert calc.unit(word) is .None || word == "k" }
+}
+
+// Tinycast raises the value here: its answer to "5 m^2 to ft2" is that of 25 m².
+test "a power after a unit is the unit's" {
+    for (query, shown) in [
+        ("5 m^2 to ft2", "53.81955208 ft²"), ("5 m^2 in m²", "5 m²"), ("5 m squared to m2", "5 m²"), ("2 ft^3 to l", "56.63369318 L"),
+        ("9.81 m/s^2 * 70 kg", "686.7 N"), ("9.81 m/s^2 to ft/s2", "32.18503937 ft/s²"), ("6 km/h^2 * 2 h to km/h", "12 km/h"),
+        ("(5 m)^2", "25 m²"), ("(3 m/s)^2 * 2 kg", "18 J"), ("5 m²/2", "2.5 m²"), ("4 kg*m^2/s^2 in j", "4 J"), ("5 m^x", ""),
+    ] {
+        assert match calc.answer(query) { .Some(a) => "$query: ${a.shown}${a.problem}", .None => "$query: " } == "$query: $shown"
+    }
+}

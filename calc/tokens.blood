@@ -31,10 +31,15 @@ priv fn Scan.sign(mut s: Scan, op: calc.Op, length: u64) -> bool {
 
 priv fn Scan.step(mut s: Scan) -> bool {
     let c = s.here(0)
-    if s.whole() { return true }
+    if s.whole() || s.fraction() { return true }
     if calc.is_digit(c) || (c == '.' && calc.is_digit(s.here(1))) { return s.number() }
     if (c == 'x' || c == 'X') && s.is_times() { return s.sign(.Multiply, 1) }
-    if calc.is_letter(c) { return s.word() }
+    if calc.is_letter(c) || c == '°' { return s.word() }
+    if s.at > 0 && calc.is_digit(s.q[s.at - 1]) && calc.length_mark(c) is .Some(name) {
+        s.out.push(.Word { text: name })
+        s.at += 1
+        return true
+    }
     s.mark(c)
 }
 
@@ -90,8 +95,8 @@ priv fn Scan.number(mut s: Scan) -> bool {
         }
     }
     let value = std.num.parse_f64("0$text${if text.ends_with(".") { "0" } else { "" }}") ?? return false
-    // A k that touches the number is a thousand. "10kg" is a unit, and "10 k" is kelvin.
-    if (s.here(0) == 'k' || s.here(0) == 'K') && !calc.is_letter(s.here(1)) {
+    // A k that touches the number is a thousand. "10kg" is a unit, and "10 k" and "273K to C" are kelvin.
+    if (s.here(0) == 'k' || s.here(0) == 'K') && !calc.is_letter(s.here(1)) && !s.is_to_temperature() {
         value *= 1000.0
         short = true
         s.at += 1
@@ -103,6 +108,84 @@ priv fn Scan.number(mut s: Scan) -> bool {
     if !value.is_finite() { return false }
     s.out.push(if short { .Short { value } } else { .Number { value } })
     true
+}
+
+/// Whether what comes after the letter here turns it into a temperature.
+priv fn Scan.is_to_temperature(s: Scan) -> bool {
+    let rest = calc.spell(s.q[s.at + 1..s.q.len()]).trim().lower()
+    for join in ["to", "in", "->", "→"] {
+        if rest.starts_with(join) && calc.unit(rest[join.len()..rest.len()].trim()) is .Some(u) && u.measure == .Temperature { return true }
+    }
+    false
+}
+
+priv fn length_mark(c: std.text.Char) -> Option<str> {
+    match c {
+        '"' | '″' | '”' => .Some("inch")
+        '\'' | '′' | '’' => .Some("ft")
+        _ => .None
+    }
+}
+
+/// A whole number of at most 15 digits, and the place after it.
+priv fn digits_at(q: [std.text.Char], at: u64) -> Option<(f64, u64)> {
+    let end = calc.skip_digits(q, at)
+    if end == at || end - at > 15 || calc.letter_at(q, end) == '.' { return .None }
+    .Some((std.num.parse_f64(calc.spell(q[at..end])) ?? return .None, end))
+}
+
+/// "5/16 in" and "1 1/2 cups" are one amount, because a unit follows. "5/2 - 1/2" is not.
+priv fn Scan.fraction(mut s: Scan) -> bool {
+    let (over, end) = calc.digits_at(s.q, s.at) ?? return false
+    let whole = 0.0
+    if calc.is_space(calc.letter_at(s.q, end)) {
+        whole = over
+        let (next, after) = calc.digits_at(s.q, calc.skip_space(s.q, end)) ?? return false
+        over = next
+        end = after
+    }
+    if calc.letter_at(s.q, end) != '/' { return false }
+    let (under, last) = calc.digits_at(s.q, end + 1) ?? return false
+    if under == 0.0 || !calc.is_unit_at(s.q, last) { return false }
+    s.out.push(.Number { value: whole + over / under })
+    s.at = last
+    true
+}
+
+priv fn is_unit_at(q: [std.text.Char], at: u64) -> bool {
+    if calc.length_mark(calc.letter_at(q, at)) is .Some { return true }
+    let start = calc.skip_space(q, at)
+    let end = calc.word_end(q, start)
+    if end == start { return false }
+    while calc.is_letter(calc.letter_at(q, end)) || calc.is_digit(calc.letter_at(q, end)) { end += 1 }
+    let word = calc.spell(q[start..end])
+    calc.unit_in_any_case(word) is .Some || calc.two_part_unit(q, end, word) is .Some
+}
+
+/// "km/h", "fl oz" and "sq ft" are one word when the table knows them. Answers the word and where it ends.
+priv fn two_part_unit(q: [std.text.Char], at: u64, first: str) -> Option<(str, u64)> {
+    let slash = calc.letter_at(q, at) == '/'
+    if !slash && !calc.is_space(calc.letter_at(q, at)) { return .None }
+    let start = calc.skip_space(q, at + 1)
+    let end = start
+    let second = ""
+    while end < q.len() {
+        let c = q[end]
+        if c == '²' { second.push("2") } else if c == '³' { second.push("3") } else if calc.is_letter(c) || calc.is_digit(c) { second.push_char(c) } else { break }
+        end += 1
+    }
+    // "m/s^2" is metres by square seconds. The table knows it as one word, and others are read as three.
+    if slash && calc.letter_at(q, end) == '^' {
+        let digit = calc.letter_at(q, end + 1)
+        if digit != '2' && digit != '3' || calc.is_digit(calc.letter_at(q, end + 2)) || calc.letter_at(q, end + 2) == '.' { return .None }
+        second.push_char(digit)
+        end += 2
+    }
+    if end == start { return .None }
+    let word = "$first${if slash { "/" } else { " " }}$second"
+    if calc.unit(word) is .Some { return .Some((word, end)) }
+    let low = word.lower()
+    if calc.unit(low) is .Some { .Some((low, end)) } else { .None }
 }
 
 /// How many times a word such as "million" makes the number before it, and where the word ends.
@@ -146,11 +229,25 @@ priv fn Scan.is_times(s: Scan) -> bool {
 
 priv fn Scan.word(mut s: Scan) -> bool {
     let start = s.at
-    while calc.is_letter(s.here(0)) || calc.is_digit(s.here(0)) { s.at += 1 }
-    let text = calc.spell(s.q[start..s.at]).lower()
+    while true {
+        match s.here(0) {
+            '°' | '²' | '³' => {}
+            c => if !calc.is_letter(c) && !calc.is_digit(c) { break }
+        }
+        s.at += 1
+    }
+    let written = calc.spell(s.q[start..s.at]).replace("²", "2").replace("³", "3")
+    let text = written.lower()
     if s.has_value() && s.spoken(text) { return true }
     // "squared root of" is "square root of".
     if (text == "squared" || text == "cubed") && s.after(s.at, "root") is .Some { text = if text == "squared" { "square" } else { "cube" } }
+    if calc.two_part_unit(s.q, s.at, written) is .Some((word, end)) {
+        s.out.push(.Word { text: word })
+        s.at = end
+        return true
+    }
+    // MW and mW are not the same, so a unit keeps its capitals.
+    if calc.unit(written) is .Some { text = written }
     s.out.push(.Word { text })
     true
 }

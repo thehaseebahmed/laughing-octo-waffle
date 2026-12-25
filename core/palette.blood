@@ -146,8 +146,8 @@ pub fn Palette.row_count(p: core.Palette) -> u64 {
 /// How many rows are cards. They come first.
 priv fn Palette.cards(p: core.Palette) -> u64 { if p.answer is .Some { 1 } else { 0 } }
 
-/// The answer, when its card is what Return acts on.
-priv fn Palette.chosen_answer(p: core.Palette) -> Option<calc.Answer> { if p.selected == 0 { p.answer.clone() } else { .None } }
+/// The answer, when its card is what Return acts on. A card that says what is wrong has nothing to copy.
+priv fn Palette.chosen_answer(p: core.Palette) -> Option<calc.Answer> { if p.selected == 0 && p.answer.clone() is .Some(a) && a.problem.is_empty() { .Some(a) } else { .None } }
 
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
@@ -332,7 +332,7 @@ priv fn Palette.set_query(mut p: core.Palette, move text: str) {
 }
 
 priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
-    if kind == .Actions && p.row_count() == 0 { return }
+    if kind == .Actions && p.verb() is .None { return }
     p.menu = .Some(core.OpenMenu { kind })
     p.hover = false
 }

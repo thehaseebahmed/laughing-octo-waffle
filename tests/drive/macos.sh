@@ -142,5 +142,10 @@ shot 14-calculator
 press 'key code 36 using command down'; press 'keystroke " / 2"'; press 'key code 36'
 sleep 0.5
 [ "$(pbpaste)" = 1498.8 ] || fail "the clipboard has '$(pbpaste)' and not the answer"
+summon; sees "shown Orlok" "the shortcut did not open it to convert"
+press 'keystroke "6 ft 2 in to cm"'
+shot 15-units
+press 'key code 36'; sleep 0.5
+[ "$(pbpaste)" = "187.96 cm" ] || fail "the clipboard has '$(pbpaste)' and not the length"
 "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

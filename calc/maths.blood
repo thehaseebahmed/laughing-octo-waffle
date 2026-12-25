@@ -3,7 +3,7 @@ namespace calc
 
 /// The largest whole number that every whole number up to it is kept exactly.
 pub const EXACT: f64 = 9007199254740992.0
-priv const PI: f64 = 3.141592653589793
+pub const PI: f64 = 3.141592653589793
 
 pub fn constant(name: str) -> Option<f64> {
     match name {

@@ -96,3 +96,30 @@ pub fn blanks(tokens: [calc.Token], phrase: str) -> Option<Vec<Vec<calc.Token>>>
 }
 
 priv fn fits(t: calc.Token, part: str) -> bool { if part == "%" { t.is_sign(.Percent) } else { t.is_word(part) } }
+
+pub fn Op.text(op: calc.Op) -> str {
+    match op {
+        .Add => "+"
+        .Subtract => "-"
+        .Multiply => "×"
+        .Divide => "÷"
+        .Power => "^"
+        .Remainder => "mod"
+        .Factorial => "!"
+        .Percent => "%"
+        .Open => "("
+        .Close => ")"
+        .BitAnd => "&"
+        .BitOr => "|"
+        .BitNot => "~"
+        .BitXor => "xor"
+        .ShiftLeft => "<<"
+        .ShiftRight => ">>"
+        .Equal => "=="
+        .NotEqual => "≠"
+        .Less => "<"
+        .Greater => ">"
+        .LessEqual => "≤"
+        .GreaterEqual => "≥"
+    }
+}

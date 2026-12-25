@@ -13,31 +13,29 @@ const LISTS: [(str, str, str); 26] = [
     ("greatest common factor of", "gcd", "Result"), ("lcm of", "lcm", "Result"), ("lowest common multiple of", "lcm", "Result"), ("least common multiple of", "lcm", "Result")
 ]
 
-/// Something done to a list said in words: "average of 10, 20 and 30".
+/// Something done to a list said in words: "average of 10, 20 and 30". It is the function with the same name, so
+/// units are kept in the same way.
 pub fn list_phrase(tokens: [calc.Token], query: str) -> Option<calc.Answer> {
     for (head, function, badge) in LISTS {
         let parts = calc.blanks(tokens, "$head _") ?? continue
-        let values = calc.items(parts[0])?
-        return .Some(calc.Answer.number(query, calc.call(function, values)?, badge))
+        let call = calc.with_commas(function, parts[0])?
+        return .Some(calc.Answer.value(query, calc.read(call)?, badge))
     }
     .None
 }
 
-/// Two values or more, parted by a comma or "and" outside any brackets.
-priv fn items(tokens: [calc.Token]) -> Option<Vec<f64>> {
-    let out: Vec<f64> = []
-    let from: u64 = 0
+/// A call of a function on two values or more, parted by a comma or "and" outside any brackets.
+priv fn with_commas(function: str, items: [calc.Token]) -> Option<Vec<calc.Token>> {
+    let out: Vec<calc.Token> = [.Word { text: function.clone() }, .Sign { op: .Open }]
     let depth: i64 = 0
-    for i in 0..tokens.len() + 1 {
-        if i < tokens.len() {
-            if tokens[i].is_sign(.Open) { depth += 1 }
-            if tokens[i].is_sign(.Close) { depth -= 1 }
-            if depth != 0 || !(tokens[i] is .Comma || tokens[i].is_word("and")) { continue }
-        }
-        out.push(calc.number(tokens[from..i])?)
-        from = i + 1
+    let commas: u64 = 0
+    for t in items {
+        if t.is_sign(.Open) { depth += 1 }
+        if t.is_sign(.Close) { depth -= 1 }
+        if depth == 0 && (t is .Comma || t.is_word("and")) { out.push(.Comma); commas += 1 } else { out.push(t.clone()) }
     }
-    if out.len() < 2 { .None } else { .Some(out) }
+    out.push(.Sign { op: .Close })
+    if commas == 0 { .None } else { .Some(out) }
 }
 
 const JOINERS: str = "between among by into in"
@@ -63,6 +61,16 @@ pub fn split(all: [calc.Token], query: str) -> Option<calc.Answer> {
     let after = if start == 0 && all[marker + 1].is_one_of(JOINERS) { marker + 2 } else { marker + 1 }
     if after != end - 1 { return .None }
     let amount = all[start..marker].to_vec()
-    let whole = if calc.adjusted(amount) is .Some(f) { f.value } else { calc.number(amount)? }
-    .Some(calc.Answer.number(query, whole / people, "Per Person"))
+    let expression = calc.squeezed(query)
+    if calc.adjusted(amount) is .Some(f) { return .Some(calc.Answer.value(query, calc.Value { amount: f.value.amount / people, ..f.value }, "Per Person")) }
+    // Shared before it is rounded and before it is turned: "150 min to timespan split 2".
+    let to = if calc.target_of(amount) is .Some(t) { t.start } else { amount.len() }
+    let divided: Vec<calc.Token> = [.Sign { op: .Open }]
+    for t in amount[0..to] { divided.push(t.clone()) }
+    divided.push(.Sign { op: .Close })
+    divided.push(.Sign { op: .Divide })
+    divided.push(.Number { value: people })
+    for t in amount[to..amount.len()] { divided.push(t.clone()) }
+    let each = calc.quantity(divided, query, true)?
+    if each.problem.is_empty() && each.chains { .Some(calc.Answer { question: expression, target: "Per Person", ..each }) } else { .None }
 }

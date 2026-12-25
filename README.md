@@ -22,8 +22,9 @@ It learns what you open: often used apps come first, and so does whatever you op
 letters. The actions menu keeps favorites on top, in your order, and a digit with the main key opens one. All of
 that stays in one file on your machine.
 
-It calculates as you type: `20% off 1,249`, `0xff to binary`, `average of 3, 9 and 12`. Return copies the
-answer, and the main key with Return puts it back in the search field for the next step.
+It calculates as you type: `20% off 1,249`, `0xff to binary`, `average of 3, 9 and 12`. It knows units too:
+`72 f to c`, `5'10" in cm`, `how many feet in a mile`, `500 GB / 100 Mbps`. Return copies the answer,
+and the main key with Return puts it back in the search field for the next step.
 
 Its icon in the menu bar or tray opens it too, and quits it. GNOME shows tray icons only with an extension.
 
