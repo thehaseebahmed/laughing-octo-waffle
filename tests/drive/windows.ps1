@@ -12,6 +12,7 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
     public struct Rect { public int Left, Top, Right, Bottom; }
@@ -115,8 +116,19 @@ $since = Get-Date
 Start-Process notepad
 for ($i = 0; $i -lt 50 -and [Win]::FindWindowW("Notepad", $null) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
 Start-Sleep 1
-$script:other = [Win]::GetForegroundWindow()
-if ($other -ne [Win]::FindWindowW("Notepad", $null)) { Fail "Notepad did not come to the front, so there is nothing to compare with" }
+$script:other = [Win]::FindWindowW("Notepad", $null)
+if ($other -eq [IntPtr]::Zero) { Fail "Notepad did not start, so there is nothing to compare with" }
+# Windows leaves it behind the window it was started from, so click its title.
+function Click-Title($window) {
+    $r = New-Object Win+Rect
+    $null = [Win]::GetWindowRect($window, [ref]$r)
+    $null = [Win]::SetCursorPos($r.Left + 200, $r.Top + 12); Start-Sleep -Milliseconds 100
+    [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+}
+$null = [Win]::SetForegroundWindow($other)
+Click-Title $other
+if ([Win]::GetForegroundWindow() -ne $other) { $null = Shot "failed"; Fail "Notepad did not come to the front, so there is nothing to compare with" }
 
 Remove-Item "$Out\log.txt" -ErrorAction SilentlyContinue
 $script:app = Start-Process $Bin -ArgumentList start -RedirectStandardError "$Out\log.txt" -RedirectStandardOutput "$Out\answer.txt" -PassThru -NoNewWindow
@@ -156,9 +168,7 @@ $script:other = [Win]::GetForegroundWindow()
 Summon; Sees $true "the shortcut did not open it over the app"
 
 # A click elsewhere hides it, and the clicked window keeps the keyboard.
-$null = [Win]::GetWindowRect($other, [ref]$r)
-$null = [Win]::SetCursorPos($r.Left + 60, $r.Top + 10)
-[Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+Click-Title $other
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
 
