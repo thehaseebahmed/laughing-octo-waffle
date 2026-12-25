@@ -21,7 +21,8 @@ got=${got%% *}; got=${got#\\}
 rm -rf "$dir"
 mkdir -p "$dir"
 case "$host" in
-    *.zip) unzip -q "$file" -d "$dir" ;;
+    # Git Bash on Windows has no unzip; the system's own tar reads zip files.
+    *.zip) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$file")" -C "$(cygpath -w "$dir")" ;;
     *) tar -xzf "$file" -C "$dir" ;;
 esac
 echo "$dir"

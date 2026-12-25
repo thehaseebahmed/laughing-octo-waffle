@@ -16,7 +16,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Blood
         run: |
           ./scripts/install-blood.sh "$HOME/.local/blood"
@@ -43,7 +43,7 @@ jobs:
             macOS) ./spike/drive-mac.sh "$PWD/spike-bin.exe" out ;;
             Windows) pwsh -File spike/drive-windows.ps1 -Bin "$(cygpath -w "$PWD/spike-bin.exe")" -Out "$(cygpath -w "$PWD/out")" ;;
           esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: spike-${{ matrix.os }}
