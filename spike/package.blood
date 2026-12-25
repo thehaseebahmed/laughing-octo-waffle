@@ -9,6 +9,6 @@ Package {
         common: Link { include_dirs: ["native"] }
         linux: Link { c_sources: ["native/x11.c"], c_flags: ["-std=c23"], libs: ["xcb"] }
         macos: Link { c_sources: ["native/none.c"], c_flags: ["-std=c23"] }
-        windows: Link { c_sources: ["native/none.c"], c_flags: ["-std=c23"] }
+        windows: Link { c_sources: ["native/win.c"], c_flags: ["-std=c23"], libs: ["dwmapi", "user32"] }
     } }
 }
