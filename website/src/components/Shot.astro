@@ -50,7 +50,7 @@ const widths = picture ? [480, 750, 1100, 1500, 2200].filter((w) => w < picture.
       <Picture
         src={picture}
         alt={shot.alt}
-        formats={["avif", "webp"]}
+        formats={["webp"]}
         widths={[...widths, picture.width]}
         sizes={sizes}
         quality="high"
