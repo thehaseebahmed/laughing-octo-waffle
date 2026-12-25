@@ -32,18 +32,21 @@ priv fn words(mut v: ui.View<core.Wish>, face: view.Face, size: f32, ink: u32) -
 priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look) {
     let c = look.colors()
     let above = if look.mac { view.MAC_BUTTONS_H } else { 0.0 }
+    // A desktop that tiles its windows goes below the least size. The signs alone leave room for the rows then.
+    let tight = v.width() < view.SETTINGS_LEAST_W
     let name = words(mut v, Face.Bold, 20.0, c.ink)
     let still = words(mut v, Face.Regular, 13.0, c.ink)
     let plain = v.style(ui.Style { radius: view.ROW_RADIUS, hover_bg: .Some(view.solid(c.slab_hover)) })
     let picked = v.style(ui.Style { radius: view.ROW_RADIUS, bg: .Some(view.solid(c.slab)) })
-    v.col("tabs", ui.Box { w: .Fixed { pt: view.SIDEBAR_W }, h: .Fill, pad: ui.Insets.xy(10.0, view.PANE_PAD), gap: 2.0 }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: 44.0 + above }, pad: ui.Insets { top: above, ..ui.Insets.xy(view.ROW_PAD_X, 0.0) } }) { mut v => v.text("title", "Settings", name) }
+    v.col("tabs", ui.Box { w: .Fixed { pt: if tight { view.SIDEBAR_TIGHT_W } else { view.SIDEBAR_W } }, h: .Fill, pad: ui.Insets.xy(10.0, view.PANE_PAD), gap: 2.0 }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: 44.0 + above }, pad: ui.Insets { top: above, ..ui.Insets.xy(view.ROW_PAD_X, 0.0) } }) { mut v => if !tight { v.text("title", "Settings", name) } }
         for i in 0..core.TABS.len() {
             let tab = core.TABS[i]
             let here = tab == p.tab
             v.row_ix(i, ui.Box { h: .Fixed { pt: 34.0 }, pad: ui.Insets.xy(view.ROW_PAD_X, 0.0), gap: view.ROW_GAP, align: .Center, style: if here { picked } else { plain } }) { mut v =>
                 v.on_click(.Go { tab })
                 tab_sign(mut v, "sign", tab, view.solid(if here { c.blood_text } else { c.ink_dim }))
+                if tight { return }
                 if here { view.marker(mut v, "marker", tab.title(), 13.0, 180.0, c) } else { v.text("title", tab.title(), still) }
             }
         }
@@ -113,7 +116,7 @@ priv fn setting(mut v: ui.View<core.Wish>, i: u64, r: core.Row, p: core.Preferen
     let note = words(mut v, Face.Regular, 11.0, c.ink_dim)
     let height = if r.note.is_empty() { view.SETTING_H } else { view.SETTING_NOTED_H }
     if i > 0 { divider(mut v, i, c) }
-    v.row("row-$i", ui.Box { h: .Fixed { pt: height }, pad: ui.Insets.xy(view.CARD_PAD, 0.0), gap: view.CARD_PAD, align: .Center }) { mut v =>
+    v.row("row-$i", ui.Box { h: .Hug, min_h: height, pad: ui.Insets.xy(view.CARD_PAD, 6.0), gap: view.CARD_PAD, align: .Center }) { mut v =>
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
             v.text("title", r.title, title)
             if !r.note.is_empty() { v.text("note", r.note, note) }

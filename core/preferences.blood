@@ -33,6 +33,29 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     }
 }
 
+/// Who opens the launcher when its shortcut is pressed. On Wayland that is never the launcher itself.
+@derive(Copy, Eq, Show)
+pub enum KeysWay {
+    Ours
+    /// The desktop was asked and has not answered.
+    Asking
+    /// The desktop does, with keys that it may have picked itself.
+    Desktop
+    /// Nobody, until the person makes a shortcut in the desktop's settings.
+    ByHand
+}
+
+pub fn KeysWay.numbered(n: u32) -> core.KeysWay {
+    match n { 1 => .Asking, 2 => .Desktop, 3 => .ByHand, _ => .Ours }
+}
+
+/// What such a shortcut has to run. `path` is the shell's own list of folders.
+pub fn toggle_command(program: str, path: str) -> str {
+    let folder = program.rfind("/") ?? return "${core.SLUG} toggle"
+    if path.split(":").any({ f => f == program[0..folder] }) && program[folder + 1..] == core.SLUG { return "${core.SLUG} toggle" }
+    if program.contains(" ") { "\"$program\" toggle" } else { "$program toggle" }
+}
+
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
 pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
@@ -74,6 +97,9 @@ pub struct Preferences {
     pub naming: Option<(str, str)> = .None
     /// The second press on Reset is the one that counts.
     pub sure: bool = false
+    pub keys_way: core.KeysWay = .Ours
+    /// The keys that the desktop took, in its words, or the command for a shortcut that a person makes.
+    pub keys_words: str = ""
 }
 
 @derive(Eq, Show)
@@ -100,7 +126,7 @@ pub enum Wish {
 
 /// What the app has to do after a wish.
 @derive(Copy, Eq, Show)
-pub enum Then { Nothing, Changed, OpenFile, ResetRanking, ClearClips }
+pub enum Then { Nothing, Changed, OpenFile, ResetRanking, ClearClips, CopyCommand }
 
 const KEEP_NAMES: [str; 7] = ["1 day", "7", "30", "90", "180", "365", "Forever"]
 const WAIT_NAMES: [str; 6] = ["At once", "5 s", "15 s", "30 s", "60 s", "90 s"]
@@ -111,7 +137,11 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
     let clipboard = core.Row { setting: .Clipboard, title: "Keep what is copied", note: "On this machine only. Passwords that a password manager marks are never kept.", control: .Switch { on: s.clipboard } }
     let files = core.Row { setting: .Files, title: "Find files", note: "Keeps a list of names on this machine, never what is in a file.", control: .Switch { on: s.files } }
     let login = core.Row { setting: .Login, title: "Start with the computer", note: "It waits quietly until you press the shortcut.", control: .Switch { on: s.login } }
-    let shortcut = core.Row { setting: .Shortcut, title: "Show launcher", control: .Keys { caps: if core.Shortcut.parse(s.shortcut) is .Some(k) { k.caps(on) } else { [] } } }
+    let shortcut = match p.keys_way {
+        .Ours | .Asking => core.Row { setting: .Shortcut, title: "Show launcher", note: if p.tab == .Welcome { "In any app. Press it again to close." } else { "" }, control: .Keys { caps: if core.Shortcut.parse(s.shortcut) is .Some(k) { k.caps(on) } else { [] } } }
+        .Desktop => core.Row { setting: .Shortcut, title: "Show launcher", note: "Your desktop holds this shortcut. Change it in its settings.", control: .Press { label: p.keys_words.clone(), able: false } }
+        .ByHand => core.Row { setting: .Shortcut, title: "Show launcher", note: "In your desktop's settings, make a shortcut that runs: ${p.keys_words}", control: .Press { label: "Copy", able: true } }
+    }
     let bar: str = if on == .Mac { "Show in menu bar" } else { "Show in tray" }
     match p.tab {
         .General => [
@@ -141,7 +171,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             ] }
         ]
         .Welcome => [
-            core.Group { title: "Open it from anywhere", rows: [core.Row { note: "In any app. Press it again to close.", ..shortcut }] }
+            core.Group { title: "Open it from anywhere", rows: [shortcut] }
             core.Group { title: "What it may do", rows: [login, clipboard, files] }
             core.Group { title: "Ready", rows: [core.Row { setting: .Begin, title: "Type an app, a sum, or anything to look up", note: "All of this can be changed later in the settings.", control: .Press { label: "Start", able: true } }] }
         ]
@@ -191,6 +221,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
             .ClearClips => if sure { return .ClearClips } else { p.sure = true }
             .File | .FileFolders => return .OpenFile
             .Begin => p.open = false
+            .Shortcut => return .CopyCommand
             _ => {}
         }
         .Record => p.recording = !p.recording

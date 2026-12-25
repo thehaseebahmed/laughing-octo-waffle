@@ -1,5 +1,6 @@
 // Linux with X11: says when something was copied. Sleeps on a thread and a connection of its own until then.
 #include "clips.h"
+#include "wayland.h"
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -140,10 +141,10 @@ static void *run(void *unused) {
 }
 
 uint32_t orlok_clip_watch(uint32_t start) {
+    // On Wayland an X server sees only what old programs copy.
+    if (orlok_on_wayland()) return orlok_wayland_watch_copies(start);
     atomic_store(&on, start != 0);
     if (!start || running) return 1;
-    // On Wayland an X server sees only what old programs copy, so better say that there is no history.
-    if (getenv("WAYLAND_DISPLAY")) return 0;
     conn = xcb_connect(NULL, NULL);
     const xcb_query_extension_reply_t *fixes = xcb_connection_has_error(conn) ? NULL : xcb_get_extension_data(conn, &xcb_xfixes_id);
     if (!fixes || !fixes->present) { xcb_disconnect(conn); return 0; }

@@ -126,11 +126,12 @@ test "the settings' own rows cannot be hidden" {
     assert o.scene.rect_of(listed_row(core.QUIT).child("tick")) is .Some
 }
 
-test "nothing in the window is wider than its card, at its least size too" {
+test "nothing in the window is wider than its card, at its least size and tiled" {
     let controls: u64 = 0
     let inside: u64 = 0
-    for s in view.SETTINGS_SAMPLES {
-        let scene = ui.Scene.open<core.Wish>(1024, view.SETTINGS_LEAST_W, view.SETTINGS_LEAST_H)
+    let widths: [f32; 2] = [view.SETTINGS_LEAST_W, 640.0]
+    for s in view.SETTINGS_SAMPLES { for w in widths {
+        let scene = ui.Scene.open<core.Wish>(1024, w, view.SETTINGS_LEAST_H)
         let sh = ui.FakeShell {}
         let p = view.settings_palette()
         let _ = scene.step_with(s.state(), mut sh, ui.OutlineText {}, { state, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(state, p, [], view.LOOK, .Linux, mut v) }) })
@@ -145,8 +146,8 @@ test "nothing in the window is wider than its card, at its least size too" {
                 }
             }
         }
-    }
-    assert controls > 20 && inside == controls
+    } }
+    assert controls > 40 && inside == controls
 }
 
 test "on a Mac the sidebar's title stands below the window's buttons" {

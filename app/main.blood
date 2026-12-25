@@ -62,6 +62,9 @@ struct State {
     before: u64 = 0
     /// How often it may still ask for the keyboard. It can take a moment after showing.
     focus_tries: u64 = 0
+    /// Since when the panel has had no keyboard, where that can be for a blink: Wayland takes it away and gives it back
+    /// when a person goes on typing on another keyboard.
+    lost_at: Option<f64> = .None
     /// From showing the panel until its search field has the keyboard.
     field_due: bool = false
     /// From showing the panel until it has looked for new apps.
@@ -82,6 +85,8 @@ struct State {
     /// The shortcut that opens the panel now, and what to watch for its presses on X11.
     held: str = ""
     presses: i32 = -1
+    /// The desktop said who takes the shortcut.
+    keys_asked: bool = false
     in_tray: bool = false
     system_dark: bool = true
     hidden_at: f64 = 0.0
@@ -110,6 +115,8 @@ struct State {
 }
 
 const TARGET_MAC: u8 = 1
+/// How long the keyboard may be gone without the panel going too.
+const BLINK: f64 = 0.1
 const TARGET_WINDOWS: u8 = 2
 
 priv fn system() -> core.System {
@@ -180,6 +187,7 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .OpenFile => s.opening = .Some(.File { path: platform.settings_file(s.home) })
         .ResetRanking => s.palette.forget_all()
         .ClearClips => s.palette.clear_clips()
+        .CopyCommand => s.copying = .Some(s.window.keys_words.clone())
     }
     // The first thing after the welcome is the launcher itself.
     if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
@@ -221,11 +229,12 @@ priv fn display_of(d: ui.DisplayMetrics) -> core.Display {
 }
 
 /// Says something for a moment, in place of what it said before. What went wrong is also written where a terminal shows it.
-priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
     if tone == .Failed { say("${core.SLUG}: $text") }
     let n = core.Notice.new(text, tone, now())
     let (w, h) = view.notice_size(n)
     let _ = r.with_window(.Launcher) { mut sh => s.notice_at = if sh.display_at_pointer() is .Some(d) { .Some(display_of(d).foot(w, h)) } else { .None } }
+    platform.Chrome.stage(0.0, core.NOTICE_INSET)
     s.notice = .Some(n)
     r.invalidate_all()
 }
@@ -371,6 +380,19 @@ priv fn State.change_shortcut(mut s: State, keys: str, mut r: ui.app.Runner<Win,
     false
 }
 
+/// The desktop took the shortcut, or a person has to make one there.
+priv fn State.hear_desktop(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Keys, std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    let (way, words) = platform.keys_way()
+    s.window.keys_way = way
+    s.window.keys_words = if way == .ByHand { core.toggle_command(std.sys.Process.self_path() ?? core.SLUG, std.sys.Env.var("PATH") ?? "") } else { words }
+    match way {
+        .Desktop => say("${core.SLUG}: ready, your desktop opens it with ${s.window.keys_words}")
+        .ByHand => say("${core.SLUG}: ready, make a shortcut in your desktop's settings that runs: ${s.window.keys_words}")
+        _ => {}
+    }
+    r.invalidate_all()
+}
+
 priv fn State.switch_tray(mut s: State, on: bool) needs { std.sys.Fs, platform.Tray, std.sys.Stdio, std.sys.Process } {
     s.in_tray = on
     if !on { platform.Tray.hide(); return }
@@ -471,7 +493,7 @@ priv fn State.tend_files(mut s: State, move making: Option<platform.Indexing>) -
 }
 
 /// Does what was asked with a file.
-priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Random, ui.WindowHost, platform.FileActs, platform.Apps, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, std.sys.Random, ui.WindowHost, platform.FileActs, platform.Apps, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     let wish = s.file_wish.clone()
     s.file_wish = .None
     if wish.clone() is .OpenLink { link, values } {
@@ -534,7 +556,7 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
 }
 
 /// Starts putting words into the app that was in front of the panel.
-priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
+priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
     let copied = false
     r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
     if !copied { s.tell("It could not be copied", .Failed, mut r); return }
@@ -560,7 +582,7 @@ priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.W
 }
 
 /// Presses the paste keys once the app is in front, or says why not.
-priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
+priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
     let p = s.pasting ?? return
     let permit = core.Permit.numbered(platform.Paste.permit(p.target))
     let step = p.next(platform.Paste.front(), permit, now())
@@ -608,6 +630,7 @@ priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { u
 priv fn take_shortcut(text: str, mut r: ui.app.Runner<Win, Msg>) -> (bool, i32) needs { ui.WindowHost, platform.Keys, std.sys.Stdio } {
     let keys = core.Shortcut.parse(text) ?? return (false, -1)
     let watch = platform.Keys.grab(keys.key.x11, platform.x11_mods(keys))
+    if watch == -3 { return (true, -1) }
     let taken = watch >= 0
     if watch == -2 {
         let mac = std.os.target_os() == TARGET_MAC
@@ -653,6 +676,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move making is .Some(m) { m.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
+    platform.Chrome.stage(core.TOP_MARGIN, 0.0)
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
             kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.panel.shown }
@@ -678,6 +702,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             shell.every("notice", std.time.millis(100), .Fade)
         }
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
+        if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
@@ -712,12 +737,16 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             .Wish { wish } => s.grant(move wish, mut cmds)
             .Keyboard { has } => {
                 if has { s.panel.got_keyboard() }
+                s.lost_at = .None
+                let (way, _) = platform.keys_way()
+                if !has && way != .Ours { s.lost_at = .Some(now()); return }
                 let turn = if has { core.Turn.Stay } else { s.panel.lost_keyboard(s.palette.menu is .Some) }
                 if !(turn is .Stay) { s.turn = turn }
             }
             .Call { call } => {
                 if call == .Reload { s.edited = true }
                 if call == .Copied { s.heard = true }
+                    if call == .Shortcut { s.keys_asked = true }
                 s.turn = s.panel.on_call(call)
             }
             .Arrived => {
@@ -725,6 +754,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 if core.Call.numbered(platform.Calls.next()) is .Some(call) {
                     if call == .Reload { s.edited = true }
                     if call == .Copied { s.heard = true }
+                    if call == .Shortcut { s.keys_asked = true }
                     s.turn = s.panel.on_call(call)
                 }
             }
@@ -766,6 +796,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         download = s.tend(move download)
         if s.palette.asking != asking { r.invalidate(.Launcher) }
         if s.edited { s.edited = false; s.reload(mut r) }
+        if s.keys_asked { s.keys_asked = false; s.hear_desktop(mut r) }
+        if s.lost_at is .Some(at) && now() >= at + BLINK {
+            s.lost_at = .None
+            if s.turn is .Stay { s.turn = s.panel.lost_keyboard(s.palette.menu is .Some) }
+        }
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show { s.load_icons(mut r) }
@@ -779,7 +814,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if !(turn is .Stay) { r.invalidate(.Launcher); continue }
         if s.copying.take() is .Some(text) {
             let copied = false
-            r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
+            // Wayland takes a copy only from the window that has the keyboard.
+            r.with_window(if s.window.open { .Settings } else { .Launcher }) { mut sh => copied = sh.clipboard_write(text) }
             if copied { s.own = text.clone() }
             if copied { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
         }
