@@ -23,6 +23,7 @@ the app does. `src/stageshow/` holds the parts they use from
 - `src/data/progress.ts` says what works where, and since when. Change it when a pull request of the port
   passes its checks on a system.
 - `src/data/keys.ts` lists the keys.
+- `src/data/install.ts` has the lines that install Orlok. A test compares them with `docs/install.md`.
 
 ## Where it lives
 
