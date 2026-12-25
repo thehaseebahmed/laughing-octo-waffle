@@ -63,6 +63,8 @@ static bool open_file(const char *path, int len) {
     DWORD room = MAX_PATH;
     const WCHAR *kind = wcsrchr(file + 1, L'.');
     file[n + 1] = 0;
+    DWORD what = GetFileAttributesW(file + 1);
+    if (what != INVALID_FILE_ATTRIBUTES && what & FILE_ATTRIBUTE_DIRECTORY) return (INT_PTR)ShellExecuteW(NULL, NULL, file + 1, NULL, NULL, SW_SHOWNORMAL) > 32;
     // Asked to open a file that no program is set for, Windows would show a question first.
     if (kind && SUCCEEDED(AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_EXECUTABLE, kind, L"open", program, &room))
         && (INT_PTR)ShellExecuteW(NULL, NULL, file + 1, NULL, NULL, SW_SHOWNORMAL) > 32) return true;
