@@ -1,0 +1,83 @@
+/// The launcher's shape, drawn with Blood's ui: enough to test windows, text, keys and focus.
+namespace spike
+
+extern service Hotkey {
+    fn open(keysym: u32, mods: u32) -> i32 = "spike_hotkey_open"
+    fn take() -> u32 = "spike_hotkey_take"
+    fn frameless() -> u32 = "spike_frameless"
+}
+
+pub const W: f32 = 750.0
+pub const H: f32 = 475.0
+const FONT: u8 = 16u8
+const FONT_BOLD: u8 = 17u8
+const SUMMON: u32 = 1u32
+
+@derive(Copy, Eq, Show)
+pub enum Msg { Up, Down, Open, Escape, Summon, Pick(u64), Typed(u64), HotkeyFd }
+
+pub struct State {
+    pub query: str = ""
+    pub sel: u64 = 0
+    pub opened: u64 = 0
+    pub summons: u64 = 0
+    pub visible: bool = false
+}
+
+pub const TITLES: [str; 6] = ["Ghostty", "Firefox", "Files", "Search Snippets", "Search Quicklinks", "Lock Screen"]
+pub const KINDS: [str; 6] = ["Application", "Application", "Application", "Command", "Command", "System Action"]
+
+fn hex(rgb: u32, a: f32) -> ui.Color {
+    ui.Color.srgb((rgb >> 16u32).to_u8(), ((rgb >> 8u32) & 255u32).to_u8(), (rgb & 255u32).to_u8(), a)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: .Some(hex(0x0D0D0Du32, 0.94)), radius: 26.0, border_w: 1.0, border: .Some(hex(0x343230u32, 1.0)), clip_children: true, pad: ui.Insets.all(10.0) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: ground, gap: 2.0 }) { mut v =>
+        v.key(ui.KeyIn.Up, ui.Mods {}, .Up)
+        v.key(ui.KeyIn.Down, ui.Mods {}, .Down)
+        v.key(ui.KeyIn.Enter, ui.Mods {}, .Open)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
+        v.key(ui.KeyIn.Hotkey { id: SUMMON }, ui.Mods {}, .Summon)
+        v.text("header", if s.query.is_empty() { "search for apps and commands..." } else { s.query }, v.style(ui.Style { font: ui.Font { face: FONT, size_pt: 20.0 }, color: .Some(hex(0x8C8982u32, 1.0)), pad: ui.Insets.xy(8.0, 6.0) }))
+        for i in 0..TITLES.len() {
+            if i == 0u64 { section(mut v, "favorites", "FAVORITES") }
+            if i == 3u64 { section(mut v, "suggestions", "SUGGESTIONS") }
+            row(mut v, i, i == s.sel)
+        }
+    }
+}
+
+fn section(mut v: ui.View<Msg>, key: str, label: str) {
+    v.text(key, label, v.style(ui.Style { font: ui.Font { face: FONT, size_pt: 11.0 }, color: .Some(hex(0xA3A3A3u32, 1.0)), pad: ui.Insets.xy(8.0, 5.0) }))
+}
+
+fn row(mut v: ui.View<Msg>, i: u64, selected: bool) {
+    let bg: Option<ui.Color> = if selected { .Some(hex(0x211E1Bu32, 1.0)) } else { .None }
+    let box = v.style(ui.Style { bg, hover_bg: .Some(hex(0x161513u32, 1.0)), radius: 10.0, pad: ui.Insets.xy(8.0, 6.0) })
+    v.row_ix(i, ui.Box { style: box, gap: 10.0, align: .Center }) { mut v =>
+        v.on_click(.Pick(i))
+        v.rect("icon", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 26.0 }, style: v.style(ui.Style { bg: .Some(hex(0x343230u32, 1.0)), radius: 6.0 }) })
+        let ink = if selected { 0x0A0A0Au32 } else { 0xF6F6F6u32 }
+        let mark: Option<ui.Color> = if selected { .Some(hex(0xDC1F3Au32, 1.0)) } else { .None }
+        v.row("mark", ui.Box { w: .Hug, style: v.style(ui.Style { bg: mark, radius: 2.0, pad: ui.Insets.xy(5.0, 2.0) }) }) { mut v =>
+            v.text("title", TITLES[i], v.style(ui.Style { font: ui.Font { face: if selected { FONT_BOLD } else { FONT }, size_pt: 13.0 }, color: .Some(hex(ink, 1.0)) }))
+        }
+        v.space()
+        v.text("kind", KINDS[i], v.style(ui.Style { font: ui.Font { face: FONT, size_pt: 11.0 }, color: .Some(hex(0xA3A3A3u32, 1.0)) }))
+    }
+}
+
+/// Every state change the spike makes, with no window in sight.
+pub fn step(mut s: State, msg: Msg) {
+    match msg {
+        .Up => if s.sel > 0u64 { s.sel -= 1 }
+        .Down => if s.sel + 1u64 < TITLES.len() { s.sel += 1 }
+        .Pick(i) => s.sel = i
+        .Open => s.opened += 1
+        .Escape => s.visible = false
+        .Summon => { s.summons += 1; s.visible = !s.visible }
+        .Typed(_) => {}
+        .HotkeyFd => {}
+    }
+}
