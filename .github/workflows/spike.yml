@@ -1,0 +1,50 @@
+name: spike
+on:
+  push:
+    branches: ["spike/**"]
+permissions:
+  contents: read
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          ./scripts/install-blood.sh "$HOME/.local/blood"
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$HOME/.local/blood" >> "$GITHUB_PATH"; else echo "$HOME/.local/blood" >> "$GITHUB_PATH"; fi
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq clang-19 lld-19 mesa-vulkan-drivers xvfb xdotool x11-utils openbox picom feh imagemagick fonts-jetbrains-mono \
+            libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev
+          ./scripts/install-wgpu.sh
+          echo BLOOD_CC=clang-19 >> "$GITHUB_ENV"
+      - run: blood --version
+      - run: blood check
+      - run: blood test
+      - run: blood build spike.main -o spike-bin.exe
+      - name: Render one frame without a window
+        run: mkdir -p out && ./spike-bin.exe render out/render.png
+      - name: Drive the real window
+        if: always()
+        run: |
+          case "$RUNNER_OS" in
+            Linux) ./spike/drive-x11.sh "$PWD/spike-bin.exe" out ;;
+            macOS) ./spike/drive-mac.sh "$PWD/spike-bin.exe" out ;;
+            Windows) pwsh -File spike/drive-windows.ps1 -Bin "$(cygpath -w "$PWD/spike-bin.exe")" -Out "$(cygpath -w "$PWD/out")" ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spike-${{ matrix.os }}
+          path: out

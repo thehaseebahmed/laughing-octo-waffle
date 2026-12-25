@@ -1,0 +1,14 @@
+/// A throwaway program that answers one question: can Blood carry a launcher?
+/// `docs/feasibility.md` holds the answers. The foundation pull request deletes this folder.
+Package {
+    name: "spike"
+    entry: "spike.main"
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.app", allow_ffi: true }, Dep { name: "ui.tokens" }]
+    ffi: .Some { value: Ffi {
+        symbols: ["spike_*"]
+        common: Link { include_dirs: ["native"] }
+        linux: Link { c_sources: ["native/x11.c"], c_flags: ["-std=c23"], libs: ["xcb"] }
+        macos: Link { c_sources: ["native/none.c"], c_flags: ["-std=c23"] }
+        windows: Link { c_sources: ["native/none.c"], c_flags: ["-std=c23"] }
+    } }
+}

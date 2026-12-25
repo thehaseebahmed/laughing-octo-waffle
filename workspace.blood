@@ -1,0 +1,5 @@
+/// The launcher and the copy of Blood's `ui` it builds on.
+Workspace {
+    members: ["spike", "pkg/**"]
+    toolchain: "0.0.23"
+}
