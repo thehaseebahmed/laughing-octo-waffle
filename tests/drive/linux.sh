@@ -467,7 +467,7 @@ xdotool key alt+space; until_true 30 said "ready, press alt+space"; sleep 0.3; g
 press 800 97; xdotool key ctrl+shift+k
 until_true 30 said "ready, press ctrl+shift+k" || { cat "$out/log.txt"; fail "the recorded shortcut does not work"; }
 press 800 444
-grep -q '"theme": "light"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
+until_true 50 grep -q '"theme": "light"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
 shot 25-settings-general
 press 60 120
 press 480 155; xdotool type --delay 30 quite; sleep 0.4; shot 26-settings-search
