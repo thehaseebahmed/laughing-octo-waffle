@@ -32,7 +32,7 @@ Darwin)
     cp "$bin" "$app/MacOS/orlok"
     cp assets/fonts/* "$app/Resources/fonts/"
     cp LICENSE NOTICE.md assets/icon/macos/Orlok.icns "$app/Resources/"
-    # LSUIElement: like Tinycast, it has no Dock icon and no menu bar of its own.
+    # LSUIElement: like Tinycast, it lives in the menu bar, not in the Dock.
     cat > "$app/Info.plist" <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
