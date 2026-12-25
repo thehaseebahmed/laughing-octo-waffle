@@ -1,0 +1,48 @@
+#!/bin/sh
+# Runs the real program on a virtual X11 display, drives it with real key events, and fails if it
+# does not do what a person would see it do.
+# usage: linux.sh PROGRAM OUT_DIR
+set -eu
+bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); mkdir -p "$2"; out=$(cd "$2" && pwd)
+app=; kids=
+trap 'kill $app $kids 2>/dev/null || true' EXIT
+fail() { echo "FAILED: $*"; exit 1; }
+# until_true SECONDS_X10 COMMAND...: waits for a command to succeed.
+until_true() { n=$1; shift; until "$@" >/dev/null 2>&1; do n=$((n - 1)); [ $n -gt 0 ] || return 1; sleep 0.1; done; }
+
+export DISPLAY=:97; unset WAYLAND_DISPLAY || true
+Xvfb :97 -screen 0 1280x800x24 >/dev/null 2>&1 & kids="$kids $!"
+until_true 100 xdpyinfo || fail "no X server"
+convert -size 1280x800 gradient:'#d08040'-'#3060c0' "$out/wall.png"
+openbox >/dev/null 2>&1 & kids="$kids $!"
+picom --backend xrender --config /dev/null >/dev/null 2>&1 & kids="$kids $!"
+sleep 0.5
+# Another program, full screen, that the panel has to appear over and give focus back to.
+feh -F "$out/wall.png" >/dev/null 2>&1 & kids="$kids $!"
+until_true 50 xdotool search --name wall.png || fail "no other window to appear over"
+
+"$bin" > "$out/log.txt" 2>&1 & app=$!
+until_true 100 xdotool search --onlyvisible --name '^Waffle$' || { cat "$out/log.txt"; fail "the panel never appeared"; }
+win=$(xdotool search --onlyvisible --name '^Waffle$' | head -1)
+sleep 0.7
+import -window root "$out/open.png"
+xprop -id "$win" _NET_WM_STATE _MOTIF_WM_HINTS _NET_FRAME_EXTENTS > "$out/window.txt"
+xwininfo -id "$win" | grep -E 'Depth|Width|Height' >> "$out/window.txt"
+grep -q 'Width: 750' "$out/window.txt" || fail "wrong width"
+grep -q 'Height: 475' "$out/window.txt" || fail "wrong height"
+grep -q 'Depth: 32' "$out/window.txt" || fail "not see-through"
+grep -q '_NET_FRAME_EXTENTS.*= 0, 0, 0, 0' "$out/window.txt" || fail "the window manager framed it"
+grep -q '_NET_WM_STATE_ABOVE' "$out/window.txt" || fail "not kept above other windows"
+[ "$(xdotool getactivewindow)" = "$win" ] || fail "the panel has no keyboard focus"
+# The wallpaper shows at the panel's square corner, so the corner is round.
+eval "$(xdotool getwindowgeometry --shell "$win")"
+[ "$X" = 265 ] && [ "$Y" = 144 ] || fail "opened at $X,$Y, not centred and 18% down"
+pixel=$(convert "$out/open.png" -format "%[fx:int(255*p{$((X + 2)),$((Y + 2))}.r)]" info:)
+[ "$pixel" -gt 100 ] || fail "something fills the panel's corner (red $pixel)"
+
+xdotool key Escape
+until_true 30 sh -c "! kill -0 $app" || fail "Escape did not close it"
+code=0; wait $app || code=$?; app=
+[ $code = 0 ] || fail "it ended with code $code"
+xdotool getactivewindow getwindowname | grep -q wall.png || fail "focus did not go back to the other window"
+echo "drove the real window: opens over other apps, takes focus, closes on Escape"

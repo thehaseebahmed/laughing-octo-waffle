@@ -1,0 +1,44 @@
+namespace pictures
+
+priv fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] { if e.name.ends_with(".png") { out.push(e.name.clone()) } }
+    out.sort()
+    out
+}
+
+priv fn load(path: str) -> Option<image.Image> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) ?? return .None
+    .Some(image.decode(bytes, image.Caps.default()) ?? return .None)
+}
+
+/// Every picture in either folder with its verdict, by name.
+pub fn compare_folders(expected: str, actual: str) -> Vec<(str, pictures.Verdict)> needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let known = names(expected)
+    let out: Vec<(str, pictures.Verdict)> = []
+    for n in names(actual) {
+        if !known.contains(n) { out.push((n.clone(), .New)); continue }
+        let a = load(std.path.join_in(flavor, expected, n))
+        let b = load(std.path.join_in(flavor, actual, n))
+        if a is .Some(x) && b is .Some(y) { out.push((n.clone(), pictures.compare(x, y))) } else { out.push((n.clone(), .Unreadable)) }
+    }
+    let drawn = names(actual)
+    for n in known { if !drawn.contains(n) { out.push((n.clone(), .Gone)) } }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemEnv } {
+        let args = std.os.args()
+        if args.len() != 2 { std.sys.Stdio.eprintln("usage: pictures EXPECTED_DIR ACTUAL_DIR"); return 1 }
+        let failed: u64 = 0
+        let all = pictures.compare_folders(args[0], args[1])
+        for (name, verdict) in all {
+            std.sys.Stdio.eprintln("$name: ${verdict.line()}")
+            if !verdict.passes() { failed += 1 }
+        }
+        if all.is_empty() { std.sys.Stdio.eprintln("no pictures to compare"); return 1 }
+        if failed > 0 { 1 } else { 0 }
+    }
+}

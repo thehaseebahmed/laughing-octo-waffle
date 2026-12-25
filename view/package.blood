@@ -1,0 +1,7 @@
+/// Everything that is drawn: colours, sizes, type and the draw functions. State in, view out.
+Package {
+    name: "view"
+    src: "."
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }]
+}

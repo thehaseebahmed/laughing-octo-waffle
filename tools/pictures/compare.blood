@@ -1,0 +1,41 @@
+namespace pictures
+
+/// How far one drawn picture is from its reference.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    Same
+    /// `pixels` differ by more than the tolerance; `at` holds the area they cover.
+    Changed { pixels: u64, at: image.Rect }
+    Resized
+    /// Nobody has looked at this picture yet.
+    New
+    /// A reference that nothing draws any more.
+    Gone
+    Unreadable
+}
+
+pub fn Verdict.passes(v: pictures.Verdict) -> bool { v == .Same }
+
+/// Channel steps that never count: graphics drivers round blends and edges a little differently.
+pub const TOLERANCE: u8 = 8
+
+/// Pixels that may still differ. A changed letter covers well over a hundred.
+pub const ALLOWED_PIXELS: u64 = 24
+
+pub fn compare(expected: view image.Image, actual: view image.Image) -> pictures.Verdict {
+    if expected.w != actual.w || expected.h != actual.h { return .Resized }
+    let report = image.diff(expected, actual, image.DiffOptions.within(TOLERANCE)) ?? return .Unreadable
+    if report.mismatched <= ALLOWED_PIXELS { return .Same }
+    .Changed { pixels: report.mismatched, at: report.dirty ?? image.Rect { x: 0, y: 0, w: 0, h: 0 } }
+}
+
+pub fn Verdict.line(v: pictures.Verdict) -> str {
+    match v {
+        .Same => "same"
+        .Changed { pixels, at } => "CHANGED: $pixels pixels, inside ${at.w}x${at.h} at ${at.x},${at.y}"
+        .Resized => "CHANGED: another size"
+        .New => "NEW: look at it, then add it to the references"
+        .Gone => "GONE: nothing draws it now"
+        .Unreadable => "UNREADABLE"
+    }
+}

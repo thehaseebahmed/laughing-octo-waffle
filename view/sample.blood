@@ -1,0 +1,31 @@
+/// Named screens drawn from made-up data. The tests, the reference pictures and the pull requests
+/// all show these same screens.
+namespace view
+
+@derive(Copy, Eq, Show)
+pub enum Sample { Empty }
+
+pub const SAMPLES: [view.Sample; 1] = [.Empty]
+
+/// The picture's file name, without the theme.
+pub fn Sample.name(s: view.Sample) -> str {
+    match s { .Empty => "empty" }
+}
+
+pub fn Sample.draw(s: view.Sample, theme: ui.tokens.Theme, mut v: ui.View<()>) {
+    match s { .Empty => view.blank(mut v, theme) }
+}
+
+/// The panel before it holds anything.
+pub fn blank<Msg>(mut v: ui.View<Msg>, theme: ui.tokens.Theme) {
+    let c = Colors.of(theme)
+    let name = v.style(ui.Style { font: Face.Bold.font(20.0), color: .Some(view.solid(c.blood_ink)) })
+    let marker = v.style(ui.Style { bg: .Some(view.solid(c.blood)), pad: ui.Insets.xy(10.0, 4.0) })
+    let panel = view.open_panel(mut v, theme)
+    defer v.end(move panel)
+    v.space()
+    v.row("line", ui.Box { justify: .Center }) { mut v =>
+        v.row("marker", ui.Box { w: .Hug, style: marker }) { mut v => v.text("name", core.NAME.upper(), name) }
+    }
+    v.space()
+}

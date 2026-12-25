@@ -1,0 +1,50 @@
+// Ports the "untouched placement" cases of Tinycast's PalettePlacementTests.swift.
+namespace core
+
+const W: f32 = 750.0
+const H: f32 = 475.0
+
+/// A 1440p display with a menu bar taken off the top, a second one beside it, and the smallest
+/// display Tinycast supports.
+const LAPTOP: core.Display = core.Display { x: 0.0, y: 25.0, w: 2560.0, h: 1415.0 }
+const EXTERNAL: core.Display = core.Display { x: 2560.0, y: 25.0, w: 1920.0, h: 1055.0 }
+const SMALLEST: core.Display = core.Display { x: 0.0, y: 25.0, w: 1440.0, h: 875.0 }
+
+test "home is centred, 18% of the way down, on every display" {
+    for d in [LAPTOP, EXTERNAL, SMALLEST] {
+        let at = d.home(W, H)
+        assert std.f32.abs(at.x + W / 2.0 - (d.x + d.w / 2.0)) <= 0.5
+        assert std.f32.abs(at.y - (d.y + d.h * core.TOP_MARGIN)) <= 0.5
+    }
+}
+
+test "home leaves room for the whole panel" {
+    for d in [LAPTOP, EXTERNAL, SMALLEST] {
+        let at = d.home(W, H)
+        assert at.y > d.y
+        assert at.y + H < d.y + d.h
+    }
+}
+
+test "on a Mac, where y runs upward, the panel lands in the same place" {
+    for d in [LAPTOP, EXTERNAL, SMALLEST] {
+        let screen = d.y + d.h
+        let up = core.Display { x: d.x, y: 0.0, w: d.w, h: d.h, down: false }
+        let at = d.home(W, H)
+        let mac = up.home(W, H)
+        assert mac.x == at.x
+        assert screen - (mac.y + H) == at.y
+    }
+}
+
+test "a taller or shorter panel keeps its top edge" {
+    assert LAPTOP.home(W, 56.0).y == LAPTOP.home(W, H).y
+    let mac = core.Display { x: 0.0, y: 0.0, w: 2560.0, h: 1415.0, down: false }
+    assert mac.home(W, 56.0).y + 56.0 == mac.home(W, H).y + H
+}
+
+test "home lands on whole points, so text stays sharp" {
+    let at = core.Display { x: 0.0, y: 0.0, w: 1367.0, h: 767.0 }.home(W, H)
+    assert at.x == std.f32.round(at.x)
+    assert at.y == std.f32.round(at.y)
+}

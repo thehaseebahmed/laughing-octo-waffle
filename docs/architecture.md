@@ -7,15 +7,17 @@ leans on it.
 ## Layers
 
 ```text
-app/        main, wiring, the window loop
-ui/         draw functions and design tokens; state in, view out
-features/   one folder per feature: model (pure) and its messages
-platform/   Blood services for the operating system, with one layer per system and one fake
-native/     small C or Objective-C files, only where Blood's ui package has no answer
+app/        the program: command line, window loop, wiring
+view/       everything drawn: colours, sizes, type, draw functions. State in, view out
+core/       every decision: matching, ranking, parsing, placement, state. No files, clock or window
+platform/   Blood services for the operating system, over small C or Objective-C files in native/
+tools/      programs for the checks, not shipped
+pkg/        Blood's ui package, copied
 ```
 
-Dependencies point down only. `features/` never imports `platform/` layers, only the services they
-implement. `ui/` never does I/O.
+Dependencies point down only: `app` uses all three, `view` uses `core`, and neither `core` nor `view`
+uses `platform`. The compiler enforces it. Each folder is its own Blood package, and `core` and `view`
+declare `caps: []`, so a file read or a clock in either one does not compile.
 
 ## Rules
 
@@ -28,7 +30,7 @@ implement. `ui/` never does I/O.
 - **The visible order is the selection order.** As in Tinycast, one flat index runs over the rows the
   list shows. Section headers never take an index.
 - **One place resolves one thing.** One function activates a row, whether by Return, click or shortcut.
-- **The name lives in one constant**, `app.NAME`.
+- **The name lives in one constant**, `core.NAME`.
 
 ## The window
 
@@ -37,7 +39,7 @@ One long-lived process owns one hidden panel. Summoning shows it, hiding keeps i
 - `ui.SurfaceMode.FloatingPanel` gives a borderless, topmost panel on all three systems.
 - A second launch sends its arguments to the first over a local socket and exits. `waffle toggle` is the
   same path, and it is what a Wayland desktop shortcut runs.
-- Placement is Tinycast's: centred, a little above the middle of the display that has the pointer,
+- Placement is Tinycast's: centred, its top 18% of the way down the display that has the pointer,
   resolved once per summon.
 
 ## Native code

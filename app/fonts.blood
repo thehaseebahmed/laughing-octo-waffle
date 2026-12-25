@@ -1,0 +1,35 @@
+namespace app
+
+/// The folders that may hold the app's fonts, best first, for a program at `exe`.
+/// A Mac bundle keeps them in Resources; Windows and Linux next to the program or under share.
+pub fn font_folders(exe: str) -> Vec<str> {
+    let flavor = std.path.host_flavor()
+    let here = std.path.parent_in(flavor, exe) ?? "."
+    let up = std.path.join_in(flavor, here, "..")
+    let out: Vec<str> = []
+    out.push(std.path.join_in(flavor, here, "fonts"))
+    out.push(std.path.join_in(flavor, std.path.join_in(flavor, up, "Resources"), "fonts"))
+    out.push(std.path.join_in(flavor, std.path.join_in(flavor, std.path.join_in(flavor, up, "share"), core.SLUG), "fonts"))
+    out.push(std.path.join_in(flavor, "assets", "fonts"))
+    out
+}
+
+/// The first folder that holds every weight the app draws with.
+pub fn find_fonts(folders: [str]) -> Option<str> needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    for folder in folders {
+        let whole = true
+        for f in view.FACES {
+            if !(std.sys.Fs.exists(std.path.join_in(flavor, folder, f.file())) ?? false) { whole = false }
+        }
+        if whole { return .Some(folder.clone()) }
+    }
+    .None
+}
+
+/// Every weight as Blood's ui wants it: slot, file, weight.
+pub fn font_set(folder: str) -> ui.app.FontSet {
+    let set = ui.app.FontSet.new()
+    for f in view.FACES { set.add(f.slot(), std.path.join_in(std.path.host_flavor(), folder, f.file())) }
+    set
+}

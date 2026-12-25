@@ -1,0 +1,9 @@
+namespace core
+
+/// What the app is called, everywhere. A placeholder until the owner picks a name.
+pub const NAME: str = "Waffle"
+
+/// The command, the config folder and anything else that has to be lower case.
+pub const SLUG: str = "waffle"
+
+pub const VERSION: str = "0.1.0"

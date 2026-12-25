@@ -1,0 +1,27 @@
+namespace core
+
+test "no arguments open the launcher" { assert Command.parse([]) == .Open }
+
+test "flags are recognised" {
+    assert Command.parse(["--version"]) == .Version
+    assert Command.parse(["--help"]) == .Help
+    assert Command.parse(["-h"]) == .Help
+}
+
+test "pictures takes exactly one folder" {
+    assert Command.parse(["pictures", "out"]) == .Pictures { dir: "out" }
+    assert Command.parse(["pictures"]) is .Refused
+    assert Command.parse(["pictures", "out", "more"]) is .Refused
+}
+
+test "a mistake names the word that was wrong" {
+    let .Refused { why } = Command.parse(["opne"]) else { assert false; return }
+    assert why == "unknown command 'opne'"
+    let .Refused { why: extra } = Command.parse(["--version", "now"]) else { assert false; return }
+    assert extra == "unexpected 'now'"
+}
+
+test "the command word is the name in lower case" {
+    assert core.SLUG == core.NAME.lower()
+    assert core.USAGE.contains(core.SLUG)
+}

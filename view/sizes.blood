@@ -1,0 +1,7 @@
+/// Tinycast's measurements, in points. `docs/visual-spec.md` lists them; the layout tests hold them.
+namespace view
+
+pub const PANEL_W: f32 = 750.0
+pub const PANEL_H: f32 = 475.0
+pub const PANEL_RADIUS: f32 = 26.0
+pub const HAIRLINE: f32 = 1.0

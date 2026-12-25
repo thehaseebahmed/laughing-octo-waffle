@@ -1,0 +1,22 @@
+namespace app
+
+/// Draws every sample screen in both themes with the real renderer and no window, one PNG each.
+/// Answers how many it wrote, or none when this machine has no renderer.
+pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.WindowHost } {
+    let written: u64 = 0
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        for s in view.SAMPLES {
+            let sh = ui.Window.open(view.PANEL_W, view.PANEL_H, core.NAME, theme, .Headless { scale: .Retina2x })
+            if !sh.is_open() { return .None }
+            defer sh.close()
+            for f in fonts.items { if !sh.font(f.face, f.spec, f.weight) { return .None } }
+            let scene = ui.Scene.open<()>(256, view.PANEL_W, view.PANEL_H)
+            let kind = scene.step_host_with(s, mut sh, { s, mut v => s.draw(theme, mut v) })
+            let _ = sh.present_offscreen(mut scene, kind, false)
+            let shade = if theme is .Dark { "dark" } else { "light" }
+            if !sh.screenshot(std.path.join_in(std.path.host_flavor(), dir, "${s.name()}-$shade.png")) { return .None }
+            written += 1
+        }
+    }
+    .Some(written)
+}

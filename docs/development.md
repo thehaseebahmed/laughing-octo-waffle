@@ -1,0 +1,50 @@
+# Working on it
+
+## Set up
+
+| System | Needs |
+|---|---|
+| macOS | Xcode Command Line Tools |
+| Linux | `scripts/install-linux-tools.sh` on Ubuntu 24.04, or the same packages elsewhere |
+| Windows | Visual Studio's C++ tools and Git Bash |
+
+Then `scripts/install-blood.sh` downloads the pinned compiler, checks it and prints the folder to put on
+`PATH`.
+
+## Run it
+
+```sh
+export BLOOD_CC=clang-19 # Linux only
+blood run app.main
+```
+
+## The gate
+
+```sh
+scripts/check.sh        # everything CI runs
+scripts/check.sh quick  # check, lint and test
+```
+
+It checks, lints, tests and builds. Then it draws every sample screen and compares it with its reference
+picture, and runs the real program and drives it with real key events. CI runs the same script on Linux,
+macOS and Windows.
+
+## Reference pictures
+
+`tests/pictures/<system>/` holds one set per system, because each one draws text its own way. The screens
+are the ones in `view/sample.blood`.
+
+A new or changed picture fails the gate until somebody has looked at it. If it is right, copy it from
+`out/drawn/` to the references. CI puts its pictures on the `screenshots` branch, under the branch's name,
+which is how to get the ones for a system you do not have.
+
+A comparison ignores small rounding differences and up to 24 stray pixels. A changed letter is well over
+a hundred.
+
+## Rules that are easy to miss
+
+- `core.NAME` is the only place the app's name is written.
+- Colours come from `view.Colors` by role. Sizes come from `view/sizes.blood`. Draw code holds no numbers
+  of its own.
+- `pkg/` is never edited by hand. `scripts/vendor-ui.sh` makes it.
+- A file that follows a Tinycast file says so on its first line.
