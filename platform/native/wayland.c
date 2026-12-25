@@ -38,6 +38,8 @@ typedef struct { struct wl_output *output; int32_t height, scale; } Screen;
 
 static struct wl_display *display;
 static struct wl_seat *seat;
+static bool title_bars; // the desktop puts one on a window that asks
+static bool layers; // windows can float over the others without taking the keyboard
 static struct zwlr_data_control_manager_v1 *copies;
 static struct zwp_virtual_keyboard_manager_v1 *keyboards;
 static struct zwlr_foreign_toplevel_manager_v1 *list;
@@ -239,7 +241,9 @@ static void found(void *nothing, struct wl_registry *all, uint32_t name, const c
     newer = zwlr_data_control_manager_v1_interface;
     newer.name = "ext_data_control_manager_v1";
     newer.version = 1;
-    if (!seat && !strcmp(what, wl_seat_interface.name)) seat = wl_registry_bind(all, name, &wl_seat_interface, 1);
+    if (!strcmp(what, "zwlr_layer_shell_v1")) layers = true;
+    else if (!strcmp(what, "zxdg_decoration_manager_v1")) title_bars = true;
+    else if (!seat && !strcmp(what, wl_seat_interface.name)) seat = wl_registry_bind(all, name, &wl_seat_interface, 1);
     else if (!copies && !strcmp(what, zwlr_data_control_manager_v1_interface.name)) copies = wl_registry_bind(all, name, &zwlr_data_control_manager_v1_interface, version < 2 ? version : 2);
     else if (!copies && !strcmp(what, newer.name)) copies = wl_registry_bind(all, name, &newer, 1);
     else if (!keyboards && !strcmp(what, zwp_virtual_keyboard_manager_v1_interface.name)) keyboards = wl_registry_bind(all, name, &zwp_virtual_keyboard_manager_v1_interface, 1);
@@ -280,6 +284,8 @@ bool orlok_on_wayland(void) {
     return display != NULL;
 }
 
+uint32_t orlok_bare_windows(void) { return orlok_on_wayland() && !title_bars; }
+
 uint32_t orlok_wayland_watch_copies(uint32_t start) {
     atomic_store(&watching, start != 0);
     return !start || (copies && seat);
@@ -293,9 +299,10 @@ __attribute__((weak)) void blood_linux_stage_layer(const LayerRequest *request, 
 enum { OVER_EVERYTHING = 3, TOP = 1, BOTTOM = 2, NO_KEYS = 0, ALL_KEYS = 1 };
 
 // How windows that float are to stand from now on: the launcher this part of the screen's height from the top, and
-// with every key, or a notice this far from the lower edge and with none.
-void orlok_stage_panel(float from_top, float from_bottom) {
-    if (!blood_linux_stage_layer || !orlok_on_wayland()) return;
+// with every key, or a notice this far from the lower edge and with none. Answers 0 where nothing can float, as in GNOME.
+uint32_t orlok_stage_panel(float from_top, float from_bottom) {
+    if (!orlok_on_wayland()) return 1;
+    if (!blood_linux_stage_layer || !layers) return 0;
     int32_t height = 0;
     for (int i = 0; i < screen_count; i++) {
         int32_t own = screens[i].height / (screens[i].scale > 0 ? screens[i].scale : 1);
@@ -306,6 +313,7 @@ void orlok_stage_panel(float from_top, float from_bottom) {
     if (notice) { r.anchors = BOTTOM; r.bottom = (int32_t)from_bottom; }
     else if (height) { r.anchors = TOP; r.top = (int32_t)((float)height * from_top); }
     blood_linux_stage_layer(&r, 1);
+    return 1;
 }
 
 uint64_t orlok_wayland_front(void) {

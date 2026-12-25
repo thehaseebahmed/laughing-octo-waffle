@@ -69,6 +69,8 @@ which has a connection and a thread of its own, or to `shortcut_portal.c`. A des
 | --- | --- | --- |
 | The panel above everything, with the keyboard | layer-shell, in `ui`. We ask for all keys, or some desktops would wait for a click | sway, Hyprland, niri, KDE. Elsewhere it is a window without a frame, and the desktop places it |
 | The shortcut | the portal for global shortcuts. The desktop asks the person, and may pick other keys | meant for KDE, GNOME from 48 and Hyprland, and seen only with a stand-in. KDE 5.27 answered without any keys. Elsewhere, and when the portal does not say which keys, the settings show the command to bind: `orlok toggle` |
+| The shortcut in GNOME before 48 | GNOME's own settings, through `gsettings`: a custom shortcut, and the same keys taken from GNOME's own list. `core/gnome.blood` reads and writes them, only when a person picks keys | GNOME 46, seen running. On X11 too, when GNOME has the keys |
+| Messages | a layer over everything. Where there are none, a notification of the desktop, because a window would take the keyboard | GNOME |
 | What is copied | data-control, under its old or its new name | sway, Hyprland, niri, KDE. Not GNOME |
 | The app in front, and pasting | the list of windows and a virtual keyboard, as wlroots has them | sway, Hyprland, niri. Elsewhere it copies, and says so |
 

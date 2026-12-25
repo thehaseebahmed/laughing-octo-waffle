@@ -159,3 +159,9 @@ test "on a Mac the sidebar's title stands below the window's buttons" {
     let title = scene.rect_of(ui.key(view.SETTINGS_ROOT).child("window").child("tabs").child("head").child("title")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
     assert title.y >= view.MAC_BUTTONS_H
 }
+
+test "without a title bar the window has a button that closes it" {
+    let o = Office.open(core.Preferences { open: true, bare: true })
+    o.click(ui.key(view.SETTINGS_ROOT).child("window").child("pane").child("head").child("press"))
+    assert !o.state.open
+}

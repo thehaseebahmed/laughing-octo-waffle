@@ -61,8 +61,8 @@ send what you typed.
 
 ## On Linux
 
-- **Ubuntu, and others with GNOME,** keep Alt+Space for a window menu. [Three steps](docs/install.md#the-shortcut-on-ubuntu) give the keys to
-  Orlok.
+- **Ubuntu, and others with GNOME,** keep Alt+Space for a window menu. The welcome and the settings let you pick the keys, and Orlok
+  sets them up there. [What it changes](docs/install.md#the-shortcut-on-ubuntu), and how to do it by hand.
 - Other desktops with X11 may use Alt+Space themselves too. Orlok then says so, and you pick other keys in the settings.
 - On Wayland the desktop decides who gets a shortcut. Make one in the desktop's own settings that runs `orlok toggle`. In sway that is
   `bindsym $mod+space exec orlok toggle`.

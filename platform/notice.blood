@@ -1,0 +1,9 @@
+/// Says something through the desktop, where a window of our own would take the keyboard from the app in front.
+namespace platform
+
+/// The desktop shows it for a moment and does not keep it. Answers whether there was anybody to show it.
+pub fn say_through_desktop(text: str) -> bool needs { std.sys.Process } {
+    let plain = text.replace("\\", "\\\\").clone()
+    let safe = plain.replace("'", "\\'").clone()
+    runs(["gdbus", "call", "--session", "--timeout", "2", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", core.NAME.clone(), "uint32 0", core.SLUG.clone(), "'$safe'", "''", "@as []", "{'transient': <true>}", "3000"])
+}

@@ -93,6 +93,13 @@ priv fn Shortcut.words(s: core.Shortcut, option: str, command: str) -> str {
     out
 }
 
+/// In words with capitals, such as "Alt+Space", as Linux names the keys.
+pub fn Shortcut.shown(s: core.Shortcut) -> str {
+    let out = ""
+    for cap in s.caps(.Linux) { if !out.is_empty() { out.push("+") }; out.push(cap) }
+    out
+}
+
 const SIGNS: [(str, str); 12] = [
     ("return", "⏎"), ("tab", "⇥"), ("delete", "⌫"), ("forward-delete", "⌦"), ("escape", "Esc"), ("left", "←"), ("up", "↑"), ("right", "→"), ("down", "↓"), ("page-up", "PgUp"), ("page-down", "PgDn"), ("space", "Space")
 ]
