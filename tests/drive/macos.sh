@@ -304,5 +304,14 @@ finder; press 'keystroke "letter 7"'; press 'keystroke "x" using control down'; 
 [ -e "$home/Documents/letters/letter 7.txt" ] || fail "it went to the trash without a yes"
 press 'key code 48'; press 'key code 36'; wait_for "it did not go to the trash" [ ! -e "$home/Documents/letters/letter 7.txt" ]
 press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+# Quicklinks: a folder by name, and what is typed goes to a web search.
+links="$home/Library/Application Support/Orlok/quicklinks.json"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the quicklinks"
+press 'keystroke "new quicklink"'; press 'key code 36'; press 'keystroke "~/Documents"'; press 'key code 48'; press 'keystroke "My Papers"'; shot 40-quicklink-form
+press 'key code 36'; wait_for "the quicklink was not written down" grep -q "My Papers" "$links"
+press 'key code 53'; press 'key code 53'; sleep 0.5
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the web search"
+press 'keystroke "orlok b"'; shot 41-web-search; press 'key code 36'; wait_for "the web search did not open" pgrep -qx Safari; sleep 3; shot 42-web-search-opened
+pkill -x Safari || true
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

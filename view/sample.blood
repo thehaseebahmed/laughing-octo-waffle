@@ -193,6 +193,7 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
                 }
                 .Links | .LinkActions => { p.push(.Quicklinks); if s == .LinkActions { let _ = p.on(.ToggleActions) } }
                 _ => {
+                    p.set_entries(core.own_commands())
                     let _ = p.on(.Query { text: "new quicklink" })
                     let _ = p.on(.Activate)
                     if s == .LinkForm { let _ = p.on(.FormText { at: 1, text: "Crates" }); let _ = p.on(.FormText { at: 0, text: "docs.rs/{argument name=Crate}" }) } else { let _ = p.on(.FormText { at: 0, text: "my notes" }); let _ = p.on(.Activate) }

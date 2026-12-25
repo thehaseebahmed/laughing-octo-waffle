@@ -154,7 +154,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
     v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.LIST_INSET, 0.0) }, at) { mut v =>
         for i in first..end {
             match lines[i].line {
-                .Head { section } => heading(mut v, i, p.sections[section].title, section == 0, c)
+                .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { p.sections[section].title.upper() }, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
@@ -175,7 +175,7 @@ priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: 
     let height = if first { core.FIRST_HEAD_H } else { core.HEAD_H }
     let ink = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
     let pad = ui.Insets { left: view.ROW_PAD_X, top: 0.0, right: view.ROW_PAD_X, bottom: 4.0, specified: true }
-    v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title.upper(), ink) }
+    v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title, ink) }
 }
 
 priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, c: view.Colors) {
