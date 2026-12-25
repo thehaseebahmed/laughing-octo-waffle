@@ -24,12 +24,6 @@ export interface Shot {
 const panel = { ratio: [750, 475], size: "1500 × 950", window: true } as const;
 
 export const shots = {
-  hero: {
-    ratio: [16, 10],
-    size: "2560 × 1600, video or picture",
-    capture: "The shortcut opens Orlok over a real desktop. A name is typed, and the app opens.",
-    alt: "Orlok opens over a desktop, finds an app by part of its name and opens it.",
-  },
   search: {
     ...panel,
     capture: "Part of a name typed, with the best match marked.",

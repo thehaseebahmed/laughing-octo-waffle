@@ -1,0 +1,204 @@
+/* Geometry and colors follow the launcher's visual spec (docs/visual-spec.md). */
+.od-stage {
+  --ss-font: var(--mono);
+}
+.od-desktop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 100% at 20% 0%, #4a1c24, #1b1416 55%, #121111);
+  color: var(--ink);
+  font-family: var(--mono);
+  line-height: 1.3;
+  text-align: left;
+}
+.od-menubar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 28px;
+  padding: 0 16px;
+  background: rgb(0 0 0 / 0.35);
+}
+.od-menubar span:nth-child(4) {
+  flex: 1;
+}
+
+.od-launcher,
+.od-app {
+  position: absolute;
+  opacity: 0;
+  scale: 0.97;
+  will-change: transform;
+  transition:
+    opacity 0.16s,
+    scale 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.od-launcher[data-open],
+.od-app[data-open] {
+  opacity: 1;
+  scale: 1;
+}
+.od-app {
+  inset: 58px 70px -40px;
+}
+.od-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding-top: 90px;
+}
+.od-page > div {
+  display: flex;
+  gap: 16px;
+}
+
+.od-launcher {
+  top: 66px;
+  left: 105px;
+  width: 750px;
+  height: 475px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  background: rgb(13 13 13 / 0.98);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.55);
+}
+.od-search {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding: 4px 18px 0;
+  color: var(--ink-dim);
+  font-size: 20px;
+}
+.od-search svg {
+  margin-right: 14px;
+}
+.od-query {
+  color: var(--ink);
+}
+.od-caret {
+  width: 2px;
+  height: 30px;
+  background: var(--blood);
+}
+/* Out of the flow, so it can fade as the first letter lands. */
+.od-hint {
+  position: absolute;
+  left: 54px;
+  transition: opacity 0.12s;
+}
+.od-hint[data-hidden] {
+  opacity: 0;
+}
+.od-head {
+  padding: 4px 16px 8px;
+  color: var(--ink-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.od-list {
+  padding: 0 8px;
+}
+.od-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.od-row[data-selected] {
+  background: var(--slab);
+  font-weight: 700;
+}
+.od-name {
+  position: relative;
+  padding: 1px 5px;
+  margin-left: -5px;
+}
+.od-name > span:last-child {
+  position: relative;
+}
+.od-row[data-selected] .od-name {
+  margin-right: auto;
+  color: var(--blood-ink);
+}
+.od-marker {
+  position: absolute;
+  inset: 0;
+  background: var(--blood);
+}
+.od-kind {
+  margin-left: auto;
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-weight: 400;
+}
+.od-menu,
+.od-footer {
+  position: absolute;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--slab);
+}
+.od-menu {
+  left: 8px;
+  justify-content: center;
+  width: 36px;
+}
+.od-footer {
+  right: 8px;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.od-footer span {
+  margin-left: 12px;
+  color: var(--ink-dim);
+}
+.od-footer kbd {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11px;
+}
+
+/* A phone column: the same launcher, cut to what the story needs. */
+[data-layout="compact"] .od-launcher {
+  top: 34px;
+  left: 14px;
+  width: 372px;
+  height: 176px;
+  border-radius: 18px;
+}
+[data-layout="compact"] :is(.od-menu, .od-footer) {
+  display: none;
+}
+[data-layout="compact"] .od-list {
+  height: 100px;
+  overflow: hidden;
+}
+[data-layout="compact"] .od-row {
+  height: 32px;
+}
+[data-layout="compact"] .od-hint {
+  font-size: 15px;
+}
+[data-layout="compact"] .od-app {
+  inset: 38px 14px -20px;
+}
+[data-layout="compact"] .od-page {
+  padding-top: 40px;
+}

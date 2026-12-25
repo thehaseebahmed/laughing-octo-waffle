@@ -326,6 +326,14 @@ h3 {
   display: grid;
 }
 
+/* The switch and volume for the page's sounds. Empty without scripts. */
+.sound-settings {
+  --tonette-accent: var(--blood);
+  max-width: 20rem;
+  margin-inline: auto;
+  color: var(--ink-dim);
+}
+
 /* A launcher shot, or the space for one */
 .shot-frame {
   position: relative;
@@ -339,6 +347,18 @@ h3 {
 }
 .shot-frame :is(img, video) {
   object-fit: cover;
+}
+/* The drawn demo at the top keeps one shape at every width. */
+.demo-frame {
+  container-type: inline-size;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 0.875rem;
+  background: var(--slab-low);
+}
+/* Until the stage has measured itself, and without scripts, the drawing is fitted to the frame here. */
+.demo-frame .ss-stage[data-placing][data-layout="wide"] {
+  transform: scale(tan(atan2(100cqw, 960px))) !important;
 }
 /* The launcher's corner is 26 of its 750 by 475. */
 .shot-window .shot-frame {

@@ -6,6 +6,7 @@ import Head from "../components/Head.astro";
 import Keycaps from "../components/Keycaps.astro";
 import Shot from "../components/Shot.astro";
 import Stamp from "../components/Stamp.astro";
+import LauncherDemo from "../demo/LauncherDemo";
 import { keys, layouts, type Layout } from "../data/keys";
 import { checked, next, states, systems, today } from "../data/progress";
 import { site } from "../data/site";
@@ -99,6 +100,8 @@ const homes = [
           aria-label="Press it: launcher shot"
           aria-pressed="true"
           aria-controls="stage"
+          data-sound="none"
+          data-plays="open"
         >
           <span class="poster-red" style={`clip-path:${poster}`}>
             <Hand />
@@ -108,7 +111,18 @@ const homes = [
 
       <section class="stage" id="stage" aria-label="Orlok in use">
         <div class="wrap">
-          <Shot id="hero" sizes="(min-width: 1240px) 1160px, 94vw" eager />
+          <figure class="shot">
+            <div
+              class="demo-frame"
+              role="img"
+              aria-label="A shortcut opens Orlok. Part of the name Firefox is typed, Return is pressed and Firefox opens."
+            >
+              <div aria-hidden="true" inert>
+                <LauncherDemo client:load />
+              </div>
+            </div>
+            <figcaption>An illustration of the launcher, not a capture</figcaption>
+          </figure>
           <p class="stage-hidden" aria-hidden="true">
             Hidden. Press the key again.
           </p>
@@ -118,7 +132,7 @@ const homes = [
       <section class="band wrap" id="today" aria-labelledby="today-title">
         <div class="rail">
           <h2 id="today-title">Works today</h2>
-          <p>Every shot is the app itself. Where there is none yet, the space says so.</p>
+          <p>Every shot here is the app itself. Where there is none yet, the space says so.</p>
           <a class="link" href="#next">
             What runs where
           </a>
@@ -176,7 +190,12 @@ const homes = [
           <p>Your hands stay where they are. Press a key now, and it goes down here too.</p>
           <div class="tabs" role="group" aria-label="Keyboard" data-layouts hidden>
             {order.map((layout, i) => (
-              <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-pick={layout}>
+              <button
+                type="button"
+                aria-pressed={i === 0 ? "true" : "false"}
+                data-pick={layout}
+                data-sound="select"
+              >
                 {layouts[layout]}
               </button>
             ))}
@@ -316,6 +335,7 @@ const homes = [
           GitHub <Arrow />
         </a>
       </div>
+      <div class="wrap sound-settings" data-sound-settings />
       <p class="wordmark" aria-hidden="true"></p>
     </footer>
 

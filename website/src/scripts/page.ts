@@ -1,3 +1,5 @@
+import { play, soundSettings, start } from "tonette/vanilla";
+
 const all = <T extends HTMLElement>(selector: string, from: ParentNode = document) => [
   ...from.querySelectorAll<T>(selector),
 ];
@@ -12,6 +14,8 @@ if (poster && stage) {
     const shown = poster.getAttribute("aria-pressed") !== "true";
     poster.setAttribute("aria-pressed", String(shown));
     stage.toggleAttribute("data-hidden", !shown);
+    // Lower as it closes. The button says `data-sound="none"`, so it sounds once.
+    play("open", shown ? {} : { transpose: -5 });
     const shot = stage.querySelector<HTMLElement>(".shot");
     if (shot) shot.inert = !shown;
   });
@@ -23,7 +27,7 @@ if (layouts) {
   const picks = all<HTMLButtonElement>("[data-pick]", layouts);
   const show = (layout: string | undefined) => {
     for (const pick of picks) pick.setAttribute("aria-pressed", String(pick.dataset["pick"] === layout));
-    for (const caps of all("[data-layout]")) caps.hidden = caps.dataset["layout"] !== layout;
+    for (const caps of all("#keys [data-layout]")) caps.hidden = caps.dataset["layout"] !== layout;
   };
   for (const pick of picks) pick.addEventListener("click", () => show(pick.dataset["pick"]));
   layouts.hidden = false;
@@ -84,3 +88,9 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
   );
   for (const video of document.querySelectorAll("video")) seen.observe(video);
 }
+
+// Sounds, made as they play. Nothing is heard until the first press on the page, and nothing from the demo,
+// which runs by itself.
+start();
+const settings = document.querySelector("[data-sound-settings]");
+if (settings) soundSettings(settings);
