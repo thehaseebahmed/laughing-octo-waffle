@@ -3,7 +3,10 @@ on:
   push:
     branches: ["spike/**"]
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: spike-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   spike:
     strategy:
@@ -49,15 +52,6 @@ jobs:
         with:
           name: spike-${{ matrix.os }}
           path: out
-  pictures:
-    needs: spike
-    if: always()
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
-        with:
-          path: pictures
-      - run: ./scripts/publish-pictures.sh pictures "$GITHUB_REF_NAME"
+      - name: Publish the pictures
+        if: always()
+        run: ./scripts/publish-pictures.sh out "$GITHUB_REF_NAME/$RUNNER_OS"
