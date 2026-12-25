@@ -1,0 +1,41 @@
+namespace platform
+
+/// What was found of an earlier run.
+pub enum Memory {
+    Nothing
+    Found { saved: core.Saved }
+    /// There was a file and nobody can read it. It is kept beside the new one, under this name.
+    Broken { kept: str }
+}
+
+const FILE: str = "memory.json"
+
+/// The folder for what the launcher remembers, where each system wants it.
+pub fn memory_folder() -> str needs { std.sys.Env } {
+    match std.os.target_os() {
+        MACOS => "${env("HOME")}/Library/Application Support/${core.NAME}"
+        WINDOWS => "${env("APPDATA")}\\${core.NAME}"
+        _ => "${or_else(env("XDG_DATA_HOME"), "${env("HOME")}/.local/share")}/${core.SLUG}"
+    }
+}
+
+priv fn in_folder(folder: str, file: str) -> str { std.path.join_in(std.path.host_flavor(), folder, file) }
+
+pub fn recall(folder: str) -> platform.Memory needs { std.sys.Fs } {
+    let path = in_folder(folder, FILE)
+    if !(std.sys.Fs.exists(path) ?? false) { return .Nothing }
+    let text = std.sys.Fs.read_text(path) ?? ""
+    if (try std.json.decode<core.Saved>(text)) is .Ok(saved) { return .Found { saved } }
+    let kept = "$path.broken"
+    .Broken { kept: if (try std.sys.Fs.rename(path, kept)).is_ok() { kept } else { path } }
+}
+
+/// Writes beside the old file and then takes its place, so a crash never leaves half a file.
+pub fn remember(folder: str, saved: core.Saved) -> bool needs { std.sys.Fs } { (try put_in(folder, saved)).is_ok() }
+
+priv fn put_in(folder: str, saved: core.Saved) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = in_folder(folder, FILE)
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.write("$path.new", std.bytes.of_str(std.json.encode(saved)))?
+    std.sys.Fs.rename("$path.new", path)?
+}

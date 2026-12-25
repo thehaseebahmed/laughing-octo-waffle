@@ -1,0 +1,22 @@
+/// What the launcher remembers between runs.
+namespace core
+
+@derive(Eq, Show, std.Json)
+pub struct Saved {
+    /// So that a later version can tell what it is reading.
+    pub version: u32 = 1
+    pub dark: bool = true
+    pub favorites: Vec<str> = []
+    pub visits: Vec<core.Visit> = []
+}
+
+pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { dark: p.dark, favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now) } }
+
+/// Starts from what was remembered.
+pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
+    p.now = now
+    p.dark = saved.dark
+    p.visits = core.live_visits(saved.visits, now)
+    p.favorites = saved.favorites
+    p.reset()
+}

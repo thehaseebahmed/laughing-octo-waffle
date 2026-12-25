@@ -1,0 +1,59 @@
+// Follows Tinycast's LauncherRankingStore.swift.
+/// What the person opens, how often, and what they typed to get there. It stays on this machine.
+namespace core
+
+/// Times are seconds since 1970.
+@derive(Eq, Show, std.Json)
+pub struct Visit {
+    pub id: str
+    /// When the score is back at 1. A later one is always the higher score, so nothing is rewritten as time passes.
+    pub anchor: f64
+    pub opened: f64
+    /// Folded, different from each other, the newest last.
+    pub terms: Vec<str> = []
+}
+
+const DAY: f64 = 86400.0
+/// Each visit adds 100 to a score that halves every ten days and never drops below 1.
+const HALF_LIFE: f64 = 864000.0
+const VISIT_WEIGHT: f64 = 100.0
+/// Past this since it was last opened, what was typed for it stops counting.
+const TERM_WINDOW: f64 = 1468800.0
+const TERM_LIMIT: u64 = 3
+/// So that a pasted paragraph is not kept.
+const TERM_LENGTH: u64 = 64
+
+priv fn decay() -> f64 { std.f64.ln(2.0) / HALF_LIFE }
+
+/// 1 for something never opened, or too long ago to count.
+pub fn frecency(anchor: f64, now: f64) -> f64 {
+    let exponent = decay() * (anchor - now)
+    if exponent <= 0.0 { 1.0 } else { std.f64.exp(if exponent > 700.0 { 700.0 } else { exponent }) }
+}
+
+/// The anchor of something that scores `score` and is opened now.
+pub fn anchor_after(score: f64, now: f64) -> f64 { now + std.f64.ln(score + VISIT_WEIGHT) / decay() }
+
+pub fn Visit.terms_now(v: core.Visit, now: f64) -> Vec<str> {
+    if core.frecency(v.anchor, now) > 1.0 && now - v.opened < TERM_WINDOW { v.terms.clone() } else { [] }
+}
+
+/// Counts opening `id` after typing `query`.
+pub fn visit(mut visits: Vec<core.Visit>, id: str, query: str, now: f64) {
+    let term = core.fold(query.trim())
+    let v = core.Visit { id: id.clone(), anchor: now, opened: now }
+    let others: Vec<core.Visit> = []
+    for old in visits { if old.id == id { v = old.clone() } else { others.push(old.clone()) } }
+    v.anchor = core.anchor_after(core.frecency(v.anchor, now), now)
+    v.opened = now
+    if !term.is_empty() && term.len() <= TERM_LENGTH {
+        let terms = [t.clone() for t in v.terms if t != term]
+        terms.push(term)
+        v.terms = if terms.len() > TERM_LIMIT { [t.clone() for t in terms[terms.len() - TERM_LIMIT..terms.len()]] } else { terms }
+    }
+    others.push(v)
+    visits = others
+}
+
+/// Without what no longer counts, or never could.
+pub fn live_visits(visits: [core.Visit], now: f64) -> Vec<core.Visit> { [v.clone() for v in visits if !v.id.is_empty() && v.anchor > now] }

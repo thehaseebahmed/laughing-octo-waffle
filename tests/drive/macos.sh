@@ -96,7 +96,7 @@ press 'keystroke "calcu"'
 shot 6-apps
 press 'key code 36'
 sees "hidden Calculator" "Calculator did not open in front"
-shot 7-opened
+sleep 2; shot 7-opened
 summon; sees "shown Orlok" "the shortcut did not open it over Calculator"
 osascript -e 'tell application "Finder" to activate'
 sees "hidden Finder" "it did not hide when another app took the keyboard"
@@ -119,4 +119,21 @@ sees "hidden Finder" "Escape did not hide it after the menu bar"
 
 "$bin" quit || fail "quit found no running copy"
 ended quit
+
+# It remembers a favorite after a restart. In a home of its own, so nothing of the person's is touched.
+remember() { HOME="$out/home" "$bin" start > "$out/log.txt" 2>&1 & app=$!; n=0; until grep -q "ready, press" "$out/log.txt"; do n=$((n + 1)); [ $n -lt 50 ] || fail "it did not get ready again"; sleep 0.1; done; }
+rm -rf "$out/home"; mkdir -p "$out/home"
+remember
+summon; sees "shown Orlok" "the shortcut did not open it to pick a favorite"
+press 'keystroke "calcu"'; press 'keystroke "f" using {command down, shift down}'; press 'key code 53'; press 'key code 53'
+sees "hidden Finder" "Escape did not hide it after a favorite"
+"$bin" quit; ended quit
+grep -q 'Calculator.app' "$out/home/Library/Application Support/Orlok/memory.json" || fail "the favorite was not written down"
+remember
+summon; sees "shown Orlok" "the shortcut did not open it after a restart"
+shot 13-remembered
+press 'keystroke "1" using command down'
+sees "hidden Calculator" "the digit did not open the favorite after a restart"
+pkill -x Calculator || true
+"$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

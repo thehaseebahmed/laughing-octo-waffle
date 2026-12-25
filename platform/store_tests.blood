@@ -1,0 +1,37 @@
+namespace platform
+
+priv fn some() -> core.Saved { core.Saved { dark: false, favorites: ["a \"quoted\" name", "微信"], visits: [core.Visit { id: "x", anchor: 2000864123.25, opened: 2000000000.5, terms: ["é", "sl"] }] } }
+
+priv fn recalled(folder: str) -> Option<core.Saved> needs { std.sys.Fs } { if platform.recall(folder) is .Found { saved } { .Some(saved) } else { .None } }
+
+test "what is remembered is read back the same, the first time and after a change" {
+    provide { std.sys.MemFs } {
+        assert platform.recall("/home/sam/data/orlok") is .Nothing
+        assert platform.remember("/home/sam/data/orlok", some())
+        assert recalled("/home/sam/data/orlok") == .Some(some())
+        let later = some()
+        later.favorites.push("third")
+        assert platform.remember("/home/sam/data/orlok", later)
+        assert recalled("/home/sam/data/orlok") == .Some(later)
+    }
+}
+
+test "a file nobody can read is kept aside, and the launcher starts afresh" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        for wrong in ["", "{", "[]", "{\"favorites\": 3}"] {
+            std.sys.Fs.write("/d/memory.json", std.bytes.of_str(wrong))?
+            let .Broken { kept } = platform.recall("/d") else { assert false; return }
+            assert std.sys.Fs.read_text(kept)? == wrong
+            assert platform.recall("/d") is .Nothing
+        }
+    }
+}
+
+test "a file from an earlier version may miss things" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/memory.json", std.bytes.of_str("{\"favorites\": [\"a\"]}"))?
+        assert recalled("/d") == .Some(core.Saved { favorites: ["a"] })
+    }
+}

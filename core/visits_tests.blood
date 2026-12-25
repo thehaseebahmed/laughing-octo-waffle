@@ -1,0 +1,80 @@
+// Ports Tinycast's RankingTests.swift.
+namespace core
+
+const START: f64 = 2000000000.0
+
+priv fn score_of(visits: [core.Visit], id: str, now: f64) -> f64 {
+    for v in visits { if v.id == id { return core.frecency(v.anchor, now) } }
+    1.0
+}
+
+priv fn terms(visits: [core.Visit], id: str, now: f64) -> Vec<str> {
+    for v in visits { if v.id == id { return v.terms_now(now) } }
+    []
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.001 }
+
+priv fn typed_for(query: str) -> Vec<str> {
+    let visits: Vec<core.Visit> = []
+    core.visit(mut visits, "x", query, START)
+    visits[0].terms.clone()
+}
+
+test "what was typed is kept folded, as it will be compared" {
+    assert typed_for(" wha \n") == ["wha"]
+    assert typed_for("WhA") == ["wha"]
+    assert typed_for("Café") == ["cafe"]
+    assert typed_for("ｃａｆｅ") == ["cafe"]
+}
+
+test "a visit adds a hundred, and the score halves in ten days" {
+    let visits: Vec<core.Visit> = []
+    assert score_of(visits, "safari", START) == 1.0
+    core.visit(mut visits, "safari", "saf", START)
+    assert near(score_of(visits, "safari", START), 101.0)
+    let later = START + 10.0 * DAY
+    assert near(score_of(visits, "safari", later), 50.5)
+    core.visit(mut visits, "safari", "", later)
+    assert near(score_of(visits, "safari", later), 150.5)
+    assert score_of(visits, "safari", later + 200.0 * DAY) == 1.0
+}
+
+test "a later anchor scores higher until both are at the bottom" {
+    for (days, wins) in [(0.0f64, true), (3.0f64, true), (30.0f64, false)] {
+        let now = START + days * DAY
+        let early = core.frecency(START + 5.0 * DAY, now)
+        let late = core.frecency(START + 6.0 * DAY, now)
+        assert (late > early) == wins
+    }
+}
+
+test "the newest three searches stay, until it has not been opened for a while" {
+    let visits: Vec<core.Visit> = []
+    core.visit(mut visits, "slack", " Sa ", START)
+    assert terms(visits, "slack", START) == ["sa"]
+    for term in ["sl", "slack", "sa", "s"] { core.visit(mut visits, "slack", term, START) }
+    assert terms(visits, "slack", START) == ["slack", "sa", "s"]
+    core.visit(mut visits, "slack", "", START)
+    core.visit(mut visits, "slack", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", START)
+    assert terms(visits, "slack", START) == ["slack", "sa", "s"]
+    let later = START + 18.0 * DAY
+    assert terms(visits, "slack", later) == []
+    assert score_of(visits, "slack", later) > 1.0
+    core.visit(mut visits, "slack", "sl", later)
+    assert terms(visits, "slack", later) == ["sa", "s", "sl"]
+}
+
+test "only what still counts, and has a name, is kept" {
+    let visits: Vec<core.Visit> = [
+        core.Visit { id: "kept", anchor: START + DAY, opened: START }
+        core.Visit { id: "stale", anchor: START - DAY, opened: START - 90.0 * DAY }
+        core.Visit { id: "", anchor: START + DAY, opened: START }
+    ]
+    assert [v.id.clone() for v in core.live_visits(visits, START)] == ["kept"]
+}
+
+test "a score never overflows, whatever a broken file says" {
+    assert core.frecency(1.0e300, START) < 1.0e305
+    assert core.frecency(-1.0e300, START) == 1.0
+}

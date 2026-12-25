@@ -191,6 +191,24 @@ $null = Shot "12-tray-menu"
 Press 0x26; Press 0x0D  # up to the last row, Quit
 Ended "Quit in the tray menu"
 
+# It remembers a favorite after a restart. In a folder of its own, so nothing of the person's is touched.
+$env:APPDATA = "$Out\appdata"
+Remove-Item -Recurse $env:APPDATA -ErrorAction SilentlyContinue; New-Item -ItemType Directory $env:APPDATA | Out-Null
+Open-Panel
+foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
+[Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [Win]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero); Press 0x46
+[Win]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero); [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+& $Bin quit; Ended "quit"
+if (-not (Select-String -Quiet "notepad" "$env:APPDATA\Orlok\memory.json")) { Fail "the favorite was not written down" }
+Open-Panel
+$null = Shot "13-remembered"
+$count = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
+[Win]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); Press 0x31; [Win]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count; $i++) { Start-Sleep -Milliseconds 100 }
+if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count) { Fail "the digit did not open the favorite after a restart" }
+Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+& $Bin quit; Ended "quit"
+
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru
 $null = $app.Handle
