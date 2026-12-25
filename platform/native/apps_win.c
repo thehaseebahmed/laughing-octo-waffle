@@ -148,7 +148,7 @@ uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
 }
 
 // Draws the icon of the app with this id into side * side RGBA pixels.
-uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
+static uint32_t draw(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
     if (side == 0 || side > 1024 || room < side * side * 4) return 0;
     WCHAR target[2048] = L"shell:AppsFolder\\";
     int start = (int)wcslen(target);
@@ -181,4 +181,70 @@ uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint
     if (icon) IShellItemImageFactory_Release(icon);
     if (SUCCEEDED(com)) CoUninitialize();
     return drawn;
+}
+
+// One icon at a time is found on a thread of its own, for the same reason as the apps.
+enum { NOTHING, ASKED, DRAWING, DRAWN, ID_MOST = 2048, KEPT_MS = 200 };
+static SRWLOCK icon_lock = SRWLOCK_INIT;
+static CONDITION_VARIABLE icon_asked = CONDITION_VARIABLE_INIT, icon_came = CONDITION_VARIABLE_INIT;
+static struct { uint8_t id[ID_MOST]; uint64_t length, side; uint8_t *pixels; uint32_t drawn; int step; uint64_t at; } one;
+static bool drawing_starts;
+
+static DWORD WINAPI draw_icons(void *unused) {
+    (void)unused;
+    AcquireSRWLockExclusive(&icon_lock);
+    for (;;) {
+        while (one.step != ASKED) SleepConditionVariableSRW(&icon_asked, &icon_lock, INFINITE, 0);
+        one.step = DRAWING;
+        // Nobody else touches it until it is drawn.
+        ReleaseSRWLockExclusive(&icon_lock);
+        uint64_t room = one.side * one.side * 4;
+        free(one.pixels);
+        one.pixels = calloc(1, room);
+        one.drawn = one.pixels ? draw(one.id, one.length, one.side, one.pixels, room) : 0;
+        AcquireSRWLockExclusive(&icon_lock);
+        one.step = DRAWN;
+        one.at = GetTickCount64();
+        WakeAllConditionVariable(&icon_came);
+    }
+}
+
+static bool is_one(const uint8_t *of, uint64_t of_len, uint64_t side) { return one.length == of_len && one.side == side && !memcmp(one.id, of, of_len); }
+
+uint32_t orlok_icon_ready(const uint8_t *of, uint64_t of_len, uint64_t side, uint32_t wait) {
+    if (of_len > ID_MOST || side == 0 || side > 1024) return 1; // no icon, and `draw` says so at once
+    uint64_t until = GetTickCount64() + wait;
+    bool ready = false;
+    AcquireSRWLockExclusive(&icon_lock);
+    if (!drawing_starts) {
+        HANDLE thread = CreateThread(NULL, 0, draw_icons, NULL, 0, NULL);
+        if (!thread) { ReleaseSRWLockExclusive(&icon_lock); return 1; }
+        CloseHandle(thread);
+        drawing_starts = true;
+    }
+    for (;;) {
+        ready = one.step == DRAWN && is_one(of, of_len, side);
+        if (ready) break;
+        uint64_t now = GetTickCount64();
+        // Two windows may ask in turns. What one is waiting for stays for a moment, or both would wait for ever.
+        if (one.step == NOTHING || (one.step == DRAWN && now - one.at > KEPT_MS)) {
+            memcpy(one.id, of, of_len);
+            one.length = of_len; one.side = side; one.step = ASKED;
+            WakeConditionVariable(&icon_asked);
+        }
+        if (now >= until) break;
+        SleepConditionVariableSRW(&icon_came, &icon_lock, (DWORD)(until - now), 0);
+    }
+    ReleaseSRWLockExclusive(&icon_lock);
+    return ready;
+}
+
+uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint8_t *out, uint64_t room) {
+    AcquireSRWLockExclusive(&icon_lock);
+    bool have = one.step == DRAWN && is_one(of, of_len, side) && room >= side * side * 4;
+    uint32_t drawn = have ? one.drawn : 0;
+    if (drawn) memcpy(out, one.pixels, side * side * 4);
+    if (have) one.step = NOTHING;
+    ReleaseSRWLockExclusive(&icon_lock);
+    return have ? drawn : draw(of, of_len, side, out, room);
 }
