@@ -1,0 +1,70 @@
+// Follows PaletteFrame and the motions of PaletteState in Tinycast's Palette folder.
+/// The screens inside the launcher, and the way back from one to the one it was opened over.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Mode { Launcher, CalculatorHistory }
+
+/// What the empty search field says.
+pub fn Mode.prompt(m: core.Mode) -> str {
+    match m {
+        .Launcher => "Search for apps and commands…"
+        .CalculatorHistory => "Search calculations…"
+    }
+}
+
+/// What an empty list says.
+pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
+    match m {
+        .Launcher => "No apps found"
+        .CalculatorHistory => if searching { "No matching calculations" } else { "No calculations yet" }
+    }
+}
+
+/// The screen that a command opens inside the launcher, when it opens one.
+pub fn Mode.of(command: str) -> Option<core.Mode> { if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else { .None } }
+
+/// A screen that waits under the one that is open.
+@derive(Eq, Show)
+pub struct Frame {
+    pub mode: core.Mode
+    pub query: str
+    /// The selected row, and the entry on it: opening something can change the order of the rows.
+    pub row: u64
+    pub id: str
+}
+
+/// Opens a screen over this one, with nothing typed.
+pub fn Palette.push(mut p: core.Palette, mode: core.Mode) {
+    p.below.push(core.Frame { mode: p.mode, query: p.query.clone(), row: p.selected, id: if p.entry_at(p.selected) is .Some(e) { e.id } else { "" } })
+    p.enter(mode)
+}
+
+/// Opens a screen with nothing behind it, as its own shortcut does while the launcher is hidden.
+pub fn Palette.summon(mut p: core.Palette, mode: core.Mode) {
+    p.below = []
+    p.enter(mode)
+}
+
+/// Back to the screen underneath, as it was left. False when there is none.
+pub fn Palette.pop(mut p: core.Palette) -> bool {
+    let frame = p.below.pop() ?? return false
+    p.enter(frame.mode)
+    p.query = frame.query.clone()
+    p.arrange()
+    if frame.id.is_empty() {
+        p.selected = std.num.min<u64>(frame.row, p.row_count().saturating_sub(1))
+        p.follow()
+    } else {
+        p.select(frame.id)
+    }
+    true
+}
+
+fn Palette.enter(mut p: core.Palette, mode: core.Mode) {
+    p.mode = mode
+    p.query = ""
+    p.menu = .None
+    p.arrange()
+    p.land()
+}

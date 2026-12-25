@@ -1,0 +1,161 @@
+// Follows the cases of Tinycast's PaletteNavigationTests.swift and CalculatorHistoryTests.swift that apply here.
+namespace core
+
+priv fn with_commands() -> core.Palette {
+    let entries = core.own_commands()
+    for name in ["Calendar", "Mail", "Notes"] { entries.push(core.Entry { id: "app.$name", title: name.clone(), kind: .Application }) }
+    let p = core.Palette.new(move entries, [])
+    p.restore(core.Saved {}, 2.0e9)
+    p
+}
+
+priv fn Palette.type_in(mut p: core.Palette, text: str) { let _ = p.on(.Query { text: text.clone() }) }
+
+priv fn Palette.copy_sums(mut p: core.Palette, sums: [str]) {
+    for s in sums {
+        p.type_in(s)
+        let _ = p.on(.Activate)
+        p.now += 60.0
+    }
+    p.reset()
+}
+
+test "a command opens its screen over the search, and Escape goes back to it" {
+    let p = with_commands()
+    p.type_in("history")
+    let row = p.selected
+    assert p.on(.Activate) == .None
+    assert p.mode == .CalculatorHistory && p.query.is_empty() && p.below.len() == 1
+    p.type_in("zz")
+    assert p.on(.Escape) == .None && p.mode == .CalculatorHistory && p.query.is_empty()
+    assert p.on(.Escape) == .None && p.mode == .Launcher && p.query == "history" && p.selected == row
+    assert p.on(.Escape) == .None && p.query.is_empty()
+    assert p.on(.Escape) == .Hide
+}
+
+test "a screen with nothing behind it hides on Escape, and Backspace leads to the launcher" {
+    let p = with_commands()
+    p.summon(.CalculatorHistory)
+    assert p.on(.Escape) == .Hide
+    let _ = p.on(.Back)
+    assert p.mode == .Launcher && p.below.is_empty()
+    assert p.on(.Back) == .None && p.mode == .Launcher
+}
+
+test "Backspace goes back only from an empty search" {
+    let p = with_commands()
+    p.push(.CalculatorHistory)
+    p.type_in("1")
+    let _ = p.on(.Back)
+    assert p.mode == .CalculatorHistory
+    p.type_in("")
+    let _ = p.on(.Back)
+    assert p.mode == .Launcher
+}
+
+test "Home leads to the empty launcher from anywhere" {
+    let p = with_commands()
+    p.type_in("cal")
+    p.push(.CalculatorHistory)
+    p.type_in("12")
+    assert p.on(.Home) == .None && p.mode == .Launcher && p.query.is_empty() && p.below.is_empty()
+}
+
+test "going back finds the row again when what was opened moved it" {
+    let p = with_commands()
+    for _ in 0..40 { if p.entry_at(p.selected) is .Some(e) && e.id == core.CALCULATOR_HISTORY { break }; let _ = p.on(.Move { down: true }) }
+    let _ = p.on(.Activate)
+    let _ = p.on(.Escape)
+    assert p.entry_at(p.selected) is .Some(e) && e.id == core.CALCULATOR_HISTORY
+}
+
+test "an answer is remembered when it is used, and once when it is used twice" {
+    let p = with_commands()
+    p.type_in("2+2")
+    assert p.history.is_empty()
+    let _ = p.on(.UseAnswer)
+    assert p.query == "4" && p.history.len() == 1 && p.history[0].question == "2+2"
+    p.type_in("2+2")
+    assert p.on(.Activate) == .Copy { text: "4" }
+    assert p.history.len() == 1
+    p.type_in("10 kg + 3 m")
+    let _ = p.on(.Activate)
+    assert p.history.len() == 1
+}
+
+test "the history copies answers and questions, and survives a restart" {
+    let p = with_commands()
+    p.copy_sums(["13+14", "52+21"])
+    let again = with_commands()
+    again.restore(p.saved(), p.now)
+    again.push(.CalculatorHistory)
+    assert again.chosen_past() is .Some(e) && e.question == "52+21"
+    assert again.on(.Activate) == .Copy { text: "73" }
+    let _ = again.on(.Move { down: true })
+    assert again.on(.UseAnswer) == .Copy { text: "13+14" }
+}
+
+test "the history is searched by question and answer, under a card for what is typed" {
+    let p = with_commands()
+    p.copy_sums(["13+14", "52+21"])
+    p.push(.CalculatorHistory)
+    p.type_in("73")
+    assert p.row_count() == 1 && p.chosen_past() is .Some(e) && e.shown == "73"
+    p.type_in("50+23")
+    assert p.row_count() == 1 && p.on(.Activate) == .Copy { text: "73" }
+    assert p.history.len() == 3
+}
+
+test "one entry is deleted at once, and all of them only when it is said twice" {
+    let p = with_commands()
+    p.copy_sums(["1+1", "2+3", "3+4"])
+    p.push(.CalculatorHistory)
+    let _ = p.on(.DropPast)
+    assert p.history.len() == 2 && p.chosen_past() is .Some(e) && e.shown == "5"
+    let _ = p.on(.DropAllPast)
+    assert p.history.len() == 2 && p.menu is .Some && p.sure
+    assert p.on(.Escape) == .None && p.menu is .None
+    let _ = p.on(.DropAllPast)
+    let _ = p.on(.Activate)
+    assert p.history.is_empty() && p.verb() is .None && p.row_count() == 0
+}
+
+test "no more than two hundred calculations are kept" {
+    let all: Vec<core.Past> = []
+    for i in 0..250 { let _ = core.keep_answer(mut all, calc.Answer { question: "$i", shown: "$i", copied: "$i" }, i.to_f64()) }
+    assert all.len() == core.HISTORY_CAP && all[0].shown == "249"
+}
+
+test "days are grouped as a calendar groups them" {
+    // Wednesday 18 May 2033, and weeks that start on Sunday.
+    let place = calc.Place { now: 2.0e9 }
+    let day = 86400.0
+    let cases: Vec<(f64, str)> = [(0.0, "Today"), (1.0, "Yesterday"), (3.0, "This Week"), (4.0, "This Month"), (17.0, "This Month"), (18.0, "Earlier"), (365.0, "Earlier")]
+    for (ago, want) in cases {
+        assert core.day_group(place.now - ago * day, place) == want
+    }
+}
+
+test "no order of keys leaves the selection outside the list" (seed: u64, mut t: std.Tape) {
+    let p = with_commands()
+    p.copy_sums(["1+1", "2+2", "3+3"])
+    let fine = true
+    for _ in 0..60u64 {
+        let _ = match t.pick(13) {
+            0 => p.on(.Activate)
+            1 | 2 => p.on(.Move { down: true })
+            3 => p.on(.Move { down: false })
+            4 => p.on(.Escape)
+            5 => p.on(.Back)
+            6 => p.on(.Query { text: "history" })
+            7 => p.on(.Query { text: "2" })
+            8 => p.on(.Query { text: "" })
+            9 => p.on(.DropPast)
+            10 => p.on(.DropAllPast)
+            11 => p.on(.ToggleActions)
+            _ => p.on(.Home)
+        }
+        if p.selected > 0 && p.selected >= p.row_count() { fine = false }
+    }
+    assert fine
+}

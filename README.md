@@ -28,7 +28,8 @@ And dates: `days until christmas`, `today + 3 weeks`, `9:15 to 17:45`, `week num
 `5pm london in sf`, `9am-5pm et in cet`, `diff sydney`. And money: `$20 in euros`, `€5 + $10`, `25 USD/hr to EUR/hr`.
 And questions in words: `monthly payment on $200,000 over 30 years at 4%`, `is 97 prime`, `1 cup of flour in grams`,
 `molar mass of CO2`, `speed of light in mph`, `length of "hello"`. Return copies the answer, and the main key with
-Return puts it back in the search field for the next step.
+Return puts it back in the search field for the next step. **Calculator History** has the last 200 answers you copied, in the
+same file on your machine. Escape goes back from there, and the main key with Escape goes straight to an empty launcher.
 
 **What it sends.** Nothing, until you turn money into other money. Then it asks [Frankfurter](https://frankfurter.dev),
 an open project that gathers the rates of central banks, for all of today's rates, at most once a day unless you

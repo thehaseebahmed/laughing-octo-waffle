@@ -236,6 +236,24 @@ shot 21-loan
 xdotool key Return
 until_true 30 gone || fail "copying the payment did not hide it"
 until_true 10 copied "954.8305909" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the payment"
+# The history of answers is a screen of its own, with a way back.
+summon() { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
+summon; xdotool type --delay 30 '6 * 7'; sleep 0.2; xdotool key Return
+until_true 30 gone; until_true 10 copied 42 || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not 42"
+summon; xdotool type --delay 30 'calculator history'; sleep 0.2; xdotool key Return; sleep 0.3
+on_screen || fail "the history did not open inside the launcher"
+shot 27-history
+xdotool key Down Return
+until_true 30 gone || fail "copying an earlier answer did not hide it"
+until_true 10 copied "954.8305909" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the earlier answer"
+summon; xdotool type --delay 30 'calculator history'; sleep 0.2; xdotool key Return; sleep 0.3
+xdotool type --delay 30 'zzzz'; sleep 0.2; shot 28-history-nothing
+xdotool key Escape; sleep 0.3; on_screen || fail "Escape hid the history instead of clearing its search"
+xdotool key Escape; sleep 0.3; on_screen || fail "Escape hid the history instead of going back"
+shot 29-history-back
+# The launcher still has its own search, which goes first.
+xdotool key Escape; sleep 0.3; on_screen || fail "going back lost what was typed in the launcher"
+xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the history"
 "$bin" quit; ended 0 quit
 
 # The settings file: written at the first start, and followed from then on while the program runs.

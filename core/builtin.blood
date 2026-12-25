@@ -5,6 +5,7 @@ pub const SWITCH_THEME: str = "orlok.theme"
 /// These two are found even when commands are switched off, or there would be no way back.
 pub const SETTINGS: str = "orlok.settings"
 pub const SETTINGS_FILE: str = "orlok.settings-file"
+pub const CALCULATOR_HISTORY: str = "orlok.calculator-history"
 pub const QUIT: str = "orlok.quit"
 
 pub fn own_commands() -> Vec<core.Entry> {
@@ -12,6 +13,7 @@ pub fn own_commands() -> Vec<core.Entry> {
         core.Entry { id: core.SWITCH_THEME.clone(), title: "Switch Theme", kind: .Command }
         core.Entry { id: core.SETTINGS.clone(), title: "Settings", kind: .Command, keywords: ["preferences", "options"] }
         core.Entry { id: core.SETTINGS_FILE.clone(), title: "Open Settings File", kind: .Command, keywords: ["preferences", "json"] }
+        core.Entry { id: core.CALCULATOR_HISTORY.clone(), title: "Calculator History", kind: .Command, keywords: ["calculations", "answers"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }

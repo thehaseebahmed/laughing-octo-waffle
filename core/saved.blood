@@ -7,14 +7,16 @@ pub struct Saved {
     pub version: u32 = 1
     pub favorites: Vec<str> = []
     pub visits: Vec<core.Visit> = []
+    pub history: Vec<core.Past> = []
 }
 
-pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now) } }
+pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now), history: p.history.clone() } }
 
 /// Starts from what was remembered.
 pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
     p.now = now
     p.visits = core.live_visits(saved.visits, now)
     p.favorites = saved.favorites
+    p.history = saved.history
     p.reset()
 }

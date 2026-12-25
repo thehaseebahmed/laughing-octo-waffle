@@ -143,7 +143,7 @@ test "each press of Escape undoes the innermost step" {
         (true, "", "notes", Escape.CloseMenu)
         (false, "", "notes", Escape.ClearQuery)
         (false, "", "", Escape.Hide)
-    ] { assert Escape.resolve(open, menu_query, query) == want }
+    ] { assert Escape.resolve(open, menu_query, query, false) == want }
 }
 
 test "Escape walks all the way out" {
@@ -386,7 +386,7 @@ test "no order of events breaks the palette" (seed: u64, mut t: std.Tape) {
 test "the favorites shortcut works with no menu open" {
     let p = core.Palette.new(core.own_commands(), [])
     let _ = p.on(.ToggleFavorite)
-    assert p.favorites == [core.SETTINGS_FILE.clone()]
+    assert p.favorites == [core.CALCULATOR_HISTORY.clone()]
 }
 
 test "the launcher's own commands can be found and run" {
@@ -449,7 +449,8 @@ test "a calculation leads with its answer, which Return copies and the main key 
     assert p.entry_at(0) is .None
     assert p.on(.Activate) == .Copy { text: "999.2" }
     assert p.on(.CopyCalculation) == .Copy { text: "20% off 1,249 = 999.2" }
-    assert p.changes == 0
+    // It is in the history once, however often it is used.
+    assert p.changes == 1 && p.history.len() == 1
     assert p.on(.UseAnswer) == .None
     assert p.query == "999.2" && p.row_count() == 0
     // With nothing calculated, neither key does anything.

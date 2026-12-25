@@ -247,3 +247,41 @@ test "a side of the card lends only what it does not need" {
     assert view.lent(100.0, 180.0, 50.0) == -50.0
     assert view.lent(100.0, 180.0, 180.0) == 0.0
 }
+
+test "the history opens in the same panel, and an arrow leads back" {
+    let d = Desk.open(sample_palette())
+    d.palette.push(.CalculatorHistory)
+    let _ = core.keep_answer(mut d.palette.history, calc.Answer { question: "6 * 7", shown: "42", copied: "42" }, d.palette.now)
+    d.draw()
+    d.focus()
+    d.send(.Commit { text: "4" })
+    assert d.palette.query == "4"
+    d.send(.Key { key: .Backspace, mods: ui.Mods {} })
+    assert d.palette.mode == .CalculatorHistory && d.palette.query.is_empty()
+    d.send(.Key { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: true } })
+    assert d.palette.menu is .Some
+    d.send(.Key { key: .Escape, mods: ui.Mods {} })
+    let back = d.scene.rect_of(ui.key(view.ROOT).child("panel").child("bars").child("header").child("back")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert back.w > 0.0
+    let (x, y) = (back.x + back.w / 2.0, back.y + back.h / 2.0)
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+    assert d.palette.mode == .Launcher
+}
+
+test "Delete All asks once more in the menu, and Backspace leads back from the empty list" {
+    let d = Desk.open(sample_palette())
+    for n in 1..4u64 { let _ = core.keep_answer(mut d.palette.history, calc.Answer { question: "$n + 1", shown: "${n + 1}", copied: "${n + 1}" }, d.palette.now) }
+    d.palette.push(.CalculatorHistory)
+    // The key for it is Control+X, which a window without a clipboard does not pass on. The drivers press it.
+    let _ = d.palette.on(.DropPast)
+    let _ = d.palette.on(.DropAllPast)
+    d.draw()
+    d.focus()
+    assert d.palette.history.len() == 2 && d.palette.sure
+    d.send(.Key { key: .Enter, mods: ui.Mods {} })
+    assert d.palette.history.is_empty()
+    d.send(.Key { key: .Backspace, mods: ui.Mods {} })
+    assert d.palette.mode == .Launcher
+}

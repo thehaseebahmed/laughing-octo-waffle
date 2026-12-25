@@ -1,0 +1,73 @@
+// Follows Tinycast's CalculatorHistoryStore.swift, CalculatorHistoryScreen.swift and DateBucket.
+/// Calculations whose answers were copied or used, newest first.
+namespace core
+
+@derive(Eq, Show, std.Json)
+pub struct Past {
+    pub question: str
+    pub shown: str
+    pub copied: str
+    /// Seconds since 1970.
+    pub at: f64
+}
+
+/// How many are kept.
+pub const HISTORY_CAP: u64 = 200
+
+/// Remembers an answer. The same one again right after is still one calculation.
+pub fn keep_answer(mut all: Vec<core.Past>, a: calc.Answer, now: f64) -> bool {
+    if a.shown.is_empty() || !a.problem.is_empty() { return false }
+    if !all.is_empty() && all[0].question == a.question && all[0].shown == a.shown && all[0].copied == a.copied { return false }
+    let next = [core.Past { question: a.question.clone(), shown: a.shown.clone(), copied: a.copied.clone(), at: now }].to_vec()
+    for e in all { if next.len() < core.HISTORY_CAP { next.push(e.clone()) } }
+    all = move next
+    true
+}
+
+pub fn Past.matches(e: core.Past, query: str) -> bool {
+    let wanted = query.trim().lower()
+    e.question.lower().contains(wanted) || e.shown.lower().contains(wanted) || e.copied.lower().contains(wanted)
+}
+
+/// How long ago a day was, in the words of a section's title.
+pub fn day_group(at: f64, place: calc.Place) -> str {
+    let day = place.day(at)
+    let today = place.today()
+    let (then, now) = (calc.civil(day), calc.civil(today))
+    if day >= today { "Today" } else if day == today - 1 { "Yesterday" } else if place.weeks.start(day) == place.weeks.start(today) { "This Week" } else if then.year == now.year && then.month == now.month { "This Month" } else { "Earlier" }
+}
+
+/// The rows of the history that match, under the days they are from. They count in `Palette.history`.
+fn Palette.past_sections(p: core.Palette) -> Vec<core.Section> {
+    let out: Vec<core.Section> = []
+    let place = calc.Place { now: p.now, ..p.place.clone() }
+    for i in 0..p.history.len() {
+        if !p.history[i].matches(p.query) { continue }
+        let title = core.day_group(p.history[i].at, place)
+        if out.is_empty() || out[out.len() - 1].title != title { out.push(core.Section { title, entries: [] }) }
+        let last = out.len() - 1
+        out[last].entries.push(i)
+    }
+    out
+}
+
+/// The earlier calculation that is selected.
+pub fn Palette.chosen_past(p: core.Palette) -> Option<core.Past> { .Some(p.history[p.past_at(p.selected)?].clone()) }
+
+/// Takes the selected calculation out. The highlight goes to what takes its place.
+fn Palette.drop_past(mut p: core.Palette) {
+    let at = p.past_at(p.selected) ?? return
+    let row = p.selected
+    p.history = [p.history[i].clone() for i in 0..p.history.len() if i != at]
+    p.changes += 1
+    p.arrange()
+    p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
+    p.follow()
+}
+
+fn Palette.drop_all_past(mut p: core.Palette) {
+    p.history = []
+    p.changes += 1
+    p.arrange()
+    p.land()
+}
