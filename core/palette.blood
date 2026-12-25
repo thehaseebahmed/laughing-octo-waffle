@@ -53,6 +53,8 @@ pub struct Palette {
     pub sections: Vec<core.Section> = []
     /// What the query comes to, when it is a calculation.
     pub answer: Option<calc.Answer> = .None
+    /// How the time is told here. Its clock is `now`.
+    pub place: calc.Place = calc.Place {}
     /// Counts selectable rows only, in the order they are shown.
     pub selected: u64 = 0
     pub scroll: f32 = 0.0
@@ -249,7 +251,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 priv fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    p.answer = calc.answer(p.query)
+    p.answer = calc.answer(p.query, calc.Place { now: p.now, ..p.place.clone() })
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
     let query = SearchText.of(p.query.trim())
     if query.is_empty() {

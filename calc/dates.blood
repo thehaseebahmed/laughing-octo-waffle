@@ -1,0 +1,311 @@
+// Follows CalcDateTime.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// What a query has in it that a date could need. Without these signs it is a sum or the name of an app.
+@derive(Copy, Eq, Show)
+struct Signs {
+    digit: bool = false
+    until: bool = false
+    since: bool = false
+    sum: bool = false
+    offset: bool = false
+    within: bool = false
+    at: bool = false
+    next_or_last: bool = false
+    stamp: bool = false
+    /// Names a moment.
+    moment: bool = false
+    /// Names a day of a month.
+    day: bool = false
+    span: bool = false
+}
+
+priv fn signs(query: str) -> calc.Signs {
+    let s = calc.Signs {}
+    let words = calc.pieces(query, " ")
+    let n = words.len()
+    for i in 0..n {
+        let first = i == 0
+        let last = i + 1 == n
+        let word = words[i].clone()
+        match word {
+            "till" | "until" | "til" => if !first && !last { s.until = true }
+            "since" => if !first && !last { s.since = true }
+            "+" | "-" => if !first && !last { s.sum = true }
+            "from" | "after" | "before" => if !first && !last { s.offset = true }
+            "ago" => if !first { s.offset = true }
+            "to" | "through" | "between" => if !last { s.span = true }
+            "in" => if !first && !last { s.within = true }
+            "at" => if !first && !last { s.at = true }
+            "new" => if !last && words[i + 1].starts_with("year") { s.moment = true }
+            "next" | "last" | "this" => if first { s.next_or_last = true }
+            "unix" | "timestamp" => { s.stamp = true; s.moment = true }
+            "date" | "iso" | "iso8601" => if last && !first && words[i - 1] == "to" { s.stamp = true }
+            _ => {}
+        }
+        let dots: u64 = 0
+        let dashes: u64 = 0
+        let run = ""
+        for c in "$word ".chars() {
+            if calc.is_digit(c) { s.digit = true }
+            if c == '.' { dots += 1 }
+            if c == '-' { dashes += 1 }
+            if c == ':' || c == '/' { s.moment = true }
+            if c >= 0x61 && c <= 0x7A { run.push_char(c); continue }
+            if calc.month_named(run) is .Some { s.day = true; s.moment = true }
+            if calc.weekday_named(run) is .Some || calc.is_holiday_word(run) { s.moment = true }
+            match run { "now" | "today" | "tomorrow" | "yesterday" | "noon" | "midnight" | "am" | "pm" => s.moment = true, _ => {} }
+            run = ""
+        }
+        if dots >= 2 { s.day = true; s.moment = true }
+        if dashes >= 2 { s.moment = true }
+    }
+    s
+}
+
+/// The answer of a query about days or times, or none when it is about something else.
+pub fn date_answer(p: calc.Place, text: str) -> Option<calc.Answer> {
+    let low = calc.no_apostrophes(calc.squeezed(text.lower()))
+    if low.is_empty() { return .None }
+    // "in 3 days" is "3 days from now".
+    if low.starts_with("in ") && calc.spans(low[3..low.len()]) is .Some { low = "${low[3..low.len()]} from now" }
+    let words: Vec<str> = []
+    for word in low.replace("a.m.", "am").replace("p.m.", "pm").split(" ") { words.push(match word { "previous" => "last", "midday" => "noon", _ => word.clone() }) }
+    let q = calc.joined(words)
+    let s = calc.signs(q)
+    if s.stamp || q.ends_with(" to date") && calc.is_iso(q) { if calc.stamp_answer(p, q, text) is .Some(a) { return .Some(a) } }
+    if s.until { if calc.count_answer(p, q, text, true) is .Some(a) { return .Some(a) } }
+    if s.since { if calc.count_answer(p, q, text, false) is .Some(a) { return .Some(a) } }
+    if s.sum && s.moment { if calc.sum_answer(p, q, text) is .Some(a) { return .Some(a) } }
+    if s.span && s.moment { if calc.span_answer(p, q, text) is .Some(a) { return .Some(a) } }
+    if s.offset { if calc.offset_answer(p, q, text) is .Some(a) { return .Some(a) } }
+    if s.within { if calc.week_answer(p, q, text) is .Some(a) { return .Some(a) } }
+    // A moment alone needs something beside its name. "monday" is looking for an app.
+    let alone = s.at || s.next_or_last || s.digit && s.moment && calc.holiday_year(q) is .Some || s.digit && s.day && calc.names_a_day(q) || calc.is_iso(q) || calc.is_edge(q)
+    if alone { calc.moment_answer(p, q, text) } else { .None }
+}
+
+/// The few words that name one moment by themselves.
+pub fn named_moment(p: calc.Place, word: str) -> Option<calc.Answer> {
+    match word.lower() {
+        "now" | "today" | "tomorrow" | "yesterday" => calc.moment_answer(p, word.lower(), word)
+        "time" => .Some(calc.dated_answer(word, p.clock(p.now), (p.dated(p.today()), p.zone.city())))
+        _ => .None
+    }
+}
+
+/// An answer in words. A date does not mean the same when it is typed back, so nothing goes on from it.
+pub fn dated_answer(query: str, shown: str, under: (str, str)) -> calc.Answer {
+    calc.Answer { question: query.trim().clone(), source: under.0.clone(), target: under.1.clone(), shown: shown.clone(), copied: shown.clone(), chains: false }
+}
+
+/// "24 July at 1:48 AM".
+priv fn Place.said(p: calc.Place, m: calc.Moment) -> str { calc.with_time(p, p.date(p.day(m.at)), m) }
+
+/// "Friday, 24 July at 1:48 AM".
+priv fn Place.badge(p: calc.Place, m: calc.Moment) -> str { calc.with_time(p, p.dated(p.day(m.at)), m) }
+
+priv fn with_time(p: calc.Place, day: str, m: calc.Moment) -> str { if m.timed { "$day at ${p.clock(m.at)}" } else { day.clone() } }
+
+/// "tomorrow at 9am", "next monday", "25. aug".
+priv fn moment_answer(p: calc.Place, q: str, text: str) -> Option<calc.Answer> {
+    let m = calc.moment(p, q, .Nearest)?
+    .Some(calc.dated_answer(text, p.said(m), (p.dated(p.today()), calc.weekday_name(p.day(m.at)))))
+}
+
+/// "days until christmas", "hours since yesterday at noon".
+priv fn count_answer(p: calc.Place, q: str, text: str, ahead: bool) -> Option<calc.Answer> {
+    let sides: Option<(str, str)> = .None
+    for word in [" until ", " till ", " til ", " since "] { if sides is .None && q.contains(word) && (word == " since ") == !ahead { sides = calc.cut_once(q, word) } }
+    let (left, right) = sides?
+    let unit = calc.length(calc.cut_last(" $left", " ")?.1)?
+    let turn: calc.Turn = if ahead { .Next } else { .Last }
+    let m = calc.moment(p, right, turn) ?? calc.day_first(p, right, turn)?
+    let (from, to) = if ahead { (p.now, m.at) } else { (m.at, p.now) }
+    let value = calc.time_between(p, from, to, unit)
+    let (source, target) = if unit.is_clock() { (p.clock(from), p.clock(to)) } else { (p.dated(p.day(from)), p.dated(p.day(to))) }
+    .Some(calc.length_answer(text, value, unit.name, source, target))
+}
+
+priv fn length_answer(text: str, value: f64, name: str, source: str, target: str) -> calc.Answer {
+    let words = " ${calc.counted(value, name)}"
+    let plain = calc.plain(value)
+    calc.Answer { shown: "${calc.grouped(plain)}$words", copied: "$plain$words", ..calc.dated_answer(text, "", (source.clone(), target.clone())) }
+}
+
+/// "29.10" and "29/10" after "until", where no number can stand.
+priv fn day_first(p: calc.Place, phrase: str, turn: calc.Turn) -> Option<calc.Moment> {
+    let text = if phrase.ends_with(".") { phrase[0..phrase.len() - 1].clone() } else { phrase.clone() }
+    let (day, month) = calc.cut(text, if text.contains("/") { "/" } else { "." })?
+    if day.len() > 2 || month.len() > 2 { return .None }
+    calc.month_day(p, calc.whole(month)?, calc.whole(day)?, turn)
+}
+
+/// Whole days for days and weeks, and the time that passes for anything shorter.
+pub fn time_between(p: calc.Place, from: f64, to: f64, unit: calc.Length) -> f64 {
+    if unit.is_clock() { (to - from) / unit.seconds } else { (p.day(to) - p.day(from)).to_f64() * 86400.0 / unit.seconds }
+}
+
+/// "today + 3 weeks - 2 days", "jul 4 - today", "15:00 - 9:30 in minutes".
+priv fn sum_answer(p: calc.Place, query: str, text: str) -> Option<calc.Answer> {
+    let q = query.clone()
+    let target: Option<calc.Unit> = .None
+    for join in [" to ", " in "] {
+        if target is .None && calc.cut_last(q, join) is .Some((left, name)) && calc.unit(name) is .Some(u) && u.measure == .Time { target = .Some(u); q = left }
+    }
+    let (left, sign, tail) = calc.term(q)
+    if sign.is_empty() { return .None }
+    let (second, next, rest) = calc.term(tail)
+    let shifts = calc.spans(second) is .Some || calc.decimal(second) is .Some
+    let base = calc.moment(p, left, if shifts { .Nearest } else { .Next })?
+    if !shifts && base.timed { base = calc.moment(p, left, .Nearest)? }
+    if target is .None && calc.chained(p, base, sign, tail) is .Some(m) {
+        return .Some(calc.dated_answer(text, p.said(m), (p.badge(base), calc.weekday_name(p.day(m.at)))))
+    }
+    // One moment less another. Without a letter or a colon, "5/2 - 1/2" is for the calculator.
+    let written = target is .Some || base.timed || calc.has_letter(left) || calc.has_letter(tail) || left.contains("-") || calc.is_dotted(left)
+    if sign != "-" || !written { return .None }
+    let other = calc.moment(p, second, if base.timed { .Nearest } else { .Next })?
+    let end = if next.is_empty() { base } else { calc.chained(p, base, next, rest)? }
+    if target is .Some(u) {
+        let v = calc.Value { amount: (end.at - other.at) / u.factor, unit: .Some(u.clone()) }
+        return .Some(calc.Answer { question: text.trim().clone(), source: p.badge(base), chains: false, ..calc.Answer.value(text, v, u.name) })
+    }
+    .Some(calc.dated_answer(text, calc.difference(p, other, end), (p.badge(base), p.badge(other))))
+}
+
+pub fn has_letter(text: str) -> bool {
+    for c in text.chars() { if calc.is_letter(c) { return true } }
+    false
+}
+
+/// The time between two moments, or the days between two dates.
+priv fn difference(p: calc.Place, from: calc.Moment, to: calc.Moment) -> str {
+    if from.timed || to.timed { return calc.timespan(to.at - from.at) }
+    let days = p.day(to.at) - p.day(from.at)
+    "$days ${calc.counted(days.to_f64(), "day")}"
+}
+
+/// "5 weekdays from now", "3 days after christmas", "2 weeks ago".
+priv fn offset_answer(p: calc.Place, q: str, text: str) -> Option<calc.Answer> {
+    let sign: i64 = 1
+    let sides = calc.cut(q, " from ")
+    if sides is .None { sides = calc.cut(q, " after ") }
+    if sides is .None { sign = -1; sides = calc.cut(q, " before ") }
+    if sides is .None && q.ends_with(" ago") { sides = .Some((q[0..q.len() - 4].clone(), "")) }
+    let (left, right) = sides?
+    let spans = calc.spans(left)?
+    let short = false
+    for s in spans { if s.step == .Second { short = true } }
+    let phrase = if !right.is_empty() { right } else if short { "now" } else { "today" }
+    let from = calc.moment(p, phrase, .Next)?
+    let to = calc.shifted(p, from, spans, sign)?
+    let timed = to.timed && (short || phrase != "now")
+    .Some(calc.dated_answer(text, p.said(calc.Moment { timed, ..to }), (p.badge(calc.Moment { timed, ..from }), calc.weekday_name(p.day(to.at)))))
+}
+
+/// "monday in 3 weeks" is the Monday of the week that is then.
+priv fn week_answer(p: calc.Place, q: str, text: str) -> Option<calc.Answer> {
+    let (left, right) = calc.cut(q, " in ")?
+    let weekday = calc.weekday_named(left)?
+    let spans = calc.spans(right)?
+    if spans.len() != 1 || spans[0].step == .Second || spans[0].step == .Workday { return .None }
+    let there = p.day(calc.shifted(p, calc.moment(p, "today", .Nearest)?, spans, 1)?.at)
+    let day = p.weeks.start(there) + std.i64.rem_floor(weekday - p.weeks.first, 7)
+    .Some(calc.dated_answer(text, p.date(day), (p.dated(p.today()), calc.weekday_name(day))))
+}
+
+/// "from 9:15 to 17:45", "workdays between 3 may and 1 june", "jan 1 to mar 1 in weeks", "halfway between ...".
+priv fn span_answer(p: calc.Place, q: str, text: str) -> Option<calc.Answer> {
+    let phrase = q.clone()
+    let middle = false
+    for word in ["halfway ", "midpoint "] { if phrase.starts_with(word) { middle = true; phrase = phrase[word.len()..phrase.len()].clone() } }
+    let whole = !middle && phrase.starts_with("whole ")
+    if whole { phrase = phrase[6..phrase.len()].clone() }
+    let unit = ""
+    if calc.cut_last(phrase, " in ") is .Some((left, name)) && calc.is_span_unit(name) { unit = name; phrase = left }
+    let leads = false
+    if unit.is_empty() && calc.cut(phrase, " ") is .Some((name, rest)) && calc.is_span_unit(name) { unit = name; phrase = rest; leads = true }
+    let (left, right, through) = calc.ends(phrase, leads)?
+    let from = calc.moment(p, left, .Nearest)?
+    let to = calc.moment(p, right, .Nearest)?
+    let both = "$left$right"
+    if unit.is_empty() && !from.timed && !to.timed && !calc.has_letter(both) && !both.contains("-") && !calc.is_dotted(left) { return .None }
+    if calc.is_bare_clock(left) && calc.is_bare_clock(right) && to.at <= from.at { to = calc.shifted(p, to, [calc.Span { count: 1, step: .Day }], 1)? }
+    let (source, target) = (p.badge(from), p.badge(to))
+    if middle {
+        if !unit.is_empty() || through { return .None }
+        let timed = from.timed || to.timed
+        let days = (p.day(to.at) - p.day(from.at)).to_f64() / 2.0
+        let at = if timed { (from.at + to.at) / 2.0 } else { p.moment(p.day(from.at) + std.f64.round(days).to_i64(), 0.0) }
+        return .Some(calc.dated_answer(text, p.said(calc.Moment { at, timed }), ("Midpoint", calc.weekday_name(p.day(at)))))
+    }
+    if through && !from.timed && !to.timed { to = calc.shifted(p, to, [calc.Span { count: 1, step: .Day }], 1)? }
+    if unit.is_empty() { return if whole { .None } else { .Some(calc.dated_answer(text, calc.difference(p, from, to), (source, target))) } }
+    let length = calc.length(unit)
+    let value = if length is .Some(l) { calc.time_between(p, from.at, to.at, l) } else { calc.workdays(p.day(from.at), p.day(to.at))?.to_f64() }
+    if whole { value = std.f64.trunc(value) }
+    .Some(calc.length_answer(text, value, if length is .Some(l) { l.name } else { "workday" }, source, target))
+}
+
+priv fn is_span_unit(name: str) -> bool { calc.is_workdays(name) || calc.length(name) is .Some }
+
+/// The two ends, and whether the last day counts too. After a leading unit they need "between" or "from",
+/// because "days march 5" is no span.
+priv fn ends(phrase: str, leads: bool) -> Option<(str, str, bool)> {
+    if phrase.starts_with("between ") && calc.cut_once(phrase[8..phrase.len()], " and ") is .Some((a, b)) { return .Some((a, b, false)) }
+    let from = phrase.starts_with("from ")
+    let rest = if from { phrase[5..phrase.len()].clone() } else { phrase.clone() }
+    if from && calc.cut_once(rest, " to ") is .Some((a, b)) { return .Some((a, b, false)) }
+    if (from || !leads) && calc.cut_once(rest, " through ") is .Some((a, b)) { return .Some((a, b, true)) }
+    if leads { return .None }
+    let (a, b) = calc.cut_once(phrase, " to ")?
+    .Some((a, b, false))
+}
+
+priv fn is_bare_clock(phrase: str) -> bool {
+    let a = calc.atoms(phrase)
+    a.len() == 1 && (a[0].contains(":") || a[0] == "noon" || a[0] == "midnight") || a.len() == 2 && (a[1] == "am" || a[1] == "pm")
+}
+
+/// "now to unix", "unix 0 to date", "tomorrow to iso".
+priv fn stamp_answer(p: calc.Place, query: str, text: str) -> Option<calc.Answer> {
+    let q = match query { "current timestamp" | "current unix timestamp" | "new timestamp" => "now to unix", _ => query.clone() }
+    if calc.cut_last(q, " to ") is .Some((left, target)) && target != "date" {
+        let scale: f64 = match target {
+            "iso" | "iso8601" => 0.0
+            "unix" | "timestamp" | "unix timestamp" | "unix s" | "unix seconds" => 1.0
+            "unix ms" | "unix milliseconds" | "timestamp ms" | "timestamp milliseconds" => 1000.0
+            _ => return .None
+        }
+        let (first, sign, tail) = calc.term(left)
+        let m = calc.moment(p, first, .Nearest)?
+        if !sign.is_empty() { m = calc.chained(p, m, sign, tail)? }
+        if scale == 0.0 { return .Some(calc.dated_answer(text, p.iso(m.at), ("Date", "ISO 8601"))) }
+        // Decimals cannot hold every thousandth, so one that is almost whole is.
+        let stamp = m.at * scale
+        let near = std.f64.round(stamp)
+        if std.f64.abs(stamp - near) > 0.001 { near = std.f64.floor(stamp) }
+        let plain = "${near.to_i64()}"
+        return .Some(calc.Answer { shown: calc.grouped(plain), copied: plain, ..calc.dated_answer(text, "", ("Date", if scale == 1.0 { "Unix Seconds" } else { "Unix Milliseconds" })) })
+    }
+    let source = if q.ends_with(" to date") { q[0..q.len() - 8].clone() } else { q.clone() }
+    if source != q && calc.decimal(source) is .Some(seconds) {
+        // In seconds that would be after the year 5138, so it counts thousandths.
+        source = if std.f64.abs(seconds) >= 1.0e11 { "unix $source ms" } else { "unix $source" }
+    }
+    if calc.iso(source) is .None && calc.epoch(source) is .None { return .None }
+    calc.moment_answer(p, source, text)
+}
+
+/// "2026-07-24T02:18:00+02:00".
+priv fn Place.iso(p: calc.Place, at: f64) -> str {
+    let (day, passed) = p.local(at)
+    let d = calc.civil(day)
+    let s = std.f64.floor(passed).to_i64()
+    let offset = (p.zone.offset(at) / 60.0).to_i64()
+    let size = std.i64.abs(offset)
+    let year = "${d.year}"
+    while year.len() < 4 { year = "0$year" }
+    "$year-${calc.two_digits(d.month.to_i64())}-${calc.two_digits(d.day.to_i64())}T${calc.two_digits(s / 3600)}:${calc.two_digits(s / 60 % 60)}:${calc.two_digits(s % 60)}${if offset < 0 { "-" } else { "+" }}${calc.two_digits(size / 60)}:${calc.two_digits(size % 60)}"
+}

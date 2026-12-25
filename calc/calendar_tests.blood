@@ -1,0 +1,51 @@
+namespace calc
+
+test "weeks are counted as the place counts them" {
+    // 1 January 2027 is a Friday.
+    let day = calc.day_of(2027, 1, 1) ?? 0
+    assert calc.weekday(day) == 5
+    assert calc.Weeks {}.of_year(day) == (2027, 1)
+    assert calc.Weeks { first: 1, least: 4 }.of_year(day) == (2026, 53)
+    assert calc.Weeks { first: 1, least: 4 }.of_year(day + 3) == (2027, 1)
+    assert calc.Weeks { first: 1, least: 4 }.nth(2026, 53) == .Some(day - 4)
+    assert calc.Weeks { first: 1, least: 4 }.nth(2027, 53) == .None
+    assert calc.Weeks { first: 1, least: 4 }.of_month(day) == 0
+    assert calc.Weeks {}.of_month(day + 2) == 2
+}
+
+test "a week's first day has that week's number" (seed: u64, mut t: std.Tape) {
+    let w = calc.Weeks { first: t.pick(7).to_i64(), least: t.pick(7).to_i64() + 1 }
+    let day = t.pick(80000).to_i64() - 20000
+    let (year, week) = w.of_year(day)
+    assert week >= 1 && week <= 54
+    assert w.nth(year, week) == .Some(w.start(day))
+}
+
+test "workdays there and back" (seed: u64, mut t: std.Tape) {
+    let day = t.pick(40000).to_i64()
+    let count = t.pick(2000).to_i64()
+    let .Some(there) = calc.add_workdays(day, count) else { assert false; return }
+    let slow = day
+    let left = count
+    while left > 0 { slow += 1; if !calc.is_weekend(slow) { left -= 1 } }
+    assert there == slow
+    assert calc.workdays(day, there + 1) == .Some(if calc.is_weekend(day) { count } else { count + 1 }) || count == 0
+}
+
+const DAYS: [(str, i64, i64, i64); 15] = [
+    ("easter", 2026, 4, 5), ("easter", 2038, 4, 25), ("easter", 1818, 3, 22), ("good friday", 2027, 3, 26),
+    ("orthodox easter", 2026, 4, 12), ("orthodox easter", 2027, 5, 2), ("chinese new year", 2026, 2, 17), ("lunar new years eve", 2027, 2, 5),
+    ("chinese new year", 1954, 2, 3), ("chinese new year", 2030, 2, 3),
+    ("ramadan", 2026, 2, 18), ("end of ramadan", 2026, 3, 19), ("eid al fitr", 2026, 3, 20), ("eid ul-adha", 2026, 5, 27), ("ramadan", 2030, 1, 5),
+]
+
+test "holidays that move" {
+    for (name, year, month, day) in DAYS {
+        assert "$name ${calc.holiday_in(name, year)}" == "$name ${calc.day_of(year, month, day)}"
+    }
+    assert calc.holiday_in("ramadan", 2300) == .None
+    assert calc.holiday_in("christmas", 2300) == calc.day_of(2300, 12, 25)
+    // From ICU's Hebrew calendar.
+    let hanukkah: Vec<(i64, i64)> = [(1900, -25218), (1901, -24864), (1938, -11338), (1957, -4398), (1994, 9096), (2013, 16036), (2024, 20082), (2025, 20436), (2026, 20791), (2027, 21176), (2028, 21530), (2100, 47841), (2101, 48196), (2173, 74476)]
+    for (year, day) in hanukkah { assert calc.holiday_in("hanukkah", year) == .Some(day) }
+}

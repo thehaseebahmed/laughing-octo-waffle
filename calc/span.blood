@@ -1,0 +1,115 @@
+// Follows the durations of CalcDateTime.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+@derive(Copy, Eq, Show)
+pub enum Step { Second, Day, Workday, Month }
+
+/// So many steps of one kind: "2 weeks" is 14 days, "90 min" is 5400 seconds.
+@derive(Copy, Eq, Show)
+pub struct Span {
+    pub count: i64
+    pub step: calc.Step
+}
+
+/// A unit for counting the time between two moments.
+@derive(Eq, Show)
+pub struct Length {
+    pub name: str
+    pub seconds: f64
+}
+
+pub fn Length.is_clock(l: calc.Length) -> bool { l.seconds < 86400.0 }
+
+/// "1 day", "2.5 hours".
+pub fn counted(value: f64, name: str) -> str { if std.f64.abs(value) == 1.0 { name.clone() } else { "${name}s" } }
+
+pub fn length(word: str) -> Option<calc.Length> {
+    let (name, seconds): (str, f64) = match word {
+        "s" | "sec" | "secs" | "second" | "seconds" => ("second", 1.0)
+        "min" | "mins" | "minute" | "minutes" => ("minute", 60.0)
+        "h" | "hr" | "hrs" | "hour" | "hours" => ("hour", 3600.0)
+        "d" | "day" | "days" => ("day", 86400.0)
+        "wk" | "week" | "weeks" => ("week", 604800.0)
+        _ => return .None
+    }
+    .Some(calc.Length { name, seconds })
+}
+
+/// "workdays", "business days", with or without the space.
+pub fn is_workdays(words: str) -> bool {
+    match words.replace(" ", "") {
+        "businessday" | "businessdays" | "workday" | "workdays" | "workingday" | "workingdays" | "weekday" | "weekdays" => true
+        _ => false
+    }
+}
+
+/// "1 year 2 months", "2h 15min", "5 business days". None when anything else is in there.
+pub fn spans(phrase: str) -> Option<Vec<calc.Span>> {
+    let a = calc.atoms(phrase)
+    let out: Vec<calc.Span> = []
+    let i: u64 = 0
+    while i + 1 < a.len() {
+        let amount = calc.decimal(a[i])?
+        let name = a[i + 1].clone()
+        i += 2
+        if i < a.len() && calc.is_workdays("$name${a[i]}") { name.push(a[i]); i += 1 }
+        let (count, step): (f64, calc.Step) = if calc.is_workdays(name) {
+            (amount, .Workday)
+        } else if name == "mo" || name == "month" || name == "months" {
+            (amount, .Month)
+        } else if name == "yr" || name == "year" || name == "years" {
+            (amount * 12.0, .Month)
+        } else {
+            let unit = calc.length(name)?
+            if unit.is_clock() { (amount * unit.seconds, .Second) } else { (amount * unit.seconds / 86400.0, .Day) }
+        }
+        if !calc.is_whole(count) || step != .Second && !calc.is_whole(amount) || std.f64.abs(count) > 1.0e12 { return .None }
+        out.push(calc.Span { count: count.to_i64(), step })
+    }
+    if i == a.len() && !out.is_empty() { .Some(out) } else { .None }
+}
+
+/// The moment some spans later, or earlier when `sign` is -1. A day is the same time on another day, even when
+/// the clocks change in between, and 24 hours are 24 hours.
+pub fn shifted(p: calc.Place, m: calc.Moment, spans: [calc.Span], sign: i64) -> Option<calc.Moment> {
+    let out = m
+    for s in spans {
+        let count = s.count * sign
+        let (day, passed) = p.local(out.at)
+        let at = match s.step {
+            .Second => out.at + count.to_f64()
+            .Day => if std.i64.abs(count) > 4000000 { return .None } else { p.moment(day + count, passed) }
+            .Workday => p.moment(calc.add_workdays(day, count)?, passed)
+            .Month => p.moment(calc.add_months(day, count)?, passed)
+        }
+        let year = std.f64.floor(at / 86400.0 / 365.2425) + 1970.0
+        if year < 1.0 || year > 9999.0 { return .None }
+        out = calc.Moment { at, timed: out.timed || s.step == .Second }
+    }
+    .Some(out)
+}
+
+/// The same with a chain in words: "3 weeks - 2 days". A bare number is days, or hours after a time of day.
+pub fn chained(p: calc.Place, m: calc.Moment, first: str, tail: str) -> Option<calc.Moment> {
+    let out = m
+    let sign = first.clone()
+    let rest = tail.clone()
+    while true {
+        let (term, next, after) = calc.term(rest)
+        let words = if calc.decimal(term.trim()) is .Some { "${term.trim()} ${if out.timed { "hours" } else { "days" }}" } else { term.clone() }
+        out = calc.shifted(p, out, calc.spans(words)?, if sign == "-" { -1 } else { 1 })?
+        if next.is_empty() { return .Some(out) }
+        sign = next
+        rest = after
+    }
+    .None
+}
+
+/// The text up to the next plus or minus with spaces around it, that sign, and what follows.
+pub fn term(text: str) -> (str, str, str) {
+    let plus = calc.cut(text, " + ")
+    let minus = calc.cut(text, " - ")
+    if plus is .Some((left, right)) && (minus is .None || minus is .Some((other, _)) && left.len() < other.len()) { return (left, "+", right) }
+    if minus is .Some((left, right)) { return (left, "-", right) }
+    (text.clone(), "", "")
+}

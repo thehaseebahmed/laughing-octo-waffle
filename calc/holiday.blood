@@ -1,0 +1,116 @@
+// Follows CalcHolidays.swift in Tinycast's CalculatorEngine.
+// Days that are the same everywhere. Those of one country stay out.
+namespace calc
+
+/// How a holiday's day is found, and how many days after it the named one is.
+@derive(Copy, Eq, Show)
+enum Holiday { Fixed, Easter, OrthodoxEaster, ChineseNewYear, Ramadan, EidAlFitr, EidAlAdha, Hanukkah }
+
+/// Names, the rule, then the month and the day, or a shift in days.
+const HOLIDAYS: [(str, calc.Holiday, i64, i64); 23] = [
+    ("christmas|christmas day|xmas", .Fixed, 12, 25),
+    ("christmas eve", .Fixed, 12, 24),
+    ("boxing day", .Fixed, 12, 26),
+    ("new year|new years|new years day", .Fixed, 1, 1),
+    ("new years eve|nye", .Fixed, 12, 31),
+    ("halloween", .Fixed, 10, 31),
+    ("valentines|valentines day|saint valentines day", .Fixed, 2, 14),
+    ("orthodox christmas|orthodox christmas day", .Fixed, 1, 7),
+    ("easter|easter sunday", .Easter, 0, 0),
+    ("good friday|holy friday", .Easter, 0, -2),
+    ("holy saturday|easter saturday|easter eve", .Easter, 0, -1),
+    ("easter monday", .Easter, 0, 1),
+    ("orthodox easter|orthodox easter sunday|orthodox pascha", .OrthodoxEaster, 0, 0),
+    ("orthodox good friday", .OrthodoxEaster, 0, -2),
+    ("chinese new year|lunar new year|spring festival", .ChineseNewYear, 0, 0),
+    ("chinese new years eve|lunar new years eve", .ChineseNewYear, 0, -1),
+    ("ramadan|ramadan start|start of ramadan", .Ramadan, 0, 0),
+    ("ramadan end|end of ramadan", .EidAlFitr, 0, -1),
+    ("eid al fitr|eid al-fitr|eid ul fitr|eid ul-fitr|eid-ul-fitr", .EidAlFitr, 0, 0),
+    ("eid al adha|eid al-adha|eid ul adha|eid ul-adha|eid-ul-adha", .EidAlAdha, 0, 0),
+    ("eid ul azha|eid ul-azha|eid-ul-azha", .EidAlAdha, 0, 0),
+    ("hanukkah|chanukah|hanukah|start of hanukkah|hanukkah start", .Hanukkah, 0, 0),
+    ("end of hanukkah|hanukkah end", .Hanukkah, 0, 8),
+]
+
+/// Words that only a holiday's name has.
+pub fn is_holiday_word(word: str) -> bool {
+    match word {
+        "christmas" | "xmas" | "boxing" | "nye" | "halloween" | "valentines" | "orthodox" | "easter" | "pascha" | "chinese" | "lunar" | "spring" | "hanukkah" | "chanukah" | "hanukah" => true
+        _ => calc.is_sighted_word(word)
+    }
+}
+
+/// Words of the days that begin when somebody sees the new moon. The real day can be one off.
+pub fn is_sighted_word(word: str) -> bool { match word { "ramadan" | "eid" | "fitr" | "adha" | "azha" => true, _ => false } }
+
+priv fn holiday(name: str) -> Option<(calc.Holiday, i64, i64)> {
+    for (names, rule, month, day) in HOLIDAYS { for own in names.split("|") { if own == name { return .Some((rule, month, day)) } } }
+    .None
+}
+
+pub fn is_holiday(name: str) -> bool { calc.holiday(name) is .Some }
+
+/// Its day in a year, the first one if it comes twice. China's calendar is known from 1900 to 2100, and the Islamic one to 2173.
+pub fn holiday_in(name: str, year: i64) -> Option<i64> {
+    if year < 1583 || year > LAST_YEAR { return .None }
+    let (rule, month, shift) = calc.holiday(name)?
+    match rule {
+        .Fixed => calc.day_of(year, month, shift)
+        .Easter => .Some(calc.easter(year)? + shift)
+        .OrthodoxEaster => .Some(calc.orthodox_easter(year)? + shift)
+        .ChineseNewYear => {
+            if year < 1900 || year >= 1900 + CHINESE_NEW_YEAR.len().to_i64() { return .None }
+            .Some(calc.day_of(year, 1, 1)? + CHINESE_NEW_YEAR[(year - 1900).to_u64()] + shift)
+        }
+        .Ramadan | .EidAlFitr | .EidAlAdha => {
+            for (start, fitr, adha) in ISLAMIC {
+                let day = start + shift + if rule == .Ramadan { 0 } else if rule == .EidAlFitr { fitr } else { adha }
+                if calc.civil(day).year.to_i64() == year { return .Some(day) }
+            }
+            .None
+        }
+        .Hanukkah => .Some(calc.hanukkah(year) + shift)
+    }
+}
+
+/// The Meeus, Jones and Butcher algorithm.
+priv fn easter(year: i64) -> Option<i64> {
+    let a = year % 19
+    let (b, c) = (year / 100, year % 100)
+    let g = (b - (b + 8) / 25 + 1) / 3
+    let h = (19 * a + b - b / 4 - g + 15) % 30
+    let l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7
+    let f = h + l - 7 * ((a + 11 * h + 22 * l) / 451) + 114
+    calc.day_of(year, f / 31, f % 31 + 1)
+}
+
+/// Meeus's algorithm for the Julian calendar, moved to ours.
+priv fn orthodox_easter(year: i64) -> Option<i64> {
+    let d = (19 * (year % 19) + 15) % 30
+    let e = (2 * (year % 4) + 4 * (year % 7) - d + 34) % 7
+    let f = d + e + 114
+    .Some(calc.day_of(year, f / 31, f % 31 + 1)? + year / 100 - year / 400 - 2)
+}
+
+/// The evening of 24 Kislev, when the first candle is lit.
+priv fn hanukkah(year: i64) -> i64 {
+    let start = calc.hebrew_new_year(year + 3761)
+    let length = calc.hebrew_new_year(year + 3762) - start
+    // The second month has 30 days in the long years only, and 29 in the others.
+    start + 30 + if length % 10 == 5 { 30 } else { 29 } + 23
+}
+
+/// The day of 1 Tishri. The new moon decides, and a few rules keep it off certain weekdays.
+priv fn hebrew_new_year(year: i64) -> i64 {
+    let (before, own, after) = (calc.hebrew_molad(year - 1), calc.hebrew_molad(year), calc.hebrew_molad(year + 1))
+    let late = if after - own == 356 { 2 } else if own - before == 382 { 1 } else { 0 }
+    own + late - 2092590
+}
+
+/// Days from the calendar's beginning to the new moon of a year, moved off Sunday, Wednesday and Friday.
+priv fn hebrew_molad(year: i64) -> i64 {
+    let months = (235 * year - 234) / 19
+    let day = 29 * months + (12084 + 13753 * months) / 25920
+    if 3 * (day + 1) % 7 < 3 { day + 1 } else { day }
+}

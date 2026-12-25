@@ -46,6 +46,16 @@ function Open-Panel([string[]]$with) {
     if ($win -eq [IntPtr]::Zero) { Fail "the panel never appeared" }
     Start-Sleep 1
 }
+# As above, for the steps that type into it. Windows decides whether a program that a script starts
+# may take the keyboard, and now and then it says no: then click the panel, as a person would.
+# That it takes the keyboard by itself is checked on the first start and with the shortcut.
+function Open-To-Type {
+    Open-Panel
+    if ([Win]::GetForegroundWindow() -eq $win) { return }
+    Write-Output "Windows kept the keyboard from this start, so clicking the panel"
+    Click-In $win 300 24
+    if ([Win]::GetForegroundWindow() -ne $win) { $null = Shot "failed"; Fail "the panel has no keyboard focus, even after a click" }
+}
 function Ended($how) {
     if (-not $app.WaitForExit(5000)) { Fail "$how did not close it" }
     if ($app.ExitCode -ne 0) { Fail "it ended with code $($app.ExitCode)" }
@@ -231,7 +241,7 @@ Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime 
 & $Bin quit; Ended "quit"
 
 # A calculation: its answer goes to the clipboard.
-Open-Panel
+Open-To-Type
 [System.Windows.Forms.SendKeys]::SendWait("{(}1249 - 20{%}{)} * 3"); Start-Sleep -Milliseconds 300
 $null = Shot "14-calculator"
 [System.Windows.Forms.SendKeys]::SendWait("^{ENTER}"); Start-Sleep -Milliseconds 200
@@ -239,11 +249,19 @@ $null = Shot "14-calculator"
 Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "1498.8") { Fail "the clipboard has '$(Get-Clipboard)' and not the answer" }
 & $Bin quit; Ended "quit"
-Open-Panel
+Open-To-Type
 [System.Windows.Forms.SendKeys]::SendWait("6 ft 2 in to cm"); Start-Sleep -Milliseconds 300
 $null = Shot "15-units"
 Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "187.96 cm") { Fail "the clipboard has '$(Get-Clipboard)' and not the length" }
+& $Bin quit; Ended "quit"
+Open-To-Type
+[System.Windows.Forms.SendKeys]::SendWait("today {+} 3 weeks"); Start-Sleep -Milliseconds 300
+$null = Shot "16-date"
+Press 0x0D; Start-Sleep -Milliseconds 500
+$day = (Get-Date).AddDays(21)
+$want = $day.ToString($(if ($day.Year -eq (Get-Date).Year) { "d MMMM" } else { "d MMMM, yyyy" }), [cultureinfo]::InvariantCulture)
+if ((Get-Clipboard) -ne $want) { Fail "the clipboard has '$(Get-Clipboard)' and not $want" }
 & $Bin quit; Ended "quit"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.

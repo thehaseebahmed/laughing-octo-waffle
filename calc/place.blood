@@ -1,0 +1,52 @@
+// Follows CalcDateFormatters.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// When and where a query is asked, and how that place writes the time.
+@derive(Eq, Show)
+pub struct Place {
+    /// Seconds since 1970.
+    pub now: f64 = 0.0
+    pub zone: calc.Zone = calc.Zone {}
+    /// 17:00, and not 5:00 PM.
+    pub whole_day_clock: bool = false
+    pub weeks: calc.Weeks = calc.Weeks {}
+}
+
+const DAY: f64 = 86400.0
+
+/// The day there, and how many seconds of it have passed.
+pub fn Place.local(p: calc.Place, at: f64) -> (i64, f64) {
+    let local = at + p.zone.offset(at)
+    let day = std.f64.floor(local / DAY)
+    (day.to_i64(), local - day * DAY)
+}
+
+pub fn Place.day(p: calc.Place, at: f64) -> i64 { p.local(at).0 }
+pub fn Place.today(p: calc.Place) -> i64 { p.day(p.now) }
+
+/// The moment a day's clock shows this many seconds.
+pub fn Place.moment(p: calc.Place, day: i64, seconds: f64) -> f64 { p.zone.moment(day.to_f64() * DAY + seconds) }
+
+/// "5:00 PM", and the seconds when there are any.
+pub fn Place.clock(p: calc.Place, at: f64) -> str {
+    let (_, passed) = p.local(at)
+    let whole = std.f64.floor(passed).to_i64()
+    let hour = whole / 3600
+    let minute = "${calc.two_digits(whole / 60 % 60)}${if whole % 60 == 0 { "" } else { ":${calc.two_digits(whole % 60)}" }}"
+    if p.whole_day_clock { "${calc.two_digits(hour)}:$minute" } else { "${if hour % 12 == 0 { 12 } else { hour % 12 }}:$minute ${if hour < 12 { "AM" } else { "PM" }}" }
+}
+
+pub fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+pub fn weekday_name(day: i64) -> str { std.time.weekday_long(std.time.weekday(calc.civil(day))) }
+
+/// "24 July", with the year when it is not this one.
+pub fn Place.date(p: calc.Place, day: i64) -> str {
+    let year = calc.civil(day).year
+    if year == calc.civil(p.today()).year { calc.day_month(day) } else { "${calc.day_month(day)}, $year" }
+}
+
+pub fn day_month(day: i64) -> str { let d = calc.civil(day); "${d.day.to_i64()} ${std.time.month_long(d.month)}" }
+
+/// "Friday, 24 July".
+pub fn Place.dated(p: calc.Place, day: i64) -> str { "${calc.weekday_name(day)}, ${p.date(day)}" }

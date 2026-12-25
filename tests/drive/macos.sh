@@ -147,5 +147,11 @@ press 'keystroke "6 ft 2 in to cm"'
 shot 15-units
 press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = "187.96 cm" ] || fail "the clipboard has '$(pbpaste)' and not the length"
+summon; sees "shown Orlok" "the shortcut did not open it for a date"
+press 'keystroke "today + 3 weeks"'
+shot 16-date
+press 'key code 36'; sleep 0.5
+want=$(LC_ALL=C date -v+3w '+%-d %B, %Y'); [ "$(date -v+3w +%Y)" != "$(date +%Y)" ] || want=${want%,*}
+[ "$(pbpaste)" = "$want" ] || fail "the clipboard has '$(pbpaste)' and not $want"
 "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

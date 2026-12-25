@@ -180,6 +180,13 @@ shot 15-units
 xdotool key Return
 until_true 30 gone || fail "copying a length did not hide it"
 until_true 10 copied "187.96 cm" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the length"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'today + 3 weeks'
+shot 16-date
+xdotool key Return
+until_true 30 gone || fail "copying a date did not hide it"
+want=$(LC_ALL=C date -d '+3 weeks' '+%-d %B, %Y'); [ "$(date -d '+3 weeks' +%Y)" != "$(date +%Y)" ] || want=${want%,*}
+until_true 10 copied "$want" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not $want"
 "$bin" quit; ended 0 quit
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 

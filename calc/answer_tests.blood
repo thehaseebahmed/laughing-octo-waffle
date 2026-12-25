@@ -2,20 +2,20 @@ namespace calc
 
 test "an answer that chains means the same when it is typed back" {
     for query in ["2^10", "1/3", "20% off 500", "2^10 +", "255 to hex", "average of 1, 2 and 6"] {
-        let .Some(a) = calc.answer(query) else { assert false; return }
+        let .Some(a) = calc.answer(query, calc.Place {}) else { assert false; return }
         assert a.chains
-        let .Some(again) = calc.answer("(${a.copied})") else { assert false; return }
+        let .Some(again) = calc.answer("(${a.copied})", calc.Place {}) else { assert false; return }
         assert again.copied == a.copied || a.copied.starts_with("0x")
     }
-    for query in ["5 > 3", "ratio of 1920 to 1080"] { assert calc.answer(query) is .Some(a) && !a.chains }
+    for query in ["5 > 3", "ratio of 1920 to 1080"] { assert calc.answer(query, calc.Place {}) is .Some(a) && !a.chains }
 }
 
 test "a hundred terms still answer, and more than fit in a query do not" {
     let sum = "1"
     for _ in 0..100 { sum = "1+$sum" }
-    assert calc.answer(sum) is .Some(a) && a.shown == "101"
+    assert calc.answer(sum, calc.Place {}) is .Some(a) && a.shown == "101"
     for _ in 0..60 { sum = "1+$sum" }
-    assert calc.answer(sum) is .None
+    assert calc.answer(sum, calc.Place {}) is .None
 }
 
 test "numbers are written as C writes ten digits" {
@@ -32,7 +32,7 @@ test "no query makes the calculator fail" (seed: u64, mut t: std.Tape) {
     for _ in 0..40u64 {
         let query = ""
         for _ in 0..1 + t.pick(9) { query.push(parts[t.pick(parts.len())]) }
-        let shown = if calc.answer(query) is .Some(a) { a.shown.clone() } else { "0" }
+        let shown = if calc.answer(query, calc.Place {}) is .Some(a) { a.shown.clone() } else { "0" }
         assert !shown.is_empty() && !shown.contains("inf") && !shown.contains("NaN")
     }
 }

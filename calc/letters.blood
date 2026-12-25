@@ -41,7 +41,12 @@ pub fn skip_digits(q: [std.text.Char], at: u64) -> u64 {
 /// The query with one space between its words.
 pub fn squeezed(text: str) -> str {
     let out = ""
-    for w in text.split(" ") { if !w.trim().is_empty() { if !out.is_empty() { out.push(" ") }; out.push(w.trim()) } }
+    let gap = false
+    for c in text.chars() {
+        if calc.is_space(c) { gap = !out.is_empty(); continue }
+        if gap { out.push(" "); gap = false }
+        out.push_char(c)
+    }
     out
 }
 

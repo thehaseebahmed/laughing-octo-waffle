@@ -1,0 +1,347 @@
+// Follows CalcDateTime.swift and CalcTimestamp.swift in Tinycast's CalculatorEngine.
+namespace calc
+
+/// A moment that a query names. `timed` when it named a time of day too: "9am", "now".
+@derive(Copy, Eq, Show)
+pub struct Moment {
+    pub at: f64
+    pub timed: bool = false
+}
+
+/// Which one is meant by a name that comes back every day, week or year.
+@derive(Copy, Eq, Show)
+pub enum Turn { Next, Last, Nearest }
+
+/// The number of a month by its name, short or long.
+pub fn month_named(word: str) -> Option<i64> {
+    for i in 1..13i64 {
+        let name = std.time.month_long(std.time.Month(i.to_u8())).lower()
+        if word == name || word == name[0..3] { return .Some(i) }
+    }
+    if word == "sept" { .Some(9) } else { .None }
+}
+
+/// The number of a weekday by its name, 0 for Sunday.
+pub fn weekday_named(word: str) -> Option<i64> {
+    match word {
+        "sunday" | "sun" => .Some(0)
+        "monday" | "mon" => .Some(1)
+        "tuesday" | "tue" | "tues" => .Some(2)
+        "wednesday" | "wed" => .Some(3)
+        "thursday" | "thu" | "thurs" => .Some(4)
+        "friday" | "fri" => .Some(5)
+        "saturday" | "sat" => .Some(6)
+        _ => .None
+    }
+}
+
+/// The two sides of the first place where `mark` stands.
+pub fn cut(text: str, mark: str) -> Option<(str, str)> {
+    let at = text.find(mark) ?? return .None
+    .Some((text[0..at].clone(), text[at + mark.len()..text.len()].clone()))
+}
+
+/// The two sides of the last one.
+pub fn cut_last(text: str, mark: str) -> Option<(str, str)> {
+    let at = text.rfind(mark) ?? return .None
+    .Some((text[0..at].clone(), text[at + mark.len()..text.len()].clone()))
+}
+
+/// The two sides of the only one.
+pub fn cut_once(text: str, mark: str) -> Option<(str, str)> {
+    let (left, right) = calc.cut(text, mark)?
+    if right.contains(mark) { .None } else { .Some((left, right)) }
+}
+
+pub fn pieces(text: str, mark: str) -> Vec<str> { [x.clone() for x in text.split(mark)] }
+
+/// A whole number of up to nine digits.
+pub fn whole(text: str) -> Option<i64> {
+    if text.is_empty() || text.len() > 9 { return .None }
+    for b in std.bytes.of_str(text) { if !std.text.is_ascii_digit(b) { return .None } }
+    .Some(text.parse_i64() ?? return .None)
+}
+
+/// A number with or without a sign and a fraction, and nothing else.
+pub fn decimal(text: str) -> Option<f64> {
+    let body = if text.starts_with("-") || text.starts_with("+") { text[1..text.len()].clone() } else { text.clone() }
+    if body.ends_with(".") { body = body[0..body.len() - 1].clone() }
+    if body.is_empty() || !std.text.is_ascii_digit(std.text.byte(body, 0)) { return .None }
+    let value = std.num.parse_f64(body) ?? return .None
+    if value.is_finite() { .Some(if text.starts_with("-") { -value } else { value }) } else { .None }
+}
+
+/// Runs of letters and runs of figures. The marks in 7:30, 9/4, 2026-07-24 and 25.8.27 belong to the figures.
+/// "the 29th of october" is 29 and october.
+pub fn atoms(text: str) -> Vec<str> {
+    let raw: Vec<str> = []
+    let run = ""
+    let figures = false
+    for c in text.chars() {
+        if c == ' ' { if !run.is_empty() { raw.push(run); run = "" }; continue }
+        let figure = calc.is_digit(c) || c == ':' || c == '/' || c == '-' || c == '.'
+        let turns = if figures { calc.is_letter(c) } else { figure }
+        if !run.is_empty() && turns { raw.push(run); run = "" }
+        if run.is_empty() { figures = figure }
+        run.push_char(c)
+    }
+    if !run.is_empty() { raw.push(run) }
+    let out: Vec<str> = []
+    for i in 0..raw.len() {
+        let word = raw[i].clone()
+        let next = if i + 1 < raw.len() { raw[i + 1].clone() } else { "" }
+        let after_day = !out.is_empty() && calc.whole(out[out.len() - 1]) is .Some
+        if after_day && (word == "st" || word == "nd" || word == "rd" || word == "th") { continue }
+        if after_day && word == "of" && calc.month_named(next) is .Some { continue }
+        if word == "the" && calc.whole(next) is .Some { continue }
+        out.push(word)
+    }
+    out
+}
+
+/// "28" and the "28." of German dates.
+pub fn day_number(atom: str) -> Option<i64> { calc.whole(if atom.ends_with(".") { atom[0..atom.len() - 1].clone() } else { atom.clone() }) }
+
+/// 27 is 2027 and 69 is 1969.
+priv fn full_year(year: i64) -> i64 { if year >= 100 { year } else if year <= 68 { 2000 + year } else { 1900 + year } }
+
+/// "7:30" or "9", as an hour and a minute.
+pub fn hour_minute(text: str) -> Option<(i64, i64)> {
+    let (hour, minute) = calc.cut(text, ":") ?? return .Some((calc.whole(text)?, 0))
+    let m = calc.whole(minute)?
+    if m > 59 { .None } else { .Some((calc.whole(hour)?, m)) }
+}
+
+/// "9am", "5:30 pm", "14:00", "noon", in seconds after midnight.
+pub fn clock(text: str) -> Option<f64> {
+    if text == "noon" { return .Some(43200.0) }
+    if text == "midnight" { return .Some(0.0) }
+    let half = text.ends_with("am") || text.ends_with("pm")
+    let (hour, minute) = calc.hour_minute(if half { text[0..text.len() - 2].trim() } else { text.clone() })?
+    if half {
+        if hour < 1 || hour > 12 { return .None }
+        hour = hour % 12 + if text.ends_with("pm") { 12 } else { 0 }
+    }
+    if hour > 23 { .None } else { .Some((hour * 3600 + minute * 60).to_f64()) }
+}
+
+priv fn midnight(p: calc.Place, day: i64) -> calc.Moment { calc.Moment { at: p.moment(day, 0.0) } }
+
+/// A time of day, today or on the next or last day it comes.
+priv fn at_clock(p: calc.Place, seconds: f64, turn: calc.Turn) -> calc.Moment {
+    let day = p.today()
+    let at = p.moment(day, seconds)
+    if turn == .Next && at <= p.now { at = p.moment(day + 1, seconds) }
+    if turn == .Last && at > p.now { at = p.moment(day - 1, seconds) }
+    calc.Moment { at, timed: true }
+}
+
+/// Of a day in each year, the one that is meant.
+priv fn turned(p: calc.Place, turn: calc.Turn, in_year: |i64| -> Option<i64>) -> Option<calc.Moment> {
+    let today = p.today()
+    let year = calc.civil(today).year.to_i64()
+    let day = in_year(year)?
+    if turn == .Next && day < today { day = in_year(year + 1)? }
+    if turn == .Last && day > today { day = in_year(year - 1)? }
+    .Some(calc.midnight(p, day))
+}
+
+pub fn month_day(p: calc.Place, month: i64, day: i64, turn: calc.Turn) -> Option<calc.Moment> { calc.turned(p, turn, |year| calc.day_of(year, month, day)) }
+
+/// "end of month", "start of next year".
+priv fn edge(phrase: str) -> Option<(bool, i64, bool)> {
+    let words = [w.clone() for w in phrase.split(" ") if w != "the"]
+    if words.len() < 3 || words[1] != "of" { return .None }
+    let at_end = match words[0] { "end" => true, "start" | "beginning" => false, _ => return .None }
+    let shift: Option<i64> = match words[2] { "next" => .Some(1), "last" => .Some(-1), "this" => .Some(0), _ => .None }
+    let rest = if shift is .Some { 3u64 } else { 2 }
+    if words.len() != rest + 1 { return .None }
+    let yearly = match words[rest] { "year" => true, "month" => false, _ => return .None }
+    .Some((at_end, shift ?? 0, yearly))
+}
+
+pub fn is_edge(phrase: str) -> bool { calc.edge(phrase) is .Some }
+
+/// The first day of the month or year this day is in, and the first day after it.
+pub fn period(day: i64, yearly: bool) -> Option<(i64, i64)> {
+    let d = calc.civil(day)
+    let start = calc.day_of(d.year.to_i64(), if yearly { 1 } else { d.month.to_i64() }, 1)?
+    .Some((start, calc.add_months(start, if yearly { 12 } else { 1 })?))
+}
+
+pub fn no_apostrophes(text: str) -> str { text.replace("'", "").replace("’", "") }
+
+/// "easter 2027".
+pub fn holiday_year(phrase: str) -> Option<(str, i64)> {
+    let (name, year) = calc.cut_last(phrase, " ")?
+    let y = calc.whole(year)?
+    if y < 1000 || y > LAST_YEAR || !calc.is_holiday(name) { .None } else { .Some((name, y)) }
+}
+
+/// "2026-07-24T07:30:00+02:00".
+pub fn iso(text: str) -> Option<f64> {
+    if text.len() < 20 || !calc.is_iso(text) { return .None }
+    let day = calc.day_of(calc.whole(text[0..4])?, calc.whole(text[5..7])?, calc.whole(text[8..10])?)?
+    let (hour, minute, second) = (calc.whole(text[11..13])?, calc.whole(text[14..16])?, calc.whole(text[17..19])?)
+    if hour > 23 || minute > 59 || second > 59 { return .None }
+    let rest = text[19..text.len()]
+    let part: f64 = 0.0
+    if rest.starts_with(".") {
+        let digits = std.text.skip_bytes(rest, 1, |b| std.text.is_ascii_digit(b))
+        if digits < 2 || digits > 10 { return .None }
+        part = calc.decimal("0${rest[0..digits]}")?
+        rest = rest[digits..rest.len()]
+    }
+    let offset: i64 = 0
+    if rest != "z" && rest != "Z" {
+        if rest.len() != 6 || !(rest.starts_with("+") || rest.starts_with("-")) || rest[3..4] != ":" { return .None }
+        let (h, m) = (calc.whole(rest[1..3])?, calc.whole(rest[4..6])?)
+        if h > 23 || m > 59 { return .None }
+        offset = (h * 3600 + m * 60) * if rest.starts_with("-") { -1 } else { 1 }
+    }
+    .Some((day * 86400 + hour * 3600 + minute * 60 + second - offset).to_f64() + part)
+}
+
+/// Whether it has the marks of one in their places.
+pub fn is_iso(text: str) -> bool {
+    if text.len() < 20 || !std.text.is_ascii(text) { return false }
+    let t = text[10..11]
+    (t == "t" || t == "T") && text[4..5] == "-" && text[7..8] == "-" && text[13..14] == ":" && text[16..17] == ":"
+}
+
+/// "unix 1234567890", "1000 unix ms", "timestamp 0".
+pub fn epoch(text: str) -> Option<f64> {
+    let words = calc.pieces(text, " ")
+    if words.len() < 2 || words.len() > 3 { return .None }
+    let number = if words[0] == "unix" || words[0] == "timestamp" { words[1].clone() } else if words[1] == "unix" || words[1] == "timestamp" { words[0].clone() } else { return .None }
+    let thousandths = words.len() == 3 && (words[2] == "ms" || words[2] == "milliseconds")
+    if words.len() == 3 && !thousandths && words[2] != "s" && words[2] != "seconds" { return .None }
+    let seconds = std.num.parse_f64(number) ?? return .None
+    if thousandths { seconds /= 1000.0 }
+    // The years 1 to 9999.
+    if seconds >= -62135596800.0 && seconds < 253402300800.0 { .Some(seconds) } else { .None }
+}
+
+/// Reads a day, a time of day, or both.
+pub fn moment(p: calc.Place, phrase: str, turn: calc.Turn) -> Option<calc.Moment> {
+    if calc.iso(phrase) is .Some(at) { return .Some(calc.Moment { at, timed: true }) }
+    if calc.epoch(phrase) is .Some(at) { return .Some(calc.Moment { at, timed: true }) }
+    if calc.edge(phrase) is .Some((at_end, shift, yearly)) {
+        let (start, after) = calc.period(calc.add_months(p.today(), if yearly { shift * 12 } else { shift })?, yearly)?
+        return .Some(calc.midnight(p, if at_end { after - 1 } else { start }))
+    }
+    let name = calc.no_apostrophes(phrase)
+    if calc.is_holiday(name) { return calc.turned(p, turn, |year| calc.holiday_in(name, year)) }
+    if calc.holiday_year(name) is .Some((holiday, year)) { return .Some(calc.midnight(p, calc.holiday_in(holiday, year)?)) }
+    if calc.cut(phrase, " at ") is .Some((day, time)) { return calc.moment_at(p, day, calc.clock(time)?, turn) }
+    let a = calc.atoms(phrase)
+    match a.len() {
+        1 => calc.moment_1(p, a[0], turn)
+        2 => calc.moment_2(p, a[0], a[1], turn)
+        3 => {
+            let (month, day) = if calc.month_named(a[0]) is .Some(m) { (m, calc.day_number(a[1])?) } else { (calc.month_named(a[1])?, calc.day_number(a[0])?) }
+            .Some(calc.midnight(p, calc.day_of(calc.full_year(calc.whole(a[2])?), month, day)?))
+        }
+        _ => .None
+    }
+}
+
+/// Whether a day's name comes back: "monday", "july", "24 july", "christmas", "9/4".
+priv fn comes_back(day: str) -> bool {
+    if calc.weekday_named(day) is .Some || calc.month_named(day) is .Some || calc.is_holiday(calc.no_apostrophes(day)) { return true }
+    let a = calc.atoms(day)
+    a.len() == 2 && calc.names_a_day(day) || a.len() == 1 && calc.pieces(day, "/").len() == 2
+}
+
+/// "monday at 7:30". When that has just passed today, "until monday at 7:30" means the one after.
+priv fn moment_at(p: calc.Place, day: str, seconds: f64, turn: calc.Turn) -> Option<calc.Moment> {
+    let back = turn != .Nearest && calc.comes_back(day)
+    let on = p.day(calc.moment(p, day, if back { .Next } else { turn })?.at)
+    let at = p.moment(on, seconds)
+    if back && (if turn == .Next { at <= p.now } else { at > p.now }) {
+        let (today, passed) = p.local(p.now)
+        let later = p.moment(today + if turn == .Next { 1 } else { -1 }, passed)
+        on = p.day(calc.moment(calc.Place { now: later, ..p.clone() }, day, turn)?.at)
+        at = p.moment(on, seconds)
+    }
+    // A clock that is put forward skips some times.
+    if p.local(at) == (on, seconds) { .Some(calc.Moment { at, timed: true }) } else { .None }
+}
+
+priv fn moment_1(p: calc.Place, atom: str, turn: calc.Turn) -> Option<calc.Moment> {
+    let today = p.today()
+    match atom {
+        "now" => return .Some(calc.Moment { at: p.now, timed: true })
+        "today" => return .Some(calc.midnight(p, today))
+        "tomorrow" => return .Some(calc.midnight(p, today + 1))
+        "yesterday" => return .Some(calc.midnight(p, today - 1))
+        "noon" | "midnight" => return .Some(calc.at_clock(p, calc.clock(atom)?, turn))
+        _ => {}
+    }
+    if calc.weekday_named(atom) is .Some(weekday) { return .Some(calc.on_weekday(p, weekday, turn == .Last, false)) }
+    if calc.month_named(atom) is .Some(month) { return calc.month_day(p, month, 1, turn) }
+    if atom.contains(":") { return .Some(calc.at_clock(p, calc.clock(atom)?, turn)) }
+    let mark: str = if atom.contains("-") { "-" } else if atom.contains("/") { "/" } else { "." }
+    let parts = calc.pieces(atom, mark)
+    if parts.len() < 2 || parts.len() > 3 { return .None }
+    let (a, b) = (calc.whole(parts[0])?, calc.whole(parts[1])?)
+    if parts.len() == 2 { return if mark == "/" { calc.month_day(p, a, b, turn) } else { .None } }
+    let c = calc.whole(parts[2])?
+    let day = match mark {
+        "-" => if a > 31 { calc.day_of(a, b, c)? } else { return .None }
+        // The month comes first, unless it cannot be one.
+        "/" => if a > 12 { calc.day_of(calc.full_year(c), b, a)? } else { calc.day_of(calc.full_year(c), a, b)? }
+        _ => if parts[2].len() == 2 || parts[2].len() == 4 { calc.day_of(calc.full_year(c), b, a)? } else { return .None }
+    }
+    .Some(calc.midnight(p, day))
+}
+
+priv fn moment_2(p: calc.Place, a: str, b: str, turn: calc.Turn) -> Option<calc.Moment> {
+    if calc.month_named(b) is .Some(month) && calc.day_number(a) is .Some(day) { return calc.month_day(p, month, day, turn) }
+    if calc.month_named(a) is .Some(month) && calc.day_number(b) is .Some(day) { return calc.month_day(p, month, day, turn) }
+    if b == "am" || b == "pm" { return .Some(calc.at_clock(p, calc.clock("$a$b")?, turn)) }
+    if a == "this" {
+        if calc.weekday_named(b) is .Some(weekday) { return .Some(calc.on_weekday(p, weekday, false, false)) }
+        return calc.month_day(p, calc.month_named(b)?, 1, .Nearest)
+    }
+    if a != "next" && a != "last" { return .None }
+    let last = a == "last"
+    let step: i64 = if last { -1 } else { 1 }
+    match b {
+        "week" => return .Some(calc.midnight(p, p.today() + 7 * step))
+        "month" => return .Some(calc.midnight(p, calc.add_months(p.today(), step)?))
+        "year" => return .Some(calc.midnight(p, calc.add_months(p.today(), 12 * step)?))
+        _ => {}
+    }
+    if calc.weekday_named(b) is .Some(weekday) { return .Some(calc.on_weekday(p, weekday, last, !last)) }
+    calc.month_day(p, calc.month_named(b)?, 1, if last { .Last } else { .Next })
+}
+
+/// The last such weekday, or the next one, which can be today unless a later one is asked for.
+priv fn on_weekday(p: calc.Place, weekday: i64, last: bool, later: bool) -> calc.Moment {
+    let today = p.today()
+    let ahead = std.i64.rem_floor(weekday - calc.weekday(today), 7)
+    calc.midnight(p, today + if last { ahead - 7 } else if ahead == 0 && later { 7 } else { ahead })
+}
+
+/// A day number beside a month, or a dotted date: "25. aug", "25.8.27". No app is called that.
+pub fn names_a_day(query: str) -> bool {
+    let a = calc.atoms(query)
+    if a.len() == 1 { return calc.is_dotted(a[0]) }
+    if a.len() > 3 || a.is_empty() { return false }
+    let months: u64 = 0
+    let days: u64 = 0
+    for x in a {
+        if calc.month_named(x) is .Some { months += 1 }
+        if calc.day_number(x) is .Some { days += 1 }
+    }
+    months == 1 && days == a.len() - 1
+}
+
+/// Three parts, so that it cannot be a number.
+pub fn is_dotted(atom: str) -> bool {
+    let parts = calc.pieces(atom, ".")
+    if parts.len() != 3 || parts[2].len() != 2 && parts[2].len() != 4 { return false }
+    for part in parts { if calc.whole(part) is .None { return false } }
+    true
+}

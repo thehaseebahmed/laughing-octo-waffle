@@ -38,30 +38,43 @@ pub fn Answer.wrong(query: str, problem: str) -> calc.Answer { calc.Answer { cha
 const LONGEST: u64 = 256
 
 /// Answers a query, or says nothing when it is not a calculation. Half a calculation is none either.
-pub fn answer(query: str) -> Option<calc.Answer> {
+pub fn answer(query: str, p: calc.Place) -> Option<calc.Answer> {
     let text = query.trim()
     if text.ends_with("?") { text = text[0..text.len() - 1].trim() }
     if text.is_empty() || std.text.char_count(text) > LONGEST { return .None }
-    if calc.solve(text) is .Some(a) { return .Some(a) }
-    if text.contains("(") { calc.solve_brackets(text) } else { .None }
+    if calc.solve(text, p) is .Some(a) { return .Some(a) }
+    if text.contains("(") { calc.solve_brackets(text, p) } else { .None }
 }
 
 const LEADS: [str; 7] = ["what is ", "what's ", "whats ", "how much is ", "calculate ", "compute ", "evaluate "]
 
-priv fn solve(text: str) -> Option<calc.Answer> {
+/// Says that a day the moon decides can be one off.
+priv fn may_move(a: calc.Answer, query: str) -> calc.Answer {
+    for word in calc.atoms(query) { for part in word.split("-") { if calc.is_sighted_word(part) { return calc.Answer { shown: "${a.shown} (±1 day)", ..a.clone() } } } }
+    a.clone()
+}
+
+/// Whether an answer is a length of time. A sum can go on from "207 days", and not from "24 July".
+priv fn is_time(copied: str) -> bool {
+    match (calc.cut_last(copied, " ") ?? return false).1 { "day" | "days" | "wk" | "hr" | "min" | "s" => true, _ => false }
+}
+
+priv fn solve(text: str, p: calc.Place) -> Option<calc.Answer> {
     let bare = true
     for b in std.bytes.of_str(text) { if !std.text.is_ascii_alpha(b) { bare = false } }
     // One plain word is somebody looking for an app, "e" and "pi" included.
-    if bare { return .None }
+    if bare { return calc.named_moment(p, text) }
     let low = text.lower()
     for lead in LEADS {
-        if low.starts_with(lead) && calc.answer(text[lead.len()..text.len()]) is .Some(a) { return .Some(a) }
+        if low.starts_with(lead) && calc.answer(text[lead.len()..text.len()], p) is .Some(a) { return .Some(a) }
     }
+    if calc.date_fact(p, text) is .Some(a) { return .Some(calc.may_move(a, low)) }
+    if calc.date_answer(p, text) is .Some(a) { return .Some(calc.may_move(a, low)) }
     let tokens = calc.tokens(calc.pace_in_minutes(text))?
-    calc.solve_tokens(calc.asked_conversion(tokens) ?? tokens, text)
+    calc.solve_tokens(calc.asked_conversion(tokens) ?? tokens, text, p)
 }
 
-priv fn solve_tokens(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
+priv fn solve_tokens(tokens: [calc.Token], text: str, p: calc.Place) -> Option<calc.Answer> {
     if tokens.is_empty() { return .None }
     let last = tokens[tokens.len() - 1].clone()
     // An operator at the end keeps the answer so far, while the person goes on typing.
@@ -72,7 +85,7 @@ priv fn solve_tokens(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
             let sign: str = match op { .Multiply => "×", .Divide => "÷", .Add => "+", .Subtract => "-", _ => "^" }
             return .Some(calc.Answer { question: if calc.has_unit(before) { "${a.question} $sign" } else { calc.echoed(text) }, ..a })
         }
-        let a = calc.solve_tokens(before, text)?
+        let a = calc.solve_tokens(before, text, p)?
         return .Some(calc.Answer { question: calc.echoed(text), ..a })
     }
     if tokens.len() == 1 { return calc.alone(tokens[0], text) }
@@ -130,7 +143,7 @@ priv fn rebased(tokens: [calc.Token], text: str) -> Option<calc.Answer> {
 }
 
 /// Puts the answer of each phrase in brackets in its place, then solves the rest: "(15% off 80) + 2".
-priv fn solve_brackets(query: str) -> Option<calc.Answer> {
+priv fn solve_brackets(query: str, p: calc.Place) -> Option<calc.Answer> {
     let text = calc.letters(query)
     let from: u64 = 0
     let changed = false
@@ -139,9 +152,9 @@ priv fn solve_brackets(query: str) -> Option<calc.Answer> {
         let open = from
         while open > 0 && text[open] != '(' { open -= 1 }
         let inner = if text[open] == '(' { calc.spell(text[open + 1..from]) } else { "" }
-        let a: Option<calc.Answer> = if calc.is_phrase(inner) { calc.answer(inner) } else { .None }
+        let a: Option<calc.Answer> = if calc.is_phrase(inner) { calc.answer(inner, p) } else { .None }
         let after = text[from + 1..text.len()].to_vec()
-        if a is .Some(done) && (done.chains && done.problem.is_empty()) {
+        if a is .Some(done) && (done.chains || calc.is_time(done.copied)) && done.problem.is_empty() {
             let value = if done.copied.starts_with("-") { "(-(${done.copied[1..done.copied.len()]}))" } else { "(${done.copied})" }
             text = calc.letters("${calc.spell(text[0..open])}$value")
             from = text.len()
@@ -154,7 +167,7 @@ priv fn solve_brackets(query: str) -> Option<calc.Answer> {
     // "(2m)" is 2 m, where a bare "2m" is turned into feet.
     let whole = if text[0] == '(' && text[text.len() - 1] == ')' && calc.has_digit(text) { calc.quantity(calc.tokens(calc.spell(text))?, query, true) } else { Option<calc.Answer>.None }
     if whole is .None && !changed { return .None }
-    let a = if whole is .Some(w) && w.problem.is_empty() { w } else { calc.solve(calc.spell(text))? }
+    let a = if whole is .Some(w) && w.problem.is_empty() { w } else { calc.solve(calc.spell(text), p)? }
     .Some(calc.Answer { question: calc.echoed(query), ..a })
 }
 
@@ -165,6 +178,6 @@ priv fn has_digit(text: [std.text.Char]) -> bool {
 
 /// Not one value, and not half an expression.
 priv fn is_phrase(inner: str) -> bool {
-    let tokens = calc.tokens(inner) ?? return false
+    let tokens = calc.tokens(inner) ?? return !inner.is_empty()
     tokens.len() > 2 && !(tokens[tokens.len() - 1] is .Sign { .. })
 }
