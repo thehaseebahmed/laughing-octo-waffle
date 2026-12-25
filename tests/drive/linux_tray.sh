@@ -30,6 +30,8 @@ until_true 200 registered || fail "the panel does not know the icon"
 sleep 1.5
 shot 11-tray
 
+front() { [ "$(xdotool getactivewindow getwindowname 2>/dev/null)" = Orlok ]; }
+
 # The icon is the rightmost thing on the panel. Dark ink there means that it was found and drawn.
 ink=$(convert "$out/11-tray.png" -crop 28x28+1250+2 +repage -colorspace Gray -threshold 40% -format '%[fx:int(w*h*(1-mean))]' info:)
 [ "$ink" -gt 40 ] || fail "the panel shows no picture for the icon ($ink dark pixels)"
@@ -38,11 +40,13 @@ shot 12-tray-menu
 # The first row opens it, and so does a click on the icon.
 xdotool key Down Return
 until_true 30 on_screen || fail "Open in the menu did not open it"
-sleep 0.4; xdotool key Escape
+until_true 30 front || fail "it has no keyboard"
+sleep 0.3; xdotool key Escape
 until_true 30 sh -c "! xdotool search --onlyvisible --name '^Orlok\$'" || fail "Escape did not hide it"
 xdotool mousemove 1262 14 click 1
 until_true 30 on_screen || fail "a click on the icon did not open it"
-sleep 0.4; xdotool key Escape; sleep 0.4
+until_true 30 front || fail "it has no keyboard"
+sleep 0.3; xdotool key Escape; sleep 0.4
 xdotool click 3; sleep 0.6; xdotool key Up Return
 until_true 30 sh -c "! kill -0 $app" || fail "Quit in the menu did not end it"
 app=
