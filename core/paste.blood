@@ -52,6 +52,7 @@ const SETTLES: f64 = 0.08
 /// What to do now, when `front` is the app in front. Keys are only pressed in the app that was meant.
 pub fn Pasting.next(mut p: core.Pasting, front: u64, permit: core.Permit, now: f64) -> core.PasteStep {
     if permit != .Allowed { return .GiveUp { why: .Refused { permit } } }
+    if permit == .Unable { return .GiveUp { why: .Refused { permit } } }
     if p.target == 0 { return .GiveUp { why: .NoApp } }
     // The clock can be put back meanwhile.
     if now < p.since { p.since = now }

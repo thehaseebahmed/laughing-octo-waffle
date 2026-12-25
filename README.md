@@ -61,13 +61,14 @@ send what you typed.
 
 ## On Linux
 
-- **Ubuntu, and others with GNOME,** keep Alt+Space for a window menu. [Three steps](docs/install.md#the-shortcut-on-ubuntu) give the keys to
-  Orlok.
+- **Ubuntu, and others with GNOME,** keep Alt+Space for a window menu. The welcome and the settings let you pick the keys, and Orlok
+  sets them up there. [What it changes](docs/install.md#the-shortcut-on-ubuntu), and how to do it by hand.
 - Other desktops with X11 may use Alt+Space themselves too. Orlok then says so, and you pick other keys in the settings.
 - On Wayland the desktop decides who gets a shortcut. Make one in the desktop's own settings that runs `orlok toggle`. In sway that is
   `bindsym $mod+space exec orlok toggle`.
-- On Wayland it was seen running in sway and in GNOME 46, which Ubuntu 24.04 has. KDE and Hyprland still need somebody to try them. In GNOME
-  the clipboard history stays empty, because GNOME shows copies to nobody.
+- On Wayland it was seen running in sway and in GNOME 46, which Ubuntu 24.04 has. KDE and Hyprland still need somebody to try them.
+- GNOME shows copies to no Wayland app, so there the clipboard history hears them over XWayland, which Ubuntu has. Orlok
+  cannot press keys in another app there, so picking an old copy puts it on the clipboard, and you press Ctrl+V.
 - GNOME shows tray icons only with an extension.
 
 ## From a terminal

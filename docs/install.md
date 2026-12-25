@@ -53,18 +53,24 @@ the [README](../README.md) for the shortcut.
 
 ### The shortcut on Ubuntu
 
-Ubuntu keeps Alt+Space for a menu of the window in front, and other systems with GNOME do the same. To give the keys to Orlok:
+Ubuntu keeps Alt+Space for a menu of the window in front, and other systems with GNOME do the same. So Orlok asks you: the welcome
+proposes Alt+Space, and **Global shortcut** in the settings has other keys. When you press **Start** or pick keys, Orlok
 
-1. Start Orlok. Then open Ubuntu's **Settings**, **Keyboard**, **View and Customize Shortcuts**, **Custom Shortcuts**.
-2. Add one called Orlok. Its command is the full path of the program and `toggle`, like `/home/you/.local/bin/orlok toggle`.
-3. Press the keys you want, and choose **Replace** if Ubuntu says that they are taken.
+- makes a shortcut called Orlok in GNOME's own settings, where you can see and change it,
+- takes the same keys from what GNOME used them for: the window menu for Alt+Space, or the switch between keyboard languages for Super+Space.
 
-Super+Space works too. Ubuntu uses it to switch between keyboard languages, so leave it alone if you type in more than one. Turn on
-**Start with the computer** in Orlok's settings, or the shortcut has nothing to open after the next login.
+Pick **None** to undo both.
+
+By hand, for keys that are not in the list: open **Settings**, **Keyboard**, **View and Customize Shortcuts**, **Custom Shortcuts**, and add one
+called Orlok. Its command is the full path of the program and `toggle`, like `/home/you/.local/bin/orlok toggle`. Press the keys you want,
+and choose **Replace** if Ubuntu says that they are taken.
+
+Turn on **Start with the computer** too, or the shortcut has nothing to open after the next login.
 
 ## Remove it
 
-Quit Orlok from its icon or with `orlok quit`, and turn off **Start with the computer** before that if you had turned it on.
+Turn off **Start with the computer** if you had turned it on, and on Ubuntu pick **None** as the shortcut. Then quit Orlok from its icon or
+with `orlok quit`.
 Delete what you unpacked. `orlok settings` prints where your settings are, if you want those gone too.
 
 On Linux that is `~/.local/bin/orlok`, `~/.local/lib/orlok`, `~/.local/share/orlok` and

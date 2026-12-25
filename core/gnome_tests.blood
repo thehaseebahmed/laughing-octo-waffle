@@ -1,0 +1,40 @@
+namespace core
+
+test "GNOME is found by the name it gives itself" {
+    assert core.is_gnome("ubuntu:GNOME") && core.is_gnome("GNOME")
+    assert !core.is_gnome("KDE") && !core.is_gnome("") && !core.is_gnome("GNOME-Flashback")
+}
+
+test "keys go to GNOME's words and back" {
+    for (ours, theirs) in [("option+space", "<Alt>space"), ("cmd+space", "<Super>space"), ("ctrl+option+shift+k", "<Control><Alt><Shift>k"), ("ctrl+f9", "<Control>F9"), ("option+page-up", "<Alt>Page_Up"), ("cmd+home", "<Super>Home"), ("ctrl+delete", "<Control>BackSpace")] {
+        let s = core.Shortcut.parse(ours) ?? { assert false; return }
+        assert s.gnome() == theirs
+        let back = core.Shortcut.from_gnome(theirs) ?? { assert false; return }
+        assert back.text() == ours
+    }
+    assert core.Shortcut.from_gnome("<Primary>space") is .Some(k) && k.text() == "ctrl+space"
+    assert core.Shortcut.from_gnome("XF86Keyboard") is .None && core.Shortcut.from_gnome("<Hyper>a") is .None && core.Shortcut.from_gnome("<Alt") is .None
+}
+
+test "GNOME's lists and words are read and written" {
+    assert core.gnome_list("@as []\n").is_empty()
+    assert core.gnome_list("['<Super>space', 'XF86Keyboard']") == ["<Super>space", "XF86Keyboard"]
+    assert core.gnome_list_text([]) == "[]" && core.gnome_list_text(["a", "b"]) == "['a', 'b']"
+    assert core.gnome_word("'orlok toggle'\n") == "orlok toggle"
+    assert core.gnome_word("'\"/home/a b/orlok\" toggle'") == "\"/home/a b/orlok\" toggle"
+    assert core.gnome_word("\"it's\"") == "it's"
+}
+
+test "a shortcut that a person made for the launcher counts too" {
+    assert core.opens_us("orlok toggle") && core.opens_us("/home/sam/orlok/bin/orlok toggle") && core.opens_us("\"/home/a b/orlok\" toggle")
+    assert !core.opens_us("orlok quit") && !core.opens_us("xorlok toggle") && !core.opens_us("")
+}
+
+priv fn given_up(listing: str, keys: str) -> Vec<(str, str, str)> { if core.Shortcut.parse(keys) is .Some(k) { core.gnome_gives_up(listing, k) } else { [] } }
+
+test "GNOME lets go of the keys and of nothing else" {
+    let listing = "org.gnome.desktop.wm.keybindings activate-window-menu ['<Alt>space']\norg.gnome.desktop.wm.keybindings switch-input-source ['<Super>space', 'XF86Keyboard']\norg.gnome.desktop.wm.keybindings switch-input-source-backward ['<Shift><Super>space', '<Shift>XF86Keyboard']\norg.gnome.desktop.wm.keybindings lower @as []\n"
+    assert given_up(listing, "option+space") == [("org.gnome.desktop.wm.keybindings", "activate-window-menu", "[]")]
+    assert given_up(listing, "cmd+space") == [("org.gnome.desktop.wm.keybindings", "switch-input-source", "['XF86Keyboard']")]
+    assert given_up(listing, "ctrl+space").is_empty()
+}

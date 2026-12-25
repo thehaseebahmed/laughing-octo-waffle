@@ -5,6 +5,10 @@ pub extern service Apps {
     /// macOS: what is known about the app at `of`. Windows: every app there is. Linux: nothing.
     /// Answers how many bytes it has to say, and writes them only when they all fit.
     fn facts(of: [u8], mut out: [u8]) -> u64 = "orlok_app_facts"
+    /// Starts to look for every app there is, beside the window. Windows can take seconds for that.
+    fn begin() = "orlok_begin_apps"
+    /// Whether that has ended, so that `facts` answers at once. Elsewhere looking is quick, and `facts` does it.
+    fn ready() -> u32 = "orlok_apps_ready"
     /// Answers 1 once the app is open. On macOS and Windows a zero in front means the path of a file, and a one an address.
     fn open(what: [u8]) -> u32 = "orlok_open_app"
 }

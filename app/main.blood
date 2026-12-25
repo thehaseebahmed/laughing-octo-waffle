@@ -42,6 +42,8 @@ struct State {
     notice_at: Option<core.Spot> = .None
     /// What to put into the app that was in front once the panel is gone, and how far that is.
     handing: Option<str> = .None
+    /// Whether the clipboard took those words.
+    on_clipboard: Option<bool> = .None
     pasting: Option<core.Pasting> = .None
     /// The panel comes back after pasting, and since when it could.
     staying: bool = false
@@ -69,6 +71,8 @@ struct State {
     field_due: bool = false
     /// From showing the panel until it has looked for new apps.
     scan_due: bool = false
+    /// Looking for apps goes on beside the window.
+    scanning: bool = false
     /// What the quicklinks' file said when it was last read or written, and how many of the changes are in it.
     links: str = ""
     linked: u64 = 0
@@ -87,6 +91,8 @@ struct State {
     presses: i32 = -1
     /// The desktop said who takes the shortcut.
     keys_asked: bool = false
+    /// Keys that GNOME should open the launcher with, or "" for none.
+    for_gnome: Option<str> = .None
     in_tray: bool = false
     system_dark: bool = true
     hidden_at: f64 = 0.0
@@ -188,6 +194,7 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .ResetRanking => s.palette.forget_all()
         .ClearClips => s.palette.clear_clips()
         .CopyCommand => s.copying = .Some(s.window.keys_words.clone())
+        .AskGnome => s.for_gnome = .Some(s.window.gnome_wish())
     }
     // The first thing after the welcome is the launcher itself.
     if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
@@ -201,6 +208,14 @@ priv fn State.window_wants(s: State) -> Option<u64> {
 }
 
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+/// Whether the picture of an entry can be had at once, after waiting at most so many milliseconds.
+priv fn State.can_picture(s: State, entry: u64, wait: u32) -> bool needs { platform.Icons } {
+    if s.demo { return true }
+    let id = s.palette.entries[entry].id.clone()
+    for a in s.apps { if a.entry.id == id { return platform.icon_ready(a, view.ICON_SIDE, wait) } }
+    true
+}
 
 /// An entry's icon from the system, or a made-up one in a demo.
 priv fn State.picture_of(s: State, entry: u64) -> Option<image.Image> needs { std.sys.Fs, std.sys.Env, platform.Icons } {
@@ -229,12 +244,12 @@ priv fn display_of(d: ui.DisplayMetrics) -> core.Display {
 }
 
 /// Says something for a moment, in place of what it said before. What went wrong is also written where a terminal shows it.
-priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Process, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
     if tone == .Failed { say("${core.SLUG}: $text") }
+    if platform.Chrome.stage(0.0, core.NOTICE_INSET) == 0 { let _ = platform.say_through_desktop(text); return }
     let n = core.Notice.new(text, tone, now())
     let (w, h) = view.notice_size(n)
     let _ = r.with_window(.Launcher) { mut sh => s.notice_at = if sh.display_at_pointer() is .Some(d) { .Some(display_of(d).foot(w, h)) } else { .None } }
-    platform.Chrome.stage(0.0, core.NOTICE_INSET)
     s.notice = .Some(n)
     r.invalidate_all()
 }
@@ -319,7 +334,8 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
     let keys = if s.keys.is_empty() { settings.shortcut } else { s.keys }
     if keys != s.held && !s.change_shortcut(keys, mut r) {
         let name = if core.Shortcut.parse(keys) is .Some(k) { k.said(system()) } else { keys }
-        all.push("another program has $name")
+        // On X11, GNOME has them itself, and the settings can ask for them.
+        if s.look_at_gnome() { if s.window.keys_words.is_empty() { all.push("GNOME has $name. Pick a shortcut in the settings") } } else { all.push("another program has $name") }
     }
     if settings.clipboard != s.watching {
         s.watching = settings.clipboard
@@ -360,6 +376,7 @@ priv fn State.serve_window(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs {
     if s.window_icons.done.len() != s.palette.entries.len() { s.window_icons = Icons.for_entries(s.palette.entries.len()) }
     for _ in 0..4u64 {
         let entry = s.window_wants() ?? return
+        if !s.can_picture(entry, AT_ONCE) { return }
         let picture = s.picture_of(entry)
         r.with_window(.Settings) { mut sh => s.window_icons.keep(entry, picture, mut sh) }
         r.invalidate(.Settings)
@@ -380,11 +397,36 @@ priv fn State.change_shortcut(mut s: State, keys: str, mut r: ui.app.Runner<Win,
     false
 }
 
+/// What a shortcut of the desktop has to run.
+priv fn opening_command() -> str needs { std.sys.Env, std.sys.Process } { core.toggle_command(std.sys.Process.self_path() ?? core.SLUG, std.sys.Env.var("PATH") ?? "") }
+
+/// Whether this is GNOME, where the settings pick the keys. Reads which ones open the launcher now.
+priv fn State.look_at_gnome(mut s: State) -> bool needs { std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    if system() != .Linux || !core.is_gnome(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "") { return false }
+    let keys = platform.gnome_keys(opening_command()) ?? return false
+    s.window.keys_way = .Gnome
+    s.window.planned = .None
+    s.window.keys_words = if core.Shortcut.from_gnome(keys) is .Some(k) { k.text() } else { keys.clone() }
+    say(if keys.is_empty() { "${core.SLUG}: ready, pick a shortcut in the settings" } else { "${core.SLUG}: ready, GNOME opens it with $keys" })
+    true
+}
+
+/// Asks GNOME for the keys that were picked, and says what came of it.
+priv fn State.ask_gnome(mut s: State, keys: str, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process, ui.WindowHost } {
+    let wanted = core.Shortcut.parse(keys)
+    let done = platform.set_gnome_keys(opening_command(), wanted)
+    let _ = s.look_at_gnome()
+    let name = if wanted is .Some(k) { k.shown() } else { "" }
+    if !done { s.tell(if name.is_empty() { "GNOME did not let the shortcut go" } else { "GNOME did not take $name. Another shortcut may have it" }, .Failed, mut r) } else if !name.is_empty() { s.tell("$name opens ${core.NAME} now", .Done, mut r) }
+    r.invalidate_all()
+}
+
 /// The desktop took the shortcut, or a person has to make one there.
 priv fn State.hear_desktop(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Keys, std.sys.Env, std.sys.Stdio, std.sys.Process } {
     let (way, words) = platform.keys_way()
     s.window.keys_way = way
-    s.window.keys_words = if way == .ByHand { core.toggle_command(std.sys.Process.self_path() ?? core.SLUG, std.sys.Env.var("PATH") ?? "") } else { words }
+    s.window.keys_words = if way == .ByHand { opening_command() } else { words }
+    if way == .ByHand && s.look_at_gnome() { r.invalidate_all(); return }
     match way {
         .Desktop => say("${core.SLUG}: ready, your desktop opens it with ${s.window.keys_words}")
         .ByHand => say("${core.SLUG}: ready, make a shortcut in your desktop's settings that runs: ${s.window.keys_words}")
@@ -555,12 +597,19 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
     if s.listed { s.listed = false; s.palette.files = core.FileIndex.none() }
 }
 
-/// Starts putting words into the app that was in front of the panel.
-priv fn State.hand_over(mut s: State, text: str, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
+/// Puts words on the clipboard before the panel hides: Wayland takes them only from the window that has the keyboard.
+priv fn State.write_down(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost } {
+    if s.on_clipboard is .Some { return }
+    let text = if s.copying is .Some(t) { t.clone() } else if s.handing is .Some(t) { t.clone() } else { return }
     let copied = false
-    r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
-    if !copied { s.tell("It could not be copied", .Failed, mut r); return }
-    s.own = text.clone()
+    r.with_window(if s.window.open { .Settings } else { .Launcher }) { mut sh => copied = sh.clipboard_write(text) }
+    if copied { s.own = move text }
+    s.on_clipboard = .Some(copied)
+}
+
+/// Starts putting words into the app that was in front of the panel.
+priv fn State.hand_over(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Process, platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
+    if !(s.on_clipboard.take() ?? false) { s.tell("It could not be copied", .Failed, mut r); return }
     platform.Paste.bring(s.before)
     s.pasting = .Some(core.Pasting { target: s.before, since: now() })
 }
@@ -582,7 +631,7 @@ priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.W
 }
 
 /// Presses the paste keys once the app is in front, or says why not.
-priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
+priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Process, platform.Chrome, ui.WindowHost, platform.Paste, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Stdio } {
     let p = s.pasting ?? return
     let permit = core.Permit.numbered(platform.Paste.permit(p.target))
     let step = p.next(platform.Paste.front(), permit, now())
@@ -597,6 +646,9 @@ priv fn State.go_on_pasting(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs 
         }
     }
 }
+
+/// How long the pictures of a few apps may take before that is worth a word, in seconds.
+const SLOW: f64 = 1.0
 
 /// Looks for apps that came or went since the last time. The icons it has stay.
 priv fn State.scan(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Env } {
@@ -615,11 +667,18 @@ priv fn entries_of(apps: [core.App]) -> Vec<core.Entry> {
     entries
 }
 
-/// Loads a few icons that the rows on the screen still miss. The first screen waits for all of its own.
+/// How long to wait for a picture while somebody may be typing, and for all of those of the first screen, in milliseconds.
+const AT_ONCE: u32 = 4
+const FIRST_SCREEN: u32 = 400
+
+/// Loads a few icons that the rows on the screen still miss. The first screen waits for its own, but not for long.
 /// After that a few come in at a time, so typing stays quick.
-priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, platform.Icons } {
+priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, platform.Icons } {
+    let from = now()
     for _ in 0..if s.panel.shown { 3u64 } else { 32 } {
         let entry = s.icons.wanted(s.palette) ?? return
+        let spent = (std.num.clamp<f64>(now() - from, 0.0, 1.0) * 1000.0).to_u32()
+        if !s.can_picture(entry, if s.panel.shown { AT_ONCE } else if spent < FIRST_SCREEN { FIRST_SCREEN - spent } else { 0 }) { return }
         let picture = s.picture_of(entry)
         r.with_window(.Launcher) { mut sh => s.icons.keep(entry, picture, mut sh) }
         r.invalidate(.Launcher)
@@ -676,7 +735,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move making is .Some(m) { m.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
-    platform.Chrome.stage(core.TOP_MARGIN, 0.0)
+    s.window.bare = platform.Chrome.bare_windows() > 0
+    let _ = platform.Chrome.stage(core.TOP_MARGIN, 0.0)
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
             kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.panel.shown }
@@ -706,7 +766,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
-        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
+        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
         if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
     }, { id, s, mut v =>
@@ -772,7 +832,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 s.reload(mut r)
                 // With no file there is nothing to reload, and still a shortcut to take.
                 if s.file.is_empty() && way is .Resident { hidden: false, .. } {
-                    s.window = core.Preferences { open: true, tab: .Welcome }
+                    s.window.open = true
+                    s.window.tab = .Welcome
                     s.window_due = 100
                     s.turn = .Stay
                 }
@@ -797,13 +858,19 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.palette.asking != asking { r.invalidate(.Launcher) }
         if s.edited { s.edited = false; s.reload(mut r) }
         if s.keys_asked { s.keys_asked = false; s.hear_desktop(mut r) }
+        if s.for_gnome.take() is .Some(keys) { s.ask_gnome(keys, mut r) }
         if s.lost_at is .Some(at) && now() >= at + BLINK {
             s.lost_at = .None
             if s.turn is .Stay { s.turn = s.panel.lost_keyboard(s.palette.menu is .Some) }
         }
+        s.write_down(mut r)
         let turn = s.turn
         s.turn = .Stay
-        if s.panel.shown || turn is .Show { s.load_icons(mut r) }
+        if s.panel.shown || turn is .Show {
+            let from = now()
+            s.load_icons(mut r)
+            if now() - from >= SLOW { say("${core.SLUG}: the pictures of the apps took ${(now() - from).to_i64()} s") }
+        }
         match turn {
             .Stay => {}
             .Show => s.show(mut r)
@@ -812,14 +879,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         if demo && turn is .Hide { break }
         if !(turn is .Stay) { r.invalidate(.Launcher); continue }
-        if s.copying.take() is .Some(text) {
-            let copied = false
-            // Wayland takes a copy only from the window that has the keyboard.
-            r.with_window(if s.window.open { .Settings } else { .Launcher }) { mut sh => copied = sh.clipboard_write(text) }
-            if copied { s.own = text.clone() }
-            if copied { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
+        if s.copying.take() is .Some {
+            if s.on_clipboard.take() ?? false { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
         }
-        if s.handing.take() is .Some(text) { s.hand_over(text, mut r) }
+        if s.handing.take() is .Some { s.hand_over(mut r) }
         s.go_on_pasting(mut r)
         if s.acting.take() is .Some(act) {
             let done = platform.perform(act, system(), s.system_dark)
@@ -830,6 +893,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
         if s.scan_due && s.focus_tries == 0 && !s.field_due {
             s.scan_due = false
+            s.scanning = true
+            platform.Apps.begin()
+        }
+        if s.scanning && platform.Apps.ready() > 0 {
+            s.scanning = false
             s.scan()
             s.system_dark = platform.Here.dark() != 0
             s.palette.apply(s.palette.settings.clone(), s.palette.problems.clone(), s.system_dark)

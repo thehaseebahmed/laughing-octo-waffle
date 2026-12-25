@@ -1,0 +1,103 @@
+/// GNOME gives a shortcut to no app that asks for one. A person makes it in GNOME's settings, or `gsettings` does.
+/// This reads and writes what `gsettings` prints. `platform/gnome.blood` runs it.
+namespace core
+
+/// Where GNOME keeps the shortcuts that a person made, and ours among them.
+pub const GNOME_CUSTOM: str = "org.gnome.settings-daemon.plugins.media-keys"
+pub const GNOME_PLACE: str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/orlok/"
+
+/// Where GNOME's own shortcuts are. The first who has the keys gets them, and that is GNOME.
+pub const GNOME_OWN: [str; 4] = ["org.gnome.desktop.wm.keybindings", "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings", "org.gnome.mutter.wayland.keybindings"]
+
+/// Keys to pick from. They cannot be recorded, because GNOME acts on them before any window hears of them.
+pub const GNOME_KEYS: [str; 3] = ["option+space", "cmd+space", "ctrl+space"]
+
+/// Our name for a key, and GNOME's.
+priv const GNOME_NAMES: [(str, str); 12] = [
+    ("return", "Return"), ("tab", "Tab"), ("delete", "BackSpace"), ("forward-delete", "Delete"), ("escape", "Escape"), ("left", "Left")
+    ("up", "Up"), ("right", "Right"), ("down", "Down"), ("page-up", "Page_Up"), ("page-down", "Page_Down"), ("insert", "Insert")
+]
+
+/// `desktop` is `XDG_CURRENT_DESKTOP`, such as "ubuntu:GNOME".
+pub fn is_gnome(desktop: str) -> bool { desktop.split(":").any({ d => d == "GNOME" }) }
+
+/// As GNOME writes it: "<Alt>space".
+pub fn Shortcut.gnome(s: core.Shortcut) -> str {
+    let out = ""
+    if s.ctrl { out.push("<Control>") }
+    if s.option { out.push("<Alt>") }
+    if s.shift { out.push("<Shift>") }
+    if s.command { out.push("<Super>") }
+    let key = s.key.name.clone()
+    for (ours, theirs) in GNOME_NAMES { if ours == s.key.name { key = theirs.clone() } }
+    if s.key.name.len() > 1 && s.key.name[0..1] == "f" && s.key.name != "forward-delete" { key = s.key.name.upper() }
+    if s.key.name == "home" { key = "Home" }
+    if s.key.name == "end" { key = "End" }
+    out.push(key)
+    out
+}
+
+/// Reads what GNOME wrote. None for keys that we have no name for.
+pub fn Shortcut.from_gnome(text: str) -> Option<core.Shortcut> {
+    let words = ""
+    let rest = text.lower()
+    while rest.starts_with("<") {
+        let end = rest.find(">") ?? return .None
+        words.push(match rest[1..end] {
+            "control" | "ctrl" | "primary" => "ctrl+"
+            "alt" | "mod1" => "option+"
+            "shift" => "shift+"
+            "super" | "mod4" | "meta" => "cmd+"
+            _ => return .None
+        })
+        rest = rest[end + 1..rest.len()].clone()
+    }
+    for (ours, theirs) in GNOME_NAMES { if theirs.lower() == rest { rest = ours.clone(); break } }
+    core.Shortcut.parse("$words$rest")
+}
+
+/// The words in a list such as "['<Alt>space', '<Super>a']". An empty one is "@as []".
+pub fn gnome_list(text: str) -> Vec<str> {
+    let parts = [p.clone() for p in text.split("'")]
+    [parts[i].clone() for i in 0..parts.len() if i % 2 == 1]
+}
+
+pub fn gnome_list_text(items: [str]) -> str {
+    let out = "["
+    for i in 0..items.len() { out.push(if i > 0 { ", '${items[i]}'" } else { "'${items[i]}'" }) }
+    out.push("]")
+    out
+}
+
+/// One word without its quotes. GNOME uses the double ones where the word has a single one in it.
+pub fn gnome_word(text: str) -> str {
+    let t = text.trim().clone()
+    if t.len() >= 2 && (t.starts_with("'") || t.starts_with("\"")) {
+        let inside = t[1..t.len() - 1].clone()
+        let plain = inside.replace("\\\"", "\"").clone()
+        return plain.replace("\\'", "'").clone()
+    }
+    t
+}
+
+/// Whether a command that a person or we gave GNOME opens the launcher, wherever the program is now.
+pub fn opens_us(command: str) -> bool {
+    let c = command.replace("\"", "").replace("'", "")
+    c == "${core.SLUG} toggle" || c.ends_with("/${core.SLUG} toggle")
+}
+
+/// What has to change so that GNOME lets go of these keys: the group, the name, and what is left of its list.
+/// `listing` is what `gsettings list-recursively` says about one group.
+pub fn gnome_gives_up(listing: str, keys: core.Shortcut) -> Vec<(str, str, str)> {
+    let out: Vec<(str, str, str)> = []
+    for line in listing.split("\n") {
+        let first = line.find(" ") ?? continue
+        let after = line[first + 1..line.len()]
+        let second = after.find(" ") ?? continue
+        let list = after[second + 1..after.len()].clone()
+        let has = [h.clone() for h in core.gnome_list(list)]
+        let left = [h.clone() for h in has if core.Shortcut.from_gnome(h) is .None || (core.Shortcut.from_gnome(h) is .Some(k) && k.text() != keys.text())]
+        if left.len() < has.len() { out.push((line[0..first].clone(), after[0..second].clone(), core.gnome_list_text(left))) }
+    }
+    out
+}

@@ -112,13 +112,14 @@ static void look(void) {
     bool secret = false, text = offers(forms, UTF8);
     if (offers(forms, HINT)) { // password managers mark what nobody should keep
         Got hint = ask(HINT);
-        secret = !hint.bytes || !strncmp(hint.bytes, "secret", 6);
+        secret = !hint.length || !strncmp(hint.bytes, "secret", 6);
         free(hint.bytes);
     }
     free(forms.bytes);
-    if (secret || !text || again) return;
+    if (!text || again) return;
     Got got = ask(UTF8);
-    if (got.bytes && got.length <= CLIP_MOST && !again) {
+    if (secret) orlok_clip_secret(got.bytes, got.bytes && got.length <= CLIP_MOST ? got.length : 0);
+    else if (got.bytes && got.length <= CLIP_MOST && !again) {
         char app[256] = "";
         xcb_get_property_reply_t *r = xcb_get_property_reply(conn, xcb_get_property(conn, 0, root, ACTIVE, XCB_ATOM_WINDOW, 0, 1), NULL);
         if (r && xcb_get_property_value_length(r) == 4) orlok_x11_app_name(conn, *(xcb_window_t *)xcb_get_property_value(r), app, sizeof app);
@@ -140,14 +141,11 @@ static void *run(void *unused) {
     return NULL;
 }
 
-uint32_t orlok_clip_watch(uint32_t start) {
-    // On Wayland an X server sees only what old programs copy.
-    if (orlok_on_wayland()) return orlok_wayland_watch_copies(start);
-    atomic_store(&on, start != 0);
-    if (!start || running) return 1;
+// Starts to listen. In GNOME this may have to wait for the bridge to X11 to start.
+static bool listen(void) {
     conn = xcb_connect(NULL, NULL);
     const xcb_query_extension_reply_t *fixes = xcb_connection_has_error(conn) ? NULL : xcb_get_extension_data(conn, &xcb_xfixes_id);
-    if (!fixes || !fixes->present) { xcb_disconnect(conn); return 0; }
+    if (!fixes || !fixes->present) { xcb_disconnect(conn); return false; }
     changed = (uint8_t)(fixes->first_event + XCB_XFIXES_SELECTION_NOTIFY);
     free(xcb_xfixes_query_version_reply(conn, xcb_xfixes_query_version(conn, 5, 0), NULL));
     CLIPBOARD = atom("CLIPBOARD"); TARGETS = atom("TARGETS"); UTF8 = atom("UTF8_STRING"); INCR = atom("INCR");
@@ -158,8 +156,24 @@ uint32_t orlok_clip_watch(uint32_t start) {
     xcb_create_window(conn, XCB_COPY_FROM_PARENT, own, root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, XCB_COPY_FROM_PARENT, XCB_CW_EVENT_MASK, &events);
     xcb_xfixes_select_selection_input(conn, own, CLIPBOARD, XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER);
     xcb_flush(conn);
+    return true;
+}
+
+static void *listen_and_run(void *unused) { return listen() ? run(unused) : NULL; }
+
+uint32_t orlok_clip_watch(uint32_t start) {
+    atomic_store(&on, start != 0);
+    bool bridged = false;
+    // GNOME shows copies to no Wayland app. It hands them all on to X11 for older apps, though, and there anybody may look.
+    if (orlok_on_wayland()) {
+        uint32_t seen = orlok_wayland_watch_copies(start);
+        if (!start || seen || !getenv("DISPLAY")) return seen;
+        bridged = true;
+    }
+    if (!start || running) return 1;
+    if (!bridged && !listen()) return 0;
     pthread_t thread;
-    if (pthread_create(&thread, NULL, run, NULL) != 0) { xcb_disconnect(conn); return 0; }
+    if (pthread_create(&thread, NULL, bridged ? listen_and_run : run, NULL) != 0) { if (!bridged) xcb_disconnect(conn); return 0; }
     pthread_detach(thread);
     running = true;
     return 1;

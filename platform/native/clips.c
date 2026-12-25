@@ -16,9 +16,24 @@ static atomic_flag busy = ATOMIC_FLAG_INIT;
 static void lock(void) { while (atomic_flag_test_and_set_explicit(&busy, memory_order_acquire)) { } }
 static void unlock(void) { atomic_flag_clear_explicit(&busy, memory_order_release); }
 
+static _Atomic uint64_t secret;
+
+// FNV-1a, with where this program lies in memory to start from, so that the number means nothing elsewhere.
+static uint64_t numbered(const char *text, size_t length) {
+    uint64_t n = 0xcbf29ce484222325u ^ (uint64_t)(uintptr_t)&secret;
+    for (size_t i = 0; i < length; i++) n = (n ^ (uint8_t)text[i]) * 0x100000001b3u;
+    return n ? n : 1;
+}
+
+void orlok_clip_secret(char *text, size_t length) {
+    if (!text || !length) return;
+    atomic_store(&secret, numbered(text, length));
+    for (volatile char *c = text; length--; c++) *c = 0;
+}
+
 void orlok_clip_push(const char *app, const char *text, size_t length) {
     size_t name = strlen(app) + 1;
-    if (!length || length > CLIP_MOST) return;
+    if (!length || length > CLIP_MOST || numbered(text, length) == atomic_load(&secret)) return;
     char *bytes = malloc(name + length);
     if (!bytes) return;
     memcpy(bytes, app, name);
