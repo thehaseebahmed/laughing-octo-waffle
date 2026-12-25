@@ -256,5 +256,16 @@ press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it di
 press 'keystroke "settings file"'; press 'key code 36'; sleep 4
 see | grep -q "^hidden" || fail "opening the settings file did not hide it"
 see; shot 25-settings-file
+# Pasting into another app. This needs a permission, which a Mac may not have given.
+: > "$out/paper.txt"; /usr/bin/open -a TextEdit "$out/paper.txt"; sees "hidden TextEdit" "TextEdit did not open"; sleep 1
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open over TextEdit"
+press 'keystroke "6 * 8"'; press 'key code 36 using option down'; sleep 1.5; shot 32-pasted
+got=$(osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"' 2>&1) || true
+if [ "$got" = 48 ]; then echo "pasted into TextEdit"
+else
+    [ "$(pbpaste)" = 48 ] || fail "nothing was pasted ('$got'), and the clipboard has '$(pbpaste)' and not 48"
+    echo "NOT CHECKED: this Mac does not let Orlok paste, so TextEdit has '$got'. The answer is on the clipboard"
+fi
+pkill -x TextEdit || true
 HOME="$home" "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

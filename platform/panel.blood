@@ -9,9 +9,6 @@ pub extern service Chrome {
     fn focus_panel() -> u32 = "orlok_focus_panel"
     /// Brings the settings window to the front, with the keyboard. Answers 0 while there is none yet.
     fn focus_settings() -> u32 = "orlok_focus_settings"
-    /// The process that has the keyboard, for a system where the panel has to give it back itself: a Mac.
-    /// 0 anywhere else, and when it is this program.
-    fn app_in_front() -> i32 = "orlok_app_in_front"
     /// Where the main display has room: x, y, width, height and the scale in percent, or 0 where only ui knows it.
     /// Answers 0 where nobody says, as on Wayland.
     fn main_display(mut out: [i32]) -> u32 = "orlok_main_display"

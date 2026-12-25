@@ -64,6 +64,7 @@ priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     v.on_key(ui.KeyIn.Up, ui.Mods { opt: true, ..main }, .MoveFavorite { down: false })
     v.on_key(ui.KeyIn.Down, ui.Mods { opt: true, ..main }, .MoveFavorite { down: true })
     v.on_key(ui.KeyIn.Enter, main, .UseAnswer)
+    v.on_key(ui.KeyIn.Enter, ui.Mods { opt: true }, .PasteAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true, ..main }, .CopyCalculation)
     // 1 to 9, then 0 for the tenth, as they are on the keyboard.
     let slot: u64 = 0

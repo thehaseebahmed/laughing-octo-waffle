@@ -109,6 +109,7 @@ pub enum Event {
     /// The answer becomes the query, so that the next step goes on from it.
     UseAnswer
     CopyCalculation
+    PasteAnswer
     /// Asks for new exchange rates now, whatever the age of the ones there are.
     RefreshRates
     CloseMenu
@@ -129,6 +130,8 @@ pub enum Outcome {
     Launch { id: str }
     /// Put this on the clipboard and hide.
     Copy { text: str }
+    /// Hide, and put this into the app that was in front.
+    Paste { text: str }
     FetchRates
     Quit
 }
@@ -289,7 +292,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
     match kind {
         .Actions => {
             if p.chosen_answer() is .Some(a) {
-                let items = [core.MenuItem { title: "Copy Answer", action: .CopyAnswer, chord: .Some(Chord.enter()) }].to_vec()
+                let items = [core.MenuItem { title: "Copy Answer", action: .CopyAnswer, chord: .Some(Chord.enter()) }, core.paste_item()].to_vec()
                 if a.chains { items.push(core.MenuItem { title: "Put Answer in Search Bar", action: .UseAnswer, chord: .Some(Chord.main("⏎")) }) }
                 items.push(core.MenuItem { title: "Copy Calculation", action: .CopyCalculation, chord: .Some(core.Chord { key: "⏎", main: true, shift: true }) })
                 return .Some(core.Menu { header: a.question.clone(), items })
@@ -297,6 +300,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.chosen_past() is .Some(e) {
                 return .Some(core.Menu { header: e.question.clone(), items: [
                     core.MenuItem { title: "Copy Answer", action: .CopyAnswer, chord: .Some(Chord.enter()) }
+                    core.paste_item()
                     core.MenuItem { title: "Copy Expression", action: .CopyQuestion, chord: .Some(Chord.main("⏎")) }
                     core.MenuItem { title: "Delete Entry", action: .DropPast, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
                     core.MenuItem { title: "Delete All Entries…", action: .DropAllPast, chord: .Some(core.Chord { key: "X", control: true, shift: true }), danger: true }
@@ -323,6 +327,8 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
         ] })
     }
 }
+
+fn paste_item() -> core.MenuItem { core.MenuItem { title: "Paste Answer", action: .PasteAnswer, chord: .Some(core.Chord { key: "⏎", option: true }) } }
 
 priv fn Palette.calculate(mut p: core.Palette) { p.answer = calc.answer(p.query, calc.Place { now: p.now, rates: p.exchange.rates(p.now), ..p.place.clone() }) }
 
@@ -553,6 +559,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
             if p.chosen_past() is .Some(e) { return .Copy { text: e.copied.clone() } }
             if answer is .Some(a) { p.keep(a); return .Copy { text: a.copied.clone() } }
         }
+        .PasteAnswer => return if p.carry_out(.CopyAnswer) is .Copy { text } { .Paste { text } } else { .None }
         .UseAnswer => {
             if p.chosen_past() is .Some { return p.do_action(.CopyQuestion) }
             if answer is .Some(a) && a.chains { p.keep(a); p.set_query(a.copied.clone()) }
@@ -633,6 +640,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .OpenSettings => return p.do_action(.OpenSettings)
         .UseAnswer => return p.do_action(.UseAnswer)
         .CopyCalculation => return p.do_action(.CopyCalculation)
+        .PasteAnswer => return p.do_action(.PasteAnswer)
         .RefreshRates => if !p.asking { return .FetchRates }
         // The question is gone already.
         .OtherAnswer | .Answer { .. } => {}

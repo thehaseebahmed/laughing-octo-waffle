@@ -31,13 +31,6 @@ uint32_t orlok_focus_settings(void) {
     }
 }
 
-int32_t orlok_app_in_front(void) {
-    @autoreleasepool {
-        NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
-        return front && ![front isEqual:NSRunningApplication.currentApplication] ? front.processIdentifier : 0;
-    }
-}
-
 // Blood's ui takes shortcuts itself here.
 int32_t orlok_grab_keys(uint32_t keysym, uint32_t mods) { (void)keysym; (void)mods; return -2; }
 void orlok_release_keys(void) { }

@@ -271,6 +271,30 @@ xdotool key ctrl+shift+x; sleep 0.2; xdotool key Tab Return; sleep 0.4
 grep -q '"question":"6' "$XDG_DATA_HOME/orlok/memory.json" && fail "the history is still there after a yes"
 shot 32-history-deleted
 xdotool key Escape Escape Escape; until_true 30 gone || fail "it did not hide after deleting the history"
+# Pasting: into an ordinary app, and into a terminal, where the paste keys are others.
+# paper CLASS KEYS: a window that writes down what is pasted into it with KEYS.
+paper() {
+    rm -f "$out/paper.txt"
+    xterm -T Paper -class "$1" -xrm "*VT100.translations: #override $2: insert-selection(CLIPBOARD)" -e sh -c "stty -icanon -echo; cat > '$out/paper.txt'" & paper=$!
+    until_true 50 front Paper || fail "there is no window to paste into"
+    until_true 30 [ -e "$out/paper.txt" ]
+}
+pasted() { [ "$(cat "$out/paper.txt")" = "$1" ]; }
+paper Editor 'Ctrl <Key>v'
+summon; xdotool type --delay 30 '6 * 8'; sleep 0.2
+# Alt stays down for a while, as a finger does.
+xdotool keydown alt key Return; until_true 30 pasted 48 || { shot failed; fail "the app got '$(cat "$out/paper.txt")' and not 48"; }
+xdotool keyup alt; gone || fail "it is still there after pasting"
+notice && fail "it says something although all went well"
+kill $paper
+paper XTerm 'Ctrl Shift <Key>v'
+summon; xdotool type --delay 30 '6 * 9'; sleep 0.2; xdotool key alt+Return
+until_true 30 pasted 54 || { shot failed; fail "the terminal got '$(cat "$out/paper.txt")' and not 54"; }
+# With that app gone meanwhile, the answer is on the clipboard and nothing is pressed anywhere.
+summon; kill $paper; xdotool type --delay 30 '6 * 5'; sleep 0.2; xdotool key alt+Return
+until_true 30 notice || fail "it did not say that nothing was pasted"
+until_true 10 copied 30 || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not 30"
+shot 33-not-pasted
 "$bin" quit; ended 0 quit
 
 # The settings file: written at the first start, and followed from then on while the program runs.

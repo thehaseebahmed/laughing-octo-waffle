@@ -1,0 +1,81 @@
+namespace core
+
+const APP: u64 = 7
+
+priv fn pasting() -> core.Pasting { core.Pasting { target: APP, since: 100.0 } }
+
+test "it waits for the app and then a moment more" {
+    let p = pasting()
+    assert p.next(0, .Allowed, 100.0) == .Wait
+    assert p.next(APP, .Allowed, 100.1) == .Wait
+    assert p.next(APP, .Allowed, 100.15) == .Wait
+    assert p.next(APP, .Allowed, 100.2) == .Press
+}
+
+test "an app that leaves the front again starts over" {
+    let p = pasting()
+    assert p.next(APP, .Allowed, 100.0) == .Wait
+    assert p.next(9, .Allowed, 100.05) == .Wait
+    assert p.next(APP, .Allowed, 100.1) == .Wait
+    assert p.next(APP, .Allowed, 100.2) == .Press
+}
+
+test "keys never go to another app" {
+    let p = pasting()
+    for i in 0..60u64 {
+        let step = p.next(9, .Allowed, 100.0 + i.to_f64() / 100.0)
+        assert step != .Press
+        assert step == (if i < 50 { core.PasteStep.Wait } else { core.PasteStep.GiveUp { why: .NeverInFront } })
+    }
+}
+
+test "it gives up at once when it may not" {
+    for permit in [core.Permit.NotAllowed, .Locked, .Stronger, .Unable] {
+        let p = pasting()
+        assert p.next(APP, permit, 100.0) == .GiveUp { why: .Refused { permit } }
+        assert (Hitch.Refused { permit }).said().starts_with("Copied. ")
+    }
+}
+
+test "a permission taken away meanwhile counts" {
+    let p = pasting()
+    assert p.next(APP, .Allowed, 100.0) == .Wait
+    assert p.next(APP, .Locked, 100.2) == .GiveUp { why: .Refused { permit: .Locked } }
+}
+
+test "with no app there is nothing to wait for" {
+    let p = core.Pasting { target: 0, since: 100.0 }
+    assert p.next(0, .Allowed, 100.0) == .GiveUp { why: .NoApp }
+}
+
+test "a clock put back does not make it wait for long" {
+    let p = pasting()
+    assert p.next(9, .Allowed, 50.0) == .Wait
+    assert p.next(9, .Allowed, 50.5) == .GiveUp { why: .NeverInFront }
+}
+
+test "the platforms numbers" {
+    assert Permit.numbered(1) == .Allowed
+    assert Permit.numbered(2) == .NotAllowed
+    assert Permit.numbered(3) == .Locked
+    assert Permit.numbered(4) == .Stronger
+    assert Permit.numbered(0) == .Unable
+}
+
+test "an answer can be pasted from the card and from the history" {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.now = 1000.0
+    let _ = p.on(.Query { text: "6 * 7" })
+    assert p.on(.PasteAnswer) == .Paste { text: "42" }
+    assert p.history.len() == 1
+    p.push(.CalculatorHistory)
+    assert p.on(.PasteAnswer) == .Paste { text: "42" }
+    let _ = p.on(.ToggleActions)
+    let titles = [i.title.clone() for i in (p.menu_content() ?? return).items]
+    assert titles.contains("Paste Answer")
+}
+
+test "a row that is no answer cannot be pasted" {
+    let p = core.Palette.new(core.own_commands(), [])
+    assert p.on(.PasteAnswer) == .None
+}

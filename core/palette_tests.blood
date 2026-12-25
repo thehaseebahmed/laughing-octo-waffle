@@ -476,8 +476,8 @@ test "an answer that means nothing typed back does not offer to be" {
     let _ = p.on(.ToggleActions)
     let .Some(menu) = p.menu_content() else { assert false; return }
     assert menu.header == "5 > 3"
-    assert [i.title.clone() for i in menu.items] == ["Copy Answer", "Copy Calculation"]
-    let _ = p.on(.Move { down: true })
+    assert [i.title.clone() for i in menu.items] == ["Copy Answer", "Paste Answer", "Copy Calculation"]
+    for _ in 0..2u64 { let _ = p.on(.Move { down: true }) }
     assert p.on(.Activate) == .Copy { text: "5 > 3 = true" }
 }
 

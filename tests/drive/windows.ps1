@@ -300,6 +300,7 @@ Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the payment" }
 & $Bin quit; Ended "quit"
 # The history of answers is a screen of its own, with a way back.
+function Chord([byte[]]$hold, [byte]$key) { foreach ($h in $hold) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }; Press $key; foreach ($h in $hold) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 200 }
 function Open-History { Open-To-Type; [System.Windows.Forms.SendKeys]::SendWait("calculator history"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; if (-not (On-Screen)) { Fail "the history did not open inside the launcher" } }
 Open-To-Type
 [System.Windows.Forms.SendKeys]::SendWait("6 * 7"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 500
@@ -335,6 +336,28 @@ if (-not (Select-String -Quiet '"question":"6' $memory)) { Fail "Return deleted 
 [System.Windows.Forms.SendKeys]::SendWait("^+x"); Start-Sleep -Milliseconds 200; Press 0x09; Press 0x0D; Start-Sleep -Milliseconds 400
 if (Select-String -Quiet '"question":"6' $memory) { Fail "the history is still there after a yes" }
 $null = Shot "31-history-deleted"
+# Pasting: a window of another program that writes down what is pasted into it.
+@"
+Add-Type -AssemblyName System.Windows.Forms
+`$form = New-Object System.Windows.Forms.Form; `$form.Text = 'Paper'; `$form.TopMost = `$true
+`$box = New-Object System.Windows.Forms.TextBox; `$box.Multiline = `$true; `$box.Dock = 'Fill'; `$form.Controls.Add(`$box)
+`$box.Add_TextChanged({ Set-Content -NoNewline '$Out\paper.txt' `$box.Text })
+`$form.Add_Shown({ `$form.Activate() })
+[System.Windows.Forms.Application]::Run(`$form)
+"@ | Set-Content "$Out\paper.ps1"
+Remove-Item "$Out\paper.txt" -ErrorAction SilentlyContinue
+& $Bin quit; Ended "quit"
+$paper = Start-Process powershell -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$Out\paper.ps1`"" -WindowStyle Hidden -PassThru
+for ($i = 0; $i -lt 200; $i++) { $page = [Win]::FindWindowW([NullString]::Value, "Paper"); if ($page -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($page)) { break }; Start-Sleep -Milliseconds 100 }
+if ($page -eq [IntPtr]::Zero) { Fail "there is no window to paste into" }
+Start-Sleep -Milliseconds 500; Click-In $page 100 100
+if ([Win]::GetForegroundWindow() -ne $page) { Fail "the window to paste into has no keyboard" }
+Open-To-Type
+[System.Windows.Forms.SendKeys]::SendWait("6 * 8"); Start-Sleep -Milliseconds 300; Chord 0x12 0x0D
+for ($i = 0; $i -lt 30 -and -not (Test-Path "$Out\paper.txt"); $i++) { Start-Sleep -Milliseconds 100 }
+$null = Shot "32-pasted"
+if (-not (Test-Path "$Out\paper.txt") -or (Get-Content "$Out\paper.txt") -ne "48") { Fail "nothing was pasted, or something else: $(Get-Content "$Out\paper.txt" -ErrorAction SilentlyContinue). The clipboard has '$(Get-Clipboard)'" }
+$paper.Kill()
 & $Bin quit; Ended "quit"
 
 # The settings file: written at the first start, and followed from then on while the program runs.
@@ -379,7 +402,6 @@ Start-Sleep -Milliseconds 500; if ([Win]::FindWindowW("OrlokTray", [NullString]:
 Summon-Again "it did not open after a mistake in the file"
 $null = Shot "21-bad-settings"
 # The settings window: the same things, with the mouse.
-function Chord([byte[]]$hold, [byte]$key) { foreach ($h in $hold) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }; Press $key; foreach ($h in $hold) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 200 }
 Chord 0x11 0xBC
 $window = [IntPtr]::Zero
 for ($i = 0; $i -lt 50; $i++) { $window = [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings"); if ($window -ne [IntPtr]::Zero -and [Win]::GetForegroundWindow() -eq $window) { break }; Start-Sleep -Milliseconds 100 }

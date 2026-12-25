@@ -101,9 +101,6 @@ uint32_t orlok_prepare_panel(void) { return on_our_windows(prepare); }
 uint32_t orlok_focus_panel(void) { return on_our_windows(focus); }
 uint32_t orlok_focus_settings(void) { return on_our_windows(focus_settings); }
 
-// The window manager goes back to the app before when the panel hides.
-int32_t orlok_app_in_front(void) { return 0; }
-
 // The main display in pixels, and nothing about the scale, which ui knows.
 uint32_t orlok_main_display(int32_t out[5], uint64_t room) {
     if (room < 5 || !connected()) return 0;
