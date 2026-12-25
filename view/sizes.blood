@@ -39,6 +39,21 @@ pub const MENU_ROW_H: f32 = 36.0
 pub const MENU_ROW_GAP: f32 = 1.0
 pub const MENU_SEARCH_H: f32 = 38.0
 
+/// The question over the launcher, and how much of the launcher it hides.
+pub const QUESTION_W: f32 = 420.0
+pub const QUESTION_RADIUS: f32 = 20.0
+pub const QUESTION_PAD: f32 = 20.0
+pub const QUESTION_SIGN: f32 = 40.0
+pub const QUESTION_BUTTON_H: f32 = 34.0
+pub const DIMMED: f32 = 0.72
+
+/// A notice: a capsule that is as wide as its words.
+pub const NOTICE_MAX_W: f32 = 420.0
+pub const NOTICE_H: f32 = 40.0
+pub const NOTICE_PAD: f32 = 18.0
+pub const NOTICE_SIGN: f32 = 14.0
+pub const NOTICE_GAP: f32 = 10.0
+
 /// Rows fade out under both bars, over a little more than the bar's own height.
 pub const FADE_TOP: f32 = core.HEADER_H + 32.0
 pub const FADE_BOTTOM: f32 = core.FOOTER_H + 28.0

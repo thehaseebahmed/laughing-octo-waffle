@@ -1,0 +1,24 @@
+// Follows Tinycast's MessageHUDView.swift.
+namespace view
+
+/// How large a notice's window is. Every letter of the font is equally wide, so counting them is enough.
+pub fn notice_size(n: core.Notice) -> (f32, f32) {
+    let letters: u64 = 0
+    for _ in n.text.chars() { letters += 1 }
+    let w = 2.0 * view.NOTICE_PAD + view.NOTICE_SIGN + view.NOTICE_GAP + std.f32.ceil(letters.to_f32() * 13.0 * view.LETTER_W)
+    (std.num.min<f32>(w, view.NOTICE_MAX_W), view.NOTICE_H)
+}
+
+/// The width of a letter for each point of the font's size.
+const LETTER_W: f32 = 0.6
+
+/// A capsule with a sign and a few words. It fills its window.
+pub fn notice<Msg>(n: core.Notice, look: view.Look, mut v: ui.View<Msg>) {
+    let c = look.colors()
+    let plate = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(c.slab_hover, view.GROUND_ALPHA)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: .Capsule })
+    let ink = v.style(ui.Style { font: Face.Medium.font(13.0), color: .Some(view.solid(c.ink)) })
+    v.row("notice", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.NOTICE_PAD, 0.0), gap: view.NOTICE_GAP, align: .Center, style: plate }) { mut v =>
+        view.tone_sign(mut v, "sign", n.tone, view.solid(if n.tone == .Failed { c.blood_text } else { c.ink_dim }))
+        v.row("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", n.text, ink) }
+    }
+}

@@ -1,0 +1,30 @@
+// Follows Tinycast's HUDPresenter.swift and MessageHUDController.swift.
+/// A few words that show for a moment near the bottom of the screen, once the launcher is gone.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Tone { Done, Neutral, Failed }
+
+@derive(Eq, Show)
+pub struct Notice {
+    pub text: str
+    pub tone: core.Tone
+    /// When it came, in seconds since 1970.
+    pub at: f64
+}
+
+/// How long one stands, in seconds.
+pub const NOTICE_STAYS: f64 = 2.4
+
+/// How far above the lower edge of the display it stands.
+pub const NOTICE_INSET: f32 = 48.0
+
+pub fn Notice.new(text: str, tone: core.Tone, now: f64) -> core.Notice { core.Notice { text: text.clone(), tone, at: now } }
+
+/// Whether its time is over. A clock that was put back does not make it stand longer.
+pub fn Notice.is_over(n: core.Notice, now: f64) -> bool { now < n.at || now >= n.at + core.NOTICE_STAYS }
+
+/// Where a window of this size stands above the lower edge: the corner the system places windows by.
+pub fn Display.foot(d: core.Display, w: f32, h: f32) -> core.Spot {
+    core.Spot { x: std.f32.round(d.x + (d.w - w) / 2.0), y: std.f32.round(if d.down { d.y + d.h - core.NOTICE_INSET - h } else { d.y + core.NOTICE_INSET }) }
+}

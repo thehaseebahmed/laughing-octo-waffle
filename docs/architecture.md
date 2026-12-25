@@ -40,7 +40,8 @@ One long-lived process owns one hidden panel. Summoning shows it, hiding keeps i
 - `ui.SurfaceMode.FloatingPanel` gives a borderless, topmost panel on all three systems.
 - A second launch hands what it was asked to the first and exits: over a local socket on macOS and Linux,
   as a window message on Windows. `orlok toggle` is the same path, and it is what a Wayland desktop shortcut runs.
-- `core.Presence` decides when it comes and goes. While it is hidden nothing runs: no timer and no polling.
+- `core.Presence` decides when it comes and goes. While it is hidden nothing runs: no timer and no polling,
+  apart from the 2.4 seconds of a notice.
 - It opens as if for the first time, and looks for new apps right after it is on the screen.
 - Placement is Tinycast's: centred, its top 18% of the way down the display that has the pointer,
   resolved once per summon.
@@ -53,6 +54,11 @@ A command pushes its screen when the panel is open, and Escape or Backspace in a
 per screen is asked in one place each: its rows, its prompt, what an empty list says, its actions, what Return does.
 
 The first one is the calculator's history. Closing the panel keeps the screen for as long as it keeps the search.
+
+A step that cannot be taken back asks first. `core/question.blood` says which ones do and what they ask, and
+`Palette.carry_out` is the one place that goes ahead. The question lies over the launcher, which keeps the keyboard. When
+something was done after the launcher is gone, or could not be done, `core.Notice` says so for 2.4 seconds. It has a
+window of its own that never takes the keyboard.
 
 ## What it remembers
 

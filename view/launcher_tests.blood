@@ -270,7 +270,7 @@ test "the history opens in the same panel, and an arrow leads back" {
     assert d.palette.mode == .Launcher
 }
 
-test "Delete All asks once more in the menu, and Backspace leads back from the empty list" {
+test "Delete All asks first, Tab goes to the other button, and Backspace leads back from the empty list" {
     let d = Desk.open(sample_palette())
     for n in 1..4u64 { let _ = core.keep_answer(mut d.palette.history, calc.Answer { question: "$n + 1", shown: "${n + 1}", copied: "${n + 1}" }, d.palette.now) }
     d.palette.push(.CalculatorHistory)
@@ -279,9 +279,43 @@ test "Delete All asks once more in the menu, and Backspace leads back from the e
     let _ = d.palette.on(.DropAllPast)
     d.draw()
     d.focus()
-    assert d.palette.history.len() == 2 && d.palette.sure
+    assert d.palette.history.len() == 2 && d.palette.question is .Some
+    d.send(.Commit { text: "x" })
+    d.send(.Key { key: .Enter, mods: ui.Mods {} })
+    assert d.palette.history.len() == 2 && d.palette.question is .None && d.palette.query.is_empty()
+    d.delete_all()
+    d.send(.Key { key: .Tab, mods: ui.Mods {} })
     d.send(.Key { key: .Enter, mods: ui.Mods {} })
     assert d.palette.history.is_empty()
     d.send(.Key { key: .Backspace, mods: ui.Mods {} })
     assert d.palette.mode == .Launcher
+}
+
+/// Asks for it in the menu, as the key for it is Control+X, which a window without a clipboard does not pass on.
+priv fn Desk.delete_all(mut d: Desk) {
+    d.key(.Char { ch: 'k' }, MAIN)
+    d.type("delete all")
+    d.key(.Enter, ui.Mods {})
+}
+
+test "a click beside a question is a no, and one on its button counts" {
+    let d = Desk.open(sample_palette())
+    let _ = core.keep_answer(mut d.palette.history, calc.Answer { question: "6 * 7", shown: "42", copied: "42" }, d.palette.now)
+    d.palette.push(.CalculatorHistory)
+    d.draw()
+    d.delete_all()
+    d.click(20.0, 200.0)
+    assert d.palette.question is .None && d.palette.history.len() == 1
+    d.delete_all()
+    let button = d.scene.rect_of(ui.key(view.ROOT).child("panel").child("ask").child("question").child("buttons").child("confirm")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert button.w > 150.0 && button.h == view.QUESTION_BUTTON_H
+    d.click(button.x + button.w / 2.0, button.y + button.h / 2.0)
+    assert d.palette.history.is_empty()
+}
+
+test "a notice is as wide as its words, up to a limit" {
+    let (w, h) = view.notice_size(core.Notice.new("Copied", .Done, 0.0))
+    assert h == view.NOTICE_H && w == 2.0 * view.NOTICE_PAD + view.NOTICE_SIGN + view.NOTICE_GAP + 47.0
+    let long = core.Notice.new("a notice that says far more than anybody could ever read in two seconds or so", .Failed, 0.0)
+    assert view.notice_size(long).0 == view.NOTICE_MAX_W
 }

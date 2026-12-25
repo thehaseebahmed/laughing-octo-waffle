@@ -178,6 +178,8 @@ history() { summon; sees "shown Orlok" "it did not open for the history"; for pa
 summon; sees "shown Orlok" "it did not open for a sum"
 press 'keystroke "6 * 7"'; press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = 42 ] || fail "the clipboard has '$(pbpaste)' and not 42"
+shot 29-notice
+see | grep -q "Orlok$" && { see; fail "the notice took the keyboard"; }
 history; shot 26-history
 press 'key code 125'; press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = "954.8305909" ] || fail "the clipboard has '$(pbpaste)' and not the earlier answer"
@@ -188,6 +190,16 @@ shot 28-history-back
 # The launcher still has its own search, which goes first.
 press 'key code 53'; sees "shown Orlok" "going back lost what was typed in the launcher"
 press 'key code 53'; sleep 0.5; see | grep -q "^hidden" || { see; fail "Escape did not hide the launcher after the history"; }
+# Deleting everything asks first, and Return is a no.
+memory="$home/Library/Application Support/Orlok/memory.json"
+history; press 'keystroke "x" using {control down, shift down}'; shot 30-question
+grep -q '"question":"6' "$memory" || { cat "$memory"; fail "the history is not in its file"; }
+press 'key code 36'; sleep 0.4
+grep -q '"question":"6' "$memory" || fail "Return deleted the history without a yes"
+press 'keystroke "x" using {control down, shift down}'; press 'key code 48'; press 'key code 36'; sleep 0.4
+grep -q '"question":"6' "$memory" && fail "the history is still there after a yes"
+shot 31-history-deleted
+press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5; see | grep -q "^hidden" || { see; fail "it did not hide after deleting the history"; }
 # The settings file: written at the first start, and followed from then on while the program runs.
 set="$home/.config/orlok/settings.json"
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }

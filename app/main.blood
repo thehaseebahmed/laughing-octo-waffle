@@ -1,6 +1,6 @@
 namespace app
 
-@derive(Copy, Eq) enum Win { Launcher, Settings }
+@derive(Copy, Eq) enum Win { Launcher, Settings, Notice }
 enum Msg {
     Tick
     Palette { event: core.Event }
@@ -12,6 +12,8 @@ enum Msg {
     Call { call: core.Call }
     /// Time to look whether the exchange rates have arrived.
     Rates
+    /// Time to look whether the notice has stood long enough.
+    Fade
     /// Something is waiting to be read: calls from other copies, or X11's word on the shortcut.
     Arrived
 }
@@ -29,6 +31,9 @@ struct State {
     opening: Option<core.Run> = .None
     /// What to put on the clipboard once the panel is gone.
     copying: Option<str> = .None
+    /// What it says near the bottom of the screen for a moment, and where.
+    notice: Option<core.Notice> = .None
+    notice_at: Option<core.Spot> = .None
     /// The app to give the keyboard back to, on a Mac.
     before: i32 = 0
     /// How often it may still ask for the keyboard. It can take a moment after showing.
@@ -165,11 +170,26 @@ priv fn origin(at: Option<core.Spot>) -> Option<ui.app.Point> {
     if at is .Some(p) { .Some(ui.app.Point.new(p.x, p.y)) } else { .None }
 }
 
+/// The display that has the pointer, in points.
+priv fn display_of(d: ui.DisplayMetrics) -> core.Display {
+    let r = d.visible_rect()
+    core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }
+}
+
+/// Says something for a moment, in place of what it said before. What went wrong is also written where a terminal shows it.
+priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+    if tone == .Failed { say("${core.SLUG}: $text") }
+    let n = core.Notice.new(text, tone, now())
+    let (w, h) = view.notice_size(n)
+    let _ = r.with_window(.Launcher) { mut sh => s.notice_at = if sh.display_at_pointer() is .Some(d) { .Some(display_of(d).foot(w, h)) } else { .None } }
+    s.notice = .Some(n)
+    r.invalidate_all()
+}
+
 /// The panel's place on the display that has the pointer, or on the main one. None where the system decides, as on Wayland.
 priv fn home(sh: ui.Window, follows_pointer: bool) -> Option<core.Spot> needs { ui.WindowHost, platform.Chrome } {
     let d = sh.display_at_pointer() ?? return .None
-    let r = d.visible_rect()
-    let on = core.Display { x: r.x, y: r.y, w: r.w, h: r.h, down: d.top_left_origin() }
+    let on = display_of(d)
     let main: [i32; 5] = [0, 0, 0, 0, 0]
     if !follows_pointer && !d.is_primary() && platform.Chrome.main_display(mut main) > 0 {
         let scale = if main[4] > 0 { main[4].to_f32() / 100.0 } else { d.scale }
@@ -455,6 +475,15 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
             shell.on_close(.Wish { wish: .Close })
             if s.window_due > 0 || s.window_wants() is .Some { shell.every("window", std.time.millis(10), .Tick) }
         }
+        if s.notice.clone() is .Some(n) {
+            let (w, h) = view.notice_size(n)
+            shell.window_with(Win.Notice, "${core.NAME} Notice", ui.app.WindowSpec {
+                kind: .OverlayHud { size: ui.app.Size.new(w, h), origin: origin(s.notice_at), ignores_mouse: true }
+                theme: s.look().theme
+                capacity: 64
+            })
+            shell.every("notice", std.time.millis(100), .Fade)
+        }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.icons.wanted(s.palette) is .Some
@@ -463,6 +492,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
     }, { id, s, mut v =>
         if id == Win.Settings {
             v.scope(view.SETTINGS_ROOT, { move wish => .Wish { wish: move wish } }, { mut v => view.preferences(s.window, s.palette, s.window_icons.images, s.look(), system(), mut v) })
+            return
+        }
+        if id == Win.Notice {
+            if s.notice.clone() is .Some(n) { view.notice(n, s.look(), mut v) }
             return
         }
         for call in core.CALLS { v.key(ui.KeyIn.Hotkey { id: call.number() }, ui.Mods {}, .Call { call }) }
@@ -474,6 +507,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
                 cmds.focus(view.focus_target(s.palette))
             }
             .Rates => s.palette.now = now()
+            .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
                 s.take(move event, mut cmds)
@@ -534,9 +568,9 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Clock, 
         if s.copying.take() is .Some(text) {
             let copied = false
             r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
-            if !copied { say("${core.SLUG}: it could not be copied") }
+            if copied { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
         }
-        if s.opening.take() is .Some(run) && !platform.open_app(run) { say("${core.SLUG}: it could not be opened") }
+        if s.opening.take() is .Some(run) && !platform.open_app(run) { s.tell("It could not be opened", .Failed, mut r) }
         if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
         if s.scan_due && s.focus_tries == 0 && !s.field_due {
             s.scan_due = false

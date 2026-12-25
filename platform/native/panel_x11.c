@@ -32,15 +32,18 @@ static bool ours(xcb_window_t w, xcb_atom_t pid) {
     return yes;
 }
 
-// The settings window is an ordinary one, with a frame and a place among the others. Its title ends in this.
-static bool is_settings(xcb_window_t w) {
-    static const char end[] = " Settings";
+// The settings window is an ordinary one, with a frame and a place among the others. A notice never has the
+// keyboard. Their titles say which they are.
+static bool ends_in(xcb_window_t w, const char *end) {
     xcb_get_property_reply_t *r = xcb_get_property_reply(conn, xcb_get_property(conn, 0, w, XCB_ATOM_WM_NAME, XCB_GET_PROPERTY_TYPE_ANY, 0, 64), NULL);
-    int length = r ? xcb_get_property_value_length(r) : 0, tail = (int)sizeof end - 1;
+    int length = r ? xcb_get_property_value_length(r) : 0, tail = (int)strlen(end);
     bool yes = length > tail && !memcmp((char *)xcb_get_property_value(r) + length - tail, end, (size_t)tail);
     free(r);
     return yes;
 }
+
+static bool is_settings(xcb_window_t w) { return ends_in(w, " Settings"); }
+static bool is_panel(xcb_window_t w) { return !is_settings(w) && !ends_in(w, " Notice"); }
 
 typedef bool (*Change)(xcb_window_t w, xcb_window_t root);
 
@@ -70,7 +73,7 @@ static uint32_t on_our_windows(Change change) {
 
 static bool prepare(xcb_window_t w, xcb_window_t root) {
     (void)root;
-    if (is_settings(w)) return false;
+    if (!is_panel(w)) return false;
     xcb_atom_t motif = atom("_MOTIF_WM_HINTS");
     const uint32_t frameless[5] = { 2, 0, 0, 0, 0 }; // flags: decorations; decorations: none
     const xcb_atom_t states[3] = { atom("_NET_WM_STATE_ABOVE"), atom("_NET_WM_STATE_SKIP_TASKBAR"), atom("_NET_WM_STATE_SKIP_PAGER") };
@@ -90,7 +93,7 @@ static bool focus_one(xcb_window_t w, xcb_window_t root) {
     return true;
 }
 
-static bool focus(xcb_window_t w, xcb_window_t root) { return !is_settings(w) && focus_one(w, root); }
+static bool focus(xcb_window_t w, xcb_window_t root) { return is_panel(w) && focus_one(w, root); }
 static bool focus_settings(xcb_window_t w, xcb_window_t root) { return is_settings(w) && focus_one(w, root); }
 
 // Window managers drop these hints when a window hides, so they are written again before each show.

@@ -304,6 +304,12 @@ function Open-History { Open-To-Type; [System.Windows.Forms.SendKeys]::SendWait(
 Open-To-Type
 [System.Windows.Forms.SendKeys]::SendWait("6 * 7"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "42") { Fail "the clipboard has '$(Get-Clipboard)' and not 42" }
+$note = [Win]::FindWindowW("BloodUiWindowClass", "Orlok Notice")
+if ($note -eq [IntPtr]::Zero -or -not [Win]::IsWindowVisible($note)) { Fail "nothing said that it was copied" }
+if ([Win]::GetForegroundWindow() -eq $note) { Fail "the notice took the keyboard" }
+$null = Shot "29-notice"
+Start-Sleep -Milliseconds 2500
+if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Notice") -ne [IntPtr]::Zero) { Fail "the notice stayed" }
 & $Bin quit; Ended "quit"
 Open-History
 $null = Shot "26-history"
@@ -318,6 +324,17 @@ $null = Shot "28-history-back"
 # The launcher still has its own search, which goes first.
 Press 0x1B; if (-not (On-Screen)) { Fail "going back lost what was typed in the launcher" }
 Press 0x1B; Start-Sleep -Milliseconds 300; if (On-Screen) { Fail "Escape did not hide the launcher after the history" }
+& $Bin quit; Ended "quit"
+# Deleting everything asks first, and Return is a no.
+$memory = "$env:APPDATA\Orlok\memory.json"
+Open-History
+[System.Windows.Forms.SendKeys]::SendWait("^+x"); $null = Shot "30-question"
+if (-not (Select-String -Quiet '"question":"6' $memory)) { Get-Content $memory; Fail "the history is not in its file" }
+Press 0x0D; Start-Sleep -Milliseconds 400
+if (-not (Select-String -Quiet '"question":"6' $memory)) { Fail "Return deleted the history without a yes" }
+[System.Windows.Forms.SendKeys]::SendWait("^+x"); Start-Sleep -Milliseconds 200; Press 0x09; Press 0x0D; Start-Sleep -Milliseconds 400
+if (Select-String -Quiet '"question":"6' $memory) { Fail "the history is still there after a yes" }
+$null = Shot "31-history-deleted"
 & $Bin quit; Ended "quit"
 
 # The settings file: written at the first start, and followed from then on while the program runs.

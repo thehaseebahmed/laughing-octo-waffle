@@ -1,0 +1,36 @@
+// Follows Tinycast's DialogRequest.swift, with two buttons.
+/// What the launcher asks before a step that cannot be taken back.
+namespace core
+
+@derive(Eq, Show)
+pub struct Question {
+    pub title: str
+    pub text: str
+    /// The button that goes ahead. The other one is always Cancel.
+    pub confirm: str
+    /// Something is lost by going ahead, so Cancel is the button that Return presses at first.
+    pub danger: bool = false
+    /// What waits for the answer.
+    pub then: core.Action
+    /// Whether Return goes ahead.
+    pub on_confirm: bool = true
+}
+
+/// Asks, and answers false when a question is open already: one never takes the place of another.
+pub fn Palette.ask(mut p: core.Palette, move q: core.Question) -> bool {
+    if p.question is .Some { return false }
+    p.menu = .None
+    p.hover = false
+    let first = !q.danger
+    p.question = .Some(core.Question { on_confirm: first, ..q })
+    true
+}
+
+/// The question that has to be answered before `action`, if there is one.
+fn Palette.doubt(p: core.Palette, action: core.Action) -> Option<core.Question> {
+    if action == .DropAllPast && p.mode == .CalculatorHistory && !p.history.is_empty() {
+        let n = p.history.len()
+        return .Some(core.Question { title: "Delete all calculations?", text: if n == 1 { "One earlier answer will be gone for good." } else { "$n earlier answers will be gone for good." }, confirm: "Delete All", danger: true, then: action })
+    }
+    .None
+}
