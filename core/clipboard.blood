@@ -1,0 +1,210 @@
+// Follows Tinycast's ClipboardStore.swift, ClipboardFilter.swift and ClipboardScreen.swift.
+/// What was copied, so that it can be found again. It holds text only for now.
+namespace core
+
+@derive(Eq, Show, std.Json)
+pub struct Clip {
+    pub id: u64
+    pub text: str = ""
+    /// The app it was copied in, by its name. Empty when nobody knows.
+    pub app: str = ""
+    /// When it was copied or used last, in seconds since 1970. The order of the list.
+    pub at: f64 = 0.0
+    /// When it was pinned, or 0.
+    pub pinned: f64 = 0.0
+    /// In the file only: this one was taken out.
+    pub gone: bool = false
+}
+
+/// How many are kept, apart from the pinned ones.
+pub const CLIPS_CAP: u64 = 5000
+/// How long a text may be, in bytes. A longer one is not kept at all: half of it would be worse than nothing.
+pub const CLIP_MOST: u64 = 262144
+
+/// Everything that was copied, newest first.
+pub struct Clips {
+    pub all: Vec<core.Clip> = []
+    /// The words of each one as a search compares them, in the same order.
+    priv folded: Vec<str> = []
+    priv next: u64 = 1
+    /// Lines that the file does not have yet.
+    pub news: Vec<str> = []
+    /// How many lines the file has, or will have.
+    pub lines: u64 = 0
+}
+
+/// Reads the file: one JSON object a line, and a later line about the same entry counts. A line that nobody can read,
+/// like the last one after a crash, costs only itself.
+pub fn Clips.read(text: str) -> core.Clips {
+    let out = core.Clips {}
+    let place: std.Map<u64, u64> = std.Map.new()
+    let found: Vec<core.Clip> = []
+    for line in text.lines() {
+        if line.trim().is_empty() { continue }
+        out.lines += 1
+        let .Ok(c) = try std.json.decode<core.Clip>(line) else { continue }
+        if c.id >= out.next { out.next = c.id + 1 }
+        let known: Option<u64> = try place.get(c.id)
+        if known is .Some(i) { found[i] = c } else { let _ = place.insert(c.id, found.len()); found.push(c) }
+    }
+    out.all = [c.clone() for c in found if !c.gone && !c.text.is_empty()]
+    // Newest first, and of two at the same moment the later one.
+    out.all.sort_by({ a, b => if a.at != b.at { core.sooner(b.at, a.at) } else { b.id.cmp(a.id) } })
+    out.folded = [core.fold(c.text) for c in out.all]
+    out
+}
+
+/// The whole file as it should be, without what is gone.
+pub fn Clips.written(c: core.Clips) -> str {
+    let out = ""
+    for i in 0..c.all.len() { out.push("${std.json.encode(c.all[c.all.len() - 1 - i])}\n") }
+    out
+}
+
+/// Whether more than half of the file is about entries that are gone or were written again.
+pub fn Clips.is_worn(c: core.Clips) -> bool { c.lines > 100 && c.lines > 2 * c.all.len() }
+
+priv fn Clips.note(mut c: core.Clips, clip: core.Clip) { c.news.push(std.json.encode(clip)); c.lines += 1 }
+
+pub fn Clips.place_of(c: core.Clips, id: u64) -> Option<u64> {
+    for i in 0..c.all.len() { if c.all[i].id == id { return .Some(i) } }
+    .None
+}
+
+priv fn Clips.take(mut c: core.Clips, at: u64) -> core.Clip {
+    let _ = try c.folded.remove(at)
+    match try c.all.remove(at) { .Ok(clip) => clip, .Err(_) => core.Clip { id: 0 } }
+}
+
+/// Takes in what was copied. The same text again goes to the top and is there once. False when it is not for keeping.
+pub fn Clips.add(mut c: core.Clips, text: str, app: str, now: f64) -> bool {
+    if text.trim().is_empty() || text.len() > core.CLIP_MOST { return false }
+    for i in 0..c.all.len() {
+        if c.all[i].text == text {
+            let old = c.take(i)
+            c.top(core.Clip { app: if app.is_empty() { old.app.clone() } else { app.clone() }, at: now, ..old })
+            return true
+        }
+    }
+    let id = c.next
+    c.next += 1
+    c.top(core.Clip { id, text: text.clone(), app: app.clone(), at: now })
+    if c.all.len() > core.CLIPS_CAP {
+        for i in 0..c.all.len() {
+            let last = c.all.len() - 1 - i
+            if c.all[last].pinned == 0.0 { c.drop(last); break }
+        }
+    }
+    true
+}
+
+priv fn Clips.top(mut c: core.Clips, move clip: core.Clip) {
+    // The clock can be put back, and the newest is still the newest.
+    let kept = if !c.all.is_empty() && clip.at <= c.all[0].at { core.Clip { at: c.all[0].at + 0.001, ..clip } } else { clip }
+    c.note(kept)
+    let _ = try c.folded.insert(0, core.fold(kept.text))
+    let _ = try c.all.insert(0, move kept)
+}
+
+/// It was used, so it is the newest again. A pinned one keeps its place.
+pub fn Clips.promote(mut c: core.Clips, id: u64, now: f64) {
+    let i = c.place_of(id) ?? return
+    if i == 0 || c.all[i].pinned != 0.0 { return }
+    let clip = c.take(i)
+    c.top(core.Clip { at: now, ..clip })
+}
+
+/// Pins it, or lets it go again. Without its pin it is the newest entry, so it does not vanish into an earlier day.
+pub fn Clips.toggle_pin(mut c: core.Clips, id: u64, now: f64) {
+    let i = c.place_of(id) ?? return
+    if c.all[i].pinned != 0.0 {
+        let clip = c.take(i)
+        c.top(core.Clip { pinned: 0.0, at: now, ..clip })
+        return
+    }
+    let latest = 0.0
+    for other in c.all { latest = std.num.max<f64>(latest, other.pinned) }
+    c.all[i].pinned = if now > latest { now } else { latest + 0.001 }
+    c.note(c.all[i].clone())
+}
+
+/// Changes what it says. The id, the pin, the app and the place stay.
+pub fn Clips.edit(mut c: core.Clips, id: u64, text: str) -> bool {
+    let i = c.place_of(id) ?? return false
+    if text.trim().is_empty() || text.len() > core.CLIP_MOST { return false }
+    c.all[i].text = text.clone()
+    c.folded[i] = core.fold(text)
+    c.note(c.all[i].clone())
+    true
+}
+
+priv fn Clips.drop(mut c: core.Clips, at: u64) {
+    let old = c.take(at)
+    c.note(core.Clip { id: old.id, gone: true })
+}
+
+pub fn Clips.remove(mut c: core.Clips, id: u64) { if c.place_of(id) is .Some(i) { c.drop(i) } }
+
+/// Forgets everything, or everything that is not pinned.
+pub fn Clips.clear(mut c: core.Clips, pins_too: bool) {
+    let left = c.all.len()
+    while left > 0 {
+        left -= 1
+        if pins_too || c.all[left].pinned == 0.0 { c.drop(left) }
+    }
+}
+
+/// Forgets what is older than so many days. 0 days is forever, and pins stay.
+pub fn Clips.prune(mut c: core.Clips, days: i64, now: f64) {
+    if days <= 0 { return }
+    let oldest = now - days.to_f64() * 86400.0
+    while !c.all.is_empty() {
+        let last: Option<u64> = .None
+        for i in 0..c.all.len() {
+            let at = c.all.len() - 1 - i
+            if c.all[at].at >= oldest { break }
+            if c.all[at].pinned == 0.0 { last = .Some(at); break }
+        }
+        c.drop(last ?? return)
+    }
+}
+
+/// Where the entries are that match, pinned ones first in the order they were pinned, then the newest.
+pub fn Clips.search(c: core.Clips, query: str, filter: core.ClipFilter) -> (Vec<u64>, Vec<u64>) {
+    let wanted = core.fold(query.trim())
+    let words = [w.clone() for w in wanted.split(" ") if !w.is_empty()]
+    let pins: Vec<u64> = []
+    let rest: Vec<u64> = []
+    for i in 0..c.all.len() {
+        if !filter.lets(c.all[i].text) { continue }
+        if !wanted.is_empty() && !c.folded[i].contains(wanted) {
+            let every = true
+            for w in words { if !c.folded[i].contains(w) { every = false; break } }
+            if !every { continue }
+        }
+        if c.all[i].pinned != 0.0 { pins.push(i) } else { rest.push(i) }
+    }
+    pins.sort_by({ a, b => core.sooner(c.all[a].pinned, c.all[b].pinned) })
+    (pins, rest)
+}
+
+/// One line of it for a row: the first part, with every run of spaces and lines as one space.
+pub fn Clip.line(c: core.Clip) -> str {
+    let out = ""
+    for w in core.head_of(c.text.trim_start(), 400).split_whitespace() {
+        if !out.is_empty() { out.push(" ") }
+        out.push(w)
+    }
+    out
+}
+
+/// At most the first `most` bytes, cut between letters.
+pub fn head_of(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let end = most
+    let bytes = std.bytes.of_str(text)
+    while end > 0 && bytes[end] & 0xC0 == 0x80 { end -= 1 }
+    text[0..end].clone()
+}
+
+priv fn sooner(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
