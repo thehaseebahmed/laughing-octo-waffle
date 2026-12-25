@@ -111,7 +111,8 @@ function Summon {
 }
 
 # Give another app the keyboard, to see that it gets it back.
-$notepad = Start-Process notepad -PassThru
+$since = Get-Date
+Start-Process notepad
 for ($i = 0; $i -lt 50 -and [Win]::FindWindowW("Notepad", $null) -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
 Start-Sleep 1
 $script:other = [Win]::GetForegroundWindow()
@@ -159,7 +160,7 @@ $null = [Win]::GetWindowRect($other, [ref]$r)
 $null = [Win]::SetCursorPos($r.Left + 60, $r.Top + 10)
 [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
-Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $notepad.StartTime } | Stop-Process
+Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
 
 & $Bin quit; if ($LASTEXITCODE -ne 0) { Fail "quit found no running copy" }
 Ended "quit"
