@@ -187,6 +187,13 @@ xdotool key Return
 until_true 30 gone || fail "copying a date did not hide it"
 want=$(LC_ALL=C date -d '+3 weeks' '+%-d %B, %Y'); [ "$(date -d '+3 weeks' +%Y)" != "$(date +%Y)" ] || want=${want%,*}
 until_true 10 copied "$want" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not $want"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 '5pm london in tokyo'
+shot 17-world
+xdotool key Return
+until_true 30 gone || fail "copying a time did not hide it"
+want=$(TZ=Asia/Tokyo date -d "@$(TZ=Europe/London date -d 17:00 +%s)" +%H:%M)
+until_true 10 copied "$want" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not $want"
 "$bin" quit; ended 0 quit
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 

@@ -153,5 +153,11 @@ shot 16-date
 press 'key code 36'; sleep 0.5
 want=$(LC_ALL=C date -v+3w '+%-d %B, %Y'); [ "$(date -v+3w +%Y)" != "$(date +%Y)" ] || want=${want%,*}
 [ "$(pbpaste)" = "$want" ] || fail "the clipboard has '$(pbpaste)' and not $want"
+summon; sees "shown Orlok" "the shortcut did not open it for a place"
+press 'keystroke "5pm london in tokyo"'
+shot 17-world
+press 'key code 36'; sleep 0.5
+want=$(TZ=Asia/Tokyo date -r "$(TZ=Europe/London date -j -f %H:%M:%S 17:00:00 +%s)" +%-I:%M)
+[ "$(pbpaste)" = "$want AM" ] || [ "$(pbpaste)" = "0$want" ] || fail "the clipboard has '$(pbpaste)' and not $want"
 "$bin" quit; ended quit
 echo "drove the real window: opens, searches, opens a menu, runs a row, comes and goes with the shortcut and other copies, gives the keyboard back, finds and opens apps"

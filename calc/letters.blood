@@ -54,3 +54,30 @@ pub fn first_word(text: str) -> str {
     for w in text.split(" ") { return w.clone() }
     ""
 }
+
+/// The same word without the marks on its letters: "zurich" for "zürich".
+pub fn unmarked(text: str) -> str {
+    if std.text.is_ascii(text) { return text.clone() }
+    let out = ""
+    for c in text.chars() {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => out.push("a")
+            'ç' | 'ć' | 'č' => out.push("c")
+            'ď' | 'đ' => out.push("d")
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => out.push("e")
+            'ğ' => out.push("g")
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'ı' => out.push("i")
+            'ľ' | 'ł' => out.push("l")
+            'ñ' | 'ń' | 'ň' => out.push("n")
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => out.push("o")
+            'ŕ' | 'ř' => out.push("r")
+            'ś' | 'ş' | 'š' | 'ș' => out.push("s")
+            'ť' | 'ţ' | 'ț' => out.push("t")
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => out.push("u")
+            'ý' | 'ÿ' => out.push("y")
+            'ź' | 'ż' | 'ž' => out.push("z")
+            _ => out.push_char(c)
+        }
+    }
+    out
+}

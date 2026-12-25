@@ -20,7 +20,7 @@ the daily-use core first and the large, optional features last.
 | 4 | App search and launching, then real icons | Real apps on each system, ranked as Tinycast ranks them, open with Return |
 | 5 | Summoning, then the tray icon | Global shortcut, single instance, `orlok toggle`, placement, focus return, and a tray icon on each system |
 | 6 | Favorites, suggestions, learning | Launcher state survives a restart |
-| 7 | Calculator, in five steps: arithmetic and percentages, units, dates and time zones, money, then the rest of its phrases | Tinycast's own cases pass, and each step says which |
+| 7 | Calculator, in six steps: arithmetic and percentages, units, dates, time zones, money, then the rest of its phrases | Tinycast's own cases pass, and each step says which |
 | 8 | Settings window and settings file, with aliases and hiding | Every setting so far can be changed and reloads live |
 | 9 | Clipboard history | |
 | 10 | Emoji and symbols | |
@@ -51,6 +51,8 @@ review. Merge from the bottom up.
 4. The real app is run, its main states are screenshotted, and the pictures are compared with
    [the visual spec](visual-spec.md) and Tinycast's screenshot. They go in the pull request.
 5. The pull request says, for each system: **seen running**, **built in CI only**, or **not checked**.
+6. Commits and pull request titles read like `feat(calculator): convert units`: a
+   [Conventional Commits](https://www.conventionalcommits.org) type, the part it changes, and what it does.
 
 Nothing is called verified on a system where nobody saw it run.
 

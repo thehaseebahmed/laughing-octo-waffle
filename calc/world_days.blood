@@ -1,0 +1,125 @@
+// Follows CalcZoneSchedule.swift in Tinycast's CalculatorEngine: the phrases about other places that name a day,
+// a span of time or several places.
+namespace calc
+
+/// Whether there is a time of day in it: a colon, or "am" or "pm" after a figure.
+pub fn hints_at_clock(q: str) -> bool {
+    let b = std.bytes.of_str(q)
+    for i in 0..b.len() {
+        if b[i] == 0x3A { return true }
+        if i >= 2 && b[i] == 0x6D && (b[i - 1] == 0x61 || b[i - 1] == 0x70) && (std.text.is_ascii_digit(b[i - 2]) || b[i - 2] == 0x20) { return true }
+    }
+    false
+}
+
+/// Takes "in tokyo" off the end. Without it the answer is for here.
+priv fn target_there(p: calc.Place, words: [str]) -> (Vec<str>, calc.Place) {
+    for i in 1..words.len() {
+        let j = words.len() - i
+        if words[j] != "in" && words[j] != "to" { continue }
+        return if calc.zone_in(words[j + 1..words.len()]) is .Some(zone) { (words[0..j].to_vec(), p.in_zone(zone)) } else { (words.to_vec(), p.clone()) }
+    }
+    (words.to_vec(), p.clone())
+}
+
+/// Every place that some of the words can name, the longest names first, with the words that are left.
+priv fn zones_among(words: [str], least: u64) -> Vec<(calc.Zone, Vec<str>)> {
+    let out: Vec<(calc.Zone, Vec<str>)> = []
+    for shorter in 0..3u64 {
+        let size = 3 - shorter
+        if words.len() < size + least { continue }
+        for back in 0..words.len() - size + 1 {
+            let from = words.len() - size - back
+            let zone = calc.zone_in(words[from..from + size]) ?? continue
+            let rest = words[0..from].to_vec()
+            for word in words[from + size..words.len()] { rest.push(word.clone()) }
+            out.push((zone, rest))
+        }
+    }
+    out
+}
+
+/// "oct 28 at 1pm et", "tomorrow 3pm pst in tokyo".
+pub fn moment_there(p: calc.Place, q: str) -> Option<calc.Answer> {
+    let (body, shift) = calc.without_shift(q)
+    let (head, to) = calc.target_there(p, calc.pieces(body, " "))
+    let words = calc.clock_words(head)
+    if words.len() < 3 { return .None }
+    for (zone, rest) in calc.zones_among(words, 2) {
+        let n = rest.len()
+        let (clock, day) = if calc.wall_clock(rest[n - 1]) is .Some { (rest[n - 1].clone(), rest[0..n - 1].to_vec()) } else if calc.wall_clock(rest[0]) is .Some { (rest[0].clone(), rest[1..n].to_vec()) } else { continue }
+        let from = p.in_zone(zone)
+        let m = calc.moment(from, "${calc.joined(day)} at $clock", .Nearest) ?? continue
+        let there = calc.Moment { at: m.at + shift, timed: true }
+        let shown = to.badge(there)
+        return .Some(calc.Answer { question: from.badge(there), source: from.zone.city(), target: to.zone.city(), shown: shown.clone(), copied: shown, chains: false })
+    }
+    .None
+}
+
+/// "9am-5pm" is three words here. A date with hyphens stays one.
+priv fn hyphens_apart(words: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in words {
+        let sides = calc.cut_once(word.replace("–", "-"), "-")
+        if sides is .Some((a, b)) && calc.wall_clock(a) is .Some && calc.wall_clock(b) is .Some {
+            out.push(a)
+            out.push("-")
+            out.push(b)
+        } else {
+            out.push(word.clone())
+        }
+    }
+    out
+}
+
+/// "9am-5pm et in cet", "oct 28 9am to 5pm london in tokyo".
+pub fn range_there(p: calc.Place, q: str) -> Option<calc.Answer> {
+    let (head, to) = calc.target_there(p, calc.hyphens_apart(calc.pieces(q, " ")))
+    let words = calc.clock_words(head)
+    for i in 0..words.len() {
+        if i + 2 >= words.len() || !(words[i + 1] == "-" || words[i + 1] == "to" || words[i + 1] == "until") { continue }
+        if calc.wall_clock(words[i]) is .None || calc.wall_clock(words[i + 2]) is .None { continue }
+        let (first, last) = (words[i].clone(), words[i + 2].clone())
+        let rest = words[0..i].to_vec()
+        for word in words[i + 3..words.len()] { rest.push(word.clone()) }
+        for (zone, day) in calc.zones_among(rest, 0) { if calc.range_between(p.in_zone(zone), to, calc.joined(day), (first.clone(), last.clone())) is .Some(a) { return .Some(a) } }
+        return calc.range_between(p, to, calc.joined(rest), (first, last))
+    }
+    .None
+}
+
+priv fn Place.range(p: calc.Place, begin: f64, end: f64, dated: bool) -> str { "${if dated { "${p.dated(p.day(begin))}, " } else { "" }}${p.wall(begin)} – ${p.wall(end)}" }
+
+priv fn range_between(from: calc.Place, to: calc.Place, day: str, clocks: (str, str)) -> Option<calc.Answer> {
+    if from.zone == to.zone { return .None }
+    let phrase: str = if day.is_empty() { "today" } else { day.clone() }
+    let begin = calc.moment(from, "$phrase at ${clocks.0}", .Nearest)?.at
+    let end = calc.moment(from, "$phrase at ${clocks.1}", .Nearest)?.at
+    if end <= begin {
+        let (date, seconds) = from.local(end)
+        end = from.moment(date + 1, seconds)
+        // The night the clocks are put forward, it may never be that time.
+        if from.local(end) != (date + 1, seconds) { return .None }
+    }
+    let shown = to.range(begin, end, !day.is_empty())
+    .Some(calc.Answer { question: from.range(begin, end, !day.is_empty()), source: from.zone.city(), target: to.zone.city(), shown: "$shown${if day.is_empty() { calc.day_note(from, to, begin) } else { "" }}", copied: shown, chains: false })
+}
+
+/// "1pm et in london, tokyo, sydney": the times on one card, in the order they were asked.
+pub fn many_places(p: calc.Place, q: str) -> Option<calc.Answer> {
+    let at_in = q.rfind(" in ") ?? 0
+    let at_to = q.rfind(" to ") ?? 0
+    let at = std.num.max(at_in, at_to)
+    if at == 0 { return .None }
+    let list = q[at + 4..q.len()].clone().replace(" and ", ",")
+    let places = [x.trim().clone() for x in list.split(",") if !x.trim().is_empty()]
+    if places.len() < 2 || places.len() > 6 { return .None }
+    let out: Option<calc.Answer> = .None
+    for place in places {
+        let a = calc.world(p, "${q[0..at]} in $place")?
+        let copied = "${a.target} ${a.copied}"
+        out = .Some(if out is .Some(o) { calc.Answer { target: "${o.target} · ${a.target}", shown: "${o.shown} · ${a.shown}", copied: "${o.copied}, $copied", ..o } } else { calc.Answer { copied, ..a } })
+    }
+    out
+}
