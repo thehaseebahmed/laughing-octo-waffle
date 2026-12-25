@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Long, LongActions, Actions, ActionsSearch, AppMenu }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu }
 
-pub const SAMPLES: [view.Sample; 10] = [.Home, .Scrolled, .End, .Search, .Nothing, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu]
+pub const SAMPLES: [view.Sample; 11] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -15,6 +15,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .End => "end"
         .Search => "search"
         .Nothing => "nothing"
+        .Copies => "copies"
         .Long => "long"
         .LongActions => "long-actions"
         .Actions => "actions"
@@ -54,8 +55,13 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
         .End => for _ in 0..40 { let _ = p.on(.Move { down: true }) }
         .Search => { let _ = p.on(.Query { text: "ca" }) }
         .Nothing => { let _ = p.on(.Query { text: "qqq" }) }
+        .Copies => {
+            let copies = [("Xcode", "26.1 · /Applications"), ("Xcode", "26.1 · ~/Applications"), ("Xcode Beta", "26.2")]
+            p.set_entries([core.Entry { id: note.clone(), title: title.clone(), kind: .Application, subtitle: note.clone() } for (title, note) in copies])
+            let _ = p.on(.Query { text: "xcode" })
+        }
         .Long | .LongActions => {
-            for name in LONG { p.entries.push(core.Entry { id: name.clone(), title: name.clone(), kind: .Application }) }
+            p.set_entries([core.Entry { id: name.clone(), title: name.clone(), kind: .Application } for name in LONG])
             let _ = p.on(.Query { text: "annual" })
             if s == .LongActions { let _ = p.on(.ToggleActions) }
         }

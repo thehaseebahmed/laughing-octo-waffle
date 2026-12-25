@@ -48,7 +48,9 @@ One long-lived process owns one hidden panel. Summoning shows it, hiding keeps i
 |---|---|---|---|
 | Global shortcut | `ui` | `ui` | X11 key grab; GlobalShortcuts portal on Wayland |
 | Tray icon | `NSStatusItem` | `Shell_NotifyIcon` | StatusNotifierItem over D-Bus |
-| App list and icons | `NSWorkspace` | Start menu, `AppsFolder` | `.desktop` files, icon themes |
+| App list | Tinycast's folders, names from `NSFileManager` | the system's `AppsFolder` | `.desktop` files |
+| Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
+| Icons | `NSWorkspace` | `AppsFolder` | icon themes |
 | Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland |
 | Paste into another app | Accessibility | `SendInput` | XTest; portal on Wayland |
 

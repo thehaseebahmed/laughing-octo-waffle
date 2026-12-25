@@ -1,0 +1,41 @@
+// The naming cases follow Tinycast's AppInstallationTests.swift.
+namespace core
+
+priv fn installed(title: str, family: str, version: str, folder: str) -> core.App {
+    core.App {
+        entry: core.Entry { id: "$folder/$title", title: title.clone(), kind: .Application }
+        run: .System { id: "$folder/$title" }
+        family: family.clone()
+        version: version.clone()
+        folder: folder.clone()
+    }
+}
+
+test "apps come out by name, with numbers by size and case ignored" {
+    let apps = core.tidy([installed("Zed", "", "", ""), installed("app 10", "", "", ""), installed("App 2", "", "", "")])
+    assert [a.entry.title.clone() for a in apps] == ["App 2", "app 10", "Zed"]
+}
+
+test "one copy needs no explaining" { assert core.tidy([installed("Xcode", "x", "26.1", "/Applications")])[0].entry.subtitle == "" }
+
+test "two copies say their versions" {
+    let apps = core.tidy([installed("Xcode", "x", "26.1", "/Applications"), installed("Xcode-beta", "x", "26.2", "/Applications")])
+    assert [a.entry.subtitle.clone() for a in apps] == ["26.1", "26.2"]
+}
+
+test "two copies of one version say their folders too" {
+    let apps = core.tidy([installed("Xcode", "x", "26.1", "~/Applications"), installed("Xcode", "x", "26.1", "/Applications")])
+    assert [a.entry.subtitle.clone() for a in apps] == ["26.1 · /Applications", "26.1 · ~/Applications"]
+}
+
+test "two apps that only share a name say where they are" {
+    let apps = core.tidy([installed("Terminal", "a", "", "/a"), installed("Terminal", "b", "", "/b")])
+    assert [a.entry.subtitle.clone() for a in apps] == ["/a", "/b"]
+}
+
+test "the home folder shortens to a tilde, and only as a whole folder" {
+    assert core.short_path("/home/sam/apps", "/home/sam") == "~/apps"
+    assert core.short_path("/home/sam", "/home/sam") == "~"
+    assert core.short_path("/home/samuel/apps", "/home/sam") == "/home/samuel/apps"
+    assert core.short_path("/opt", "") == "/opt"
+}

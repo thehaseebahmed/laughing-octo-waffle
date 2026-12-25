@@ -275,3 +275,18 @@ test "the launcher's own commands can be found and run" {
     let _ = p.on(.Query { text: "quit" })
     assert p.on(.Activate) == .Launch { id: core.QUIT.clone() }
 }
+
+test "new entries keep the search and the selected one" {
+    let p = sample()
+    let _ = p.on(.Query { text: "ma" })
+    let _ = p.on(.Move { down: true })
+    let id = if p.entry_at(p.selected) is .Some(e) { e.id } else { "" }
+    let more: Vec<core.Entry> = [core.Entry { id: "app.Mac Notes", title: "Mac Notes", kind: .Application }]
+    for e in p.entries { more.push(e.clone()) }
+    p.set_entries(move more)
+    assert p.query == "ma"
+    assert (if p.entry_at(p.selected) is .Some(e) { e.id } else { "" }) == id
+    p.set_entries([])
+    assert p.selected == 0
+    assert p.row_count() == 0
+}

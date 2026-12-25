@@ -1,0 +1,151 @@
+// Follows Tinycast's LauncherMatch.swift.
+/// The launcher's scorer: how well a typed query lines up with one name.
+namespace core
+
+/// A name made ready to search, once, when the list of entries changes. Never per key press.
+@derive(Eq, Show)
+pub struct SearchText {
+    pub letters: Vec<u32>
+    /// Word starts that no separator marks, such as the S in OrbStack.
+    pub humps: Vec<u64> = []
+}
+
+const SPACE: u32 = 0x20
+
+pub fn SearchText.of(raw: str) -> core.SearchText { core.SearchText { letters: core.fold_letters(raw), humps: core.humps(raw) } }
+
+pub fn SearchText.is_empty(t: core.SearchText) -> bool { t.letters.is_empty() }
+
+/// Two names as one phrase, so "brew search" finds Search under Brew.
+pub fn SearchText.joined(t: core.SearchText, other: core.SearchText) -> core.SearchText {
+    let out = t.clone()
+    out.letters.push(SPACE)
+    let start = out.letters.len()
+    for c in other.letters { out.letters.push(c) }
+    for h in other.humps { out.humps.push(h + start) }
+    out
+}
+
+priv fn is_lower(b: u8) -> bool { b >= 'a' && b <= 'z' }
+
+priv fn is_upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// Only for plain ASCII names. Folding another name can move its letters, and the places would be wrong.
+priv fn humps(raw: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let before: u8 = 0
+    let last: u8 = 0
+    let bytes = std.bytes.of_str(raw)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b >= 0x80 { return [] }
+        let letter = core.is_lower(b) || core.is_upper(b)
+        if (core.is_lower(last) && core.is_upper(b)) || (core.is_digit(last) && letter) {
+            out.push(i)
+        } else if core.is_upper(before) && core.is_upper(last) && core.is_lower(b) {
+            // The capital before this letter ends an acronym and starts a word, as in BBEdit.
+            out.push(i - 1)
+        }
+        before = last
+        last = b
+    }
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub enum Found {
+    Exact
+    /// `skipped` counts separators in the query that had nothing to land on.
+    Scored { score: i64, skipped: u64 }
+}
+
+const MISS: i64 = -1_000_000
+
+pub fn Found.value(f: core.Found) -> i64 {
+    match f {
+        .Exact => 1_000_000
+        .Scored { score, .. } => score
+    }
+}
+
+pub fn is_separator(c: u32) -> bool {
+    c == 0x09 || c == 0x0A || c == 0x20 || c == 0x28 || c == 0x29 || c == 0x2D || c == 0x2E || c == 0x2F || c == 0x5B || c == 0x5D
+}
+
+/// The best way to line up `query` with `name`. The first letter on the name's first is worth 4, a
+/// letter on a word start 3, any other 2, a separator on a different one 1, and each gap costs 1.
+/// `docs/features/launcher.md` in Tinycast has the whole table.
+pub fn SearchText.find(name: core.SearchText, query: core.SearchText) -> Option<core.Found> {
+    let q = query.letters
+    let t = name.letters
+    if q.is_empty() { return .None }
+    if q == t { return .Some(.Exact) }
+    let owed: u64 = 0
+    for c in q { if !core.is_separator(c) { owed += 1 } }
+    let width = t.len()
+    if owed > width { return .None }
+
+    // One row per letter of the query. A row holds, for each place in the name, the best score of
+    // everything typed so far ending there.
+    let row: Vec<i64> = Vec.filled(width, MISS)
+    let started = false
+    let first: u64 = 0 // where the last row that matched begins
+    let matched: u64 = 0
+    let skipped: u64 = 0
+    for c in q {
+        let next: Vec<i64> = Vec.filled(width, MISS)
+        let separator = core.is_separator(c)
+        let from = if started { first + 1 } else { 0 }
+        // Leave room for the letters still to come.
+        let to = std.num.min<u64>(width, width + matched + 1 - std.num.min<u64>(owed, width + matched + 1))
+        let begin: Option<u64> = .None
+        let gap = MISS
+        for at in from..to {
+            if started && at >= first + 2 { gap = std.num.max<i64>(gap, row[at - 2]) }
+            let same = t[at] == c
+            if !same && !(separator && core.is_separator(t[at])) { continue }
+            let points: i64 = if !same { 1 } else if !started && at == 0 { 4 } else { word_points(name, at) }
+            if !started {
+                next[at] = points
+            } else {
+                if row[at - 1] != MISS { next[at] = row[at - 1] + points }
+                if gap != MISS { next[at] = std.num.max<i64>(next[at], gap + points - 1) }
+            }
+            if begin is .None { begin = .Some(at) }
+        }
+        if begin is .Some(at) {
+            started = true
+            first = at
+            matched += 1
+            row = move next
+        } else if separator {
+            skipped += 1
+        } else {
+            return .None
+        }
+    }
+    let best = MISS
+    for s in row { best = std.num.max<i64>(best, s) }
+    if best == MISS { .None } else { .Some(.Scored { score: best, skipped }) }
+}
+
+priv fn word_points(name: core.SearchText, at: u64) -> i64 {
+    let after_separator = at > 0 && core.is_separator(name.letters[at - 1]) && !core.is_separator(name.letters[at])
+    if after_separator || name.humps.contains(at) { 3 } else { 2 }
+}
+
+/// How loose a match may be and still show.
+@derive(Copy, Eq, Show)
+pub enum Sensitivity { Low, Medium, High }
+
+pub fn Sensitivity.accepts(s: core.Sensitivity, found: core.Found, query_len: u64) -> bool {
+    let .Scored { score, skipped } = found else { return true }
+    let len = query_len.to_i64() - skipped.to_i64()
+    match s {
+        .Low => true
+        .Medium => 2 * score >= 3 * (len - 2) + 8
+        .High => score > 2 * len
+    }
+}

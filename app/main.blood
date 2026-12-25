@@ -5,6 +5,9 @@ enum Msg { Tick, Palette { event: core.Event } }
 
 struct State {
     palette: core.Palette
+    apps: Vec<core.App>
+    /// The app to open once the panel is gone.
+    opening: Option<core.Run> = .None
     /// Made-up entries: picking one prints it.
     demo: bool
     shown: bool = false
@@ -35,6 +38,9 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
                 s.palette.dark = !s.palette.dark
             } else if id == core.QUIT {
                 cmds.quit()
+            } else {
+                for a in s.apps { if a.entry.id == id { s.opening = .Some(a.run.clone()) } }
+                cmds.quit()
             }
         }
     }
@@ -60,11 +66,14 @@ priv fn home(sh: ui.Window) -> Option<core.Spot> needs { ui.WindowHost } {
 }
 
 /// Opens the panel and runs until it is closed.
-priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.Stdio } {
+priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let apps = if demo { [] } else { platform.find_apps() }
+    let entries = core.own_commands()
+    for a in apps { entries.push(a.entry.clone()) }
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     r.set_fonts(move fonts)
-    let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(core.own_commands(), [], []) }, demo }
+    let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, [], []) }, apps: move apps, demo }
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
             kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.shown }
@@ -93,15 +102,27 @@ priv fn open(move fonts: ui.app.FontSet, demo: bool) -> u8 needs { ui.WindowHost
         if s.focus_due && platform.Chrome.focus_panel() > 0 { s.focus_due = false }
         if r.open_error_count() > 0 { say("${core.SLUG}: no window could be opened"); return 2 }
     }
+    if s.opening is .Some(run) && !platform.open_app(run) { say("${core.SLUG}: it could not be opened"); return 2 }
     if s.picked is .Some(id) { answer(id) } else { 0 }
 }
 
-priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+/// Prints what the launcher finds, for a person or a check to read.
+priv fn list_apps() -> u8 needs { platform.Apps, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let text = ""
+    for a in platform.find_apps() {
+        let note = if a.entry.subtitle.is_empty() { "" } else { " (${a.entry.subtitle})" }
+        text.push("${a.entry.title}$note\t${a.entry.id}\n")
+    }
+    answer(text.trim_end())
+}
+
+priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, platform.Apps, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
         .Help => return answer(core.USAGE)
         .Refused { why } => { say("${core.SLUG}: $why\n${core.USAGE}"); return 1 }
+        .Apps => return list_apps()
         .Open | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
@@ -118,5 +139,5 @@ priv fn run(args: [str]) -> u8 needs { ui.WindowHost, platform.Chrome, std.sys.S
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Chrome, platform.Apps, std.sys.Host } { run(std.os.args()) }
 }

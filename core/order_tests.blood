@@ -1,0 +1,196 @@
+// Ports Tinycast's FuzzTests.swift, less the names it reads aloud in Latin letters, which come later.
+namespace core
+
+struct Item { entry: core.Entry, signals: core.Signals }
+
+priv fn plain(title: str) -> Item { Item { entry: core.Entry { id: title.clone(), title: title.clone(), kind: .Command }, signals: core.Signals {} } }
+
+priv fn Item.of(move i: Item, change: |mut Item| -> ()) -> Item { change(mut i); i }
+
+priv fn known_as(title: str, others: [str]) -> Item { plain(title).of({ mut i => i.entry.others = [o.clone() for o in others] }) }
+
+priv fn under(title: str, subtitle: str) -> Item { plain(title).of({ mut i => i.entry.subtitle = subtitle.clone() }) }
+
+priv fn found_by(title: str, keywords: [str]) -> Item { plain(title).of({ mut i => i.entry.keywords = [k.clone() for k in keywords] }) }
+
+priv fn called(title: str, alias: str) -> Item { plain(title).of({ mut i => i.signals.alias = .Some(SearchText.of(alias)) }) }
+
+priv fn app_named(title: str) -> Item { plain(title).of({ mut i => i.signals.priority = 4 }) }
+
+priv fn used(title: str, frecency: f64, terms: [str]) -> Item {
+    plain(title).of({ mut i =>
+        i.signals.frecency = frecency
+        i.signals.terms = [core.fold_letters(t) for t in terms]
+    })
+}
+
+priv fn boosted(title: str, frecency: f64, words: [str]) -> Item {
+    plain(title).of({ mut i =>
+        i.signals.frecency = frecency
+        i.signals.boosts = [w.clone() for w in words]
+    })
+}
+
+priv fn ranked(query: str, items: [Item]) -> Vec<str> {
+    let names = [i.entry.names() for i in items]
+    let signals = [i.signals.clone() for i in items]
+    [items[at].entry.title.clone() for at in core.rank(names, signals, SearchText.of(query), .High)]
+}
+
+priv fn winner(query: str, items: [Item]) -> str {
+    let all = ranked(query, items)
+    if all.is_empty() { "" } else { all[0].clone() }
+}
+
+priv fn found_in(query: str, name: str) -> Option<core.Found> { SearchText.of(name).find(SearchText.of(query)) }
+
+priv fn points(query: str, name: str) -> i64 { if found_in(query, name) is .Some(.Scored { score, .. }) { score } else { -1 } }
+
+test "each alignment has Tinycast's score" {
+    for (query, name, want) in [
+        ("s", "Safari", 4i64), ("s", "Clipboard History", 2), ("sa", "Safari", 6), ("sa", "Slack", 5)
+        ("vsc", "Visual Studio Code", 8), ("gc", "Google Chrome", 6), ("ss", "System Settings", 6)
+        ("settings", "System Settings", 17), ("sett", "System Settings", 9), ("chrome", "Google Chrome", 13)
+        ("chrome", "Chrome Remote Desktop", 14), ("olu", "Set Volume", 6), ("code", "Xcode", 8)
+        ("code", "Visual Studio Code", 9), ("sfr", "Safari", 6), ("notes", "Search Notes", 11)
+        ("google chrome", "Google-Chrome", 28), ("vs code", "Visual Studio Code", 16)
+        ("p", "TablePlus", 3), ("p", "1Password", 3), ("e", "HTMLEditor", 3), ("l", "HTMLEditor", 2), ("s", "CaféStack", 2)
+    ] { assert points(query, name) == want }
+}
+
+test "exact names, missing letters and separators are told apart" {
+    assert found_in("brew", "Brew") == .Some(.Exact)
+    assert found_in("微信", "微信") == .Some(.Exact)
+    assert found_in("xyz", "Safari") == .None
+    assert found_in("safarix", "Safari") == .None
+    assert found_in("", "Safari") == .None
+    assert found_in("vs-code", "vscode") == .Some(.Scored { score: 14, skipped: 1 })
+    assert found_in("a--", "a---") == .Some(.Scored { score: 8, skipped: 0 })
+}
+
+test "joined names keep their word starts" { assert SearchText.of("Search").joined(SearchText.of("OrbStack")).humps == [10] }
+
+test "sensitivity decides how loose a match may be" {
+    for (query, name, level, want) in [
+        ("olu", "Set Volume", core.Sensitivity.High, false), ("olu", "Set Volume", core.Sensitivity.Medium, true)
+        ("code", "Xcode", core.Sensitivity.High, false), ("code", "Xcode", core.Sensitivity.Medium, true)
+        ("pec", "Accessibility Inspector", core.Sensitivity.Medium, true), ("vsc", "Visual Studio Code", core.Sensitivity.High, true)
+        ("chrome", "Google Chrome", core.Sensitivity.High, true), ("stack", "OrbStack", core.Sensitivity.High, true)
+        ("password", "1Password", core.Sensitivity.High, true), ("edit", "BBEdit", core.Sensitivity.High, true)
+        ("s", "Clipboard History", core.Sensitivity.Medium, false), ("s", "Clipboard History", core.Sensitivity.Low, true)
+        ("sfr", "Safari", core.Sensitivity.Low, true)
+    ] {
+        let q = SearchText.of(query)
+        let shown = if SearchText.of(name).find(q) is .Some(f) { level.accepts(f, q.letters.len()) } else { false }
+        assert shown == want
+    }
+    assert Sensitivity.High.accepts(.Exact, 99)
+}
+
+test "repeated names and placeholders are dropped, other scripts are kept" {
+    let i = known_as("System Settings", ["System Settings", "系统设置"])
+    i.entry.keywords = ["ALTERNATE_NAME_1", "System Settings", "Preferences"]
+    let names = i.entry.names()
+    assert names.others == [SearchText.of("系统设置")]
+    assert names.keywords == [SearchText.of("Preferences")]
+}
+
+test "a subtitle can be searched before or after the title" {
+    let names = under("Search", "Brew").entry.names()
+    assert [k.letters.clone() for k in names.keywords] == [core.fold_letters("search brew"), core.fold_letters("brew search")]
+    assert under("Zed", "zed").entry.names().subtitle is .None
+}
+
+test "aliases and subtitles have their own rules" {
+    assert winner("fig", [plain("Fig"), called("Figma", "fig")]) == "Figma"
+    assert winner("brew", [plain("Brewer"), under("Search", "Brew")]) == "Search"
+    assert winner("sp", [plain("Spotify"), called("Arc", "spaces")]) == "Arc"
+    assert winner("ma", [under("Search", "Maps"), plain("Maps")]) == "Maps"
+}
+
+test "a later word of an alias helps only when it scores well enough" {
+    let look = called("Toggle System Appearance", "toggle light / dark")
+    assert ranked("dark", [plain("Safari"), look.clone()]) == ["Toggle System Appearance"]
+    assert ranked("dark", [look, plain("Darkroom")]) == ["Darkroom", "Toggle System Appearance"]
+    assert ranked("term", [called("Ghostty", "myterm")]).is_empty()
+}
+
+priv fn fantastical(term: str) -> Item { used("Fantastical", 150.0, [term.clone()]).of({ mut i => i.entry.keywords = ["calendar"] }) }
+
+test "boosts and earlier searches compete with the name" {
+    assert winner("chat", [plain("ChatGPT"), boosted("AI Chat", 1.0, ["ai", "chat"])]) == "AI Chat"
+    assert winner("chat", [used("ChatGPT", 300.0, []), boosted("AI Chat", 101.0, ["chat"])]) == "ChatGPT"
+    assert winner("notes", [used("Search Notes", 900.0, ["notes"]), plain("Notes")]) == "Notes"
+    assert winner("not", [plain("Not"), used("Notes", 200.0, ["not"])]) == "Notes"
+    assert winner("sa", [plain("Safari"), used("Slack", 150.0, ["sa"])]) == "Slack"
+    assert winner("s", [used("Slack", 400.0, []), used("Safari", 101.0, ["safari"])]) == "Safari"
+    assert winner("cale", [plain("Calendar"), fantastical("cal")]) == "Fantastical"
+    assert winner("cale", [plain("Calendar"), fantastical("ca")]) == "Calendar"
+}
+
+test "score, then use, then kind break ties, in that order" {
+    assert winner("chrome", [used("Google Chrome", 800.0, []), plain("Chrome Remote Desktop")]) == "Chrome Remote Desktop"
+    assert winner("s", [plain("Safari"), used("Slack", 200.0, [])]) == "Slack"
+    assert winner("ap", [plain("AirPort Utility"), plain("App Store")]) == "App Store"
+    assert winner("dev", [app_named("Desk View"), plain("Device Hub")]) == "Device Hub"
+    assert winner("ap", [plain("App Store"), used("AirPort Utility", 200.0, [])]) == "AirPort Utility"
+    assert winner("settings", [plain("Waffle Settings"), app_named("System Settings")]) == "System Settings"
+}
+
+test "names rank and keywords only find" {
+    assert ranked("item", [plain("Item 10"), plain("Item 2")]) == ["Item 2", "Item 10"]
+    assert ranked("ical", [found_by("Calendar", ["iCal"]), plain("iCal Import")]) == ["iCal Import", "Calendar"]
+    assert ranked("sys", [found_by("Utility", ["sysadmin"]), known_as("系统设置", ["System Settings"])]) == ["系统设置", "Utility"]
+}
+
+priv fn full_index() -> Vec<Item> {
+    let out: Vec<Item> = [app_named(n) for n in ["Screen Sharing", "Calculator", "Xcode", "Google Chrome", "AirPort Utility", "Notes", "微信", "Café Noir"]]
+    for i in [
+        known_as("Safari", ["浏览器"]), known_as("Slack", ["Work Chat"]), known_as("Calendar", ["iCal"])
+        known_as("System Settings", ["System Preferences", "Preferences", "Settings"]), known_as("Contacts", ["Address Book"])
+        found_by("Visual Studio Code", ["Code"])
+    ] { out.push(i.clone().of({ mut i => i.signals.priority = 4 })) }
+    for n in ["Waffle Settings", "Calculator History", "Search Files", "Switch Windows", "Search Notes", "Show Notes", "Set Volume"] { out.push(plain(n)) }
+    out.push(boosted("AI Chat", 1.0, ["ai", "chat"]))
+    out.push(under("Search", "Brew"))
+    out.push(under("Upgrade", "Brew"))
+    out.push(known_as("Signature Block", ["sig"]))
+    out
+}
+
+test "a full index answers everyday searches" {
+    let index = full_index()
+    for (query, want) in [
+        ("settings", "System Settings"), ("sett", "System Settings"), ("preferences", "System Settings"), ("ical", "Calendar")
+        ("address book", "Contacts"), ("work chat", "Slack"), ("vsc", "Visual Studio Code"), ("code", "Visual Studio Code")
+        ("gc", "Google Chrome"), ("calcu", "Calculator"), ("ai", "AI Chat"), ("notes", "Notes"), ("cafe", "Café Noir")
+        ("ｃａｆｅ", "Café Noir"), ("微信", "微信"), ("sig", "Signature Block"), ("brew", "Search"), ("window", "Switch Windows")
+    ] { assert winner(query, index) == want }
+    assert !ranked("olu", index).contains("Set Volume")
+}
+
+test "a longer search never finds what a shorter one missed, and scores stay in range" {
+    for title in ["Safari", "System Settings", "Visual Studio Code", "Clipboard History", "Wi-Fi", "Date & Time", "1Password 7", "Set Volume to 25%"] {
+        let name = SearchText.of(title)
+        for query in [title.lower(), "qz", "saf", "vs-code", "vsc", "cot"] {
+            let letters = core.fold_letters(query)
+            let missed = false
+            for len in 1..letters.len() + 1 {
+                let found = name.find(core.SearchText { letters: [letters[i] for i in 0..len] })
+                assert !(missed && found is .Some)
+                if found is .Some(.Scored { score, .. }) { assert score >= 1 && score <= 4 + 3 * (len.to_i64() - 1) }
+                missed = found is .None
+            }
+        }
+    }
+}
+
+priv fn before(a: str, b: str) -> bool { core.by_name(core.fold_letters(a), core.fold_letters(b)) == .Less }
+
+test "names sort with numbers by size" {
+    assert before("Item 2", "Item 10")
+    assert before("Item 2", "Item 2b")
+    assert before("apple", "Banana")
+    assert core.by_name(core.fold_letters("Item 02"), core.fold_letters("item 2")) == .Equal
+    assert before("Build 99999999999999999998", "Zed")
+}

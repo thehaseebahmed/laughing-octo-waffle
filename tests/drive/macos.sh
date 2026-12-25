@@ -28,10 +28,23 @@ press 'keystroke "k" using command down'
 shot 5-actions
 press 'key code 53'; press 'key code 36'
 ended Return
-grep -qx app.Calculator "$out/log.txt" || fail "Return did not open what was selected"
+grep -qx app.Calendar "$out/log.txt" || fail "Return did not open what was selected"
+
+# Real apps.
+"$bin" apps > "$out/apps.txt"
+for app_name in Safari Finder Calculator "System Settings"; do
+    grep -q "^$app_name	" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find $app_name"; }
+done
+open
+press 'keystroke "calcu"'
+shot 6-apps
+press 'key code 36'
+ended "Opening an app"
+n=0; until pgrep -x Calculator >/dev/null; do n=$((n + 1)); [ $n -lt 50 ] || fail "Calculator did not open"; sleep 0.1; done
+shot 7-opened
+pkill -x Calculator
 
 open
-shot 6-own-commands
 press 'key code 53'
 ended Escape
-echo "drove the real window: opens, searches, opens a menu, runs a row, closes on Escape"
+echo "drove the real window: opens, searches, opens a menu, runs a row, finds and opens an app, closes on Escape"

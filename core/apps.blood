@@ -1,0 +1,53 @@
+// Follows AppIndex.scan and AppLauncher in Tinycast.
+/// The apps on this machine, whichever system they come from.
+namespace core
+
+/// How to open an app.
+@derive(Eq, Show)
+pub enum Run {
+    /// Linux: the program and its arguments, and the folder to start in.
+    Program { argv: Vec<str>, dir: str }
+    /// macOS: the path of the app. Windows: its id in the system's own list of apps.
+    System { id: str }
+}
+
+@derive(Eq, Show)
+pub struct App {
+    pub entry: core.Entry
+    pub run: core.Run
+    /// Two copies of one app share this. Empty when the system gives none.
+    pub family: str = ""
+    pub version: str = ""
+    pub folder: str = ""
+}
+
+/// Sorts apps by name and says which is which when two look the same: by version, and by folder too
+/// when the version does not settle it.
+pub fn tidy(move apps: Vec<core.App>) -> Vec<core.App> {
+    let keys = [core.fold_letters(a.entry.title) for a in apps]
+    let subtitles: Vec<str> = []
+    for i in 0..apps.len() {
+        let twin = false
+        let same_version = false
+        for j in 0..apps.len() {
+            if i == j { continue }
+            if keys[i] == keys[j] || (!apps[i].family.is_empty() && apps[i].family == apps[j].family) { twin = true }
+            if keys[i] == keys[j] && apps[i].version == apps[j].version { same_version = true }
+        }
+        let version = apps[i].version.clone()
+        let folder = apps[i].folder.clone()
+        let text: str = if !twin { "" } else if version.is_empty() { folder } else if same_version && !folder.is_empty() { "$version · $folder" } else { version }
+        subtitles.push(text)
+    }
+    for i in 0..apps.len() { apps[i].entry.subtitle = subtitles[i].clone() }
+    apps.sort_by({ a, b =>
+        core.by_name(core.fold_letters(a.entry.title), core.fold_letters(b.entry.title)).then(a.entry.id.cmp(b.entry.id))
+    })
+    apps
+}
+
+/// The home folder as `~`, which reads better beside a name.
+pub fn short_path(path: str, home: str) -> str {
+    if !home.is_empty() && path == home { return "~" }
+    if !home.is_empty() && path.starts_with("$home/") { "~${path[home.len()..path.len()]}" } else { path.clone() }
+}

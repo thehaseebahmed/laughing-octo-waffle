@@ -1,0 +1,229 @@
+/// Finds the apps on this machine and opens them.
+namespace platform
+
+pub extern service Apps {
+    /// macOS: what is known about the app at `of`. Windows: every app there is. Linux: nothing.
+    /// Answers how many bytes it has to say, and writes them only when they all fit.
+    fn facts(of: [u8], mut out: [u8]) -> u64 = "waffle_app_facts"
+    /// Answers 1 once the app is open.
+    fn open(what: [u8]) -> u32 = "waffle_open_app"
+}
+
+const MACOS: u8 = 1
+const WINDOWS: u8 = 2
+
+/// Every app a person can open, sorted, with copies told apart.
+pub fn find_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env, platform.Apps } {
+    core.tidy(match std.os.target_os() {
+        MACOS => mac_apps()
+        WINDOWS => windows_apps(facts_about(""))
+        _ => linux_apps()
+    })
+}
+
+pub fn open_app(run: core.Run) -> bool needs { platform.Apps } {
+    match run {
+        .System { id } => platform.Apps.open(std.bytes.of_str(id)) > 0
+        .Program { argv, dir } => {
+            let text = "$dir\0"
+            for a in argv { text.push("$a\0") }
+            platform.Apps.open(std.bytes.of_str(text)) > 0
+        }
+    }
+}
+
+priv fn facts_about(of: str) -> str needs { platform.Apps } {
+    let out: Vec<u8> = Vec.filled(1024, 0)
+    // The list can grow between the two calls, so a second try may need more room again.
+    for _ in 0..4 {
+        let used = platform.Apps.facts(std.bytes.of_str(of), mut out)
+        if used <= out.len() { return std.text.from_utf8_lossy(out[0..used]) }
+        out = Vec.filled(used + 1024, 0)
+    }
+    ""
+}
+
+priv fn env(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+// ---- macOS ----
+
+/// Tinycast's own list, from SearchScopes.swift.
+priv const MAC_SCOPES: [str; 8] = [
+    "/Applications"
+    "/Applications/Utilities"
+    "/System/Applications"
+    "/System/Applications/Utilities"
+    "/System/Library/CoreServices/Applications"
+    // Safari really lives here. The one in /Applications is a hidden link to it.
+    "/System/Volumes/Preboot/Cryptexes/App/System/Applications"
+    // The only app a person opens in CoreServices, so not the whole folder.
+    "/System/Library/CoreServices/Finder.app"
+    "~/Applications"
+]
+
+/// Where an app keeps apps of its own, as Xcode does with Simulator.
+priv const INSIDE_APPS: [str; 2] = ["Contents/Applications", "Contents/Developer/Applications"]
+
+priv fn mac_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env, platform.Apps } {
+    let home = env("HOME")
+    let out: Vec<core.App> = []
+    for path in platform.bundles_in([if s.starts_with("~") { "$home${s[1..s.len()]}" } else { s.clone() } for s in MAC_SCOPES]) {
+        if platform.mac_app(path, facts_about(path), home) is .Some(app) { out.push(move app) }
+    }
+    out
+}
+
+/// Every app in these folders and one folder further down, once each. A scope can also be one app.
+pub fn bundles_in(scopes: [str]) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let real: Vec<str> = []
+    for scope in scopes {
+        for path in if scope.ends_with(".app") { with_inside(scope) } else { bundles_under(scope, 1) } {
+            let target = std.sys.Fs.resolve(path) ?? continue
+            if real.contains(target) { continue }
+            real.push(target)
+            out.push(path.clone())
+        }
+    }
+    out
+}
+
+priv fn bundles_under(folder: str, deeper: u64) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(folder) ?? [] {
+        if e.hidden || e.name.starts_with(".") || e.kind == .File { continue }
+        let path = "$folder/${e.name}"
+        if e.name.ends_with(".app") {
+            for p in with_inside(path) { out.push(p.clone()) }
+        } else if deeper > 0 {
+            for p in bundles_under(path, deeper - 1) { out.push(p.clone()) }
+        }
+    }
+    out
+}
+
+priv fn with_inside(app: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = [app.clone()]
+    for folder in INSIDE_APPS {
+        for e in std.sys.Fs.list("$app/$folder") ?? [] { if e.name.ends_with(".app") { out.push("$app/$folder/${e.name}") } }
+    }
+    out
+}
+
+/// One app from its path and what the system says about it. None when the system cannot read it.
+pub fn mac_app(path: str, facts: str, home: str) -> Option<core.App> {
+    let parts = [p.clone() for p in facts.split("\t")]
+    if parts.len() < 4 { return .None }
+    let file = std.path.file_name_in(.Posix, path) ?? return .None
+    let title = if file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file.clone() }
+    let shown = if parts[0].is_empty() { title.clone() } else { parts[0].clone() }
+    // The file's own name is the English one on a Mac that shows another.
+    let others: Vec<str> = [title]
+    for i in 4..parts.len() { others.push(parts[i].clone()) }
+    .Some(core.App {
+        entry: core.Entry { id: path.clone(), title: shown, kind: .Application, others, keywords: [parts[3].clone()] }
+        run: .System { id: path.clone() }
+        family: parts[1].clone()
+        version: parts[2].clone()
+        folder: core.short_path(std.path.parent_in(.Posix, path) ?? "", home)
+    })
+}
+
+// ---- Windows ----
+
+/// What a file in the Start menu ends with when it is a program.
+priv const PROGRAMS: [str; 7] = [".exe", ".com", ".bat", ".cmd", ".msc", ".lnk", ".appref-ms"]
+
+/// Whether a line of the Start menu is an app. It also lists web pages, manuals, folders and uninstallers.
+/// A Store app's id is a name. A classic program's may be its path.
+priv fn is_app(id: str, title: str) -> bool {
+    let name = title.lower()
+    if name.is_empty() || name == "uninstall" || name.starts_with("uninstall ") { return false }
+    for scheme in ["http:", "https:", "file:"] { if id.starts_with(scheme) { return false } }
+    if !id.contains("\\") { return true }
+    let path = id.lower()
+    for ending in PROGRAMS { if path.ends_with(ending) { return true } }
+    false
+}
+
+/// Reads the system's list: one line per app, its id, a tab and its name.
+pub fn windows_apps(facts: str) -> Vec<core.App> {
+    let out: Vec<core.App> = []
+    for line in facts.split("\n") {
+        let at = line.find("\t") ?? continue
+        let id = line[0..at].clone()
+        let title = line[at + 1..line.len()].trim().clone()
+        if !is_app(id, title) { continue }
+        out.push(core.App { entry: core.Entry { id: id.clone(), title, kind: .Application }, run: .System { id } })
+    }
+    out
+}
+
+// ---- Linux ----
+
+/// What can open an app that needs a terminal, best first, with what goes before the command.
+priv const TERMINALS: [(str, str); 8] = [
+    ("xdg-terminal-exec", ""), ("x-terminal-emulator", "-e"), ("kgx", "--"), ("gnome-terminal", "--")
+    ("konsole", "-e"), ("xfce4-terminal", "-x"), ("alacritty", "-e"), ("xterm", "-e")
+]
+
+priv fn or_else(value: str, other: str) -> str { if value.is_empty() { other.clone() } else { value.clone() } }
+
+/// Apps in every XDG data folder. A file in an earlier folder replaces one of the same name in a later one.
+pub fn linux_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env } {
+    let home = env("HOME")
+    let folders: Vec<str> = [or_else(env("XDG_DATA_HOME"), "$home/.local/share")]
+    for f in or_else(env("XDG_DATA_DIRS"), "/usr/local/share:/usr/share").split(":") { folders.push(f.clone()) }
+    let locales = core.locale_names(or_else(env("LC_ALL"), or_else(env("LC_MESSAGES"), env("LANG"))))
+    let desktops = [d.clone() for d in env("XDG_CURRENT_DESKTOP").split(":") if !d.is_empty()]
+    let search = [p.clone() for p in env("PATH").split(":") if !p.is_empty()]
+    let terminal = terminal_in(search)
+    let out: Vec<core.App> = []
+    let seen: Vec<str> = []
+    for folder in folders {
+        if folder.is_empty() { continue }
+        let root = "$folder/applications"
+        for file in desktop_files(root, 4) {
+            let id = file[root.len() + 1..file.len()].clone().replace("/", "-")
+            if seen.contains(id) { continue }
+            seen.push(id.clone())
+            let text = std.sys.Fs.read_text(file) ?? continue
+            let d = core.DesktopEntry.parse(text, file, locales, desktops) ?? continue
+            if !d.needs.is_empty() && !is_program(d.needs, search) { continue }
+            let argv = if d.terminal { terminal.clone() } else { [] }
+            for a in d.argv { argv.push(a.clone()) }
+            out.push(core.App {
+                entry: core.Entry { id: id.clone(), title: d.name.clone(), kind: .Application, others: d.others.clone(), keywords: d.keywords.clone() }
+                run: .Program { argv, dir: d.dir.clone() }
+                folder: core.short_path(root, home)
+            })
+        }
+    }
+    out
+}
+
+priv fn desktop_files(folder: str, deeper: u64) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list(folder) ?? [] {
+        let path = "$folder/${e.name}"
+        if e.name.ends_with(".desktop") {
+            out.push(path)
+        } else if deeper > 0 && e.kind != .File {
+            for p in desktop_files(path, deeper - 1) { out.push(p.clone()) }
+        }
+    }
+    out
+}
+
+priv fn is_program(name: str, search: [str]) -> bool needs { std.sys.Fs } {
+    if name.contains("/") { return std.sys.Fs.exists(name) ?? false }
+    for dir in search { if std.sys.Fs.exists("$dir/$name") ?? false { return true } }
+    false
+}
+
+priv fn terminal_in(search: [str]) -> Vec<str> needs { std.sys.Fs } {
+    for (program, flag) in TERMINALS {
+        if is_program(program, search) { return if flag.is_empty() { [program.clone()] } else { [program.clone(), flag.clone()] } }
+    }
+    []
+}

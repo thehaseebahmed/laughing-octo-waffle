@@ -9,13 +9,15 @@ pub enum Command {
     Help
     /// Open the launcher on made-up entries. Picking one prints it and ends.
     Demo
+    /// Print every app it finds, one per line.
+    Apps
     /// Draw every sample screen to PNG files in `dir`, with no window.
     Pictures { dir: str }
     /// Print why the arguments make no sense, and fail.
     Refused { why: str }
 }
 
-pub const USAGE: str = "usage: waffle [--help | --version | demo | pictures DIR]"
+pub const USAGE: str = "usage: waffle [--help | --version | demo | apps | pictures DIR]"
 
 pub fn Command.parse(args: [str]) -> core.Command {
     if args.len() == 0 { return .Open }
@@ -24,6 +26,7 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args.len() > want { return .Refused { why: "unexpected '${args[want]}'" } }
     if args[0] == "--version" { return .Version }
     if args[0] == "demo" { return .Demo }
+    if args[0] == "apps" { return .Apps }
     if args[0] == "--help" || args[0] == "-h" { return .Help }
     if args[0] == "pictures" { return .Pictures { dir: args[1].clone() } }
     .Refused { why: "unknown command '${args[0]}'" }

@@ -18,6 +18,15 @@ pub fn Kind.label(k: core.Kind) -> str {
 
 pub fn Kind.section(k: core.Kind) -> str { "${k.label()}s" }
 
+/// Which kind wins when nothing else decides. An app beats a command named after it.
+pub fn Kind.priority(k: core.Kind) -> i64 {
+    match k {
+        .Application => 4
+        .SystemAction | .Command => 3
+        .SystemSetting => 1
+    }
+}
+
 /// What Return says it will do.
 pub fn Kind.verb(k: core.Kind) -> str {
     match k {
@@ -34,4 +43,10 @@ pub struct Entry {
     pub id: str
     pub title: str
     pub kind: core.Kind
+    /// Said beside the title when the title alone is not enough, such as a second copy's folder.
+    pub subtitle: str = ""
+    /// Other names it goes by, ranked like the title.
+    pub others: Vec<str> = []
+    /// Words that find it but never move it up.
+    pub keywords: Vec<str> = []
 }
