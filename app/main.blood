@@ -35,6 +35,8 @@ struct State {
     opening: Option<core.Run> = .None
     /// What to put on the clipboard once the panel is gone.
     copying: Option<str> = .None
+    /// What to do with the whole computer once the panel is gone.
+    acting: Option<core.Act> = .None
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -148,6 +150,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         .ShowFile { path } => s.file_wish = .ShowFile { path }
         .Trash { path } => s.file_wish = .Trash { path }
         .OpenLink { link, values } => if s.demo { s.picked = .Some(link); s.turn = .Quit } else { s.file_wish = .OpenLink { link, values } }
+        .Act { act } => if s.demo { s.picked = .Some(act.done()); s.turn = .Quit } else { s.acting = .Some(act); s.turn = .Hide { give_back: true } }
         .Launch { id } => {
             if s.demo {
                 s.picked = .Some(move id)
@@ -579,6 +582,7 @@ priv fn State.scan(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Env 
 
 priv fn entries_of(apps: [core.App]) -> Vec<core.Entry> {
     let entries = core.own_commands()
+    for e in core.system_entries(system()) { entries.push(e.clone()) }
     for a in apps { entries.push(a.entry.clone()) }
     entries
 }
@@ -625,7 +629,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -770,6 +774,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Random,
         }
         if s.handing.take() is .Some(text) { s.hand_over(text, mut r) }
         s.go_on_pasting(mut r)
+        if s.acting.take() is .Some(act) {
+            let done = platform.perform(act, system(), s.system_dark)
+            let words = if done { act.done() } else { act.failed(system()) }
+            if !words.is_empty() { s.tell(words, if done { .Done } else { .Failed }, mut r) }
+        }
         if s.opening.take() is .Some(run) && !platform.open_app(run) { s.tell("It could not be opened", .Failed, mut r) }
         if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
         if s.scan_due && s.focus_tries == 0 && !s.field_due {
@@ -785,7 +794,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { std.sys.Random,
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -842,7 +851,7 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
-priv fn run(args: [str]) -> u8 needs { std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -872,5 +881,5 @@ priv fn run(args: [str]) -> u8 needs { std.sys.Random, std.sys.Clock, ui.WindowH
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
 }

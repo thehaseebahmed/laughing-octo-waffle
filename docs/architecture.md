@@ -120,6 +120,19 @@ that can be filled in is handed to it. What it cannot understand stays as it was
   clipboard nor the clock.
 - Three searches are there until somebody changes one. Nothing is sent before Return.
 
+## The system's own actions
+
+`core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
+Windows, and where no program does it, `platform/native/acts_*` asks the system.
+
+- **One way in.** Return, a click, a digit and the actions menu all go through `Palette.run`, so no question can be skipped.
+- **Nothing is forced.** Restart, shut down and log out let every app ask to save.
+- **Tests never do the real thing.** On Linux stand-ins write down what they are called with. On a Mac and on Windows only
+  the question is looked at.
+- macOS asks once whether Orlok may control System Events or the Finder, and the media keys need Accessibility.
+- Linux has no screen saver or "show desktop" that all desktops share, so those two rows are not there. Log Out works on
+  GNOME, KDE Plasma, Xfce, Cinnamon and MATE.
+
 ## What it remembers
 
 `core.Saved` is everything that outlives the program without being a setting: the favorites, the answers that

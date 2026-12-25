@@ -1,0 +1,37 @@
+/// Does the system's own actions.
+namespace platform
+
+pub extern service Acts {
+    /// Does the action with this number. `value` is the volume in percent. Answers 1 when it is done, and 0 when it
+    /// could not be or belongs to a program.
+    fn act(number: u32, value: u32) -> u32 = "orlok_act"
+}
+
+/// Whether it was done. `run` starts a program and answers whether it did what it was asked to.
+pub fn perform(act: core.Act, system: core.System, dark: bool) -> bool needs { platform.Acts, std.sys.Process } {
+    let ways = act.programs(system, dark)
+    for argv in ways { if runs(argv) { return true } }
+    // Without playerctl the players themselves can still be asked.
+    if system == .Linux && (act == .PlayPause || act == .NextTrack || act == .PreviousTrack) { return ask_player(match act { .PlayPause => "PlayPause", .NextTrack => "Next", _ => "Previous" }) }
+    ways.is_empty() && platform.Acts.act(act.number(), if act is .Volume { percent } { percent } else { 0 }) > 0
+}
+
+/// Starts a program, waits for it, and answers whether it succeeded.
+priv fn runs(argv: [str]) -> bool needs { std.sys.Process } { said_by(argv) is .Some }
+
+/// What a program printed, when it succeeded.
+priv fn said_by(argv: [str]) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    let out = std.sys.run_bytes(cmd, 65536) ?? return .None
+    if out.status is .Code { code: 0 } { .Some(std.text.from_utf8_lossy(out.stdout)) } else { .None }
+}
+
+/// Asks the first music player on the bus.
+priv fn ask_player(method: str) -> bool needs { std.sys.Process } {
+    let names = said_by(["dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames"]) ?? return false
+    for word in names.split("\"") {
+        if word.starts_with("org.mpris.MediaPlayer2.") { return runs(["dbus-send", "--session", "--print-reply", "--dest=$word", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player.$method"]) }
+    }
+    false
+}

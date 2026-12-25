@@ -47,6 +47,9 @@ there for what you typed. **New Quicklink** makes your own: a name for a web add
 `{argument}` in it, as in `https://github.com/search?q={argument}`, a field for it appears beside the search. `{clipboard}` and
 `{date}` fill in themselves. They are in `quicklinks.json`, beside what the launcher remembers.
 
+**System actions** are rows too: lock, sleep, restart, shut down, log out, volume, mute, play and skip, show the desktop,
+dark or light, open and empty the trash. Whatever ends something or throws something away asks first.
+
 **Settings** have a window, which the main key with a comma opens from the launcher: the shortcut, the theme, other
 names for apps, what to leave out of the search, how numbers are written. Everything in it counts at once. All of it
 is one file, and a change there counts as soon as you save. **Open Settings File** in the launcher opens it, and
