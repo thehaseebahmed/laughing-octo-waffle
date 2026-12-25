@@ -1,0 +1,79 @@
+# Feature matrix
+
+What each Tinycast feature becomes on each system. The verdicts come from reading Tinycast's specs and
+what each system offers; each one is checked again when its pull request is built.
+
+- **Yes**: works on shared code, or with a small system layer.
+- **Native**: needs its own implementation on that system, and is worth it.
+- **Partly**: works with a stated limit.
+- **No**: the system does not allow it, or has nothing equivalent.
+
+Linux is split because X11 and Wayland differ more from each other than macOS does from Windows.
+
+## Core
+
+| Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
+|---|---|---|---|---|---|
+| Palette and navigation | Yes | Yes | Yes | Partly | On GNOME the compositor places the window |
+| App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
+| System settings panes | Native | Native | Partly | Partly | Linux differs per desktop |
+| Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
+| Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present, else a desktop shortcut runs `waffle toggle` |
+| Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |
+| Tray icon | Native | Native | Native | Partly | GNOME needs an extension |
+| Settings window, settings file | Yes | Yes | Yes | Yes | |
+| Onboarding | Yes | Yes | Yes | Yes | Different permissions per system |
+
+## Search and text
+
+| Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
+|---|---|---|---|---|---|
+| Calculator, units, dates, zones | Yes | Yes | Yes | Yes | Pure code. Time-zone data is read from the system, or bundled on Windows |
+| Currency rates | Yes | Yes | Yes | Yes | Needs network through the system's own TLS |
+| Emoji and symbols | Yes | Yes | Yes | Yes | Colour emoji depend on the font; the spike checks the renderer |
+| File search | Native | Native | Native | Native | FSEvents, ReadDirectoryChangesW, inotify |
+| Clipboard history | Native | Native | Native | Partly | Wayland: only compositors with data-control |
+| Quicklinks | Yes | Yes | Yes | Yes | |
+| Snippets from the launcher | Yes | Yes | Yes | Yes | |
+| Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |
+| Paste into the previous app | Native | Native | Native | Partly | Wayland: needs a portal grant, else copy only |
+| Dictionary | Native | No | No | No | Uses Apple's dictionaries. Elsewhere, a web lookup |
+
+## Commands and windows
+
+| Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
+|---|---|---|---|---|---|
+| Custom commands | Yes | Yes | Yes | Yes | zsh, PowerShell or `$SHELL` |
+| System actions | Native | Native | Native | Native | Lock, sleep, volume, trash and so on, one by one |
+| Deep links | Native | Native | Native | Native | Registers its own scheme |
+| Window switcher | Native | Native | Native | Partly | Wayland: only compositors that publish a window list |
+| Window management | Native | Native | Native | No | Wayland apps cannot move other apps' windows |
+| Window layouts, rooms | Native | Native | Native | No | Same |
+| Menu bar search | Native | Partly | No | No | Windows: only apps with classic menus |
+| Uninstall an app | Native | Partly | Partly | Partly | Elsewhere, hand over to the system's uninstaller |
+
+## Larger features
+
+| Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
+|---|---|---|---|---|---|
+| Notes | Yes | Yes | Yes | Yes | Plain Markdown files |
+| AI chat | Yes | Yes | Yes | Yes | Apple Intelligence as a route: macOS only |
+| Quick actions on selected text | Native | Native | Native | Partly | Apple's translator: macOS only |
+| MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |
+| Widgets | Partly | Partly | Partly | Partly | Card by card; some need calendar or notes first |
+| Calendar and meeting join | Native | No | Partly | Partly | Linux: Evolution Data Server. Windows has no calendar a plain app can read |
+| Camera | Native | Native | Native | Native | |
+| Dictation | Native | Partly | Partly | Partly | Tinycast's models are Core ML; elsewhere needs another engine |
+| Extensions | Partly | Partly | Partly | Partly | A whole platform of its own. Decide before starting |
+| Backup | Yes | Yes | Yes | Yes | |
+| Raycast import | Yes | Yes | Yes | Yes | Needs AES-GCM and scrypt from the system |
+| Updates | Native | Native | Partly | Partly | Linux: the package manager's job |
+
+## Not ported
+
+| Feature | Why |
+|---|---|
+| Apple Shortcuts | There is no such library outside macOS. Could return as a macOS-only extra |
+| iCloud Sync | CloudKit needs an Apple developer identity and works only on Apple systems |
+| Support window | It collects money for Tinycast's author. Waffle links to Tinycast in its notices instead |
+| Tinycast's "Won't do" list | Followed as is, apart from "Windows or Linux" |
