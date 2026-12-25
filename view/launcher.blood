@@ -15,6 +15,7 @@ pub fn launcher(p: core.Palette, icons: [ui.ImageId], look: view.Look, mut v: ui
         footer(mut v, p, look)
     }
     if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, p, open, content, look) }
+    if p.question.clone() is .Some(q) { question(mut v, q, look) }
     v.end(move panel)
     v.on_input() { move e =>
         match e.kind {
@@ -44,6 +45,11 @@ priv fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     v.on_key(ui.KeyIn.Enter, ui.Mods {}, .Activate)
     v.on_key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
     v.on_key(ui.KeyIn.Escape, main, .Home)
+    if p.question is .Some {
+        for key in [ui.KeyIn.Tab, ui.KeyIn.Left, ui.KeyIn.Right] { v.on_key(key, ui.Mods {}, .OtherAnswer) }
+        v.on_key(ui.KeyIn.Tab, ui.Mods { shift: true }, .OtherAnswer)
+        return
+    }
     if p.mode != .Launcher {
         let control = if look.mac { ui.Mods { ctrl: true } } else { main }
         v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropPast)
@@ -399,6 +405,43 @@ priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, c
         }
         // A click on the menu's own padding must not reach what is behind it.
         v.on_input() { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }
+    }
+}
+
+/// A question over the dimmed launcher. The search field keeps the keyboard, so it is there again afterwards.
+priv fn question(mut v: ui.View<core.Event>, q: core.Question, look: view.Look) {
+    let c = look.colors()
+    let dim = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(c.ground, view.DIMMED)) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.QUESTION_RADIUS })
+    let tile = v.style(ui.Style { bg: .Some(view.solid(c.slab)), radius: view.ROW_RADIUS })
+    let sign = v.style(ui.Style { font: Face.Bold.font(18.0), color: .Some(view.solid(if q.danger { c.blood_text } else { c.ink_dim })) })
+    let title = v.style(ui.Style { font: Face.Bold.font(15.0), color: .Some(view.solid(c.ink)) })
+    let text = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)) })
+    v.rect("dim", ui.Box { w: .Fill, h: .Fill, style: dim })
+    v.on_click(.Answer { yes: false })
+    v.col("ask", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("question", ui.Box { w: .Fixed { pt: view.QUESTION_W }, h: .Hug, pad: ui.Insets.all(view.QUESTION_PAD), gap: 16.0, style: plate }) { mut v =>
+            v.row("tile", ui.Box { w: .Fixed { pt: view.QUESTION_SIGN }, h: .Fixed { pt: view.QUESTION_SIGN }, align: .Center, justify: .Center, style: tile }) { mut v => v.text("sign", if q.danger { "!" } else { "?" }, sign) }
+            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                v.text("title", q.title, title)
+                v.text("text", q.text, text)
+            }
+            v.row("buttons", ui.Box { w: .Fill, h: .Fixed { pt: view.QUESTION_BUTTON_H }, gap: 8.0 }) { mut v =>
+                answer_button(mut v, "cancel", "Cancel", !q.on_confirm, false, .Answer { yes: false }, c)
+                answer_button(mut v, "confirm", q.confirm, q.on_confirm, q.danger, .Answer { yes: true }, c)
+            }
+        }
+        v.on_input() { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }
+    }
+}
+
+/// The button that Return presses has the marker.
+priv fn answer_button(mut v: ui.View<core.Event>, key: str, words: str, chosen: bool, danger: bool, move event: core.Event, c: view.Colors) {
+    let box = v.style(ui.Style { bg: .Some(view.solid(if chosen { c.slab } else { c.slab_hover })), hover_bg: .Some(view.solid(c.slab)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ROW_RADIUS })
+    let ink = v.style(ui.Style { font: Face.Medium.font(13.0), color: .Some(view.solid(if danger { c.blood_text } else { c.ink })) })
+    v.row(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: box }) { mut v =>
+        v.on_click(move event)
+        if chosen { view.marker(mut v, "marker", words, 13.0, view.QUESTION_W / 2.0, c) } else { v.text("title", words, ink) }
     }
 }
 

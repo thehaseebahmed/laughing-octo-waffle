@@ -31,6 +31,16 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
             if !save(mut sh, dir, s.name(), theme) { return .None }
             written += 1
         }
+        for (name, n) in view.sample_notices() {
+            let (w, h) = view.notice_size(n)
+            let sh = blank(w, h, theme, fonts) ?? return .None
+            defer sh.close()
+            let scene = ui.Scene.open<core.Event>(64, w, h)
+            let kind = scene.step_host_with(n, mut sh, { n, mut v => view.notice(n, look, mut v) })
+            let _ = sh.present_offscreen(mut scene, kind, false)
+            if !save(mut sh, dir, name, theme) { return .None }
+            written += 1
+        }
     }
     .Some(written)
 }

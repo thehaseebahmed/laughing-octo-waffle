@@ -1,0 +1,14 @@
+namespace core
+
+test "a notice stands for a moment, and not longer when the clock is put back" {
+    let n = core.Notice.new("Copied", .Done, 100.0)
+    assert !n.is_over(100.0) && !n.is_over(102.3)
+    assert n.is_over(102.4) && n.is_over(99.0)
+}
+
+test "a notice stands above the lower edge, whichever way the system counts" {
+    let d = core.Display { x: 0.0, y: 25.0, w: 1440.0, h: 875.0 }
+    assert d.foot(200.0, 40.0) == core.Spot { x: 620.0, y: 812.0 }
+    let mac = core.Display { y: 80.0, down: false, ..d }
+    assert mac.foot(200.0, 40.0) == core.Spot { x: 620.0, y: 128.0 }
+}

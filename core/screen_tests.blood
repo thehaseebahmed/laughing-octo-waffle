@@ -106,16 +106,22 @@ test "the history is searched by question and answer, under a card for what is t
     assert p.history.len() == 3
 }
 
-test "one entry is deleted at once, and all of them only when it is said twice" {
+test "one entry is deleted at once, and all of them only after a question" {
     let p = with_commands()
     p.copy_sums(["1+1", "2+3", "3+4"])
     p.push(.CalculatorHistory)
     let _ = p.on(.DropPast)
     assert p.history.len() == 2 && p.chosen_past() is .Some(e) && e.shown == "5"
     let _ = p.on(.DropAllPast)
-    assert p.history.len() == 2 && p.menu is .Some && p.sure
-    assert p.on(.Escape) == .None && p.menu is .None
+    assert p.history.len() == 2 && p.menu is .None && p.question is .Some
+    // Return is Cancel at first, and nothing else gets through.
+    let _ = p.on(.Query { text: "9" })
+    let _ = p.on(.Move { down: true })
+    assert p.query.is_empty() && p.on(.Activate) == .None && p.question is .None && p.history.len() == 2
     let _ = p.on(.DropAllPast)
+    assert p.on(.Escape) == .None && p.question is .None && p.mode == .CalculatorHistory
+    let _ = p.on(.DropAllPast)
+    let _ = p.on(.OtherAnswer)
     let _ = p.on(.Activate)
     assert p.history.is_empty() && p.verb() is .None && p.row_count() == 0
 }
@@ -141,7 +147,7 @@ test "no order of keys leaves the selection outside the list" (seed: u64, mut t:
     p.copy_sums(["1+1", "2+2", "3+3"])
     let fine = true
     for _ in 0..60u64 {
-        let _ = match t.pick(13) {
+        let _ = match t.pick(15) {
             0 => p.on(.Activate)
             1 | 2 => p.on(.Move { down: true })
             3 => p.on(.Move { down: false })
@@ -153,6 +159,8 @@ test "no order of keys leaves the selection outside the list" (seed: u64, mut t:
             9 => p.on(.DropPast)
             10 => p.on(.DropAllPast)
             11 => p.on(.ToggleActions)
+            12 => p.on(.OtherAnswer)
+            13 => p.on(.Answer { yes: true })
             _ => p.on(.Home)
         }
         if p.selected > 0 && p.selected >= p.row_count() { fine = false }

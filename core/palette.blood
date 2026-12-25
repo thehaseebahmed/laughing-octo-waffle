@@ -55,8 +55,6 @@ pub struct Palette {
     pub below: Vec<core.Frame> = []
     /// Earlier calculations, newest first.
     pub history: Vec<core.Past> = []
-    /// "Delete All" was picked once, and is meant the second time.
-    pub sure: bool = false
     pub sections: Vec<core.Section> = []
     /// What the query comes to, when it is a calculation.
     pub answer: Option<calc.Answer> = .None
@@ -69,6 +67,8 @@ pub struct Palette {
     pub selected: u64 = 0
     pub scroll: f32 = 0.0
     pub menu: Option<core.OpenMenu> = .None
+    /// While one is open, nothing else in the launcher can be reached.
+    pub question: Option<core.Question> = .None
     /// Rows light up under the pointer only once the person has moved it. A row that slid under a
     /// resting pointer must not.
     pub hover: bool = false
@@ -99,6 +99,10 @@ pub enum Event {
     Home
     DropPast
     DropAllPast
+    /// Tab and the arrows, while a question is open: the other button.
+    OtherAnswer
+    /// A button of the question, or a click beside it.
+    Answer { yes: bool }
     OpenSettings
     /// The first ten favorites open with a digit.
     OpenFavorite { slot: u64 }
@@ -163,6 +167,7 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.below = []
     p.query = ""
     p.menu = .None
+    p.question = .None
     p.hover = false
     p.scroll = 0.0
     p.arrange()
@@ -172,6 +177,7 @@ pub fn Palette.reset(mut p: core.Palette) {
 /// Opens again with the last search still there.
 pub fn Palette.resume(mut p: core.Palette) {
     p.menu = .None
+    p.question = .None
     p.hover = false
     let selected = p.entry_at(p.selected)
     p.arrange()
@@ -293,7 +299,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
                     core.MenuItem { title: "Copy Answer", action: .CopyAnswer, chord: .Some(Chord.enter()) }
                     core.MenuItem { title: "Copy Expression", action: .CopyQuestion, chord: .Some(Chord.main("⏎")) }
                     core.MenuItem { title: "Delete Entry", action: .DropPast, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
-                    core.MenuItem { title: if p.sure { "Really Delete All?" } else { "Delete All Entries" }, action: .DropAllPast, chord: .Some(core.Chord { key: "X", control: true, shift: true }), danger: true }
+                    core.MenuItem { title: "Delete All Entries…", action: .DropAllPast, chord: .Some(core.Chord { key: "X", control: true, shift: true }), danger: true }
                 ] })
             }
             let e = p.entry_at(p.selected) ?? return .None
@@ -451,7 +457,6 @@ priv fn Palette.set_query(mut p: core.Palette, move text: str) {
 priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
     if kind == .Actions && p.verb() is .None { return }
     p.menu = .Some(core.OpenMenu { kind })
-    p.sure = false
     p.hover = false
 }
 
@@ -530,14 +535,12 @@ priv fn Palette.hide_entry(mut p: core.Palette) {
 }
 
 priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
-    if action == .DropAllPast && !p.sure && p.mode == .CalculatorHistory && !p.history.is_empty() {
-        // Asks once more, in the menu.
-        if p.menu is .None { p.open_menu(.Actions) }
-        let items = (p.menu_content() ?? return .None).items
-        for i in 0..items.len() { if items[i].action == .DropAllPast && p.menu.clone() is .Some(open) { p.menu = .Some(core.OpenMenu { selected: i, ..open }) } }
-        p.sure = p.menu is .Some
-        return .None
-    }
+    if p.doubt(action) is .Some(q) { let _ = p.ask(move q); return .None }
+    p.carry_out(action)
+}
+
+/// Does what an action says, with nothing left to ask.
+priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outcome {
     p.menu = .None
     let answer = p.chosen_answer()
     match action {
@@ -579,6 +582,7 @@ priv fn Palette.pick_menu_item(mut p: core.Palette, item: u64) -> core.Outcome {
 
 /// Takes one event and answers what is left for the app to do.
 pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
+    if p.question.clone() is .Some(q) { return p.on_question(move q, event) }
     match move event {
         .Query { text } => if p.menu is .None { p.set_query(move text) }
         .MenuQuery { text } => {
@@ -630,6 +634,8 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .UseAnswer => return p.do_action(.UseAnswer)
         .CopyCalculation => return p.do_action(.CopyCalculation)
         .RefreshRates => if !p.asking { return .FetchRates }
+        // The question is gone already.
+        .OtherAnswer | .Answer { .. } => {}
         .CloseMenu => p.menu = .None
         .PickRow { row } => {
             if row >= p.row_count() { return .None }
@@ -654,6 +660,20 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         }
     }
     .None
+}
+
+/// While a question is open, only its answer counts.
+priv fn Palette.on_question(mut p: core.Palette, move q: core.Question, event: core.Event) -> core.Outcome {
+    let yes = match event {
+        .Activate => q.on_confirm
+        .Answer { yes } => yes
+        .Escape | .Home => false
+        .OtherAnswer => { p.question = .Some(core.Question { on_confirm: !q.on_confirm, ..q }); return .None }
+        .Pointer { x, y } => { p.point(x, y); return .None }
+        _ => return .None
+    }
+    p.question = .None
+    if yes { p.carry_out(q.then) } else { .None }
 }
 
 priv fn Palette.toggle_menu(mut p: core.Palette, kind: core.MenuKind) {

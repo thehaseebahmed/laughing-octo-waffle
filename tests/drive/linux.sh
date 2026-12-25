@@ -240,6 +240,13 @@ until_true 10 copied "954.8305909" || fail "the clipboard has '$(timeout 2 xclip
 summon() { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
 summon; xdotool type --delay 30 '6 * 7'; sleep 0.2; xdotool key Return
 until_true 30 gone; until_true 10 copied 42 || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not 42"
+# A notice says so for a moment, and leaves the keyboard where it is.
+notice() { xdotool search --onlyvisible --name '^Orlok Notice$'; }
+until_true 20 notice || fail "nothing said that it was copied"
+front "Orlok Notice" && fail "the notice took the keyboard"
+shot 30-notice
+no_notice() { ! notice; }
+until_true 40 no_notice || fail "the notice stayed"
 summon; xdotool type --delay 30 'calculator history'; sleep 0.2; xdotool key Return; sleep 0.3
 on_screen || fail "the history did not open inside the launcher"
 shot 27-history
@@ -254,6 +261,16 @@ shot 29-history-back
 # The launcher still has its own search, which goes first.
 xdotool key Escape; sleep 0.3; on_screen || fail "going back lost what was typed in the launcher"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the history"
+# Deleting everything asks first, and Return is a no.
+summon; xdotool type --delay 30 'calculator history'; sleep 0.2; xdotool key Return; sleep 0.3
+xdotool key ctrl+shift+x; sleep 0.3; shot 31-question
+grep -q '"question":"6' "$XDG_DATA_HOME/orlok/memory.json" || { cat "$XDG_DATA_HOME/orlok/memory.json"; fail "the history is not in its file"; }
+xdotool key Return; sleep 0.4
+grep -q '"question":"6' "$XDG_DATA_HOME/orlok/memory.json" || fail "Return deleted the history without a yes"
+xdotool key ctrl+shift+x; sleep 0.2; xdotool key Tab Return; sleep 0.4
+grep -q '"question":"6' "$XDG_DATA_HOME/orlok/memory.json" && fail "the history is still there after a yes"
+shot 32-history-deleted
+xdotool key Escape Escape Escape; until_true 30 gone || fail "it did not hide after deleting the history"
 "$bin" quit; ended 0 quit
 
 # The settings file: written at the first start, and followed from then on while the program runs.
