@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart }
 
-pub const SAMPLES: [view.Sample; 45] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong]
+pub const SAMPLES: [view.Sample; 47] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -53,6 +53,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .LinkActions => "quicklinks-actions"
         .LinkForm => "quicklink-form"
         .LinkFormWrong => "quicklink-form-problem"
+        .SystemRows => "system-actions"
+        .Restart => "restart-question"
         .HistoryEmpty => "history-empty"
         .Question => "question"
     }
@@ -198,6 +200,11 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
                     if s == .LinkForm { let _ = p.on(.FormText { at: 1, text: "Crates" }); let _ = p.on(.FormText { at: 0, text: "docs.rs/{argument name=Crate}" }) } else { let _ = p.on(.FormText { at: 0, text: "my notes" }); let _ = p.on(.Activate) }
                 }
             }
+        }
+        .SystemRows | .Restart => {
+            p = palette_with(core.system_entries(.Mac))
+            let _ = p.on(.Query { text: if s == .SystemRows { "volume" } else { "restart" } })
+            if s == .Restart { let _ = p.on(.Activate) }
         }
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }

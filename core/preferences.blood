@@ -25,13 +25,13 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
         .General | .Clipboard | .Files => false
         .Applications => e.kind == .Application
-        .Commands => e.kind == .Command
+        .Commands => e.kind == .Command || e.kind == .SystemAction
     }
 }
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
+pub enum Setting { Shortcut, Tray, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -132,7 +132,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             ] }
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
-        .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }] }]
+        .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }] }]
         .Files => [core.Group { title: "File search", rows: [
             core.Row { setting: .Files, title: "Find files", note: "Keeps a list of names on this machine, never what is in a file.", control: .Switch { on: s.files } }
             core.Row { setting: .HiddenFiles, title: "Hidden files too", control: .Switch { on: s.file_hidden } }
@@ -204,6 +204,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Apps => s.apps = !s.apps
         .Commands => s.commands = !s.commands
         .Quicklinks => s.quicklinks = !s.quicklinks
+        .Actions => s.actions = !s.actions
         .Clipboard => s.clipboard = !s.clipboard
         .Files => s.files = !s.files
         .HiddenFiles => s.file_hidden = !s.file_hidden

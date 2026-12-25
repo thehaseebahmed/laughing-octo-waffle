@@ -179,6 +179,8 @@ pub enum Outcome {
     ShowFile { path: str }
     /// Hide, and open where this link leads with these values in it.
     OpenLink { link: str, values: Vec<(str, str)> }
+    /// Hide, and do this with the whole computer.
+    Act { act: core.Act }
     /// Move this to the trash, and say so with `was_thrown`.
     Trash { path: str }
     /// Hide, and put this into the app that was in front.
@@ -556,6 +558,8 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.chosen_link() is .Some { return p.open_link() }
     if p.mode == .Quicklinks { if !p.quicklinks.locked { p.open_form(false) }; return .None }
     let e = p.entry_at(p.selected) ?? return .None
+    // Every way to run a row comes through here, so nothing is done that has to be asked.
+    if core.Act.of(e.id) is .Some(act) { return if act.question() is .Some(q) { let _ = p.ask(q); .None } else { p.carry_out(.Act { act }) } }
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
     if Mode.of(e.id) is .Some(mode) {
@@ -620,8 +624,14 @@ pub fn Palette.switch_theme(mut p: core.Palette) {
 priv fn Palette.hide_entry(mut p: core.Palette) {
     let e = p.entry_at(p.selected) ?? return
     if core.is_settings(e.id) { return }
-    p.settings.set_shown(e.id, false)
-    p.settings_changes += 1
+    if p.quicklinks.find(e.id) is .Some(q) {
+        if p.quicklinks.locked { return }
+        p.quicklinks.put(core.Quicklink { in_search: false, ..q })
+        p.relink()
+    } else {
+        p.settings.set_shown(e.id, false)
+        p.settings_changes += 1
+    }
     let row = p.selected
     p.arrange()
     p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
@@ -661,6 +671,12 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .EditLink => if p.form is .None { p.open_form(true) }
         .NewLink => if p.form is .None { p.open_form(false) }
         .Insert { at } => p.insert(at)
+        .Act { act } => {
+            let e = p.entry_at(p.selected) ?? return .None
+            core.visit(mut p.visits, e.id, p.query, p.now)
+            p.changes += 1
+            return .Act { act }
+        }
         .Choose { at } => { let field = p.caret() ?? return .None; p.set_value(field, p.arguments()[field].options[at].clone()) }
         .ShowOnly { filter } => p.show_only(filter)
         .UseAnswer => {
