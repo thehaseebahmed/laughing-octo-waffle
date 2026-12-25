@@ -119,16 +119,16 @@ for ($i = 0; $i -lt 50 -and [Win]::FindWindowW("Notepad", [NullString]::Value) -
 Start-Sleep 1
 $script:other = [Win]::FindWindowW("Notepad", [NullString]::Value)
 if ($other -eq [IntPtr]::Zero) { Fail "Notepad did not start, so there is nothing to compare with" }
-# Windows leaves it behind the window it was started from, so click its title.
-function Click-Title($window) {
+function Click-In($window, $x, $y) {
     $r = New-Object Win+Rect
     $null = [Win]::GetWindowRect($window, [ref]$r)
-    $null = [Win]::SetCursorPos($r.Left + 200, $r.Top + 12); Start-Sleep -Milliseconds 100
+    $null = [Win]::SetCursorPos($r.Left + $x, $(if ($y -lt 0) { $r.Bottom } else { $r.Top }) + $y); Start-Sleep -Milliseconds 100
     [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 300
 }
 $null = [Win]::SetForegroundWindow($other)
-Click-Title $other
+# Windows leaves it behind the window it was started from, so click its title.
+Click-In $other 200 12
 if ([Win]::GetForegroundWindow() -ne $other) { $null = Shot "failed"; Fail "Notepad did not come to the front, so there is nothing to compare with" }
 
 Remove-Item "$Out\log.txt" -ErrorAction SilentlyContinue
@@ -169,7 +169,8 @@ $script:other = [Win]::GetForegroundWindow()
 Summon; Sees $true "the shortcut did not open it over the app"
 
 # A click elsewhere hides it, and the clicked window keeps the keyboard.
-Click-Title $other
+# The panel covers the title of this one, so the click is on its bottom edge.
+Click-In $other 200 -14
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
 
