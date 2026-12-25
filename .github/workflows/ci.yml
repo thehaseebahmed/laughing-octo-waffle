@@ -47,6 +47,15 @@ jobs:
       - name: Pack the app
         if: always() && hashFiles('out/package/**') != ''
         run: ./scripts/pack-release.sh out/package release
+      # The line that a person pastes, against what was just packed: install, update, remove.
+      - name: Install it as a person does
+        if: always() && hashFiles('release/Orlok-*') != ''
+        run: |
+          case $RUNNER_OS in
+            Windows) for with in powershell pwsh; do pwsh -File tests/install/windows.ps1 -Release release -Out out/driven -With $with; done ;;
+            Linux) ./tests/install/unix.sh release out/driven; ./tests/install/fresh.sh release ;;
+            *) ./tests/install/unix.sh release out/driven ;;
+          esac
       - uses: actions/upload-artifact@v5
         if: always()
         with:

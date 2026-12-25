@@ -13,8 +13,27 @@ their own computer yet, so [tell us](https://github.com/thehaseebahmed/laughing-
 
 ## Get it
 
-[How to install it](docs/install.md) has the downloads and the steps for each system. Orlok is not signed yet, so macOS and Windows
-warn you the first time.
+Paste one line. It installs Orlok for you alone and opens it. Run it again to update.
+
+**macOS**, in Terminal:
+
+```sh
+curl -fsSL https://orlok.dev/install.sh | sh
+```
+
+**Linux**, in a terminal:
+
+```sh
+wget -qO- https://orlok.dev/install.sh | sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://orlok.dev/install.ps1 | iex
+```
+
+[More about installing](docs/install.md): what the line does, how to remove Orlok, and how to do it by hand.
 
 Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 
@@ -79,6 +98,7 @@ orlok start                    # only get ready, as at login. A switch in the se
 orlok start --shortcut ctrl+f9 # with other keys
 orlok toggle                   # open or hide the copy that is running
 orlok quit
+orlok unhook                   # end starting with the computer, and give GNOME its keys back
 ```
 
 `orlok files report 2026` prints the best matching files, and `orlok rates` prints the exchange rates. `--rates URL` takes those from a

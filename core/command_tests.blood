@@ -4,6 +4,11 @@ fn opened(shortcut: str, rates: str) -> core.Command { .Open { shortcut: shortcu
 
 test "no arguments open the launcher" { assert Command.parse([]) == core.opened("", core.RATES_URL) }
 
+test "unhook takes back what it set up, and takes no words" {
+    assert Command.parse(["unhook"]) == .Unhook
+    assert Command.parse(["unhook", "all"]) is .Refused
+}
+
 test "start gets ready without opening" { assert Command.parse(["start"]) == .Start { shortcut: "", rates: core.RATES_URL.clone() } }
 
 test "another shortcut can be asked for" {
