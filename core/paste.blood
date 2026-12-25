@@ -1,0 +1,80 @@
+// Follows Tinycast's Paster.swift and TextInjector.swift.
+/// Puts words into the app that was in front: they go on the clipboard, that app gets the keyboard back, and then
+/// it gets the system's own paste keys. Whatever goes wrong, the words are on the clipboard.
+namespace core
+
+/// Whether the system lets the launcher press keys in another app.
+@derive(Copy, Eq, Show)
+pub enum Permit {
+    Allowed
+    /// The person has to allow it first, as on a Mac.
+    NotAllowed
+    /// A password is being typed somewhere, and then nobody may press keys.
+    Locked
+    /// The app runs with more rights than the launcher, as an administrator's program on Windows does.
+    Stronger
+    /// Nothing here can press keys, as on Wayland.
+    Unable
+}
+
+/// As the platform numbers them.
+pub fn Permit.numbered(n: u32) -> core.Permit {
+    match n { 1 => .Allowed, 2 => .NotAllowed, 3 => .Locked, 4 => .Stronger, _ => .Unable }
+}
+
+@derive(Copy, Eq, Show)
+pub enum PasteStep {
+    /// Look again in a moment.
+    Wait
+    Press
+    GiveUp { why: core.Hitch }
+}
+
+/// Why nothing was pasted.
+@derive(Copy, Eq, Show)
+pub enum Hitch { NoApp, NeverInFront, Refused { permit: core.Permit } }
+
+/// Something on its way into an app. Apps go by a number that only the platform understands, and 0 is none.
+@derive(Copy, Eq, Show)
+pub struct Pasting {
+    pub target: u64
+    /// When the launcher went away, in seconds since 1970.
+    pub since: f64
+    /// Since when the app has been in front.
+    pub ready: Option<f64> = .None
+}
+
+/// How long the app may take to come back to the front.
+const PATIENCE: f64 = 0.5
+/// An app in front takes another moment before it listens to keys.
+const SETTLES: f64 = 0.08
+
+/// What to do now, when `front` is the app in front. Keys are only pressed in the app that was meant.
+pub fn Pasting.next(mut p: core.Pasting, front: u64, permit: core.Permit, now: f64) -> core.PasteStep {
+    if permit != .Allowed { return .GiveUp { why: .Refused { permit } } }
+    if p.target == 0 { return .GiveUp { why: .NoApp } }
+    // The clock can be put back meanwhile.
+    if now < p.since { p.since = now }
+    if front != p.target { p.ready = .None }
+    if front == p.target {
+        let since = p.ready ?? now
+        p.ready = .Some(since)
+        if now - since >= SETTLES || now < since { return .Press }
+        return .Wait
+    }
+    if now - p.since >= PATIENCE { .GiveUp { why: .NeverInFront } } else { .Wait }
+}
+
+/// What a notice says about it. The words are on the clipboard by then.
+pub fn Hitch.said(h: core.Hitch) -> str {
+    match h {
+        .NoApp => "Copied. There was no app to paste into."
+        .NeverInFront => "Copied. The app did not come back to the front, so nothing was pasted."
+        .Refused { permit } => match permit {
+            .NotAllowed => "Copied. Allow ${core.NAME} under Accessibility to paste."
+            .Locked => "Copied. Nothing can be pasted while a password is being typed."
+            .Stronger => "Copied. That app runs as administrator, so ${core.NAME} cannot paste into it."
+            .Unable | .Allowed => "Copied. ${core.NAME} cannot paste on this desktop."
+        }
+    }
+}

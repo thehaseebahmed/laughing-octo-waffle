@@ -60,6 +60,20 @@ A step that cannot be taken back asks first. `core/question.blood` says which on
 something was done after the launcher is gone, or could not be done, `core.Notice` says so for 2.4 seconds. It has a
 window of its own that never takes the keyboard.
 
+## Pasting into another app
+
+The launcher notes which app is in front before it shows itself. To paste, it puts the words on the clipboard, hides,
+brings that app back and presses the system's own paste keys there. `core/paste.blood` decides when: only once that app
+is in front, for at most half a second. In every other case the words stay on the clipboard and a notice says why.
+Nothing asks for a permission before a person chose to paste.
+
+| System | Keys | What it needs |
+| --- | --- | --- |
+| macOS | ⌘V, to that process only | Accessibility. A build that is not signed can lose it with every update |
+| Windows | Ctrl+V | An app with no more rights than Orlok |
+| Linux, X11 | Ctrl+V, and Ctrl+Shift+V in a terminal | The XTest extension |
+| Linux, Wayland | None | It copies, and says so |
+
 ## What it remembers
 
 `core.Saved` is everything that outlives the program without being a setting: the favorites, the answers that

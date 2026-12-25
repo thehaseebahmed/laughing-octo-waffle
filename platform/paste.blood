@@ -1,0 +1,15 @@
+namespace platform
+
+/// Presses the paste keys in another app. Apps go by a number: the process on a Mac, the window elsewhere.
+pub extern service Paste {
+    /// The app that has the keyboard. 0 when that is this program, or when nobody says.
+    fn front() -> u64 = "orlok_front"
+    /// Whether keys can be pressed in `target`, as `core.Permit` numbers it.
+    fn permit(target: u64) -> u32 = "orlok_paste_permit"
+    /// Has the system ask the person for the permission. Only after they chose to paste.
+    fn ask() = "orlok_paste_ask"
+    /// Brings `target` to the front.
+    fn bring(target: u64) = "orlok_bring"
+    /// Lets go of the keys that are still held and presses the paste keys. Answers 0 when that failed.
+    fn press(target: u64) -> u32 = "orlok_press_paste"
+}

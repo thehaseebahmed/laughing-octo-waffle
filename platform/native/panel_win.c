@@ -58,9 +58,6 @@ static uint32_t focus(bool settings) {
 uint32_t orlok_focus_panel(void) { return focus(false); }
 uint32_t orlok_focus_settings(void) { return focus(true); }
 
-// Windows itself goes back to the app before when the panel hides.
-int32_t orlok_app_in_front(void) { return 0; }
-
 // Where the main display has room beside the taskbar, in pixels, and its scale in percent.
 uint32_t orlok_main_display(int32_t out[5], uint64_t room) {
     MONITORINFO m = { .cbSize = sizeof m };
