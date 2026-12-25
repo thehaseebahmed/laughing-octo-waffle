@@ -40,4 +40,5 @@ export const next: { feature: string; limit?: string }[] = [
   { feature: "Notes" },
   { feature: "AI integration" },
   { feature: "Dictation" },
+  { feature: "Over-the-air updates" },
 ];
