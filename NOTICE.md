@@ -1,9 +1,9 @@
 # Notices
 
-Waffle\
+Orlok\
 Copyright (C) 2026 Haseeb Ahmed
 
-Waffle is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
+Orlok is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
 General Public License as published by the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version. It comes with no warranty. The full terms are in [LICENSE](LICENSE).
 
@@ -12,14 +12,14 @@ General Public License as published by the Free Software Foundation, either vers
 Tinycast\
 Copyright (C) 2026 Abue Ammar
 
-Waffle is a derivative work of Tinycast, <https://github.com/abue-ammar/tinycast>, which is licensed
+Orlok is a derivative work of Tinycast, <https://github.com/abue-ammar/tinycast>, which is licensed
 under the GNU Affero General Public License, version 3 or any later version.
 
 The port follows Tinycast at commit `d86200bc53eb5a7a34c52b66bd664e31023f9579` (24 December 2026). Its
 specs, invariants, geometry and test cases are the source for this project's. The code is rewritten in
 Blood, and files that follow a Tinycast source file say so on their first line.
 
-Tinycast's name, icon and brand art belong to its author. Waffle does not use them and is not
+Tinycast's name, icon and brand art belong to its author. Orlok does not use them and is not
 affiliated with or endorsed by Tinycast.
 
 ## Carried by Tinycast, added here when the feature lands

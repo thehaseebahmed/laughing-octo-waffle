@@ -14,7 +14,7 @@ static NSString *clean(id value) {
 
 // 'of' is an app's path. Writes its name as Finder shows it, bundle id, version, the name it declares,
 // and any other names, with tabs between. Answers how many bytes that is, even when there is no room.
-uint64_t waffle_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
+uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
     @autoreleasepool {
         NSString *path = text_of(of, of_len);
         NSDictionary *info = path ? [NSBundle bundleWithPath:path].infoDictionary : nil;
@@ -32,7 +32,7 @@ uint64_t waffle_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint
 }
 
 // Opens the app at exactly this path, even while another copy of it runs. Answers 1 once it is open.
-uint32_t waffle_open_app(const uint8_t *what, uint64_t len) {
+uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
     @autoreleasepool {
         NSString *path = text_of(what, len);
         if (!path) return 0;

@@ -4,7 +4,7 @@ namespace platform
 pub extern service Chrome {
     /// Call it while the panel is hidden, before every show. Answers how many windows it changed;
     /// none is normal on a Mac, on Wayland, and before the window exists.
-    fn prepare_panel() -> u32 = "waffle_prepare_panel"
+    fn prepare_panel() -> u32 = "orlok_prepare_panel"
     /// Asks for the keyboard. Answers none while the panel is not on the screen yet: ask again.
-    fn focus_panel() -> u32 = "waffle_focus_panel"
+    fn focus_panel() -> u32 = "orlok_focus_panel"
 }

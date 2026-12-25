@@ -1,15 +1,13 @@
-# Waffle
+# Orlok
 
 A keyboard launcher for macOS, Linux and Windows, written in [Blood](https://blood-lang.org).
 
-Waffle is a port of [Tinycast](https://github.com/abue-ammar/tinycast) by Abue Ammar, a macOS launcher
+Orlok is a port of [Tinycast](https://github.com/abue-ammar/tinycast) by Abue Ammar, a macOS launcher
 written in Swift. It keeps Tinycast's layout, spacing, states and keyboard flow. Its colours, type and
 texture take after blood-lang.org.
 
-> "Waffle" is a working name. It lives in one constant, so changing it is a one-line edit.
-
 **Status: it finds and opens your apps.** Run it, type part of a name, press Return. It has no global
-shortcut yet, so it starts, opens one thing and ends. `waffle apps` prints what it finds, and `waffle demo`
+shortcut yet, so it starts, opens one thing and ends. `orlok apps` prints what it finds, and `orlok demo`
 opens it on made-up entries. Features arrive one pull request at a time, in the order of the
 [plan](docs/plan.md).
 

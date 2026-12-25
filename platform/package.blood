@@ -4,7 +4,7 @@ Package {
     src: "."
     deps: [Dep { name: "core" }]
     ffi: .Some { value: Ffi {
-        symbols: ["waffle_*"]
+        symbols: ["orlok_*"]
         linux: Link { c_sources: ["native/panel_x11.c", "native/apps_linux.c"], c_flags: ["-std=c23", "-D_GNU_SOURCE"], libs: ["xcb"] }
         macos: Link { c_sources: ["native/panel_mac.m", "native/apps_mac.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
         windows: Link { c_sources: ["native/panel_win.c", "native/apps_win.c"], c_flags: ["-std=c23"], libs: ["dwmapi", "ole32", "shell32", "user32", "uuid"] }

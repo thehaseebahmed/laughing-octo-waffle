@@ -24,8 +24,8 @@ until_true 50 xdotool search --name wall.png || fail "no other window to appear 
 # open ARGS...: starts the program and waits for its panel.
 open() {
     "$bin" "$@" > "$out/log.txt" 2>&1 & app=$!
-    until_true 100 xdotool search --onlyvisible --name '^Waffle$' || { cat "$out/log.txt"; fail "the panel never appeared"; }
-    win=$(xdotool search --onlyvisible --name '^Waffle$' | head -1)
+    until_true 100 xdotool search --onlyvisible --name '^Orlok$' || { cat "$out/log.txt"; fail "the panel never appeared"; }
+    win=$(xdotool search --onlyvisible --name '^Orlok$' | head -1)
     sleep 0.7
 }
 # ended CODE WHAT: the program has to end by itself, with that code.
@@ -79,7 +79,11 @@ GenericName=Proof Keeper
 Exec=sh -c "pwd > '$out/opened.txt'; sleep 1; echo still here >> '$out/opened.txt'"
 Path=/usr
 END
+# Ourselves, as if installed.
+cp -r "$(dirname "$bin")/../share/." "$XDG_DATA_HOME/"
+desktop-file-validate "$XDG_DATA_HOME/applications/orlok.desktop" || fail "the desktop file has mistakes"
 "$bin" apps > "$out/apps.txt"
+grep -q '^Orlok.orlok.desktop$' "$out/apps.txt" || fail "it did not find itself"
 grep -q '^Quite Unlikely Notes.proof.desktop$' "$out/apps.txt" || fail "it did not find the app"
 open
 xdotool type --delay 30 qun

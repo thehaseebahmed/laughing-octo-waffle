@@ -31,6 +31,14 @@ It checks, lints, tests and builds. Then it draws every sample screen and compar
 picture, and runs the real program and drives it with real key events. CI runs the same script on Linux,
 macOS and Windows.
 
+## Packages
+
+`scripts/package.sh out/orlok.exe out/package` puts the program, its fonts and its icon together: an
+`Orlok.app` on a Mac, a folder with `orlok.exe` on Windows, and `bin/` and `share/` on Linux, to copy into
+`~/.local`. The gate drives that packaged app. CI keeps it with each run, as `orlok-<system>`.
+
+None of them is signed, so macOS and Windows warn before the first start.
+
 ## Reference pictures
 
 `tests/pictures/<system>/` holds one set per system, because each one draws text its own way. The screens
@@ -45,7 +53,7 @@ a hundred.
 
 ## Rules that are easy to miss
 
-- `core.NAME` is the only place the app's name is written.
+- `core.NAME` is the only place in the program where the app's name is written. `scripts/package.sh` has it too.
 - Colours come from `view.Colors` by role. Sizes come from `view/sizes.blood`. Draw code holds no numbers
   of its own.
 - `core/fold_table.blood` is never edited by hand. `scripts/make-fold-table.py` makes it.

@@ -9,14 +9,14 @@
 #include <unistd.h>
 
 // Linux describes its apps in text files, which Blood reads by itself.
-uint64_t waffle_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
+uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint64_t room) {
     (void)of; (void)of_len; (void)out; (void)room;
     return 0;
 }
 
 // 'what' is the folder to start in, or nothing, and then the program and its arguments, each ending in
 // a zero byte. Answers 1 once the program itself runs, 0 when it cannot.
-uint32_t waffle_open_app(const uint8_t *what, uint64_t len) {
+uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {
     if (len < 2 || what[len - 1] != 0) return 0;
     const char *text = (const char *)what;
     uint64_t parts = 0;
