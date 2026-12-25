@@ -22,3 +22,22 @@ test "a folder counts only when every weight is there" {
         assert app.find_fonts([]) == .None
     }
 }
+
+test "the tray's pictures come from the package first, then from the source tree" {
+    for on in [core.System.Mac, core.System.Windows, core.System.Linux] {
+        let (folders, file) = app.tray_folders("/opt/orlok/bin/orlok", on)
+        assert folders.len() == 2
+        assert folders[0].starts_with("/opt/orlok")
+        assert !folders[1].starts_with("/opt")
+        assert file.contains("orlok")
+    }
+}
+
+test "the first folder with the file wins" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/b")?
+        std.sys.Fs.write("/b/x.ico", std.bytes.of_str("icon"))?
+        assert app.folder_with(["/a", "/b"], "x.ico") == .Some("/b")
+        assert app.folder_with(["/a"], "x.ico") is .None
+    }
+}

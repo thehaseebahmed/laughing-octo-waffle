@@ -12,6 +12,7 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
@@ -173,8 +174,43 @@ Click-In $other 200 -14
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
 
-& $Bin quit; if ($LASTEXITCODE -ne 0) { Fail "quit found no running copy" }
-Ended "quit"
+# The tray icon. Windows 11 keeps new ones behind the arrow, so open that and click the icon there.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+# The first button of the taskbar, or of what the arrow opens, whose name begins with $name.
+function Find-Button($class, $name) {
+    for ($i = 0; $i -lt 30; $i++) {
+        $names = @()
+        $holder = [Win]::FindWindowW($class, [NullString]::Value)
+        if ($holder -ne [IntPtr]::Zero) {
+            $all = [System.Windows.Automation.AutomationElement]::FromHandle($holder).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($one in $all) { $names += $one.Current.Name; if ($one.Current.Name -like "$name*" -and $one.Current.BoundingRectangle.Width -gt 0) { return $one.Current.BoundingRectangle } }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    $null = Shot "failed"
+    Fail "there is no $name in $class, only: $(($names | Where-Object { $_ }) -join ', ')"
+}
+function Click-Button($at, $down) {
+    $null = [Win]::SetCursorPos($at.X + $at.Width / 2, $at.Y + $at.Height / 2); Start-Sleep -Milliseconds 200
+    [Win]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event($down * 2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 700
+}
+function Find-Icon {
+    # It may still be open from the last time, and then the arrow would close it.
+    $open = [Win]::FindWindowW("TopLevelWindowForOverflowXamlIsland", [NullString]::Value)
+    if ($open -eq [IntPtr]::Zero -or -not [Win]::IsWindowVisible($open)) { Click-Button (Find-Button "Shell_TrayWnd" "Show Hidden Icons") 2 }
+    Find-Button "TopLevelWindowForOverflowXamlIsland" "Orlok"
+}
+$at = Find-Icon
+$null = Shot "11-tray"
+Click-Button $at 2
+Sees $true "a click on the tray icon did not open it"
+Press 0x1B; Start-Sleep -Milliseconds 300
+if (On-Screen) { Fail "Escape did not hide it after the tray icon" }
+Click-Button (Find-Icon) 8
+$null = Shot "12-tray-menu"
+Press 0x26; Press 0x0D  # up to the last row, Quit
+Ended "Quit in the tray menu"
 
 # Started as from Explorer, it does not keep the console window that Windows opens for it.
 $script:app = Start-Process $Bin -PassThru

@@ -1,0 +1,20 @@
+namespace platform
+
+/// The icon in the menu bar, the taskbar corner or the tray. What a person picks there arrives as a call,
+/// the same way as from another copy of the program.
+pub extern service Tray {
+    /// Zero-terminated: the folder with the pictures, the app's name, and then the rows. A row is the number of its
+    /// call as one digit and its label, or just 0 for a line. Answers 1 when there is, or will be, an icon.
+    fn show(what: [u8]) -> u32 = "orlok_show_tray"
+    fn hide() = "orlok_hide_tray"
+}
+
+pub fn show_tray(pictures: str, menu: [Option<(core.Call, str)>]) -> bool needs { platform.Tray } {
+    platform.Tray.show(std.bytes.of_str(tray_words(pictures, menu))) > 0
+}
+
+pub fn tray_words(pictures: str, menu: [Option<(core.Call, str)>]) -> str {
+    let words = "$pictures\0${core.NAME}\0"
+    for row in menu { words.push(if row is .Some((call, label)) { "${call.number()}$label\0" } else { "0\0" }) }
+    words
+}

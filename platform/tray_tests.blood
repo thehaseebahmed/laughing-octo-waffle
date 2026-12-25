@@ -1,0 +1,5 @@
+namespace platform
+
+test "the tray's words end in zeros, with the call before each label" {
+    assert platform.tray_words("/pics", core.tray_menu()) == "/pics\0Orlok\02Open Orlok\00\03Quit Orlok\0"
+}

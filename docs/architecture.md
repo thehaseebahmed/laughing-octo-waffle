@@ -49,7 +49,7 @@ One long-lived process owns one hidden panel. Summoning shows it, hiding keeps i
 | Need | macOS | Windows | Linux |
 |---|---|---|---|
 | Global shortcut | `ui` | `ui` | X11 key grab; GlobalShortcuts portal on Wayland |
-| Tray icon | `NSStatusItem` | `Shell_NotifyIcon` | StatusNotifierItem over D-Bus |
+| Tray icon | `NSStatusItem` | `Shell_NotifyIcon`, on its own thread | StatusNotifierItem and dbusmenu over D-Bus, on its own thread |
 | App list | Tinycast's folders, names from `NSFileManager` | the system's `AppsFolder` | `.desktop` files |
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |

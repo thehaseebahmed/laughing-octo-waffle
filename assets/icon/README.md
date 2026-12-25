@@ -5,7 +5,7 @@ The vampire's shadow presses a key. Original artwork. `draw.py` draws every file
 
 Each size has its own drawing: full from 64 px, mid from 40, small from 20, tiny below that.
 
-| System | App icon | Tray or menu bar, used once there is one |
+| System | App icon | Tray or menu bar |
 |---|---|---|
 | macOS | `macos/Orlok.icns` | `macos/orlokTemplate.png` and `@2x`, black on clear |
 | Windows | `windows/orlok.ico` | `windows/orlok-tray-*-taskbar.ico` |
