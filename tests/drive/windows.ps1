@@ -379,7 +379,7 @@ if ((Get-Content "$Out\paper.txt") -ne "48first from outside") { Fail "the app h
 # Tab opens it too, with what is typed.
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("second"); Start-Sleep -Milliseconds 300; Press 0x09; Chord 0x11 0xBE; $null = Shot "35-clipboard-pin"
 if ((Select-String "com/second" $clips | Select-Object -Last 1).Line -match '"pinned":0') { Fail "it was not pinned" }
-$paper.Kill()
+1..4 | ForEach-Object { Press 0x1B }; $paper.Kill()
 # Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 function Until-True($test, $why) { for ($i = 0; $i -lt 100; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; $null = Shot "failed"; Fail $why }
 function Finder { Reopen; [System.Windows.Forms.SendKeys]::SendWait("search files"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300 }
@@ -398,6 +398,7 @@ Finder; [System.Windows.Forms.SendKeys]::SendWait("letter 7"); Start-Sleep -Mill
 if (-not (Test-Path "$docs\letters\letter 7.txt")) { Fail "it went to the trash without a yes" }
 Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt") } "it did not go to the trash"
 # A folder opens in the Explorer, not in an editor.
+1..4 | ForEach-Object { Press 0x1B }
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letters"); Start-Sleep -Milliseconds 500; Press 0x0D
 Until-True { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } } "the folder did not open"
 (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } | ForEach-Object { $_.Quit() }
