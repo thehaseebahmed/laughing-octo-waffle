@@ -179,3 +179,24 @@ test "without a title bar the window has a button that closes it" {
     o.click(ui.key(view.SETTINGS_ROOT).child("window").child("pane").child("head").child("press"))
     assert !o.state.open
 }
+
+test "a row records keys of its own, and keys another row has offer to move" {
+    let o = Office.open(core.Preferences { open: true, tab: .Applications })
+    o.click(listed_row("app.Maps").child("keys"))
+    assert o.state.recording && o.state.for_row == "app.Maps"
+    o.key(.Char { ch: 'm' }, ui.Mods { cmd: true, opt: true })
+    assert !o.state.recording && o.palette.settings.choice("app.Maps").shortcut == "ctrl+option+m"
+    // Calendar has Ctrl+Alt+C in the sample.
+    o.click(listed_row("app.Files").child("keys"))
+    o.key(.Char { ch: 'c' }, ui.Mods { cmd: true, opt: true })
+    assert o.state.clash is .Some && o.palette.settings.choice("app.Files").shortcut.is_empty()
+    o.click(listed_row("app.Files").child("press"))
+    assert o.palette.settings.choice("app.Files").shortcut == "ctrl+option+c" && o.palette.settings.choice("app.Calendar").shortcut.is_empty()
+}
+
+test "Quit has no keys to record, and Wayland says why the rows have none" {
+    let o = Office.open(core.Preferences { open: true, tab: .Commands })
+    assert o.scene.rect_of(listed_row(core.QUIT).child("keys")) is .None && o.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .Some
+    let w = Office.open(core.Preferences { open: true, tab: .Commands, keys_way: .Desktop })
+    assert w.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .None && w.scene.rect_of(listed_row(core.CLIPBOARD).child("press")) is .Some
+}

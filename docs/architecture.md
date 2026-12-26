@@ -215,6 +215,14 @@ what a click does, and each change goes the way of an edited file. It is a secon
 a frame and a place among the others, and it exists only while it is open. While it waits for a new shortcut, the
 old one is given back to the system, so that its keys reach the window.
 
+Apps, commands and system actions can each have keys of their own, kept with their other name in `settings.json` as
+`"shortcut"`. `core/row_keys.blood` says who holds which keys and moves them from one row to another; the window
+offers to move keys that another row or the launcher has, and the file refuses a second owner. The app takes them with
+numbers from 100 on, through `ui` on macOS and Windows and as more X11 grabs on Linux, and only for rows whose feature
+is on, hidden from the search or not. A press goes through the same function as Return on the row: an app opens
+without the launcher, and a screen opens in the launcher and closes when its keys are pressed again. Quit cannot have
+keys, so that nothing ends the program by mistake. While any shortcut is recorded, all of them are given back.
+
 | System | Folder |
 |---|---|
 | macOS | `~/Library/Application Support/Orlok` |

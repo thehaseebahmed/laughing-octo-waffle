@@ -64,14 +64,15 @@ and with a comma it opens the settings.
 
 ## Settings
 
-The settings window has the shortcut, the theme, the style, other names for apps and system settings pages, what to leave out of
+The settings window has the shortcut, the theme, the style, other names and shortcuts of their own for apps, commands
+and system settings pages, what to leave out of
 the search, how numbers are written and the skin tone of emoji. The style is Orlok's own, or one after Apple's Liquid Glass,
 Microsoft's Fluent or Google's Material. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
 
 ```json
 {
   "general": { "launcherShortcut": "ctrl+space" },
-  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } },
+  "applications": { "apps": { "firefox.desktop": { "alias": "ff", "shortcut": "ctrl+shift+f" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } },
   "systemSettings": { "enabled": true, "panes": { "ms-settings:sound": { "alias": "vol" } } }
 }
 ```

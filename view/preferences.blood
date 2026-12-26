@@ -9,6 +9,7 @@ pub const SETTINGS_ROOT: str = "settings"
 /// where the person put it.
 pub fn settings_focus(p: core.Preferences) -> Option<ui.Id> {
     let pane = ui.key(view.SETTINGS_ROOT).child("window").child("pane").child("rows").child("all")
+    if p.recording && !p.for_row.is_empty() { return .Some(pane.child("list").child("one-${p.for_row}").child("keys")) }
     if p.recording { return .Some(pane.child("group-0").child("card").child("row-0").child("keys")) }
     if p.naming.clone() is .Some((id, _)) { return .Some(pane.child("list").child("one-$id").child("name")) }
     .None
@@ -103,7 +104,7 @@ priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pale
             for g in 0..groups.len() {
                 v.col("group-$g", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     group_head(mut v, groups[g].title, g == 0, c)
-                    sheet(mut v, "card", c) { mut v => for i in 0..groups[g].rows.len() { setting(mut v, i, groups[g].rows[i], p, look) } }
+                    sheet(mut v, "card", c) { mut v => for i in 0..groups[g].rows.len() { setting(mut v, i, groups[g].rows[i], p, launcher, look) } }
                 }
             }
             if p.tab.lists() { listed(mut v, p, launcher, icons, look) }
@@ -122,21 +123,33 @@ priv fn sheet(mut v: ui.View<core.Wish>, key: str, c: view.Colors, rows: |mut ui
     v.col(key, ui.Box { w: .Fill, h: .Hug, style: slab }) { mut v => rows(mut v) }
 }
 
-priv fn setting(mut v: ui.View<core.Wish>, i: u64, r: core.Row, p: core.Preferences, look: view.Look) {
+/// What a row whose keys clash says, and whether it is the one: the launcher's own shortcut with "".
+priv fn clash_words(p: core.Preferences, launcher: core.Palette, id: str) -> str {
+    let c = p.clash.clone() ?? return ""
+    if c.id != id { return "" }
+    if c.holder.is_empty() { return core.taken_words("Show launcher") }
+    for e in launcher.entries { if e.id == c.holder { return core.taken_words(e.title) } }
+    core.taken_words(c.holder)
+}
+
+priv fn setting(mut v: ui.View<core.Wish>, i: u64, r: core.Row, p: core.Preferences, launcher: core.Palette, look: view.Look) {
     let c = look.colors()
     let title = words(mut v, c, .Regular, 13.0, c.ink)
     let note = words(mut v, c, .Regular, 11.0, c.ink_dim)
     let height = if r.note.is_empty() { view.SETTING_H } else { view.SETTING_NOTED_H }
     if i > 0 { divider(mut v, i, c) }
     v.row("row-$i", ui.Box { h: .Hug, min_h: height, pad: ui.Insets.xy(view.CARD_PAD, 6.0), gap: view.CARD_PAD, align: .Center }) { mut v =>
+        let clash = if r.setting == .Shortcut { clash_words(p, launcher, "") } else { "" }
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
             v.text("title", r.title, title)
             if !r.note.is_empty() { v.text("note", r.note, note) }
+            if !clash.is_empty() { v.text("clash", clash, words(mut v, c, .Regular, 11.0, c.blood_text)) }
         }
+        if !clash.is_empty() { press(mut v, "Move here", true, false, .Move, c) }
         match r.control {
             .Switch { on } => switch(mut v, on, .Flip { setting: r.setting }, c)
             .Pick { options, at } => pick(mut v, r.setting, options, at, c)
-            .Keys { caps } => keys_of(mut v, caps, p.recording, look)
+            .Keys { caps } => keys_of(mut v, caps, p.recording && p.for_row.is_empty(), .Record, look)
             .Press { label, able } => press(mut v, label, able, p.sure && (r.setting == .Ranking || r.setting == .ClearClips), .Press { setting: r.setting }, c)
         }
     }
@@ -200,7 +213,7 @@ priv fn press(mut v: ui.View<core.Wish>, label: str, able: bool, danger: bool, m
 }
 
 /// The shortcut, or what to do for a new one. While it waits it takes every key.
-priv fn keys_of(mut v: ui.View<core.Wish>, caps: [str], waiting: bool, look: view.Look) {
+priv fn keys_of(mut v: ui.View<core.Wish>, caps: [str], waiting: bool, record: core.Wish, look: view.Look) {
     let c = look.colors()
     let frame = v.style(ui.Style { radius: c.skin.control, border_w: view.HAIRLINE, border: .Some(view.solid(if waiting { c.accent } else { c.line })), hover_bg: .Some(view.solid(c.slab)) })
     let ink = words(mut v, c, .Regular, 11.0, if waiting { c.ink } else { c.ink_dim })
@@ -209,12 +222,12 @@ priv fn keys_of(mut v: ui.View<core.Wish>, caps: [str], waiting: bool, look: vie
     }
     v.on_input() { move e =>
         match e.kind {
-            .Down { button: .Left, .. } => .Send(.Record)
+            .Down { button: .Left, .. } => .Send(record.clone())
             .Key { key: .Escape, .. } if waiting => .Send(.Escape)
             .Key { key: .Backspace, .. } if waiting && e.mods == ui.Mods {} => .Send(.NoKeys)
             .Key { key, .. } if waiting => .Send(.Keys { keys: view.pressed(key, e.mods, look.mac) })
             .Text { .. } if waiting => .Take
-            .Blur if waiting => .Send(.Record)
+            .Blur if waiting => .Send(record.clone())
             _ => .Pass
         }
     }
@@ -281,20 +294,32 @@ priv fn listed(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pa
         }
         for i in rows {
             divider(mut v, i, c)
-            one(mut v, launcher.entries[i], s.choice(launcher.entries[i].id), on, if i < icons.len() { icons[i] } else { ui.ImageId.none() }, p, c)
+            one(mut v, launcher.entries[i], s.choice(launcher.entries[i].id), on, if i < icons.len() { icons[i] } else { ui.ImageId.none() }, p, launcher, look)
         }
     }
 }
 
-priv fn one(mut v: ui.View<core.Wish>, e: core.Entry, choice: core.Choice, on: bool, icon: ui.ImageId, p: core.Preferences, c: view.Colors) {
+priv fn one(mut v: ui.View<core.Wish>, e: core.Entry, choice: core.Choice, on: bool, icon: ui.ImageId, p: core.Preferences, launcher: core.Palette, look: view.Look) {
+    let c = look.colors()
     let found = on && choice.shown
     let title = words(mut v, c, .Regular, 13.0, if found { c.ink } else { c.ink_faint })
     let note = words(mut v, c, .Regular, 11.0, c.ink_dim)
-    v.row("one-${e.id}", ui.Box { h: .Fixed { pt: view.LISTED_H }, pad: ui.Insets.xy(view.CARD_PAD, 0.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
+    let clash = clash_words(p, launcher, e.id)
+    let refused = !choice.shortcut.is_empty() && p.refused.contains(e.id)
+    let trouble = if !clash.is_empty() { clash } else if refused { "Another program has these keys" } else { "" }
+    let ours = p.keys_way == .Ours || p.keys_way == .Asking
+    v.row("one-${e.id}", ui.Box { h: .Hug, min_h: view.LISTED_H, pad: ui.Insets.xy(view.CARD_PAD, 4.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
         if icon.is_none() { view.tile(mut v, e, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
-        v.text("title", e.title, title)
-        if !e.subtitle.is_empty() { v.text("subtitle", e.subtitle, note) }
-        v.space()
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            v.row("names", ui.Box { w: .Fill, h: .Hug, gap: view.ROW_GAP, align: .Center }) { mut v =>
+                v.text("title", e.title, title)
+                if !e.subtitle.is_empty() { v.text("subtitle", e.subtitle, note) }
+            }
+            if !trouble.is_empty() { v.text("trouble", trouble, words(mut v, c, .Regular, 11.0, c.blood_text)) }
+        }
+        if !clash.is_empty() { press(mut v, "Move here", true, false, .Move, c) }
+        // Wayland lets a program have one shortcut, through the desktop, and that one opens the launcher.
+        if !core.bindable(e.id) { v.rect("no-keys", ui.Box { w: .Fixed { pt: view.NAME_W } }) } else if ours { keys_of(mut v, launcher.settings.caps_of(e.id, view.system_of(look)), p.recording && p.for_row == e.id, .RecordRow { id: e.id.clone() }, look) } else { press(mut v, "Not on Wayland", false, false, .Escape, c) }
         other_name(mut v, e, choice.alias, p, c)
         if core.is_settings(e.id) { v.rect("always", ui.Box { w: .Fixed { pt: view.TICK } }) } else { tick(mut v, choice.shown, .Show { id: e.id.clone() }, c) }
     }

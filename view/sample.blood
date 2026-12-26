@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 56] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 57] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -34,6 +34,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Degrees => "degrees"
         .Commas => "commas"
         .Alias => "alias"
+        .RowShortcut => "row-shortcut"
         .BadSettings => "bad-settings"
         .History => "history"
         .HistoryActions => "history-actions"
@@ -146,6 +147,10 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
         .Alias => {
             p.apply(core.Settings { choices: [core.Choice { id: "app.Calendar", alias: "ma" }, core.Choice { id: "app.Maps", alias: "where" }] }, [], true)
             let _ = p.on(.Query { text: "ma" })
+        }
+        .RowShortcut => {
+            p.apply(core.Settings { choices: [core.Choice { id: "app.Calendar", shortcut: "ctrl+option+c" }, core.Choice { id: core.CLIPBOARD.clone(), shortcut: "shift+cmd+v" }] }, [], true)
+            let _ = p.on(.Query { text: "c" })
         }
         .BadSettings => {
             p = palette_with(core.own_commands())
@@ -337,9 +342,9 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Pages, Commands, Clipboard, Files, Emoji, Welcome }
+pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Clipboard, Files, Emoji, Welcome }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 10] = [.General, .Recording, .Applications, .Searched, .Pages, .Commands, .Clipboard, .Files, .Emoji, .Welcome]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 12] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Clipboard, .Files, .Emoji, .Welcome]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -347,6 +352,8 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Recording => "settings-recording"
         .Applications => "settings-apps"
         .Searched => "settings-search"
+        .Shortcuts => "settings-shortcuts"
+        .Clash => "settings-shortcut-conflict"
         .Pages => "settings-pages"
         .Commands => "settings-commands"
         .Clipboard => "settings-clipboard"
@@ -364,7 +371,7 @@ pub fn settings_palette() -> core.Palette {
     for name in ["Bluetooth", "Network", "Keyboard"] { more.push(core.Entry { id: "sample.$name", title: name.clone(), kind: .SystemSetting }) }
     let p = palette_with(more)
     for (text, from, ago) in SAMPLE_CLIPS { let _ = p.clips.add(text, from, p.now - ago) }
-    p.apply(core.Settings { suggestions: false, keeps_search: 15, choices: [core.Choice { id: "app.Calendar", alias: "cal" }, core.Choice { id: "app.GIMP", shown: false }, core.Choice { id: "sample.Display", alias: "disp" }, core.Choice { id: "sample.Sound", shown: false }] }, [], true)
+    p.apply(core.Settings { suggestions: false, keeps_search: 15, choices: [core.Choice { id: "app.Calendar", alias: "cal", shortcut: "ctrl+option+c" }, core.Choice { id: "app.GIMP", shown: false }, core.Choice { id: "sample.Display", alias: "disp" }, core.Choice { id: "sample.Sound", shown: false }, core.Choice { id: core.CLIPBOARD.clone(), shortcut: "shift+cmd+v" }] }, [], true)
     p
 }
 
@@ -375,6 +382,8 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Recording => { p.recording = true; p.sure = true }
         .Applications => { p.tab = .Applications; p.naming = .Some(("app.Files", "")) }
         .Searched => { p.tab = .Applications; p.filter = "ca" }
+        .Shortcuts => { p.tab = .Applications; p.recording = true; p.for_row = "app.Maps" }
+        .Clash => { p.tab = .Applications; p.clash = .Some(core.Clash { id: "app.Files", keys: "shift+cmd+v", holder: core.CLIPBOARD.clone() }) }
         .Pages => p.tab = .SystemSettings
         .Commands => p.tab = .Commands
         .Clipboard => p.tab = .Clipboard

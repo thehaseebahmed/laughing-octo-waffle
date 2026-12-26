@@ -21,6 +21,15 @@ pub extern service Keys {
     fn release() = "orlok_release_keys"
     /// Presses since the last time this was asked.
     fn presses() -> u32 = "orlok_key_presses"
+    /// Takes a row's own keys, at its place below 64. 1 when they are ours, 0 when another program has them, -2 where
+    /// `ui` takes shortcuts itself, and -3 on Wayland, where they cannot be had.
+    fn grab_row(slot: u32, keysym: u32, mods: u32) -> i32 = "orlok_grab_row"
+    /// Gives every row's keys back.
+    fn release_rows() = "orlok_release_rows"
+    /// One bit for each place whose keys were pressed since the last time this was asked. `presses` reads them first.
+    fn row_presses() -> u64 = "orlok_row_presses"
+    /// What to watch for presses of any of the keys, or -1.
+    fn watch() -> i32 = "orlok_keys_fd"
     /// Who takes the shortcut, as `core.KeysWay` numbers it, and with which keys where the desktop does. They end with a zero.
     fn way(mut out: [u8]) -> u32 = "orlok_keys_way"
 }

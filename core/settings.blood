@@ -9,11 +9,13 @@ pub enum Theme { System, Light, Dark }
 @derive(Copy, Eq, Show)
 pub enum Style { Orlok, Glass, Fluent, Material }
 
-/// What the person decided about one row: another name for it, and whether a search finds it.
+/// What the person decided about one row: another name for it, its own shortcut, and whether a search finds it.
 @derive(Eq, Show)
 pub struct Choice {
     pub id: str
     pub alias: str = ""
+    /// Keys that run it from any app, as `core.Shortcut.text` writes them, or empty.
+    pub shortcut: str = ""
     pub shown: bool = true
 }
 
@@ -126,6 +128,17 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
         let kept: Vec<core.Choice> = [c.clone() for c in s.choices if !seen_buckets.contains(core.choice_bucket(c.id))]
         for c in choices { kept.push(c.clone()) }
         out.settings.choices = kept
+        // Two rows cannot share keys, and none can have the launcher's own. The first one keeps them.
+        let seen: Vec<str> = if out.settings.shortcut.is_empty() { [] } else { [out.settings.shortcut.clone()] }
+        for c in out.settings.choices.clone() {
+            if c.shortcut.is_empty() { continue }
+            if seen.contains(c.shortcut) {
+                out.problems.push("“${c.id}”: “${c.shortcut}” is taken already")
+                out.settings.set_shortcut(c.id, "")
+            } else {
+                seen.push(c.shortcut.clone())
+            }
+        }
     }
     out
 }
@@ -194,7 +207,8 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
     .Taken
 }
 
-/// { "firefox.desktop": { "alias": "ff", "showInLauncher": true } }. An app that is not here now keeps its line.
+/// { "firefox.desktop": { "shortcut": "ctrl+shift+f", "alias": "ff", "showInLauncher": true } }. An app that is not
+/// here now keeps its line, and its shortcut.
 priv fn read_choices(v: std.json.Value, key: str, before: [core.Choice], mut out: Vec<core.Choice>, mut problems: Vec<str>) {
     let .Object { keys: ids, values } = v else { problems.push("“$key” must be an object"); return }
     for i in 0..ids.len() {
@@ -211,6 +225,11 @@ priv fn read_choices(v: std.json.Value, key: str, before: [core.Choice], mut out
                     .Null => c.alias = ""
                     .Str { value } => c.alias = value.trim().clone()
                     _ => problems.push("“$key”: “${ids[i]}”: “alias” needs quotes, or null")
+                }
+                "shortcut" => match fields[j] {
+                    .Null => c.shortcut = ""
+                    .Str { value } => if !core.bindable(ids[i]) { problems.push("“$key”: “${ids[i]}” cannot have a shortcut") } else if core.Shortcut.parse(value) is .Some(k) { c.shortcut = k.text() } else { problems.push("“$key”: “${ids[i]}”: “shortcut” needs a modifier key, or a function key") }
+                    _ => problems.push("“$key”: “${ids[i]}”: “shortcut” needs quotes, or null")
                 }
                 "showInLauncher" => if fields[j].as_bool() is .Some(shown) { c.shown = shown } else { problems.push("“$key”: “${ids[i]}”: “showInLauncher” needs true or false") }
                 other => problems.push("“$key”: “${ids[i]}”: unknown field “$other”")
@@ -271,10 +290,11 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         _ => {
             let out = "{"
             for c in s.choices {
-                if core.choice_bucket(c.id) != key || (c.alias.is_empty() && c.shown) { continue }
+                if core.choice_bucket(c.id) != key || (c.alias.is_empty() && c.shown && c.shortcut.is_empty()) { continue }
                 if out != "{" { out.push(",") }
+                let shortcut = if c.shortcut.is_empty() { "null" } else { std.json.encode(c.shortcut) }
                 let alias = if c.alias.is_empty() { "null" } else { std.json.encode(c.alias) }
-                out.push("${std.json.encode(c.id)}:{\"alias\":$alias,\"showInLauncher\":${c.shown}}")
+                out.push("${std.json.encode(c.id)}:{\"shortcut\":$shortcut,\"alias\":$alias,\"showInLauncher\":${c.shown}}")
             }
             "$out}"
         }
@@ -287,12 +307,21 @@ pub fn Settings.choice(s: core.Settings, id: str) -> core.Choice {
 }
 
 /// Whether an entry is to be found at all.
-pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
+pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool { s.allows(e) && s.choice(e.id).shown }
+
+/// Whether its feature is on, hidden from the search or not. A row's own shortcut needs no more.
+pub fn Settings.allows(s: core.Settings, e: core.Entry) -> bool {
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }
 pub fn Settings.set_alias(mut s: core.Settings, id: str, alias: str) { s.choose(core.Choice { alias: alias.clone(), ..s.choice(id) }) }
+/// Keys are kept as `core.Shortcut.text` writes them, so that the same keys are the same text. Keys that cannot be
+/// read are none.
+pub fn Settings.set_shortcut(mut s: core.Settings, id: str, keys: str) {
+    let text = if core.Shortcut.parse(keys) is .Some(k) { k.text() } else { "" }
+    s.choose(core.Choice { shortcut: text, ..s.choice(id) })
+}
 
 /// A choice that is no different from having made none is not kept.
 priv fn Settings.choose(mut s: core.Settings, move wanted: core.Choice) {
