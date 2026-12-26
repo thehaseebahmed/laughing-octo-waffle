@@ -381,16 +381,18 @@ mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Re
 # A file goes on the clipboard as the Finder's Copy puts it there: its file URL, written at once. AppleScript's own
 # "set the clipboard to (POSIX file ...)" only promises the URL, and the promise goes with osascript when it quits, so
 # the clipboard was empty again unless the launcher happened to look in that moment.
-copy_file() { osascript -l JavaScript - "$1" > /dev/null <<'END' || echo "osascript could not set the clipboard"
+copy_file() { COPY_FILE="$1" osascript -l JavaScript - > /dev/null <<'END' || echo "osascript could not set the clipboard"
+ObjC.import("Foundation")
 ObjC.import("AppKit")
-function run(argv) {
+function run() {
+  const path = ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey("COPY_FILE"))
   const board = $.NSPasteboard.generalPasteboard
   board.clearContents
-  if (!board.writeObjects($([$.NSURL.fileURLWithPath(argv[0])]))) throw new Error("the clipboard did not take the file")
+  if (!board.writeObjects($([$.NSURL.fileURLWithPath(path)]))) throw new Error("the clipboard did not take the file")
 }
 END
 }
-copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
+copied_file() { osascript -e 'POSIX path of (the clipboard as «class furl»)' 2>/dev/null || true; }
 # The picture's own step put things on the clipboard a moment ago, so this waits until the watcher has looked once more.
 sleep 1; copy_file "$home/Documents/Quarterly Report.txt"
 [ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the copied file did not stay on the clipboard: '$(copied_file)'"
