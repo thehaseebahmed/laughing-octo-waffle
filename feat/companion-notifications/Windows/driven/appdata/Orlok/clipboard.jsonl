@@ -1,13 +1,17 @@
-{"id":1,"text":"1498.8","app":"Orlok","at":1798280158.567392,"pinned":0.0,"gone":false}
-{"id":2,"text":"187.96 cm","app":"Orlok","at":1798280161.874025,"pinned":0.0,"gone":false}
-{"id":3,"text":"16 January, 2027","app":"Orlok","at":1798280165.1503947,"pinned":0.0,"gone":false}
-{"id":4,"text":"2:00 AM","app":"Orlok","at":1798280168.5399654,"pinned":0.0,"gone":false}
-{"id":5,"text":"18.75 GBP","app":"Orlok","at":1798280173.2267816,"pinned":0.0,"gone":false}
-{"id":6,"text":"954.8305909","app":"Orlok","at":1798280177.3605747,"pinned":0.0,"gone":false}
-{"id":7,"text":"42","app":"Orlok","at":1798280179.9899986,"pinned":0.0,"gone":false}
-{"id":8,"text":"48","app":"Orlok","at":1798280202.9499958,"pinned":0.0,"gone":false}
-{"id":9,"text":"first from outside","app":"Windows PowerShell 5.1","at":1798280203.755693,"pinned":0.0,"gone":false}
-{"id":10,"text":"https://example.com/second","app":"Windows PowerShell 5.1","at":1798280203.8560064,"pinned":0.0,"gone":false}
-{"id":9,"text":"first from outside","app":"Windows PowerShell 5.1","at":1798280206.6788394,"pinned":0.0,"gone":false}
-{"id":10,"text":"https://example.com/second","app":"Windows PowerShell 5.1","at":1798280203.8560064,"pinned":1798280209.243953,"gone":false}
-{"id":11,"text":"🚀","app":"Orlok","at":1798280213.725834,"pinned":0.0,"gone":false}
+{"id":1,"text":"1498.8","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282210.033561,"pinned":0.0,"gone":false}
+{"id":2,"text":"187.96 cm","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282213.1121116,"pinned":0.0,"gone":false}
+{"id":3,"text":"16 January, 2027","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282216.2419887,"pinned":0.0,"gone":false}
+{"id":4,"text":"2:00 AM","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282219.4286342,"pinned":0.0,"gone":false}
+{"id":5,"text":"18.75 GBP","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282223.8122778,"pinned":0.0,"gone":false}
+{"id":6,"text":"954.8305909","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282227.6545267,"pinned":0.0,"gone":false}
+{"id":7,"text":"hsl(10.6deg, 100%, 60%)","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282231.5016255,"pinned":0.0,"gone":false}
+{"id":8,"text":"42","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282233.9587643,"pinned":0.0,"gone":false}
+{"id":9,"text":"48","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282255.9938343,"pinned":0.0,"gone":false}
+{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"Windows PowerShell 5.1","at":1798282256.792492,"pinned":0.0,"gone":false}
+{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"Windows PowerShell 5.1","at":1798282257.01751,"pinned":0.0,"gone":false}
+{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"Windows PowerShell 5.1","at":1798282259.7308297,"pinned":0.0,"gone":false}
+{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"Windows PowerShell 5.1","at":1798282257.01751,"pinned":1798282262.2297297,"gone":false}
+{"id":12,"text":"🚀","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798282266.8015094,"pinned":0.0,"gone":false}
+{"id":13,"text":"","picture":"e06630edf61cb1d6.png","width":900,"height":500,"file":"","app":"Windows Terminal Host","at":1798282274.4200006,"pinned":0.0,"gone":false}
+{"id":14,"text":"","picture":"","width":0,"height":0,"file":"D:\\a\\laughing-octo-waffle\\laughing-octo-waffle\\out\\driven\\Quarterly Report.txt","app":"Windows Terminal Host","at":1798282277.3325672,"pinned":0.0,"gone":false}
+{"id":14,"text":"","picture":"","width":0,"height":0,"file":"D:\\a\\laughing-octo-waffle\\laughing-octo-waffle\\out\\driven\\Quarterly Report.txt","app":"Windows Terminal Host","at":1798282278.9900339,"pinned":0.0,"gone":false}
