@@ -367,7 +367,13 @@ tiling took it in.
   desktop, in real pixels as for moving the window in front; a window with an owner is a dialog, one without a frame
   to resize it by has a fixed size. Putting aside is minimising, as on X11, so a window put aside is still in the
   taskbar. The border is four layered windows that clicks go through, and the workspace is in the tray's tooltip.
-- **macOS** reports nothing yet, so the setting says that this desktop does not let Orlok tile; it follows.
+- **macOS**: an `AXObserver` for each app with a Dock icon, on a thread of its own with its own run loop, for windows
+  created, moved, resized, minimised and brought back and the focus moving, and the system's word when an app starts,
+  quits, hides or comes to the front. Without Accessibility the watch does not start, and the setting says so. A
+  window is named by its process and Accessibility's hash of it, so the number stays the same from one report to the
+  next. Hidden apps and windows in the system's own full screen are left out. Putting aside is minimising for now
+  (#65 suggests a corner with one point showing, which is faster and has no animation). The border is one window that
+  clicks go through, and the workspace is beside the mark in the menu bar.
 - **The way back is on disk first.** Before any window moves or is put aside, `tiling.json` in the folder of what it
   remembers holds where each window was and whether tiling hid it. If it cannot be written, nothing moves. Switching
   off and quitting use it and throw it away. A start that finds one, after a crash or a forced quit, shows what tiling

@@ -3,6 +3,8 @@
 // their titles come from Accessibility, which does.
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <QuartzCore/QuartzCore.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -120,10 +122,14 @@ static AXUIElementRef window_at(uint64_t handle, pid_t pid) {
 
 // Un-minimises, raises it among its app's windows, makes the app frontmost and brings it forward, from another Space
 // too. Each step may fail quietly. Answers 0 when its app has quit.
+static AXUIElementRef tiled_window(uint64_t key);
+
 uint32_t orlok_window_raise(uint64_t handle, uint64_t pid) {
+    AXUIElementRef steady = tiled_window(handle);
+    if (steady) { pid_t owner = 0; AXUIElementGetPid(steady, &owner); pid = (uint64_t)owner; }
     NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
     if (!app || app.terminated) return 0;
-    AXUIElementRef w = window_at(handle, (pid_t)pid);
+    AXUIElementRef w = steady ? steady : window_at(handle, (pid_t)pid);
     if (w) {
         if (flag(w, kAXMinimizedAttribute)) AXUIElementSetAttributeValue(w, kAXMinimizedAttribute, kCFBooleanFalse);
         AXUIElementPerformAction(w, kAXRaiseAction);
@@ -135,8 +141,9 @@ uint32_t orlok_window_raise(uint64_t handle, uint64_t pid) {
 }
 
 uint32_t orlok_window_minimize(uint64_t handle) {
-    if (handle >= (uint64_t)listed_count) return 0;
-    AXUIElementRef w = listed[handle];
+    AXUIElementRef w = tiled_window(handle);
+    if (!w && handle < (uint64_t)listed_count) w = listed[handle];
+    if (!w) return 0;
     // A window in full screen cannot be minimised.
     if (flag(w, CFSTR("AXFullScreen"))) return 1;
     return AXUIElementSetAttributeValue(w, kAXMinimizedAttribute, kCFBooleanTrue) == kAXErrorSuccess;
@@ -283,8 +290,12 @@ uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) {
 }
 
 // Any window of the last list, as the measuring tool in spikes/ moves them: size, place, size again.
+static AXUIElementRef tiled_window(uint64_t key);
+
 uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int64_t y, int64_t w, int64_t h) {
-    AXUIElementRef win = window_at(handle, (pid_t)pid);
+    // Tiling names a window by its steady number; the measuring tool by its place in the last list.
+    AXUIElementRef win = tiled_window(handle);
+    if (!win) win = window_at(handle, (pid_t)pid);
     if (!win || w <= 0 || h <= 0) return 0;
     CGSize size = CGSizeMake((CGFloat)w, (CGFloat)h);
     CGPoint place = CGPointMake((CGFloat)x, (CGFloat)y);
@@ -297,7 +308,235 @@ uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int
     return moved == kAXErrorSuccess;
 }
 
-// Tiling (#65) comes to this system in a later pull request: nothing is reported or watched yet.
-uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) { (void)out; (void)room; return 0; }
-uint32_t orlok_tiling_watch(uint32_t on) { (void)on; return 0; }
-uint32_t orlok_tiling_border(int64_t x, int64_t y, int64_t w, int64_t h, uint32_t width, uint32_t rgb) { (void)x; (void)y; (void)w; (void)h; (void)width; (void)rgb; return 0; }
+// ---- Tiling (#65) ----
+// Places are in points from the top left of the main display, as Accessibility gives them.
+
+uint32_t orlok_tell(uint32_t number);
+enum { WINDOWS_CHANGED = 7, TILED_MOST = 512 };
+
+// The windows of the last report, by their steady number: the process in the high half, Accessibility's hash of the
+// window in the low, as for the window in front.
+static AXUIElementRef tiled[TILED_MOST];
+static uint64_t tiled_keys[TILED_MOST];
+static int tiled_count;
+
+static uint64_t steady_key(AXUIElementRef w, pid_t pid) {
+    uint64_t k = ((uint64_t)(uint32_t)pid << 32) | (uint64_t)(uint32_t)CFHash(w);
+    return k ? k : 1;
+}
+
+static AXUIElementRef tiled_window(uint64_t key) {
+    for (int i = 0; i < tiled_count; i++) if (tiled_keys[i] == key) return tiled[i];
+    return NULL;
+}
+
+// 0 normal, 1 dialog, 2 tool (a floating panel), 3 anything else that is not a standard window, 4 one whose size is
+// fixed.
+static int tiled_kind(AXUIElementRef w) {
+    CFTypeRef subrole = copy_value(w, kAXSubroleAttribute);
+    int kind = 0;
+    if (subrole && CFGetTypeID(subrole) == CFStringGetTypeID()) {
+        if (CFEqual(subrole, kAXDialogSubrole) || CFEqual(subrole, kAXSystemDialogSubrole)) kind = 1;
+        else if (CFEqual(subrole, kAXFloatingWindowSubrole) || CFEqual(subrole, kAXSystemFloatingWindowSubrole)) kind = 2;
+        else if (!CFEqual(subrole, kAXStandardWindowSubrole)) kind = 3;
+    }
+    if (subrole) CFRelease(subrole);
+    Boolean settable = true;
+    if (kind == 0 && AXUIElementIsAttributeSettable(w, kAXSizeAttribute, &settable) == kAXErrorSuccess && !settable) kind = 4;
+    return kind;
+}
+
+static void screen_lines(NSMutableString *text, NSString *lead) {
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    CGFloat top = screens.count ? NSMaxY(screens[0].frame) : 0;
+    for (NSScreen *s in screens) {
+        NSRect a = s.frame, v = s.visibleFrame;
+        unsigned id = [s.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+        [text appendFormat:@"%@%u\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", lead, id ? id : 1, a.origin.x, top - NSMaxY(a), a.size.width, a.size.height, v.origin.x, top - NSMaxY(v), v.size.width, v.size.height];
+    }
+}
+
+// Every window of every app with a Dock icon that is not hidden, the one with the focus, and the displays, as Linux
+// answers. A window in the system's own full screen is on a Space of its own, and left out.
+uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) {
+    if (!AXIsProcessTrusted()) return 0;
+    @autoreleasepool {
+        for (int i = 0; i < tiled_count; i++) CFRelease(tiled[i]);
+        tiled_count = 0;
+        NSMutableString *text = [NSMutableString stringWithString:@"M\tmacOS\n"];
+        uint64_t active = 0;
+        pid_t own = getpid(), front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+        for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+            if (app.activationPolicy != NSApplicationActivationPolicyRegular || app.terminated || app.hidden || app.processIdentifier == own) continue;
+            pid_t pid = app.processIdentifier;
+            AXUIElementRef ax = AXUIElementCreateApplication(pid);
+            if (!ax) continue;
+            AXUIElementSetMessagingTimeout(ax, 0.2f);
+            AXUIElementRef focused = pid == front ? (AXUIElementRef)copy_value(ax, kAXFocusedWindowAttribute) : NULL;
+            CFTypeRef windows = copy_value(ax, kAXWindowsAttribute);
+            char name[256] = "";
+            [(app.localizedName ?: @"") getCString:name maxLength:sizeof name encoding:NSUTF8StringEncoding];
+            clean(name);
+            if (windows && CFGetTypeID(windows) == CFArrayGetTypeID()) {
+                CFArrayRef list = windows;
+                for (CFIndex i = 0; i < CFArrayGetCount(list) && tiled_count < TILED_MOST; i++) {
+                    AXUIElementRef w = (AXUIElementRef)CFArrayGetValueAtIndex(list, i);
+                    AXUIElementSetMessagingTimeout(w, 0.2f);
+                    if (flag(w, CFSTR("AXFullScreen"))) continue;
+                    CGRect f;
+                    if (!frame_of(w, &f) || f.size.width <= 0 || f.size.height <= 0) continue;
+                    uint64_t key = steady_key(w, pid);
+                    tiled[tiled_count] = (AXUIElementRef)CFRetain(w);
+                    tiled_keys[tiled_count++] = key;
+                    if (focused && CFEqual(focused, w)) active = key;
+                    [text appendFormat:@"W\t%llu\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.0f\t%s\n", key, pid, tiled_kind(w), flag(w, kAXMinimizedAttribute) ? 1 : 0, f.origin.x, f.origin.y, f.size.width, f.size.height, name];
+                }
+            }
+            if (focused) CFRelease(focused);
+            if (windows) CFRelease(windows);
+            CFRelease(ax);
+        }
+        [text appendFormat:@"A\t%llu\n", active];
+        screen_lines(text, @"S\t");
+        const char *bytes = text.UTF8String;
+        size_t n = strlen(bytes);
+        if (n <= room) memcpy(out, bytes, n);
+        return n;
+    }
+}
+
+// The watch: an Accessibility observer for each app on a thread of its own, which sleeps in its run loop until a
+// window opens, moves, changes size, is minimised or brought back, or the focus moves; and the system's word when
+// an app starts, quits, hides or comes to the front. It says so once things have been quiet for a moment, and only
+// when every mouse button is up, so that a drag counts where it ends. No timer runs while nothing happens.
+static pthread_t mac_watcher;
+static CFRunLoopRef watch_loop;
+static CFRunLoopTimerRef quiet;
+static NSMutableDictionary<NSNumber *, id> *observers;
+static NSArray *workspace_tokens;
+static dispatch_semaphore_t watch_ready;
+static volatile int mac_watching;
+
+static void poke(void) { if (quiet) CFRunLoopTimerSetNextFireDate(quiet, CFAbsoluteTimeGetCurrent() + 0.03); }
+
+static void quiet_now(CFRunLoopTimerRef t, void *info) {
+    (void)info;
+    if (NSEvent.pressedMouseButtons != 0) { CFRunLoopTimerSetNextFireDate(t, CFAbsoluteTimeGetCurrent() + 0.05); return; }
+    orlok_tell(WINDOWS_CHANGED);
+}
+
+static void heard_ax(AXObserverRef o, AXUIElementRef e, CFStringRef what, void *info) { (void)o; (void)e; (void)what; (void)info; poke(); }
+
+static void observe(pid_t pid) {
+    if (pid == getpid() || observers[@(pid)]) return;
+    AXObserverRef o = NULL;
+    if (AXObserverCreate(pid, heard_ax, &o) != kAXErrorSuccess || !o) return;
+    AXUIElementRef ax = AXUIElementCreateApplication(pid);
+    CFStringRef kinds[] = { kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification, kAXUIElementDestroyedNotification };
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) AXObserverAddNotification(o, ax, kinds[i], NULL);
+    CFRelease(ax);
+    CFRunLoopAddSource(watch_loop, AXObserverGetRunLoopSource(o), kCFRunLoopDefaultMode);
+    observers[@(pid)] = (__bridge_transfer id)o;
+}
+
+static void forget_app(pid_t pid) {
+    id o = observers[@(pid)];
+    if (!o) return;
+    CFRunLoopRemoveSource(watch_loop, AXObserverGetRunLoopSource((__bridge AXObserverRef)o), kCFRunLoopDefaultMode);
+    [observers removeObjectForKey:@(pid)];
+}
+
+static void *watch_main(void *unused) {
+    (void)unused;
+    @autoreleasepool {
+        watch_loop = (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent());
+        quiet = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + 1e9, 1e9, 0, 0, quiet_now, NULL);
+        CFRunLoopAddTimer(watch_loop, quiet, kCFRunLoopDefaultMode);
+        observers = [NSMutableDictionary dictionary];
+        for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+            if (app.activationPolicy == NSApplicationActivationPolicyRegular && !app.terminated) observe(app.processIdentifier);
+        }
+        dispatch_semaphore_signal(watch_ready);
+        while (mac_watching) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1e9, false);
+        for (NSNumber *pid in observers.allKeys) forget_app(pid.intValue);
+        observers = nil;
+        CFRunLoopTimerInvalidate(quiet);
+        CFRelease(quiet);
+        quiet = NULL;
+        CFRelease(watch_loop);
+        watch_loop = NULL;
+    }
+    return NULL;
+}
+
+// Runs on the watch's thread, from the system's word about an app.
+static void on_watch(void (^work)(void)) {
+    if (!watch_loop) return;
+    CFRunLoopPerformBlock(watch_loop, kCFRunLoopDefaultMode, work);
+    CFRunLoopWakeUp(watch_loop);
+}
+
+// Starts or stops the watch. Answers 1 while it runs, 0 while Orlok may not use Accessibility.
+uint32_t orlok_tiling_watch(uint32_t on) {
+    if (on && !mac_watching) {
+        if (!AXIsProcessTrusted()) return 0;
+        mac_watching = 1;
+        watch_ready = dispatch_semaphore_create(0);
+        if (pthread_create(&mac_watcher, NULL, watch_main, NULL) != 0) { mac_watching = 0; return 0; }
+        dispatch_semaphore_wait(watch_ready, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+        NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
+        NSMutableArray *tokens = [NSMutableArray array];
+        for (NSString *what in @[NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidUnhideApplicationNotification]) {
+            [tokens addObject:[center addObserverForName:what object:nil queue:nil usingBlock:^(NSNotification *n) {
+                pid_t pid = ((NSRunningApplication *)n.userInfo[NSWorkspaceApplicationKey]).processIdentifier;
+                on_watch(^{ observe(pid); poke(); });
+            }]];
+        }
+        for (NSString *what in @[NSWorkspaceDidTerminateApplicationNotification, NSWorkspaceDidHideApplicationNotification]) {
+            [tokens addObject:[center addObserverForName:what object:nil queue:nil usingBlock:^(NSNotification *n) {
+                pid_t pid = ((NSRunningApplication *)n.userInfo[NSWorkspaceApplicationKey]).processIdentifier;
+                BOOL gone = [n.name isEqualToString:NSWorkspaceDidTerminateApplicationNotification];
+                on_watch(^{ if (gone) forget_app(pid); poke(); });
+            }]];
+        }
+        workspace_tokens = tokens;
+    } else if (!on && mac_watching) {
+        for (id token in workspace_tokens) [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:token];
+        workspace_tokens = nil;
+        mac_watching = 0;
+        if (watch_loop) { CFRunLoopStop(watch_loop); CFRunLoopWakeUp(watch_loop); }
+        pthread_join(mac_watcher, NULL);
+    }
+    return mac_watching ? 1 : 0;
+}
+
+// The border: one window that clicks go through, over all others, with Orlok's red edge and the corners a window has.
+static NSWindow *border_window;
+
+static void border_now(int64_t x, int64_t y, int64_t w, int64_t h, uint32_t width, uint32_t rgb) {
+    if (width == 0 || w <= 2 * (int64_t)width || h <= 2 * (int64_t)width) { [border_window orderOut:nil]; return; }
+    if (!border_window) {
+        border_window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 10, 10) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        border_window.releasedWhenClosed = NO;
+        border_window.opaque = NO;
+        border_window.backgroundColor = NSColor.clearColor;
+        border_window.hasShadow = NO;
+        border_window.ignoresMouseEvents = YES;
+        border_window.level = NSFloatingWindowLevel;
+        border_window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle;
+        border_window.contentView.wantsLayer = YES;
+        border_window.contentView.layer.cornerRadius = 10;
+    }
+    CALayer *edge = border_window.contentView.layer;
+    edge.borderWidth = width;
+    edge.borderColor = [NSColor colorWithSRGBRed:((rgb >> 16) & 0xFF) / 255.0 green:((rgb >> 8) & 0xFF) / 255.0 blue:(rgb & 0xFF) / 255.0 alpha:1].CGColor;
+    CGFloat top = NSScreen.screens.count ? NSMaxY(NSScreen.screens[0].frame) : 0;
+    [border_window setFrame:NSMakeRect((CGFloat)x, top - (CGFloat)(y + h), (CGFloat)w, (CGFloat)h) display:YES];
+    [border_window orderFrontRegardless];
+}
+
+uint32_t orlok_tiling_border(int64_t x, int64_t y, int64_t w, int64_t h, uint32_t width, uint32_t rgb) {
+    if (NSThread.isMainThread) { @autoreleasepool { border_now(x, y, w, h, width, rgb); } }
+    else dispatch_async(dispatch_get_main_queue(), ^{ border_now(x, y, w, h, width, rgb); });
+    return width ? 1 : 0;
+}
