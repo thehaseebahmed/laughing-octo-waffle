@@ -8,6 +8,7 @@
   },
   "appearance": {
     "theme": "system",
+    "style": "orlok",
     "followCursorAcrossDisplays": true
   },
   "calculator": {
@@ -20,6 +21,10 @@
   "applications": {
     "enabled": true,
     "apps": {}
+  },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
   },
   "commands": {
     "builtInEnabled": true,
@@ -46,5 +51,10 @@
     "removedDefaultPatterns": [],
     "includesHiddenFiles": false,
     "showInLauncher": false
+  },
+  "emoji": {
+    "enabled": true,
+    "columns": 8,
+    "skinTone": "none"
   }
 }
