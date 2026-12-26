@@ -1,0 +1,49 @@
+// Follows Tinycast's PaletteGridGeometry.swift and EmojiGridGeometry.swift.
+/// Moving through cells that stand in sections of rows. One number counts the cells of all sections.
+namespace core
+
+/// The section of a cell, and the number of that section's first one.
+priv fn grid_section(counts: [u64], at: u64) -> Option<(u64, u64)> {
+    let start: u64 = 0
+    for s in 0..counts.len() {
+        if at < start + counts[s] { return .Some((s, start)) }
+        start += counts[s]
+    }
+    .None
+}
+
+/// The cell a row below, in the same column. A shorter row has its last cell instead, and the last row nothing below.
+pub fn cell_below(counts: [u64], columns: u64, at: u64) -> u64 {
+    let (s, start) = core.grid_section(counts, at) ?? return at
+    let (local, count) = (at - start, counts[s])
+    if local / columns < (count - 1) / columns { return start + std.num.min<u64>(local + columns, count - 1) }
+    for next in s + 1..counts.len() {
+        if counts[next] > 0 { return start + count + std.num.min<u64>(local % columns, counts[next] - 1) }
+    }
+    at
+}
+
+/// The same a row above.
+pub fn cell_above(counts: [u64], columns: u64, at: u64) -> u64 {
+    let (s, start) = core.grid_section(counts, at) ?? return at
+    let local = at - start
+    if local >= columns { return at - columns }
+    for back in 0..s {
+        let count = counts[s - 1 - back]
+        if count > 0 { return start - count + std.num.min<u64>((count - 1) / columns * columns + local % columns, count - 1) }
+    }
+    at
+}
+
+/// The next cell to one side. None where there is no other cell: the arrow then belongs to the search field.
+pub fn cell_beside(count: u64, at: u64, right: bool) -> Option<u64> { if count > 1 { .Some(core.stepped(at, count, right)) } else { .None } }
+
+/// The selection once a section that starts at `start` has other cells. It follows what was selected, stays near the
+/// place of what is gone, and moves along behind the section.
+pub fn cell_after(at: u64, start: u64, old: [str], new: [str]) -> u64 {
+    if at < start { return at }
+    let local = at - start
+    if local >= old.len() { return at + new.len() - old.len() }
+    for i in 0..new.len() { if new[i] == old[local] { return start + i } }
+    start + std.num.min<u64>(local, new.len().saturating_sub(1))
+}

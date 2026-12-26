@@ -5,6 +5,10 @@ namespace core
 @derive(Copy, Eq, Show)
 pub enum Theme { System, Light, Dark }
 
+/// Whose design it is drawn in. Each one has a light and a dark side, which `Theme` picks.
+@derive(Copy, Eq, Show)
+pub enum Style { Orlok, Glass, Fluent, Material }
+
 /// What the person decided about one row: another name for it, its own shortcut, and whether a search finds it.
 @derive(Eq, Show)
 pub struct Choice {
@@ -27,6 +31,7 @@ pub struct Settings {
     /// Whether Escape in an empty search field forgets the last search at once.
     pub escape_forgets: bool = false
     pub theme: core.Theme = .System
+    pub style: core.Style = .Orlok
     /// Whether it opens on the display with the pointer, or always on the main one.
     pub follows_pointer: bool = true
     /// Only the search field until something is typed.
@@ -36,6 +41,7 @@ pub struct Settings {
     pub suggestions: bool = true
     pub sensitivity: core.Sensitivity = .Medium
     pub apps: bool = true
+    pub system_settings: bool = true
     pub commands: bool = true
     pub quicklinks: bool = true
     pub actions: bool = true
@@ -55,16 +61,21 @@ pub struct Settings {
     pub file_hidden: bool = false
     /// Whether the best files for what is typed show in the launcher too, under "Files".
     pub files_in_launcher: bool = false
+    /// Whether emoji and symbols can be searched, how many stand in a row, and the skin tone of those that have one.
+    pub emoji: bool = true
+    pub emoji_columns: i64 = 8
+    pub emoji_tone: core.SkinTone = .Plain
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 27] = [
+const KEYS: [(str, str); 33] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
-    ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
-    ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
+    ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
+    ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
+    ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -75,9 +86,6 @@ pub struct Reading {
     pub settings: core.Settings
     pub problems: Vec<str>
 }
-
-/// Whether this row is one of the launcher's own commands.
-priv fn is_command(id: str) -> bool { id.starts_with("${core.SLUG}.") || id.starts_with(ACT_ID) }
 
 /// Some editors on Windows put a mark in front that says it is UTF-8.
 priv fn without_mark(text: str) -> str { if text.starts_with("\u{FEFF}") { text[3..text.len()].clone() } else { text.clone() } }
@@ -99,7 +107,7 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
     let .Object { keys: sections, values } = file else { out.problems.push("the file must hold one JSON object"); return out }
     // What the file leaves out about an app that it names is not set.
     let choices: Vec<core.Choice> = []
-    let named = false
+    let seen_buckets: Vec<str> = []
     for i in 0..sections.len() {
         let section = sections[i].clone()
         let known = false
@@ -108,8 +116,8 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
         let .Object { keys, values: members } = values[i] else { out.problems.push("“$section” must be an object"); continue }
         for j in 0..keys.len() {
             let key = "$section.${keys[j]}"
-            if key == "applications.apps" || key == "commands.builtIn" {
-                named = true
+            if key == "applications.apps" || key == "systemSettings.panes" || key == "commands.builtIn" {
+                seen_buckets.push(key.clone())
                 core.read_choices(members[j], key, s.choices, mut choices, mut out.problems)
                 continue
             }
@@ -120,8 +128,10 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
             }
         }
     }
-    if named {
-        out.settings.choices = choices
+    if !seen_buckets.is_empty() {
+        let kept: Vec<core.Choice> = [c.clone() for c in s.choices if !seen_buckets.contains(core.choice_bucket(c.id))]
+        for c in choices { kept.push(c.clone()) }
+        out.settings.choices = kept
         // Two rows cannot share keys, and none can have the launcher's own. The first one keeps them.
         let seen: Vec<str> = if out.settings.shortcut.is_empty() { [] } else { [out.settings.shortcut.clone()] }
         for c in out.settings.choices.clone() {
@@ -164,12 +174,14 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         }
         "general.escapeKeyBehavior" => s.escape_forgets = match v.as_str() ?? "" { "navigateBackOrClose" => false, "closeAndPopToRoot" => true, _ => return .Useless }
         "appearance.theme" => s.theme = match v.as_str() ?? "" { "system" => .System, "light" => .Light, "dark" => .Dark, _ => return .Useless }
+        "appearance.style" => s.style = match v.as_str() ?? "" { "orlok" => .Orlok, "glass" => .Glass, "fluent" => .Fluent, "material" => .Material, _ => return .Useless }
         "appearance.followCursorAcrossDisplays" => s.follows_pointer = v.as_bool() ?? return .Useless
         "appearance.compactMode" => s.compact = v.as_bool() ?? return .Useless
         "calculator.numberStyle" => s.english_numbers = match v.as_str() ?? "" { "system" => false, "english" => true, _ => return .Useless }
         "search.showsSuggestions" => s.suggestions = v.as_bool() ?? return .Useless
         "search.sensitivity" => s.sensitivity = match v.as_str() ?? "" { "low" => .Low, "medium" => .Medium, "high" => .High, _ => return .Useless }
         "applications.enabled" => s.apps = v.as_bool() ?? return .Useless
+        "systemSettings.enabled" => s.system_settings = v.as_bool() ?? return .Useless
         "commands.builtInEnabled" => s.commands = v.as_bool() ?? return .Useless
         "clipboard.enabled" => s.clipboard = v.as_bool() ?? return .Useless
         "clipboard.retentionDays" => {
@@ -189,6 +201,13 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "fileSearch.removedDefaultPatterns" => s.file_keeps = words_of(v) ?? return .Useless
         "fileSearch.includesHiddenFiles" => s.file_hidden = v.as_bool() ?? return .Useless
         "fileSearch.showInLauncher" => s.files_in_launcher = v.as_bool() ?? return .Useless
+        "emoji.enabled" => s.emoji = v.as_bool() ?? return .Useless
+        "emoji.columns" => {
+            let columns = v.as_i64() ?? return .Useless
+            if !core.COLUMNS.any({ n => n == columns }) { return .Useless }
+            s.emoji_columns = columns
+        }
+        "emoji.skinTone" => s.emoji_tone = SkinTone.of(v.as_str() ?? "") ?? return .Useless
         _ => return .Unknown
     }
     .Taken
@@ -252,12 +271,14 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "general.popToRootSeconds" => "${s.keeps_search}"
         "general.escapeKeyBehavior" => if s.escape_forgets { "\"closeAndPopToRoot\"" } else { "\"navigateBackOrClose\"" }
         "appearance.theme" => match s.theme { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" }
+        "appearance.style" => match s.style { .Orlok => "\"orlok\"", .Glass => "\"glass\"", .Fluent => "\"fluent\"", .Material => "\"material\"" }
         "appearance.followCursorAcrossDisplays" => "${s.follows_pointer}"
         "appearance.compactMode" => "${s.compact}"
         "calculator.numberStyle" => if s.english_numbers { "\"english\"" } else { "\"system\"" }
         "search.showsSuggestions" => "${s.suggestions}"
         "search.sensitivity" => match s.sensitivity { .Low => "\"low\"", .Medium => "\"medium\"", .High => "\"high\"" }
         "applications.enabled" => "${s.apps}"
+        "systemSettings.enabled" => "${s.system_settings}"
         "commands.builtInEnabled" => "${s.commands}"
         "clipboard.enabled" => "${s.clipboard}"
         "clipboard.retentionDays" => if s.clipboard_days == 0 { "\"forever\"" } else { "${s.clipboard_days}" }
@@ -271,10 +292,13 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "fileSearch.removedDefaultPatterns" => std.json.encode(s.file_keeps)
         "fileSearch.includesHiddenFiles" => "${s.file_hidden}"
         "fileSearch.showInLauncher" => "${s.files_in_launcher}"
+        "emoji.enabled" => "${s.emoji}"
+        "emoji.columns" => "${s.emoji_columns}"
+        "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {
             let out = "{"
             for c in s.choices {
-                if core.is_command(c.id) != (key == "commands.builtIn") || (c.alias.is_empty() && c.shown && c.shortcut.is_empty()) { continue }
+                if core.choice_bucket(c.id) != key || (c.alias.is_empty() && c.shown && c.shortcut.is_empty()) { continue }
                 if out != "{" { out.push(",") }
                 let shortcut = if c.shortcut.is_empty() { "null" } else { std.json.encode(c.shortcut) }
                 let alias = if c.alias.is_empty() { "null" } else { std.json.encode(c.alias) }
@@ -295,7 +319,7 @@ pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool { s.allows(e) && 
 
 /// Whether its feature is on, hidden from the search or not. A row's own shortcut needs no more.
 pub fn Settings.allows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => true }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }
