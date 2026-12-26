@@ -26,6 +26,8 @@ pub struct Settings {
     pub tray: bool = true
     /// Whether it starts with the computer.
     pub login: bool = false
+    /// Whether the system hands it `orlok://` links. macOS does so anyway.
+    pub links: bool = false
     /// How many seconds after closing it still opens with the last search.
     pub keeps_search: i64 = 0
     /// Whether Escape in an empty search field forgets the last search at once.
@@ -99,8 +101,8 @@ pub struct Settings {
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 45] = [
-    ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
+const KEYS: [(str, str); 46] = [
+    ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "opensLinks"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
@@ -207,6 +209,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         }
         "general.showInTray" => s.tray = v.as_bool() ?? return .Useless
         "general.launchAtLogin" => s.login = v.as_bool() ?? return .Useless
+        "general.opensLinks" => s.links = v.as_bool() ?? return .Useless
         "general.popToRootSeconds" => {
             let seconds = v.as_i64() ?? return .Useless
             for wait in WAITS { if wait == seconds { s.keeps_search = seconds; return .Taken } }
@@ -327,6 +330,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "general.launcherShortcut" => if s.shortcut.is_empty() { "null" } else { std.json.encode(s.shortcut) }
         "general.showInTray" => "${s.tray}"
         "general.launchAtLogin" => "${s.login}"
+        "general.opensLinks" => "${s.links}"
         "general.popToRootSeconds" => "${s.keeps_search}"
         "general.escapeKeyBehavior" => if s.escape_forgets { "\"closeAndPopToRoot\"" } else { "\"navigateBackOrClose\"" }
         "appearance.theme" => match s.theme { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" }

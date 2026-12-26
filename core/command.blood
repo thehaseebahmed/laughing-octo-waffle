@@ -35,11 +35,13 @@ pub enum Command {
     /// Draw a small copy of one of the person's pictures for the Files screen's preview, into `to`. The person's own
     /// file is only read.
     Preview { from: str, to: str }
+    /// Hand an `orlok://` link to the running copy, which starts if there is none.
+    Follow { link: str }
     /// Print why the arguments make no sense, and fail.
     Refused { why: str }
 }
 
-pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | settings | unhook | apps | files WORDS | rates [URL] | demo | pictures DIR"
+pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok open LINK                   follow an orlok:// link\n       orlok --help | --version | settings | unhook | apps | files WORDS | rates [URL] | demo | pictures DIR"
 
 /// Rates that central banks publish, gathered by an open project that wants no key and keeps no log of who asks.
 pub const RATES_URL: str = "https://api.frankfurter.dev/v2/rates?base=USD"
@@ -78,6 +80,7 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "rates" && args.len() == 2 && is_address(args[1]) { return .Rates { from: args[1].clone() } }
     if args[0] == "preview" { return if args.len() == 3 { .Preview { from: args[1].clone(), to: args[2].clone() } } else { .Refused { why: "preview needs a picture and a file to write" } } }
     if args[0] == "picture" { return if args.len() == 4 { .Picture { from: args[1].clone(), folder: args[2].clone(), answer: args[3].clone() } } else { .Refused { why: "picture needs a file, a folder and a file to answer in" } } }
+    if args[0] == "open" { return if args.len() == 2 { .Follow { link: args[1].clone() } } else { .Refused { why: "open needs one link, like orlok://command/clipboard-history" } } }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
     if args.len() < want { return .Refused { why: "pictures needs a folder" } }
     if args.len() > want { return .Refused { why: "unexpected '${args[want]}'" } }

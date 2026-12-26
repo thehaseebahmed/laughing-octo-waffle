@@ -1,5 +1,5 @@
 /// The notes folder: listing it, reading each note for its title and for searching, and starting a new note.
-/// Nothing here writes into a note somebody wrote: a new note is a new, empty file.
+/// Nothing here writes into a note somebody wrote: a new note is a new file, empty unless a link gave it text.
 namespace platform
 
 /// The folder the notes are in: the one the settings name, or `Notes` beside the other files.
@@ -27,8 +27,9 @@ pub fn read_notes(folder: str) -> Option<(Vec<core.NoteSummary>, Vec<str>)> need
     .Some((notes, texts))
 }
 
-/// Starts a new, empty note with the next free name and answers its path. A file that is there already is never written over.
-pub fn create_note(folder: str) -> Option<str> needs { std.sys.Fs } {
+/// Starts a new note with the next free name, holding `text`, which is mostly nothing, and answers its path. A file that is
+/// there already is never written over.
+pub fn create_note(folder: str, text: str) -> Option<str> needs { std.sys.Fs } {
     let made: Option<()> = try std.sys.Fs.make_dir_all(folder)
     if made is .None { return .None }
     let taken: Vec<str> = []
@@ -36,7 +37,7 @@ pub fn create_note(folder: str) -> Option<str> needs { std.sys.Fs } {
     for _ in 0..8 {
         let path = in_folder(folder, core.new_note_name(taken))
         if std.sys.Fs.exists(path) ?? true { taken.push(core.new_note_name(taken)); continue }
-        let wrote: Option<()> = try std.sys.Fs.write(path, [])
+        let wrote: Option<()> = try std.sys.Fs.write(path, std.bytes.of_str(text))
         return if wrote is .Some(_) { .Some(path) } else { .None }
     }
     .None

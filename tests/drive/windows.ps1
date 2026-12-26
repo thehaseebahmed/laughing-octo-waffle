@@ -540,6 +540,20 @@ Reopen; Press 0x26; Press 0x27; $null = Shot "83-widgets"
 Press 0x25; Press 0x27; Press 0x0D
 Until-True { (Get-Clipboard) -match '^\d{1,2}:\d{2}( [AP]M)?$' } "Return on World Clocks did not copy the time"
 $s.widgets.layout.hidden = $true; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file; Start-Sleep -Milliseconds 500
+# Links: `orlok open` with text asks first, with Cancel marked. Tab, Tab and Return press Run Once, which types it, and
+# Return copies the card's answer. Copy Deeplink copies a row's link.
+& $Bin open 'orlok://search?fallbackText=2%2B2'
+Until-True { (On-Screen) } "the link did not open the launcher"; Start-Sleep -Milliseconds 500; $null = Shot "84-link-question"
+Press 0x09; Press 0x09; Press 0x0D; Start-Sleep -Milliseconds 500; $null = Shot "85-link-search"; Press 0x0D
+Until-True { (Get-Clipboard) -eq "4" } "the link's 2+2 did not answer 4"
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("clipboard history"); Start-Sleep -Milliseconds 300; Chord @(0x11, 0x10) 0x43
+Until-True { (Get-Clipboard) -eq "orlok://command/clipboard-history" } "Copy Deeplink did not copy the row's link"
+# Asked to, it names itself for orlok:// links in this person's part of the registry, and takes that back again.
+$s.general | Add-Member -NotePropertyName opensLinks -NotePropertyValue $true -Force; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file
+Until-True { (Get-ItemProperty "HKCU:\Software\Classes\orlok\shell\open\command" -ErrorAction SilentlyContinue).'(default)' -like "*open `"%1`"" } "it did not name itself for orlok:// links"
+if ((Get-ItemProperty HKCU:\Software\Classes\orlok -ErrorAction SilentlyContinue).'URL Protocol' -ne "") { Fail "the registry does not mark orlok as a link scheme" }
+$s.general.opensLinks = $false; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file
+Until-True { -not (Test-Path HKCU:\Software\Classes\orlok) } "turned off, the registry still names it for orlok:// links"
 # The system's own actions: a restart that is only asked about, and the look, there and back. Nothing here restarts a real computer.
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("restart"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; $null = Shot "43-restart"
 1..3 | ForEach-Object { Press 0x1B }

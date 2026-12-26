@@ -55,6 +55,7 @@ Darwin)
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSCalendarsUsageDescription</key><string>Orlok shows a card before your next meeting and lists the week in My Schedule.</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>io.github.thehaseebahmed.orlok</string><key>CFBundleURLSchemes</key><array><string>orlok</string></array></dict></array>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Orlok shows a card before your next meeting and lists the week in My Schedule.</string>
 </dict></plist>
 END

@@ -7,6 +7,10 @@ pub extern service Login {
     fn set(command: [u8]) -> u32 = "orlok_set_login"
     /// Windows only: whether exactly this runs at login.
     fn is(command: [u8]) -> u32 = "orlok_is_login"
+    /// Windows only: runs this for `orlok://` links from now on, or no program when it is empty. Answers 1 when that is so.
+    fn set_scheme(command: [u8]) -> u32 = "orlok_set_scheme"
+    /// Windows only: whether exactly this runs for `orlok://` links.
+    fn has_scheme(command: [u8]) -> u32 = "orlok_has_scheme"
 }
 
 /// The file that does it, or empty on Windows.

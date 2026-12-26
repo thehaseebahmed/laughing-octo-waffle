@@ -64,3 +64,6 @@ int32_t orlok_grab_row(uint32_t slot, uint32_t keysym, uint32_t mods) { (void)sl
 void orlok_release_rows(void) { }
 uint64_t orlok_row_presses(void) { return 0; }
 int32_t orlok_keys_fd(void) { return -1; }
+
+// Windows starts `orlok.exe open LINK` for a link, from the registry.
+uint32_t orlok_listen_links(void) { return 0; }

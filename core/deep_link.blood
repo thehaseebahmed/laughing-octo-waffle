@@ -196,10 +196,16 @@ pub fn LinkContext.json(c: core.LinkContext) -> str {
 
 /// Only letters, digits and `-._~` stay as they are, so the text reads back the same in any program.
 pub fn link_escaped(text: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let bytes = std.bytes.of_str(text)
     let out = ""
-    for b in std.bytes.of_str(text) {
+    for i in 0..bytes.len() {
+        let b = bytes[i]
         let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' || b == '~'
-        if plain { out.push_byte(b) } else { out.push("%"); out.push_byte(std.enc.hex_digit_upper((b >> 4).to_u64())); out.push_byte(std.enc.hex_digit_upper((b & 15).to_u64())) }
+        if plain { out.push(text[i..i + 1]) } else {
+            let (high, low) = ((b >> 4).to_u64(), (b & 15).to_u64())
+            out.push("%${hex[high..high + 1]}${hex[low..low + 1]}")
+        }
     }
     out
 }

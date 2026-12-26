@@ -83,3 +83,8 @@ uint32_t orlok_next_call(void) {
     uint8_t byte = 0;
     return calls >= 0 && recv(calls, &byte, 1, 0) == 1 ? byte : 0;
 }
+
+#ifndef __APPLE__
+// Linux starts `orlok open LINK` for a link, from its desktop file. macOS has its own, in links_mac.m.
+uint32_t orlok_listen_links(void) { return 0; }
+#endif

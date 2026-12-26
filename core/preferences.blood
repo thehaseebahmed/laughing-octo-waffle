@@ -66,7 +66,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Notes, Calendar, JoinWindow, IcsFile, CalendarShown { at: u64 }, Widgets, WidgetCard { at: u64 }, WidgetPlace { at: u64 }, WidgetTitles }
+pub enum Setting { Shortcut, Tray, Login, Links, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Notes, Calendar, JoinWindow, IcsFile, CalendarShown { at: u64 }, Widgets, WidgetCard { at: u64 }, WidgetPlace { at: u64 }, WidgetTitles }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -216,6 +216,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             core.Group { title: "Settings file", rows: [
                 core.Row { setting: .File, title: "settings.json", note: "Everything here, in a file that applies as you save it.", control: .Press { label: "Open", able: true } }
             ] }
+            core.Group { title: "Deeplinks", rows: [links_row(s, on)] }
         ]
         .Welcome => [
             core.Group { title: "Open it from anywhere", rows: [shortcut] }
@@ -407,6 +408,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
     match setting {
         .Tray => s.tray = !s.tray
         .Login => s.login = !s.login
+        .Links => s.links = !s.links
         .Pointer => s.follows_pointer = !s.follows_pointer
         .Suggestions => s.suggestions = !s.suggestions
         .Apps => s.apps = !s.apps
@@ -523,4 +525,10 @@ pub fn calendar_note(on: core.System) -> str {
         .Linux => "A card before a meeting, Join Meeting and My Schedule, from GNOME's calendars."
         .Windows => "A card before a meeting, Join Meeting and My Schedule, from the .ics address in the settings file."
     }
+}
+
+/// Whether `orlok://` links open here. macOS reads that from the app itself, so the row only says so there.
+priv fn links_row(s: core.Settings, on: core.System) -> core.Row {
+    if on == .Mac { return core.Row { setting: .Links, title: "Open orlok:// links", note: "macOS hands them to ${core.NAME} by itself.", control: .Press { label: "On", able: false } } }
+    core.Row { setting: .Links, title: "Open orlok:// links", note: "Links from a browser or a script run commands here. Those that carry text or act outside ${core.NAME} ask first.", control: .Switch { on: s.links } }
 }
