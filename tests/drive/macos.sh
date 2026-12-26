@@ -334,7 +334,8 @@ osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write
 cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
 # A file, as the Finder copies it: kept by its path, put back as a file, and when it is gone that is said.
 mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Report.txt"
-copy_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(argv) { const b = $.NSPasteboard.generalPasteboard; b.clearContents; b.writeObjects($([$.NSURL.fileURLWithPath(argv[0])])) }' "$1" > /dev/null; }
+# AppleScript puts a file on the clipboard as the Finder's Copy does, with its file URL.
+copy_file() { osascript -e "set the clipboard to (POSIX file \"$1\")" > /dev/null; }
 copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
 copy_file "$home/Documents/Quarterly Report.txt"
 # What the pasteboard holds says why, when the file is not kept.
