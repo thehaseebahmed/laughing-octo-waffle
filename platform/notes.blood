@@ -1,0 +1,43 @@
+/// The notes folder: listing it, reading each note for its title and for searching, and starting a new note.
+/// Nothing here writes into a note somebody wrote: a new note is a new, empty file.
+namespace platform
+
+/// The folder the notes are in: the one the settings name, or `Notes` beside the other files.
+pub fn notes_folder(setting: str, memory: str, home: str) -> str {
+    if setting.trim().is_empty() { in_folder(memory, "Notes") } else { placed(setting.trim(), home) }
+}
+
+/// The notes, and each one's text in the same order. A folder that is not there yet has none. None when it cannot be read.
+/// Hidden files, folders and links are not notes.
+pub fn read_notes(folder: str) -> Option<(Vec<core.NoteSummary>, Vec<str>)> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(folder) ?? false) { return .Some(([], [])) }
+    let entries: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(folder)
+    let notes: Vec<core.NoteSummary> = []
+    let texts: Vec<str> = []
+    for e in entries ?? return .None {
+        if !(e.kind is .File) || e.hidden || !core.is_note_file(e.name) { continue }
+        let path = in_folder(folder, e.name)
+        let stat = std.sys.Fs.stat(path) ?? continue
+        let text: Option<str> = try std.sys.Fs.read_text(path)
+        let source = text ?? ""
+        let first: Option<str> = if core.is_unnamed(core.note_title(e.name)) { core.first_line(core.note_head(source, core.NOTE_HEAD)) } else { .None }
+        notes.push(core.NoteSummary { file: e.name.clone(), modified: std.num.max<i64>(stat.modified.ns / 1000000, 0).to_f64() / 1000.0, first_line: first })
+        texts.push(source)
+    }
+    .Some((notes, texts))
+}
+
+/// Starts a new, empty note with the next free name and answers its path. A file that is there already is never written over.
+pub fn create_note(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let made: Option<()> = try std.sys.Fs.make_dir_all(folder)
+    if made is .None { return .None }
+    let taken: Vec<str> = []
+    for e in std.sys.Fs.list(folder) ?? [] { taken.push(e.name.clone()) }
+    for _ in 0..8 {
+        let path = in_folder(folder, core.new_note_name(taken))
+        if std.sys.Fs.exists(path) ?? true { taken.push(core.new_note_name(taken)); continue }
+        let wrote: Option<()> = try std.sys.Fs.write(path, [])
+        return if wrote is .Some(_) { .Some(path) } else { .None }
+    }
+    .None
+}

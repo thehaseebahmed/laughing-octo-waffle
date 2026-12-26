@@ -1,0 +1,105 @@
+namespace core
+
+priv fn note_palette() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.notes = true
+    p.notes_folder = "/notes"
+    p
+}
+
+priv fn three_notes() -> Vec<core.NoteSummary> {
+    [
+        core.NoteSummary { file: "Plan.md", modified: 20.0 }
+        core.NoteSummary { file: "Untitled.md", modified: 30.0, first_line: .Some("Groceries") }
+        core.NoteSummary { file: "Ideas.md", modified: 10.0 }
+    ].to_vec()
+}
+
+priv fn three_texts() -> Vec<str> { ["# Plan\nship it", "# Groceries\nmilk and eggs", "a launcher"].to_vec() }
+
+test "the notes commands are there only when notes are switched on" {
+    let p = core.Palette.new(core.own_commands(), [])
+    let .Some(at) = p.place_of(core.SEARCH_NOTES) else { assert false; return }
+    let .Some(make) = p.place_of(core.CREATE_NOTE) else { assert false; return }
+    assert !p.settings.shows(p.entries[at]) && !p.settings.shows(p.entries[make])
+    p.settings.notes = true
+    assert p.settings.shows(p.entries[at]) && p.settings.shows(p.entries[make])
+}
+
+test "the screen waits for the folder, then lists the newest note first" {
+    let p = note_palette()
+    let _ = p.on(.Query { text: "search notes" })
+    let _ = p.on(.Activate)
+    assert p.mode == .Notes && p.notes_due && p.nothing() == "Reading the notes…"
+    p.set_notes(three_notes(), three_texts())
+    assert !p.notes_due && p.row_count() == 3
+    assert p.chosen_note() is .Some(n) && n.file == "Untitled.md" && n.shown() == "Groceries"
+    assert p.verb() == .Some("Open Note")
+    assert p.on(.Activate) == .OpenFile { path: core.joined("/notes", "Untitled.md") }
+}
+
+test "a search finds a note by its title or by its text" {
+    let p = note_palette()
+    let _ = p.on(.Shortcut { id: core.SEARCH_NOTES.clone(), shown: false })
+    p.set_notes(three_notes(), three_texts())
+    let _ = p.on(.Query { text: "eggs" })
+    assert p.row_count() == 1 && p.chosen_note() is .Some(n) && n.file == "Untitled.md"
+    let _ = p.on(.Query { text: "launcher" })
+    assert p.row_count() == 1 && p.chosen_note() is .Some(m) && m.file == "Ideas.md"
+    let _ = p.on(.Query { text: "zebra" })
+    assert p.row_count() == 0 && p.nothing() == "No matching notes"
+}
+
+test "an empty folder offers to create a note, and Create Note makes one" {
+    let p = note_palette()
+    let _ = p.on(.Shortcut { id: core.SEARCH_NOTES.clone(), shown: false })
+    p.set_notes([], [])
+    assert p.row_count() == 0 && p.nothing() == "No notes yet. Create Note starts one."
+    assert p.verb() == .Some("Create Note") && p.on(.Activate) == .CreateNote
+    assert p.on(.NewNote) == .CreateNote
+    let q = note_palette()
+    let _ = q.on(.Query { text: "create note" })
+    assert q.on(.Activate) == .CreateNote
+}
+
+test "a folder that cannot be read says so" {
+    let p = note_palette()
+    let _ = p.on(.Shortcut { id: core.SEARCH_NOTES.clone(), shown: false })
+    p.notes_problem = "/notes cannot be read"
+    p.set_notes([], [])
+    assert p.nothing() == "/notes cannot be read"
+}
+
+test "a note goes to the trash only after a question, and the one below it is selected" {
+    let p = note_palette()
+    let _ = p.on(.Shortcut { id: core.SEARCH_NOTES.clone(), shown: false })
+    p.set_notes(three_notes(), three_texts())
+    assert p.on(.DropRow) == .None
+    let .Some(q) = p.question.clone() else { assert false; return }
+    assert q.title == "Move “Groceries” to the trash?" && q.danger
+    let path = core.joined("/notes", "Untitled.md")
+    assert p.on(.Answer { yes: true }) == .Trash { path: path.clone() }
+    p.was_thrown(path)
+    assert p.row_count() == 2 && p.chosen_note() is .Some(n) && n.file == "Plan.md"
+}
+
+test "a note's actions open it, show it in its folder and copy its path" {
+    let p = note_palette()
+    let _ = p.on(.Shortcut { id: core.SEARCH_NOTES.clone(), shown: false })
+    p.set_notes(three_notes(), three_texts())
+    let path = core.joined("/notes", "Untitled.md")
+    assert p.on(.UseAnswer) == .ShowFile { path: path.clone() }
+    assert p.on(.CopyPath) == .Copy { text: path.clone() }
+}
+
+test "a fresh list keeps the selected note selected" {
+    let p = note_palette()
+    let _ = p.on(.Shortcut { id: core.SEARCH_NOTES.clone(), shown: false })
+    p.set_notes(three_notes(), three_texts())
+    let _ = p.on(.Move { down: true })
+    assert p.chosen_note() is .Some(n) && n.file == "Plan.md"
+    let again = three_notes()
+    again[0].modified = 40.0
+    p.set_notes(again, three_texts())
+    assert p.chosen_note() is .Some(m) && m.file == "Plan.md" && p.selected == 0
+}

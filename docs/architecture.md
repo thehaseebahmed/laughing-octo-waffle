@@ -252,6 +252,23 @@ it, by its process, or on Wayland by the app's name.
   again a moment later, so a window that asks about unsaved work stays.
 - The launcher is left out of the list, and so is its notice. The settings window is in it.
 
+## Notes
+
+`core/notes.blood` has the store's decisions, ported from Tinycast's `NoteTitle`, `NoteSearch` and `NotesRepository`
+with their tests: one visible `.md` file is one note and its name is its title, a new note is `Untitled.md`, then
+`Untitled 2.md`, and another note takes a name whatever its case and accents. A note nobody named shows its first line
+with visible text, without its Markdown marks. The order is newest first, and a search puts notes whose title has every
+word before those whose title has some, and those before notes found only by their text.
+
+`core/note_screen.blood` is the screen, Search Notes, and `platform/notes.blood` reads the folder each time it opens:
+every note with its text, which only the search reads. Create Note makes an empty file with the next free name, never
+over one that is there, and opens it with the system. Move to Trash asks first and uses the system's trash. The folder
+is `Notes` beside Orlok's other files, or `notes.folder` in the settings file.
+
+There is no note window yet. Blood 0.0.23 draws a multi-line `View.editor`, but on a desktop only single-line fields take
+typing, and a `SharedDocument` gives no way to read its text back, so a note could not be saved. Both are open issues in
+Blood, and the owner chose to wait for them rather than write an editor here.
+
 ## Moving windows
 
 `core/window_command.blood` lists the 36 commands, `core/tiles.blood` works out where one puts a window, and

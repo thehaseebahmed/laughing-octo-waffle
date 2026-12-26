@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, NoteList, NoteSearch, NoteEmpty, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 67] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 70] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .NoteList, .NoteSearch, .NoteEmpty, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -66,6 +66,9 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Windows => "windows"
         .WindowsSearch => "windows-search"
         .WindowsPermission => "windows-permission"
+        .NoteList => "note-list"
+        .NoteSearch => "note-search"
+        .NoteEmpty => "note-empty"
         .WindowCommands => "window-commands"
         .LinkForm => "quicklink-form"
         .LinkFormWrong => "quicklink-form-problem"
@@ -297,6 +300,21 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
                 _ => {}
             }
         }
+        .NoteList | .NoteSearch | .NoteEmpty => {
+            p.settings.notes = true
+            p.notes_folder = "/home/sam/.local/share/orlok/Notes"
+            let _ = p.on(.Shortcut { id: core.SEARCH_NOTES.clone(), shown: false })
+            if s == .NoteEmpty { p.set_notes([], []); return p }
+            let notes: Vec<core.NoteSummary> = []
+            let texts: Vec<str> = []
+            for (file, ago, text) in SAMPLE_NOTES {
+                let first: Option<str> = if core.is_unnamed(core.note_title(file)) { core.first_line(text) } else { .None }
+                notes.push(core.NoteSummary { file: file.clone(), modified: p.now - ago, first_line: first })
+                texts.push(text.clone())
+            }
+            p.set_notes(notes, texts)
+            if s == .NoteSearch { let _ = p.on(.Query { text: "oat" }) }
+        }
         .Windows | .WindowsSearch | .WindowsPermission => {
             p.settings.windows = true
             let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
@@ -399,6 +417,14 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 }
 
 /// Open windows: two of Firefox, one of a terminal, a minimised one and one of an app the launcher does not know.
+const SAMPLE_NOTES: [(str, f64, str); 5] = [
+    ("Plan for the launch.md", 600.0, "# Launch\n- [ ] Write the notes\n- [x] Pick a date")
+    ("Untitled.md", 3600.0, "# Groceries\n\n- oat milk\n- bread")
+    ("Reading list.md", 90000.0, "**Books** to read this winter")
+    ("Untitled 2.md", 200000.0, "Call the plumber about the kitchen tap")
+    ("Recipes.md", 400000.0, "## Porridge\nOats, water, salt.")
+]
+
 const SAMPLE_WINDOWS: [core.OpenWindow; 6] = [
     core.OpenWindow { handle: 1, pid: 11, app: "Firefox", app_id: "app.Firefox", title: "Orlok · GitHub", rank: 0 }
     core.OpenWindow { handle: 2, pid: 12, app: "Ghostty", app_id: "app.Ghostty", title: "~/orlok — blood test", rank: 1 }

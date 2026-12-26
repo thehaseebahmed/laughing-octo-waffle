@@ -1,0 +1,96 @@
+// Follows Tinycast's notes.md, "Commands, switcher, and window", without the note window: Blood's editor takes no typing on a desktop yet.
+/// The screen of notes: every note in the folder, newest first, found by title or by text. Return opens the note.
+namespace core
+
+pub const SEARCH_NOTES: str = "orlok.search-notes"
+pub const CREATE_NOTE: str = "orlok.create-note"
+
+/// Whether a command belongs to notes, which its own switch decides.
+pub fn is_note_command(id: str) -> bool { id == core.SEARCH_NOTES || id == core.CREATE_NOTE }
+
+/// A note's file in its folder.
+pub fn Palette.note_path(p: core.Palette, file: str) -> str { core.joined(p.notes_folder, file) }
+
+/// The rows of the screen: every note, newest first, or what a search found, best first.
+fn Palette.note_sections(p: core.Palette) -> Vec<core.Section> {
+    let found = p.notes_found()
+    if found.is_empty() { return [] }
+    [core.Section { title: if p.query.trim().is_empty() { "Notes" } else { "Results" }, entries: found }]
+}
+
+/// The notes that match what is typed, by their place in `Palette.notes`.
+pub fn Palette.notes_found(p: core.Palette) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if p.query.trim().is_empty() {
+        for i in 0..p.notes.len() { out.push(i) }
+        return out
+    }
+    for s in core.search_notes(p.query, p.notes, p.note_texts, core.NOTE_RESULTS) {
+        for i in 0..p.notes.len() { if p.notes[i].file == s.file { out.push(i); break } }
+    }
+    out
+}
+
+/// The note that is selected on its screen.
+pub fn Palette.chosen_note(p: core.Palette) -> Option<core.NoteSummary> {
+    if p.mode != .Notes { return .None }
+    .Some(p.notes[p.index_at(p.selected)?].clone())
+}
+
+/// Takes the notes as the folder has them now, with each one's text for searching in the same order. The selected note stays selected.
+pub fn Palette.set_notes(mut p: core.Palette, move notes: Vec<core.NoteSummary>, move texts: Vec<str>) {
+    let chosen = p.chosen_note()
+    let pairs: Vec<(core.NoteSummary, str)> = []
+    for i in 0..notes.len() { pairs.push((notes[i].clone(), if i < texts.len() { texts[i].clone() } else { "" })) }
+    pairs.sort_by({ a, b => if core.note_before(a.0, b.0) { Ordering.Less } else if core.note_before(b.0, a.0) { Ordering.Greater } else { Ordering.Equal } })
+    p.notes = [n.0.clone() for n in pairs]
+    p.note_texts = [n.1.clone() for n in pairs]
+    p.notes_due = false
+    if p.mode != .Notes { return }
+    p.arrange()
+    p.selected = 0
+    if chosen is .Some(c) { for row in 0..p.row_count() { if p.index_at(row) is .Some(at) && p.notes[at].file == c.file { p.selected = row } } }
+    p.follow()
+}
+
+/// It went to the trash: its row goes, and the one below it is selected, or the one above when it was last.
+pub fn Palette.note_gone(mut p: core.Palette, path: str) {
+    for i in 0..p.notes.len() {
+        if p.note_path(p.notes[i].file) != path { continue }
+        let _: Option<core.NoteSummary> = try p.notes.remove(i)
+        if i < p.note_texts.len() { let _: Option<str> = try p.note_texts.remove(i) }
+        if p.mode == .Notes {
+            let row = p.selected
+            p.arrange()
+            p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
+            p.follow()
+        }
+        return
+    }
+}
+
+/// The actions of a note.
+fn Palette.note_menu(p: core.Palette, mac: bool) -> Option<core.Menu> {
+    let n = p.chosen_note() ?? return .None
+    .Some(core.Menu { header: core.short(n.shown(), 34), items: [
+        core.MenuItem { title: "Open Note", action: .Run, chord: .Some(Chord.enter()) }
+        core.MenuItem { title: if mac { "Show in Finder" } else { "Show in Folder" }, action: .ShowFile, chord: .Some(Chord.main("⏎")) }
+        core.MenuItem { title: "Create Note", action: .NewNote, chord: .Some(Chord.main("N")), starts_section: true }
+        core.MenuItem { title: "Copy Path", action: .CopyPath, chord: .Some(core.Chord { key: "C", main: true, shift: true }) }
+        core.MenuItem { title: "Move to Trash…", action: .DropRow, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
+    ] })
+}
+
+/// The question before a note goes to the trash.
+fn Palette.note_doubt(p: core.Palette, action: core.Action) -> Option<core.Question> {
+    if action != .DropRow { return .None }
+    let n = p.chosen_note() ?? return .None
+    .Some(core.Question { title: "Move “${core.short(n.shown(), 40)}” to the trash?", text: "The note is ${n.file} in ${core.short(p.tilde(p.notes_folder), 60)}. You can take it out of the trash again.", confirm: "Move to Trash", danger: true, then: action })
+}
+
+/// What an empty screen of notes says.
+pub fn Palette.no_notes(p: core.Palette) -> str {
+    if p.notes_due { return "Reading the notes…" }
+    if !p.notes_problem.is_empty() { return p.notes_problem.clone() }
+    if p.query.trim().is_empty() { "No notes yet. Create Note starts one." } else { "No matching notes" }
+}

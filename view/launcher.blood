@@ -99,6 +99,10 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     if p.mode == .Files {
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
     }
+    if p.mode == .Notes {
+        v.on_key(ui.KeyIn.Char { ch: 'n' }, main, .NewNote)
+        if p.chosen_note() is .Some { v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .CopyPath) }
+    }
     if p.mode == .Clipboard {
         v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
@@ -223,6 +227,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .File { row, at } => view.found_row(mut v, i, p.found[at], row, p, c)
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Windows => view.window_row(mut v, i, p.windows[entry], row, p, icons, c)
+                .Row { row, entry } if p.mode == .Notes => view.note_row(mut v, i, p.notes[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
