@@ -1,0 +1,55 @@
+namespace core
+
+priv fn compact_palette() -> core.Palette {
+    let p = core.Palette.new([core.Entry { id: "app.calendar", title: "Calendar", kind: .Application }, core.Entry { id: "app.notes", title: "Notes", kind: .Application }].to_vec(), [])
+    p.apply(core.Settings { compact: true }, [], true)
+    p
+}
+
+test "the compact bar is the search field alone, 56 high, until something is typed" {
+    let p = compact_palette()
+    assert p.compact() && p.height() == core.COMPACT_H && core.COMPACT_H == 56.0
+    let _ = p.on(.Query { text: "cal" })
+    assert !p.compact() && p.height() == core.PANEL_H
+    let off = core.Palette.new([core.Entry { id: "a", title: "A", kind: .Application }].to_vec(), [])
+    assert !off.compact() && off.height() == core.PANEL_H
+}
+
+test "the down arrow opens the compact bar, and the up arrow and Return do nothing there" {
+    let p = compact_palette()
+    let _ = p.on(.Move { down: false })
+    assert p.compact()
+    assert p.on(.Activate) == .None && p.compact()
+    let _ = p.on(.Move { down: true })
+    assert !p.compact() && p.selected == 0
+    let _ = p.on(.Move { down: true })
+    assert p.selected == 1
+}
+
+test "one Escape goes back to the compact bar, whether typing or the down arrow opened it, and the next hides" {
+    let p = compact_palette()
+    let _ = p.on(.Query { text: "cal" })
+    let _ = p.on(.Move { down: true })
+    assert p.on(.Escape) == .None && p.compact() && p.query == ""
+    let _ = p.on(.Move { down: true })
+    assert p.on(.Escape) == .None && p.compact()
+    assert p.on(.Escape) == .Hide
+}
+
+test "opening again with an empty search shows the compact bar, and with a kept search the whole panel" {
+    let p = compact_palette()
+    let _ = p.on(.Move { down: true })
+    p.resume()
+    assert p.compact()
+    let _ = p.on(.Query { text: "no" })
+    p.resume()
+    assert !p.compact()
+    p.reset()
+    assert p.compact()
+}
+
+test "the compact bar is a setting in the file, off unless chosen" {
+    let s = core.Settings {}.read("{\"appearance\": {\"compactMode\": true}}").settings
+    assert s.compact && !core.Settings {}.compact
+    assert core.Settings {}.read(s.written()).settings.compact
+}

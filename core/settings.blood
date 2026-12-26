@@ -29,6 +29,8 @@ pub struct Settings {
     pub theme: core.Theme = .System
     /// Whether it opens on the display with the pointer, or always on the main one.
     pub follows_pointer: bool = true
+    /// Only the search field until something is typed.
+    pub compact: bool = false
     /// 1,234.5 whatever the system says.
     pub english_numbers: bool = false
     pub suggestions: bool = true
@@ -57,9 +59,9 @@ pub struct Settings {
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 26] = [
+const KEYS: [(str, str); 27] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
-    ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
+    ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
@@ -163,6 +165,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "general.escapeKeyBehavior" => s.escape_forgets = match v.as_str() ?? "" { "navigateBackOrClose" => false, "closeAndPopToRoot" => true, _ => return .Useless }
         "appearance.theme" => s.theme = match v.as_str() ?? "" { "system" => .System, "light" => .Light, "dark" => .Dark, _ => return .Useless }
         "appearance.followCursorAcrossDisplays" => s.follows_pointer = v.as_bool() ?? return .Useless
+        "appearance.compactMode" => s.compact = v.as_bool() ?? return .Useless
         "calculator.numberStyle" => s.english_numbers = match v.as_str() ?? "" { "system" => false, "english" => true, _ => return .Useless }
         "search.showsSuggestions" => s.suggestions = v.as_bool() ?? return .Useless
         "search.sensitivity" => s.sensitivity = match v.as_str() ?? "" { "low" => .Low, "medium" => .Medium, "high" => .High, _ => return .Useless }
@@ -250,6 +253,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "general.escapeKeyBehavior" => if s.escape_forgets { "\"closeAndPopToRoot\"" } else { "\"navigateBackOrClose\"" }
         "appearance.theme" => match s.theme { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" }
         "appearance.followCursorAcrossDisplays" => "${s.follows_pointer}"
+        "appearance.compactMode" => "${s.compact}"
         "calculator.numberStyle" => if s.english_numbers { "\"english\"" } else { "\"system\"" }
         "search.showsSuggestions" => "${s.suggestions}"
         "search.sensitivity" => match s.sensitivity { .Low => "\"low\"", .Medium => "\"medium\"", .High => "\"high\"" }

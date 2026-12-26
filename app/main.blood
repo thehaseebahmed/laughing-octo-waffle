@@ -1095,7 +1095,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     let _ = platform.Chrome.stage(core.TOP_MARGIN, 0.0)
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
-            kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, core.PANEL_H), origin: origin(s.at), focus: .Activating, visible: s.panel.shown }
+            kind: .FloatingPanel { size: ui.app.Size.new(core.PANEL_W, s.palette.height()), origin: origin(s.at), focus: .Activating, visible: s.panel.shown }
             theme: s.look().theme
         })
         shell.on_change({ info => .Keyboard { has: info.focused } })
