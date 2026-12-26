@@ -633,7 +633,9 @@ until_true 30 said "ready, press ctrl+shift+k" || { cat "$out/log.txt"; fail "th
 press 800 444
 until_true 50 grep -q '"theme": "light"' "$set" || { cat "$set"; fail "the theme picked in the window is not in the file"; }
 shot 25-settings-general
-press 60 120
+# The search above the tabs finds a setting in any tab, and Escape leaves it.
+press 120 82; xdotool type --delay 30 'dark'; sleep 0.4; shot 62-settings-find; xdotool key Escape; sleep 0.3
+press 60 160
 press 480 155; xdotool type --delay 30 quite; sleep 0.4; shot 26-settings-search
 press 740 195; xdotool type --delay 30 zz; xdotool key Return; sleep 0.3
 # A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.

@@ -96,6 +96,8 @@ pub struct Preferences {
     pub tab: core.Tab = .General
     /// What the list of apps or commands is searched for.
     pub filter: str = ""
+    /// What every setting, in every tab, is searched for. While there is any, it shows in place of the tab.
+    pub search: str = ""
     /// Waiting for the keys of a new shortcut: the launcher's, or with `for_row` the one of that row.
     pub recording: bool = false
     pub for_row: str = ""
@@ -141,6 +143,8 @@ pub enum Wish {
     Keys { keys: str }
     NoKeys
     Filter { text: str }
+    /// Typed in the search field above the tabs.
+    Search { text: str }
     Show { id: str }
     /// Starts to change a row's other name.
     Name { id: str }
@@ -291,7 +295,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
     // A clash waits for Move, and anything else lets it go.
     let clash = p.clash.take()
     match move wish {
-        .Go { tab } => { p.tab = tab; p.filter = ""; p.recording = false; p.for_row = "" }
+        .Go { tab } => { p.tab = tab; p.filter = ""; p.search = ""; p.recording = false; p.for_row = "" }
         .Flip { setting } => s.flip(setting)
         .Pick { setting, at } => if setting == .Shortcut { p.planned = .Some(at); if p.tab != .Welcome { return .AskGnome } } else { s.pick(setting, at) }
         .Press { setting } => match setting {
@@ -302,7 +306,8 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
             .Shortcut => return .CopyCommand
             _ => {}
         }
-        .Record => { p.recording = !p.recording || !p.for_row.is_empty(); p.for_row = "" }
+        // The launcher's keys are recorded in their own tab, where the field for them is.
+        .Record => { if !p.search.is_empty() { p.search = ""; p.tab = .General }; p.recording = !p.recording || !p.for_row.is_empty(); p.for_row = "" }
         .RecordRow { id } => if core.bindable(id) { p.recording = !p.recording || p.for_row != id; p.for_row = id }
         .Move => if clash is .Some(c) { s.give_keys(c.id, c.keys) }
         .Keys { keys } => if p.recording && core.Shortcut.parse(keys) is .Some(k) {
@@ -312,12 +317,13 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
         }
         .NoKeys => { if p.for_row.is_empty() { s.shortcut = "" } else { s.set_shortcut(p.for_row, "") }; p.recording = false }
         .Filter { text } => p.filter = text
+        .Search { text } => { p.search = text; p.recording = false; p.for_row = "" }
         .Show { id } => s.set_shown(id, !s.choice(id).shown)
         .Name { id } => p.naming = .Some((id.clone(), s.choice(id).alias))
         .Rename { text } => if p.naming.clone() is .Some((id, _)) { p.naming = .Some((id, text)) }
         .Named => {}
-        .Escape => if p.recording { p.recording = false } else if clash is .Some { } else if p.naming is .Some { p.naming = .None } else if !p.filter.is_empty() { p.filter = "" } else { p.open = false }
-        .Close => { p.open = false; p.recording = false; p.for_row = ""; p.filter = "" }
+        .Escape => if p.recording { p.recording = false } else if clash is .Some { } else if p.naming is .Some { p.naming = .None } else if !p.filter.is_empty() { p.filter = "" } else if !p.search.is_empty() { p.search = "" } else { p.open = false }
+        .Close => { p.open = false; p.recording = false; p.for_row = ""; p.filter = ""; p.search = "" }
     }
     if s == before { .Nothing } else { .Changed }
 }
@@ -361,4 +367,50 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
         _ => {}
     }
+}
+
+/// Other words that find a setting, beside its title, its note and the names of its group and tab.
+priv fn more_words(setting: core.Setting) -> str {
+    match setting {
+        .Shortcut => "hotkey keys open toggle"
+        .Tray => "menu bar icon status"
+        .Login => "startup boot login launch"
+        .KeepsSearch => "remember query clear"
+        .Theme => "dark light colours colors"
+        .Compact => "compact expanded small bar slim"
+        .Pointer => "mouse screen monitor display"
+        .Numbers => "decimal comma point format"
+        .Suggestions => "recent frequent empty"
+        .Sensitivity => "fuzzy typo exact match"
+        .Ranking => "learned order reset"
+        .File => "json edit file"
+        .Keeps => "days retention history"
+        .ClipReturn => "enter paste copy"
+        .ClearClips => "delete history"
+        .Files => "index find search"
+        .HiddenFiles => "dot files"
+        .FileFolders => "scopes ignore patterns exclude"
+        _ => ""
+    }
+}
+
+/// The settings of every tab that the search field finds, in the order of the tabs. Each group is named by its tab too.
+/// Every word typed has to be in the row's words, in any case.
+pub fn Settings.found(s: core.Settings, p: core.Preferences, learned: bool, copies: u64, on: core.System) -> Vec<core.Group> {
+    let wanted = [w.clone() for w in core.fold(p.search).split(" ") if !w.is_empty()]
+    let out: Vec<core.Group> = []
+    if wanted.is_empty() { return out }
+    for tab in core.TABS {
+        for g in s.groups(core.Preferences { tab, ..p.clone() }, learned, copies, on) {
+            let rows: Vec<core.Row> = []
+            for r in g.rows {
+                let words = core.fold("${tab.title()} ${g.title} ${r.title} ${r.note} ${more_words(r.setting)}")
+                let all = true
+                for w in wanted { if !words.contains(w) { all = false } }
+                if all { rows.push(r.clone()) }
+            }
+            if !rows.is_empty() { out.push(core.Group { title: if g.title == tab.title() { g.title.clone() } else { "${tab.title()} · ${g.title}" }, rows }) }
+        }
+    }
+    out
 }

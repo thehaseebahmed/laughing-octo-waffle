@@ -247,7 +247,7 @@ editor is done, and sends the same kind of call as another copy of the program w
 again whenever it opens, for a folder that cannot be watched. A change made in the launcher rewrites the whole
 file, with a line for every setting.
 
-The settings window is drawn from the same `core.Settings`. `core/preferences.blood` says which rows it has and
+The settings window is drawn from the same `core.Settings`. Its search above the tabs is `Settings.found`: every row of every tab whose title, note, group, tab or a few other words for it hold each word typed. `core/preferences.blood` says which rows it has and
 what a click does, and each change goes the way of an edited file. It is a second window of the same program, with
 a frame and a place among the others, and it exists only while it is open. While it waits for a new shortcut, the
 old one is given back to the system, so that its keys reach the window.

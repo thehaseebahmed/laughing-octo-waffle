@@ -276,7 +276,7 @@ press 'key code 38 using {control down, option down}'
 said "ready, press ctrl+option+j" "the recorded shortcut does not work"
 click 857 444
 wait_for "the theme picked in the window is not in the file" grep -q '"theme": "dark"' "$set"
-click 60 148; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
+click 60 188; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
 click 740 195; press 'keystroke "a" using command down'; press 'keystroke "qq"'; press 'key code 36'
 wait_for "the name given in the window is not in the file" grep -q '"alias": "qq"' "$set"
 # A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.

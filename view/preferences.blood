@@ -42,9 +42,11 @@ priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look)
     let picked = v.style(ui.Style { radius: c.skin.row, bg: .Some(view.solid(k.slab)) })
     v.col("tabs", ui.Box { w: .Fixed { pt: if tight { view.SIDEBAR_TIGHT_W } else { view.SIDEBAR_W } }, h: .Fill, pad: ui.Insets.xy(10.0, view.PANE_PAD), gap: 2.0 }) { mut v =>
         v.row("head", ui.Box { h: .Fixed { pt: 44.0 + above }, pad: ui.Insets { top: above, ..ui.Insets.xy(view.ROW_PAD_X, 0.0) } }) { mut v => if !tight { v.text("title", "Settings", name) } }
+        // One search over every setting in every tab.
+        if !tight && p.tab != .Welcome { find_field(mut v, p, look) }
         for i in 0..core.TABS.len() {
             let tab = core.TABS[i]
-            let here = tab == p.tab
+            let here = tab == p.tab && p.search.is_empty()
             v.row_ix(i, ui.Box { h: .Fixed { pt: 34.0 }, pad: ui.Insets.xy(view.ROW_PAD_X, 0.0), gap: view.ROW_GAP, align: .Center, style: if here { picked } else { plain } }) { mut v =>
                 v.on_click(.Go { tab })
                 tab_sign(mut v, "sign", tab, view.solid(if !here { c.ink_dim } else if c.picked == c.slab { c.accent } else { k.ink }))
@@ -90,8 +92,9 @@ priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pale
     let c = look.colors()
     let title = words(mut v, c, .Bold, 15.0, c.ink)
     let trouble = words(mut v, c, .Regular, 11.0, c.blood_text)
+    let searching = !p.search.is_empty() && p.tab != .Welcome
     v.row("head", ui.Box { h: .Fixed { pt: 52.0 }, pad: ui.Insets.xy(view.PANE_PAD, 0.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
-        v.text("title", p.tab.title(), title)
+        v.text("title", if searching { "Search" } else { p.tab.title() }, title)
         v.space()
         if !launcher.problems.is_empty() { v.text("trouble", core.problem_line(launcher.problems), trouble) }
         if p.bare { press(mut v, "Close", true, false, .Close, c) }
@@ -100,14 +103,19 @@ priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pale
     v.scroll("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let pad = ui.Insets { left: view.PANE_PAD, top: 0.0, right: view.PANE_PAD, bottom: view.PANE_PAD, specified: true }
         v.col("all", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
-            let groups = launcher.settings.groups(p, !launcher.visits.is_empty(), launcher.clips.unpinned(), on)
+            let learned = !launcher.visits.is_empty()
+            let groups = if searching { launcher.settings.found(p, learned, launcher.clips.unpinned(), on) } else { launcher.settings.groups(p, learned, launcher.clips.unpinned(), on) }
+            if searching && groups.is_empty() {
+                let quiet = words(mut v, c, .Regular, 13.0, c.ink_dim)
+                v.row("nothing", ui.Box { h: .Fixed { pt: view.LISTED_H * 2.0 }, align: .Center, justify: .Center }) { mut v => v.text("words", "No settings match “${p.search}”.", quiet) }
+            }
             for g in 0..groups.len() {
                 v.col("group-$g", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     group_head(mut v, groups[g].title, g == 0, c)
                     sheet(mut v, "card", c) { mut v => for i in 0..groups[g].rows.len() { setting(mut v, i, groups[g].rows[i], p, launcher, look) } }
                 }
             }
-            if p.tab.lists() { listed(mut v, p, launcher, icons, look) }
+            if p.tab.lists() && !searching { listed(mut v, p, launcher, icons, look) }
         }
     }
 }
@@ -341,4 +349,17 @@ priv fn other_name(mut v: ui.View<core.Wish>, e: core.Entry, alias: str, p: core
         v.on_click(.Name { id: e.id.clone() })
         v.text("name", if alias.is_empty() { "Add another name" } else { alias.clone() }, ink)
     }
+}
+
+/// The field above the tabs that searches every setting.
+priv fn find_field(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look) {
+    let c = look.colors()
+    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+    let field = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if p.search.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(c.blood)), pad: ui.Insets.xy(0.0, 0.0) })
+    let boxed = v.style(ui.Style { bg: .Some(view.solid(c.slab)), radius: c.skin.row })
+    v.row("find", ui.Box { h: .Fixed { pt: 32.0 }, pad: ui.Insets.xy(view.ROW_PAD_X, 0.0), gap: view.ROW_GAP, align: .Center, style: boxed }) { mut v =>
+        view.search_icon(mut v, "sign", 14.0, view.solid(c.ink_dim))
+        v.field("search", "Search settings…", p.search, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(c.font(.Regular, 13.0)), style: field }) { move text => .Search { text: move text } }
+    }
+    v.rect("gap", ui.Box { h: .Fixed { pt: 6.0 } })
 }
