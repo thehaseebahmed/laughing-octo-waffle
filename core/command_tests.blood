@@ -36,6 +36,14 @@ test "toggle and quit are for the running copy" {
     assert Command.parse(["quit"]) == .Ask { call: .Quit }
 }
 
+test "run takes one row id" {
+    assert Command.parse(["run", "orlok.clipboard-history"]) == .Run { id: "orlok.clipboard-history" }
+    assert Command.parse(["run"]) is .Refused
+    assert Command.parse(["run", ""]) is .Refused
+    assert Command.parse(["run", "a", "b"]) is .Refused
+    assert Command.parse(["run", core.QUIT]) is .Refused
+}
+
 test "flags are recognised" {
     assert Command.parse(["--version"]) == .Version
     assert Command.parse(["--help"]) == .Help

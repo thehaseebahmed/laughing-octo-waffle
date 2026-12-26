@@ -94,7 +94,8 @@ send what you typed.
 - On Wayland the desktop decides who gets a shortcut. Make one in the desktop's own settings that runs `orlok toggle`. In sway that is
   `bindsym $mod+space exec orlok toggle`. In GNOME, a row's key button in the settings is a keyboard icon that opens GNOME's
   Keyboard settings, where shortcuts are made; on KDE Plasma it opens Shortcuts, and on Hyprland, sway and niri it opens their
-  config file. Elsewhere on Wayland a row has no key control.
+  config file. Elsewhere on Wayland a row has no key control. For a shortcut to one row, such as Clipboard History, use a desktop
+  shortcut that runs `orlok run orlok.clipboard-history` — any row's entry id works, the same ones the settings file uses.
 - On Wayland it was seen running in sway and in GNOME 46, which Ubuntu 24.04 has. KDE and Hyprland still need somebody to try them.
 - GNOME shows copies to no Wayland app, so there the clipboard history hears them over XWayland, which Ubuntu has. Orlok
   cannot press keys in another app there, so picking an old copy puts it on the clipboard, and you press Ctrl+V.
@@ -107,6 +108,7 @@ orlok                          # open it, and stay ready
 orlok start                    # only get ready, as at login. A switch in the settings does this for you
 orlok start --shortcut ctrl+f9 # with other keys
 orlok toggle                   # open or hide the copy that is running
+orlok run orlok.clipboard-history # run one row, as its own shortcut does
 orlok quit
 orlok unhook                   # end starting with the computer, and give GNOME its keys back
 ```
