@@ -161,3 +161,21 @@ test "a transcript names each speaker, and a failed answer says why" {
     c.pi_ended(true)
     assert c.transcript() == "You\n\nSummarise this\n\nAI\n\nIt says x.\n\nYou\n\nAnd then?\n\nAI\n\nPi stopped while it was answering."
 }
+
+test "after Pi ends, the next question brings the earlier ones along, once" {
+    let c = core.Chat {}
+    let _ = c.ask("hi")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS, PI_ANSWER_END, PI_SETTLED])
+    // Pi ended while it had nothing to do, as it does after a while.
+    c.pi_ended(true)
+    assert last(c).asked == .Done
+    let line = c.ask("and then?") ?? ""
+    assert line.contains("\"message\":\"Here is our chat so far:\\n\\nYou\\n\\nhi\\n\\nAI\\n\\nHello! You said: hi.") && line.contains("\\n\\nMy next message:\\n\\nand then?\"")
+    assert last(c).question == "and then?" && c.turns.len() == 2
+    hear(mut c, [PI_ANSWER_START, PI_FIRST_WORDS, PI_ANSWER_END, PI_SETTLED])
+    assert (c.ask("more") ?? "").contains("\"message\":\"more\"")
+    // A new chat starts with nothing to bring.
+    let d = core.Chat {}
+    d.pi_ended(true)
+    assert (d.ask("first") ?? "").contains("\"message\":\"first\"")
+}

@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions }
 
-pub const SAMPLES: [view.Sample; 67] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 73] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -77,6 +77,12 @@ pub fn Sample.name(s: view.Sample) -> str {
         .EmojiTones => "emoji-tones"
         .HistoryEmpty => "history-empty"
         .Question => "question"
+        .AskAi => "ai-hint"
+        .ChatEmpty => "chat-empty"
+        .Chat => "chat"
+        .ChatAnswering => "chat-answering"
+        .ChatFailed => "chat-failed"
+        .ChatActions => "chat-actions"
     }
 }
 
@@ -89,6 +95,15 @@ const LONG: [str; 2] = [
 ]
 
 const SAMPLE_NOW: f64 = 2000000000.0
+
+/// A chat that has gone on for a while: more than fits, with an answer of several paragraphs at the end.
+const SAMPLE_CHAT: [core.ChatTurn; 5] = [
+    core.ChatTurn { question: "What is a keyboard launcher?", answer: "A keyboard launcher is a small window that opens with a shortcut. You type a few letters and it finds apps, files and commands, so your hands stay on the keys.", asked: .Done }
+    core.ChatTurn { question: "Name two on Linux.", answer: "Ulauncher and Albert are two well known ones. GNOME's own search does some of the same.", asked: .Done }
+    core.ChatTurn { question: "Which is faster?", answer: "Both open in well under a second on a usual computer. What you notice more is how quickly they find what you type, and that depends on how many apps and files they look through.", asked: .Done }
+    core.ChatTurn { question: "Thanks. One more thing.", answer: "Of course. What would you like to know?", asked: .Done }
+    core.ChatTurn { question: "How do I ask you something from Orlok?", answer: "Press Tab in the launcher, type your question and press Return. The answer arrives here as it is written.\n\nPress Return again while it arrives to stop it. What came so far stays, and you can ask a follow-up straight away.\n\nThe Actions menu copies the last answer or the whole chat, and starts a new chat.", asked: .Done }
+]
 
 /// A palette as someone who has used it for a while sees it.
 pub fn sample_palette() -> core.Palette { palette_with([]) }
@@ -296,6 +311,19 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
                 .EmojiTones => { let _ = p.on(.ToggleActions); let _ = p.on(.MenuQuery { text: "tone" }); let _ = p.on(.Activate) }
                 _ => {}
             }
+        }
+        .AskAi | .ChatEmpty | .Chat | .ChatAnswering | .ChatFailed | .ChatActions => {
+            p.settings.ai = true
+            p.ai_ready = true
+            if s == .AskAi { let _ = p.on(.Query { text: "how do I" }); return p }
+            let _ = p.on(.SwitchScreen)
+            p.to_pi = []
+            if s == .ChatEmpty { return p }
+            p.chat.turns = SAMPLE_CHAT.to_vec()
+            let last = p.chat.turns.len() - 1
+            if s == .ChatAnswering { p.chat.turns[last].answer = "Press Tab in the launcher, type your question and"; p.chat.turns[last].asked = .Answering }
+            if s == .ChatFailed { p.chat.turns[last].answer = ""; p.chat.turns[last].asked = .Failed { why: .Service { said: "401: Incorrect API key provided" } } }
+            if s == .ChatActions { let _ = p.on(.Query { text: "and on Windows?" }); let _ = p.on(.ToggleActions) }
         }
         .Windows | .WindowsSearch | .WindowsPermission => {
             p.settings.windows = true

@@ -298,9 +298,10 @@ pub fn pi_start(using: core.PiInUse, places: core.AiPlaces, keys: [(str, str)], 
         .Linked { pi } => if pi.node.is_empty() { pi.path.clone() } else { args.push(pi.path.clone()); pi.node.clone() }
         .Own { copy, .. } => {
             args.push(places.pi_cli(copy))
-            // Orlok's copy never touches ~/.pi and never updates itself.
+            // Orlok's copy never touches ~/.pi, never updates itself, and does nothing on the network as it starts.
             env.push(("PI_CODING_AGENT_DIR", places.join(["agent"])))
             env.push(("PI_SKIP_VERSION_CHECK", "1"))
+            env.push(("PI_OFFLINE", "1"))
             places.node(copy)
         }
     }

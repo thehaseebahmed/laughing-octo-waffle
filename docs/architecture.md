@@ -368,12 +368,19 @@ to rely on it yet. The question itself never leaves the machine.
 
 Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child process and speaks Pi's RPC protocol: one
 JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions, the system's
-part and the set-up in Settings ▸ AI are there, and `orlok ai-setup` runs the set-up from a terminal. The chat is not:
+part, the set-up in Settings ▸ AI and the chat in the launcher are there, and `orlok ai-setup` runs the set-up from a
+terminal. Choosing a model and its key inside Orlok is not yet:
 
 - `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
   Only a line feed ends a line, since U+2028 is text inside a JSON string.
 - `core/chat.blood` is one chat: a question is asking, answering, stopping, stopped, failed or done, and a chat is busy
   until Pi says `agent_settled`, not `agent_end`, since Pi may still retry. Stopping keeps what arrived.
+- `core/chat_screen.blood` is the chat inside the launcher, as Tinycast's Quick AI: Tab asks what is typed, the search
+  field is where the next question is typed, Return sends it or stops the answer on its way, and the actions copy and
+  start over. It never talks to Pi: it leaves each line in `Palette.to_pi`, and the app sends it. When Pi has ended,
+  say after ten minutes with nothing asked, the next question brings the earlier ones along, so the new Pi knows them.
+  `view/chat.blood` wraps each line to the panel itself, so that it knows how tall the chat is and keeps the newest
+  line at the bottom.
 - `core/ai_setup.blood` is turning AI on, as a state machine that does nothing itself: look for a Pi, link it, or fetch,
   check, unpack, install and verify Orlok's own copy of Node.js and Pi, each a step that the platform reports back on.
   Node.js's archive is checked against a SHA-256 written in that file, and Pi's packages against `ai/pi/package-lock.json`.
@@ -389,7 +396,9 @@ part and the set-up in Settings ▸ AI are there, and `orlok ai-setup` runs the 
   look, reads its error output only so that a full pipe never stops it, and ends it by closing its input, stopping it
   after three seconds. `core.pi_start` says how: `--mode rpc` with no tools, no MCP, no extensions, skills, templates
   or project files, a launcher's system prompt instead of Pi's coding one, and for Orlok's own copy
-  `PI_CODING_AGENT_DIR=ai/agent` and `PI_SKIP_VERSION_CHECK=1`. API keys go in its environment only.
+  `PI_CODING_AGENT_DIR=ai/agent`, `PI_SKIP_VERSION_CHECK=1` and `PI_OFFLINE=1`. API keys go in its environment only.
+  `app/ai.blood` starts it for the first question, reads it every 30 ms while an answer comes, and ends it when AI
+  is turned off, when how it has to start changes, after ten minutes with nothing asked, and when Orlok quits.
 - Settings ▸ AI (`core/ai_settings.blood`) shows where the set-up stands, from a `core.AiView` that the app keeps up to
   date, and asks the app for each step with `core.Then.Ai`. `app/ai.blood` holds the set-up while the window runs: the
   switch turns it on or off, the loop starts each step and looks at it ten times a second while one runs, and Remove AI

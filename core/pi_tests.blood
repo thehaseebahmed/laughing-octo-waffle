@@ -117,7 +117,7 @@ test "Orlok's own Pi runs with its Node.js, its own folder, no tools and no upda
     assert start.args.contains("--session-dir") && start.args.contains("$ai/sessions") && !start.args.contains("--no-session")
     assert start.folder == ai
     // A key goes in the environment and nowhere else, and an empty one not at all.
-    assert start.env == [("PI_CODING_AGENT_DIR", "$ai/agent"), ("PI_SKIP_VERSION_CHECK", "1"), ("ANTHROPIC_API_KEY", "sk-test")]
+    assert start.env == [("PI_CODING_AGENT_DIR", "$ai/agent"), ("PI_SKIP_VERSION_CHECK", "1"), ("PI_OFFLINE", "1"), ("ANTHROPIC_API_KEY", "sk-test")]
     let line: u64 = 0
     for a in start.args { if a.contains("sk-test") { line += 1 } }
     assert line == 0

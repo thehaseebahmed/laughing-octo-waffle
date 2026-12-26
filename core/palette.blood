@@ -148,6 +148,12 @@ pub struct Palette {
     pub early_steps: i64 = 0
     /// The shortcut stepped through the windows while the screen was open. The app takes it.
     pub window_step: bool = false
+    /// The chat with a model, the lines for Pi that the app has not sent yet, and whether Orlok has a Pi to use.
+    pub chat: core.Chat = core.Chat.new()
+    pub to_pi: Vec<str> = []
+    pub ai_ready: bool = false
+    /// How far the chat is scrolled up from its newest line.
+    pub chat_lift: f32 = 0.0
 }
 
 pub enum Event {
@@ -187,7 +193,7 @@ pub enum Event {
     FieldBack
     /// The menu of kinds in the clipboard history and among files.
     ToggleFilter
-    /// Tab: between the launcher and the clipboard history.
+    /// Tab: round the launcher, the chat and the clipboard history.
     SwitchScreen
     /// Tab and the arrows, while a question is open: the other button.
     OtherAnswer
@@ -196,6 +202,8 @@ pub enum Event {
     OpenSettings
     /// The first ten favorites open with a digit.
     OpenFavorite { slot: u64 }
+    /// Something done with the chat, from its keys and buttons.
+    Chat { ask: core.ChatAsk }
     /// The answer becomes the query, so that the next step goes on from it.
     UseAnswer
     /// Control, Shift and Q, with Option to force it: the selected app is asked to end.
@@ -360,6 +368,7 @@ pub fn Palette.chosen_colour(p: core.Palette) -> Option<core.Colour> { if p.sele
 
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
+    if p.mode == .Chat { return .Some(if p.chat.is_busy() { "Stop" } else { "Send" }) }
     if p.chosen_colour() is .Some { return .Some("Copy Color") }
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
@@ -470,6 +479,7 @@ pub fn Palette.menu_content(p: core.Palette) -> Option<core.Menu> {
 priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.Menu> {
     match kind {
         .Actions => {
+            if p.mode == .Chat { return .Some(p.chat_menu()) }
             if p.chosen_colour() is .Some(c) {
                 let primary = c.primary()
                 return .Some(core.Menu { header: "Copy Color as…", items: [
@@ -552,7 +562,8 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Chat { p.answer = .None; p.colour = .None }
+    if p.mode == .Chat { p.sections = []; return }
     if p.mode == .Windows { p.sections = p.window_sections(); return }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.sections = p.file_sections(); return }
@@ -691,6 +702,7 @@ priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
 }
 
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
+    if p.mode == .Chat { return p.chat_enter() }
     if p.chosen_colour() is .Some(c) { return p.do_action(.CopyColour { notation: c.primary() }) }
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
@@ -857,6 +869,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .ToggleTheme => p.switch_theme()
         .OpenSettings => return .Launch { id: core.SETTINGS.clone() }
         .Quit => return .Quit
+        .Chat { ask } => return p.chat_do(ask)
     }
     .None
 }
@@ -972,8 +985,10 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             if p.hover { p.menu = .Some(core.OpenMenu { selected: item, ..open }) }
         }
         .Pointer { x, y } => p.point(x, y)
+        .Chat { ask } => return p.chat_do(ask)
         .Scroll { by } => {
             if p.menu is .Some { return .None }
+            if p.mode == .Chat { p.lift_chat(by); return .None }
             p.hover = false
             p.scroll = std.num.min<f32>(p.scroll_limit(), std.num.max<f32>(0.0, p.scroll + by))
         }
