@@ -34,6 +34,13 @@ pub extern service Apps {
     fn allow_windows() = "orlok_windows_allow"
     /// The modifier keys held now: 1 Shift, 2 Control, 4 Alt or Option, 8 Command, Windows or Super.
     fn mods_held() -> u32 = "orlok_mods_held"
+    /// The window in front and every display, as `core.front_in` reads them. Answers as `windows` does, nothing
+    /// when no window of another app is in front.
+    fn front_window(mut out: [u8]) -> u64 = "orlok_front_window"
+    /// Puts the window `front_window` named there, in its frame. Answers 0 when it is gone.
+    fn place_window(handle: u64, x: i64, y: i64, w: i64, h: i64) -> u32 = "orlok_window_place"
+    /// Whether one app may move the windows of others here. Wayland lets none.
+    fn window_moves_able() -> u32 = "orlok_window_moves_able"
 }
 
 const MACOS: u8 = 1
@@ -303,6 +310,30 @@ pub fn end_processes(pids: [u64], force: bool) -> bool needs { platform.Apps } {
 pub fn any_alive(pids: [u64]) -> bool needs { platform.Apps } {
     for pid in pids { if platform.Apps.alive(pid) > 0 { return true } }
     false
+}
+
+// ---- Moving the window in front ----
+
+pub enum FrontLook {
+    Found { front: core.FrontWindow }
+    Nothing
+    /// A Mac's, until Orlok may use Accessibility.
+    NotAllowed
+}
+
+pub fn front_window() -> platform.FrontLook needs { platform.Apps } {
+    let out: Vec<u8> = Vec.filled(1 << 13, 0)
+    for _ in 0..3 {
+        let used = platform.Apps.front_window(mut out)
+        if used == 1u64 << 62 { return .NotAllowed }
+        if used <= out.len() { return if core.front_in(std.text.from_utf8_lossy(out[0..used])) is .Some(front) { .Found { front } } else { .Nothing } }
+        out = Vec.filled(used + 1024, 0)
+    }
+    .Nothing
+}
+
+pub fn place_window(key: u64, f: core.Rect) -> bool needs { platform.Apps } {
+    platform.Apps.place_window(key, std.f64.round(f.x).to_i64(), std.f64.round(f.y).to_i64(), std.f64.round(f.w).to_i64(), std.f64.round(f.h).to_i64()) > 0
 }
 
 // ---- Open windows ----

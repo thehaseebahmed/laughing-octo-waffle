@@ -252,6 +252,31 @@ it, by its process, or on Wayland by the app's name.
   again a moment later, so a window that asks about unsaved work stays.
 - The launcher is left out of the list, and so is its notice. The settings window is in it.
 
+## Moving windows
+
+`core/window_command.blood` lists the 36 commands, `core/tiles.blood` works out where one puts a window, and
+`core/window_memory.blood` keeps what each press needs from the last, all three ported from Tinycast's
+`WindowPlacementEngine` and `WindowActionMemory` with their tests. None of them knows a real window: places are
+`Rect`s in pixels or points from the top left of the main display, y downwards, and a display is its whole place and the
+part that panels, the taskbar, the menu bar and the Dock leave free.
+
+- **Where it goes depends on where it is.** The display is the one that shows most of the window. Thirds and three
+  fourths stack on a display taller than wide. A tile keeps its outer edge on the gap and halves it between neighbours,
+  so two tiles side by side have exactly the gap between them, and odd widths still meet on a whole pixel.
+- **A press depends on the last one.** The memory keeps, per window, where it was before Orlok first moved it, where it
+  really landed (read back, since a terminal keeps to whole letters), the command, the display, and the step of the
+  cycle. The same half pressed again on the same window and display goes round its cycle; anything else, or a window
+  moved by hand since, starts over. 64 windows at most.
+- **The app asks after the launcher hides**: `orlok_front_window` in `platform/native/windows_*` gives the window in
+  front and every display as lines that `core.front_in` reads, and `orlok_window_place` moves it.
+
+| System | Reading | Moving |
+| --- | --- | --- |
+| macOS | Accessibility's focused window of the frontmost app, `NSScreen` for the displays, flipped to count from the top | size, place, size again by Accessibility, with an app's help for screen readers switched off meanwhile so that it does not animate |
+| Windows | `GetForegroundWindow`, what DWM says shows of it, `EnumDisplayMonitors` and each monitor's work area, in real pixels | out of maximized, then `SetWindowPos` with the unseen borders added back, twice where a display of another scale changes them |
+| Linux, X11 | `_NET_ACTIVE_WINDOW`, its place with `_NET_FRAME_EXTENTS`, RandR monitors cut to `_NET_WORKAREA` | out of maximized, then `_NET_MOVERESIZE_WINDOW` from a pager, and up to 0.4 s for the window manager to answer |
+| Linux, Wayland | none: no app may move another's windows, so the commands are hidden | |
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On

@@ -75,6 +75,7 @@ priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Col
         .Emoji => view.smile_sign(mut v, key, ink)
         .Files => view.file_sign(mut v, key, .Folder, 14.0, ink)
         .Fallbacks => view.kind_sign(mut v, key, .Quicklink, ink)
+        .Windows => view.kind_sign(mut v, key, .Window, ink)
         .Applications => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
             let line = ui.canvas.StrokeStyle { width: 1.5, ink }
             for (x, y) in [(1.5f32, 1.5f32), (8.5, 1.5), (1.5, 8.5), (8.5, 8.5)] {

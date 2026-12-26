@@ -1,0 +1,307 @@
+// Follows Tinycast's WindowCommandTests.swift. Full screen and spaces come in a later pull request.
+namespace core
+
+priv fn wr(x: f64, y: f64, w: f64, h: f64) -> core.Rect { core.Rect { x, y, w, h } }
+
+/// The display the tests measure on: at the origin, and split evenly by halves and thirds.
+priv fn main_tile_screen() -> core.TileScreen { core.TileScreen { id: 1, frame: wr(0.0, 0.0, 1440.0, 900.0), visible: wr(0.0, 0.0, 1440.0, 900.0) } }
+
+priv fn tile_screen(id: u64, f: core.Rect) -> core.TileScreen { core.TileScreen { id, frame: f, visible: f } }
+
+priv fn tile_window() -> core.Rect { wr(100.0, 100.0, 600.0, 400.0) }
+
+priv fn tile_ask(c: core.WindowCommand) -> core.TileAsk { core.TileAsk { command: c, window: tile_window(), screens: [main_tile_screen()] } }
+
+priv fn tile_on(c: core.WindowCommand, s: core.TileScreen) -> core.TileAsk { core.TileAsk { command: c, window: tile_window(), screens: [s] } }
+
+priv fn tile_landed(a: core.TileAsk) -> Option<core.Rect> { if core.place_window(a) is .Some(p) { .Some(p.frame) } else { .None } }
+
+priv fn tile_at(c: core.WindowCommand) -> core.Rect { tile_landed(tile_ask(c)) ?? wr(-1.0, -1.0, 0.0, 0.0) }
+
+priv fn tiles_overlap(frames: [core.Rect]) -> bool {
+    for i in 0..frames.len() { for j in (i + 1)..frames.len() { if frames[i].meets(frames[j]) { return true } } }
+    false
+}
+
+// ---- The catalog ----
+
+test "the catalog has every command once, in order" {
+    let ids = [c.entry_id() for c in core.WINDOW_COMMANDS]
+    for i in 0..ids.len() { for j in 0..ids.len() { assert i == j || ids[i] != ids[j] } }
+    assert core.WINDOW_COMMANDS[0] == .LeftHalf && core.WINDOW_COMMANDS[core.WINDOW_COMMANDS.len() - 1] == .PreviousDisplay
+}
+
+test "names are unique and none is empty" {
+    let names = [c.name().lower() for c in core.WINDOW_COMMANDS]
+    for i in 0..names.len() {
+        assert !names[i].is_empty()
+        for j in 0..names.len() { assert i == j || names[i] != names[j] }
+    }
+}
+
+test "a command goes there and back through its ids" {
+    for c in core.WINDOW_COMMANDS {
+        assert core.WindowCommand.of_id(c.entry_id()) == .Some(c)
+        assert c.entry_id().starts_with("window-command:")
+    }
+}
+
+test "an id that is no command is not claimed" {
+    assert core.WindowCommand.of_id("window-command:unknown") is .None
+    assert core.WindowCommand.of_id("system-action:sleep") is .None
+}
+
+test "only the five halves cycle on repeat" {
+    let cycling = [c for c in core.WINDOW_COMMANDS if c.cycles()]
+    assert cycling == [core.WindowCommand.LeftHalf, .RightHalf, .TopHalf, .BottomHalf, .CenterHalf]
+}
+
+test "only the nudges and the moves to an edge leave the size alone" {
+    let moving = [c for c in core.WINDOW_COMMANDS if !c.resizes()]
+    assert moving == [core.WindowCommand.MoveLeft, .MoveRight, .MoveUp, .MoveDown, .MoveToLeftEdge, .MoveToRightEdge, .MoveToTopEdge, .MoveToBottomEdge]
+}
+
+test "the groups lose no command and keep the order" {
+    let all: Vec<core.WindowCommand> = []
+    for g in core.WINDOW_GROUPS { for c in core.window_commands_in(g) { all.push(c) } }
+    assert all == core.WINDOW_COMMANDS.to_vec()
+}
+
+test "each group lists its commands" {
+    for (g, n) in [(core.WindowGroup.Halves, 4u64), (.Quarters, 4), (.Fourths, 2), (.Thirds, 5), (.Sizing, 11), (.Moving, 10)] { assert core.window_commands_in(g).len() == n }
+}
+
+test "halves are tiles, and what floats is not" {
+    assert core.is_tile(.LeftHalf) && core.is_tile(.CenterHalf)
+    assert !core.is_tile(.Maximize) && !core.is_tile(.MoveLeft)
+}
+
+// ---- Which way is up ----
+
+test "the top is the free area's smallest y" {
+    assert tile_at(.TopHalf).y == main_tile_screen().visible.y
+    assert tile_at(.BottomHalf).bottom() == main_tile_screen().visible.bottom()
+    assert tile_at(.TopLeftQuarter).y == main_tile_screen().visible.y
+}
+
+// ---- Tiles ----
+
+test "a tile lands on its exact frame" {
+    let tiles = [
+        (core.WindowCommand.LeftHalf, wr(0.0, 0.0, 720.0, 900.0)), (.RightHalf, wr(720.0, 0.0, 720.0, 900.0))
+        (.TopHalf, wr(0.0, 0.0, 1440.0, 450.0)), (.BottomHalf, wr(0.0, 450.0, 1440.0, 450.0))
+        (.TopLeftQuarter, wr(0.0, 0.0, 720.0, 450.0)), (.TopRightQuarter, wr(720.0, 0.0, 720.0, 450.0))
+        (.BottomLeftQuarter, wr(0.0, 450.0, 720.0, 450.0)), (.BottomRightQuarter, wr(720.0, 450.0, 720.0, 450.0))
+        (.FirstThreeFourths, wr(0.0, 0.0, 1080.0, 900.0)), (.LastThreeFourths, wr(360.0, 0.0, 1080.0, 900.0))
+        (.FirstThird, wr(0.0, 0.0, 480.0, 900.0)), (.CenterThird, wr(480.0, 0.0, 480.0, 900.0)), (.LastThird, wr(960.0, 0.0, 480.0, 900.0))
+        (.FirstTwoThirds, wr(0.0, 0.0, 960.0, 900.0)), (.LastTwoThirds, wr(480.0, 0.0, 960.0, 900.0))
+        (.CenterHalf, wr(360.0, 0.0, 720.0, 900.0)), (.CenterTwoThirds, wr(240.0, 0.0, 960.0, 900.0))
+    ]
+    for (c, want) in tiles { assert tile_at(c) == want }
+}
+
+test "the four quarters cover the screen without overlapping" {
+    let q = [tile_at(.TopLeftQuarter), tile_at(.TopRightQuarter), tile_at(.BottomLeftQuarter), tile_at(.BottomRightQuarter)]
+    assert q[0].union(q[1]).union(q[2]).union(q[3]) == main_tile_screen().visible
+    assert !tiles_overlap(q)
+}
+
+test "the two three fourths cover the screen and share the centre half" {
+    let (first, last) = (tile_at(.FirstThreeFourths), tile_at(.LastThreeFourths))
+    assert first.union(last) == main_tile_screen().visible
+    assert first.overlap(last) == .Some(tile_at(.CenterHalf))
+}
+
+test "a third and the other two thirds split the screen" {
+    assert tile_at(.FirstThird).union(tile_at(.LastTwoThirds)) == main_tile_screen().visible
+    assert tile_at(.FirstTwoThirds).union(tile_at(.LastThird)) == main_tile_screen().visible
+}
+
+// ---- The cycle of sizes ----
+
+test "a step of the cycle of sizes lands on its tile" {
+    let steps = [(core.WindowCommand.LeftHalf, 1i64, core.WindowCommand.FirstThird), (.LeftHalf, 2, .FirstTwoThirds), (.LeftHalf, 3, .LeftHalf), (.RightHalf, 1, .LastThird), (.RightHalf, 2, .LastTwoThirds), (.CenterHalf, 1, .CenterThird), (.CenterHalf, 2, .CenterTwoThirds), (.CenterHalf, 3, .CenterHalf), (.LeftHalf, -1, .FirstTwoThirds)]
+    for (c, step, tile) in steps { assert tile_landed(core.TileAsk { step, cycle: .Sizes, ..tile_ask(c) }) == .Some(tile_at(tile)) }
+}
+
+test "a half from the top or bottom cycles through thirds from the top or bottom" {
+    for (c, step, want) in [(core.WindowCommand.TopHalf, 1i64, wr(0.0, 0.0, 1440.0, 300.0)), (.TopHalf, 2, wr(0.0, 0.0, 1440.0, 600.0)), (.BottomHalf, 1, wr(0.0, 600.0, 1440.0, 300.0)), (.BottomHalf, 2, wr(0.0, 300.0, 1440.0, 600.0))] {
+        assert tile_landed(core.TileAsk { step, cycle: .Sizes, ..tile_ask(c) }) == .Some(want)
+    }
+}
+
+test "the centre half's first step has the centre third's gaps" {
+    assert tile_landed(core.TileAsk { gap: 10.0, step: 1, cycle: .Sizes, ..tile_ask(.CenterHalf) }) == tile_landed(core.TileAsk { gap: 10.0, ..tile_ask(.CenterThird) })
+}
+
+test "a step means nothing where nothing cycles" {
+    for step in 0..6i64 {
+        assert tile_landed(core.TileAsk { step, cycle: .Sizes, ..tile_ask(.FirstThird) }) == .Some(tile_at(.FirstThird))
+        assert tile_landed(core.TileAsk { step, cycle: .Sizes, ..tile_ask(.Maximize) }) == .Some(tile_at(.Maximize))
+        // Cycling is off.
+        assert tile_landed(core.TileAsk { step, ..tile_ask(.LeftHalf) }) == .Some(tile_at(.LeftHalf))
+    }
+}
+
+// ---- Widths that do not divide ----
+
+/// 1366 is where a quarter lands exactly on .5.
+const ODD_WIDTHS: [f64; 4] = [1441.0, 1000.0, 1367.0, 1366.0]
+
+test "thirds share exact edges and cover an odd width" {
+    for w in ODD_WIDTHS {
+        let s = tile_screen(9, wr(0.0, 0.0, w, 901.0))
+        let (first, centre, last) = (tile_landed(tile_on(.FirstThird, s)) ?? wr(0.0, 0.0, 0.0, 0.0), tile_landed(tile_on(.CenterThird, s)) ?? wr(0.0, 0.0, 0.0, 0.0), tile_landed(tile_on(.LastThird, s)) ?? wr(0.0, 0.0, 0.0, 0.0))
+        assert first.right() == centre.x && centre.right() == last.x
+        assert first.union(centre).union(last) == s.visible
+    }
+}
+
+test "halves share exact edges and differ by a point at most" {
+    for w in ODD_WIDTHS {
+        let s = tile_screen(9, wr(0.0, 0.0, w, 901.0))
+        let left = tile_landed(tile_on(.LeftHalf, s)) ?? wr(0.0, 0.0, 0.0, 0.0)
+        let right = tile_landed(tile_on(.RightHalf, s)) ?? wr(0.0, 0.0, 0.0, 0.0)
+        assert left.right() == right.x && left.union(right) == s.visible
+        assert std.f64.abs(left.w - right.w) <= 1.0
+        // The odd height of 901 splits on an exact edge too.
+        assert (tile_landed(tile_on(.TopHalf, s)) ?? wr(0.0, 0.0, 0.0, 0.0)).bottom() == (tile_landed(tile_on(.BottomHalf, s)) ?? wr(0.0, 0.0, 0.0, 0.0)).y
+    }
+}
+
+test "the three fourths stay within a point of an odd width's quarters" {
+    for w in ODD_WIDTHS {
+        let s = tile_screen(9, wr(0.0, 0.0, w, 901.0))
+        let first = tile_landed(tile_on(.FirstThreeFourths, s)) ?? wr(0.0, 0.0, 0.0, 0.0)
+        let last = tile_landed(tile_on(.LastThreeFourths, s)) ?? wr(0.0, 0.0, 0.0, 0.0)
+        assert std.f64.abs(first.w - last.w) <= 1.0 && std.f64.abs(first.w - w * 0.75) <= 1.0
+        assert first.union(last) == s.visible
+    }
+}
+
+// ---- Displays taller than wide ----
+
+priv fn tall_screen() -> core.TileScreen { tile_screen(8, wr(0.0, 0.0, 900.0, 1440.0)) }
+
+test "a display taller than wide stacks its thirds and fourths" {
+    let stacked = [
+        (core.WindowCommand.FirstThird, wr(0.0, 0.0, 900.0, 480.0)), (.CenterThird, wr(0.0, 480.0, 900.0, 480.0)), (.LastThird, wr(0.0, 960.0, 900.0, 480.0))
+        (.FirstTwoThirds, wr(0.0, 0.0, 900.0, 960.0)), (.LastTwoThirds, wr(0.0, 480.0, 900.0, 960.0)), (.CenterTwoThirds, wr(0.0, 240.0, 900.0, 960.0))
+        (.CenterHalf, wr(0.0, 360.0, 900.0, 720.0)), (.FirstThreeFourths, wr(0.0, 0.0, 900.0, 1080.0)), (.LastThreeFourths, wr(0.0, 360.0, 900.0, 1080.0))
+    ]
+    for (c, want) in stacked { assert tile_landed(tile_on(c, tall_screen())) == .Some(want) }
+}
+
+test "on a tall display the last third keeps its bottom edge" {
+    assert core.place_window(tile_on(.LastThird, tall_screen())) is .Some(p) && p.anchor == core.Anchor { across: .Low, down: .High }
+}
+
+test "thirds stacked on a tall display leave exactly the gap between them" {
+    let first = tile_landed(core.TileAsk { gap: 10.0, ..tile_on(.FirstThird, tall_screen()) }) ?? wr(0.0, 0.0, 0.0, 0.0)
+    let centre = tile_landed(core.TileAsk { gap: 10.0, ..tile_on(.CenterThird, tall_screen()) }) ?? wr(0.0, 0.0, 0.0, 0.0)
+    assert first.bottom() + 10.0 == centre.y
+}
+
+test "a command named by its side keeps that side on a tall display" {
+    assert tile_landed(tile_on(.LeftHalf, tall_screen())) == .Some(wr(0.0, 0.0, 450.0, 1440.0))
+}
+
+test "the centre half still cycles on a tall display" {
+    for (step, tile) in [(1i64, core.WindowCommand.CenterThird), (2, .CenterTwoThirds)] {
+        assert tile_landed(core.TileAsk { step, cycle: .Sizes, ..tile_on(.CenterHalf, tall_screen()) }) == tile_landed(tile_on(tile, tall_screen()))
+    }
+}
+
+test "a square display keeps its thirds side by side" {
+    assert tile_landed(tile_on(.FirstThird, tile_screen(9, wr(0.0, 0.0, 1200.0, 1200.0)))) == .Some(wr(0.0, 0.0, 400.0, 1200.0))
+}
+
+test "a Dock does not turn a display" {
+    let side = core.TileScreen { id: 10, frame: wr(0.0, 0.0, 1240.0, 1200.0), visible: wr(80.0, 25.0, 1160.0, 1175.0) }
+    // Wider than tall stays side by side.
+    assert (tile_landed(tile_on(.FirstThird, side)) ?? wr(0.0, 0.0, 0.0, 0.0)).h == 1175.0
+    let bottom = core.TileScreen { id: 11, frame: wr(0.0, 0.0, 1200.0, 1240.0), visible: wr(0.0, 25.0, 1200.0, 1145.0) }
+    // Taller than wide stays stacked.
+    assert (tile_landed(tile_on(.FirstThird, bottom)) ?? wr(0.0, 0.0, 0.0, 0.0)).w == 1200.0
+}
+
+test "a third that is remembered follows the other display's way up, and comes back" {
+    let turned = tile_screen(2, wr(1440.0, 0.0, 900.0, 1440.0))
+    let trip = core.tile_trip([(core.WindowCommand.FirstThird, true), (.NextDisplay, true), (.PreviousDisplay, true)], tile_window(), [main_tile_screen(), turned])
+    assert trip[1] == wr(1440.0, 0.0, 900.0, 480.0)
+    // A third keeps its shape there and back.
+    assert trip[2] == trip[0]
+}
+
+// ---- Displays away from the origin ----
+
+test "a display above and right of the main one tiles from its own corner" {
+    let high = tile_screen(2, wr(1920.0, -300.0, 2560.0, 1440.0))
+    let w = wr(2000.0, 0.0, 400.0, 300.0)
+    assert tile_landed(core.TileAsk { command: .LeftHalf, window: w, screens: [high] }) == .Some(wr(1920.0, -300.0, 1280.0, 1440.0))
+    assert (tile_landed(core.TileAsk { command: .TopHalf, window: w, screens: [high] }) ?? wr(0.0, 0.0, 0.0, 0.0)).y == -300.0
+}
+
+test "a display left of the main one tiles and maximizes from its own corner" {
+    let low = tile_screen(3, wr(-1440.0, 200.0, 1440.0, 900.0))
+    let w = wr(-1000.0, 300.0, 400.0, 300.0)
+    assert tile_landed(core.TileAsk { command: .RightHalf, window: w, screens: [low] }) == .Some(wr(-720.0, 200.0, 720.0, 900.0))
+    assert tile_landed(core.TileAsk { command: .Maximize, window: w, screens: [low] }) == .Some(low.visible)
+}
+
+test "tiles keep out of what is set apart" {
+    let kept = core.TileScreen { id: 4, frame: wr(0.0, 0.0, 1440.0, 900.0), visible: wr(0.0, 25.0, 1440.0, 800.0) }
+    assert tile_landed(tile_on(.TopHalf, kept)) == .Some(wr(0.0, 25.0, 1440.0, 400.0))
+    // Never over the menu bar.
+    assert tile_landed(tile_on(.Maximize, kept)) == .Some(kept.visible)
+}
+
+/// Presses one command after another as the app does, keeping a memory, and answers where each landed.
+fn tile_trip(steps: [(core.WindowCommand, bool)], from: core.Rect, screens: [core.TileScreen]) -> Vec<core.Rect> {
+    let memory = core.WindowMemory {}
+    let now = from
+    let out: Vec<core.Rect> = []
+    for (c, keeps) in steps {
+        let host = core.screen_of(now, screens) ?? return out
+        let d = memory.decide(1, c, now, host.id, 1, 1000000.0)
+        let p = core.place_window(core.TileAsk { command: c, window: now, screens: screens.to_vec(), last_tile: d.last_tile, keeps_proportions: keeps }) ?? return out
+        memory.commit(1, c, p.tile, d, p.frame, p.screen, 1000000.0)
+        now = p.frame
+        out.push(p.frame)
+    }
+    out
+}
+
+/// Presses one command again and again with the cycle of displays, as the app does.
+fn tile_presses(c: core.WindowCommand, count: u64, from: core.Rect, screens: [core.TileScreen]) -> Vec<core.Placement> {
+    let memory = core.WindowMemory {}
+    let now = from
+    let out: Vec<core.Placement> = []
+    for _ in 0..count {
+        let host = core.screen_of(now, screens) ?? return out
+        let d = memory.decide(1, c, now, host.id, core.cycle_length(c, screens, .Displays), 1000000.0)
+        let p = core.place_window(core.TileAsk { command: c, window: now, screens: screens.to_vec(), step: d.step, cycle: .Displays, origin: .Some(d.origin) }) ?? return out
+        memory.commit(1, c, p.tile, d, p.frame, p.screen, 1000000.0)
+        now = p.frame
+        out.push(p)
+    }
+    out
+}
+
+// ---- What the platform says ----
+
+test "the window in front and its displays are read from the platform's lines" {
+    let .Some(f) = core.front_in("42\t-10\t20\t600\t400\n7\t0\t0\t1440\t900\t0\t25\t1440\t875\n9\t-1920\t0\t1920\t1080\t-1920\t0\t1920\t1040\n") else { assert false; return }
+    assert f.key == 42 && f.frame == wr(-10.0, 20.0, 600.0, 400.0)
+    assert f.screens.len() == 2 && f.screens[0] == core.TileScreen { id: 7, frame: wr(0.0, 0.0, 1440.0, 900.0), visible: wr(0.0, 25.0, 1440.0, 875.0) }
+    assert f.screens[1].frame == wr(-1920.0, 0.0, 1920.0, 1080.0) && f.screens[1].visible == wr(-1920.0, 0.0, 1920.0, 1040.0)
+}
+
+test "a display the platform got wrong is left out, and with none there is nothing to move" {
+    assert core.front_in("") is .None
+    assert core.front_in("42\t0\t0\t600\t400\n") is .None
+    assert core.front_in("42\t0\t0\t600\t400\nbad\n1\t0\t0\t0\t0\t0\t0\t0\t0\n") is .None
+    assert core.front_in("x\t0\t0\t600\t400\n1\t0\t0\t10\t10\t0\t0\t10\t10\n") is .None
+    // A free part with no area is the whole display.
+    assert core.front_in("1\t0\t0\t6\t4\n3\t0\t0\t10\t10\t0\t0\t0\t0\n") is .Some(f) && f.screens[0].visible == wr(0.0, 0.0, 10.0, 10.0)
+}

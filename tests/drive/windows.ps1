@@ -661,6 +661,38 @@ foreach ($h in 0x11, 0x10) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }
 Press 0x59; Until-True { On-Screen } "held keys did not open the windows"; Start-Sleep -Milliseconds 800; Press 0x59; Start-Sleep -Milliseconds 300
 foreach ($h in 0x10, 0x11) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }
 Until-True { [Win]::GetForegroundWindow() -eq (Handle "alpha-notes") } "letting go of the keys did not switch to the window behind"
+# Moving windows: Left Half puts the window in front on the left of what the taskbar leaves free, Right Half on the
+# right, and Restore back where it began. Each place is what the window shows, as DWM reads it, without the borders
+# that Windows keeps unseen around it.
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Seen {
+    [StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr w, int what, out Box b, int size);
+}
+"@
+function Placed($h) { $b = New-Object Seen+Box; $null = [Seen]::DwmGetWindowAttribute($h, 9, [ref]$b, 16); "$($b.Left) $($b.Top) $($b.Right - $b.Left) $($b.Bottom - $b.Top)" }
+$s = Get-Content -Raw $set | ConvertFrom-Json
+$s | Add-Member -NotePropertyName windowManagement -NotePropertyValue ([pscustomobject]@{ enabled = $true }) -Force
+$s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $set
+Start-Sleep 1
+$mover = Handle "alpha-notes"; $began = Placed $mover
+$free = [System.Windows.Forms.Screen]::FromHandle($mover).WorkingArea
+$mid = $free.X + [int][Math]::Ceiling($free.Width / 2)
+function Move-Front($words) {
+    Chord 0x11, 0x10 0x4B; Until-True { On-Screen } "the launcher did not open to move a window"; Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.SendKeys]::SendWait($words); Start-Sleep -Milliseconds 300; Press 0x0D
+    Until-True { -not (On-Screen) } "the launcher stayed after $words"; Start-Sleep -Milliseconds 800
+}
+Move-Front "left half"
+$want = "$($free.X) $($free.Y) $($mid - $free.X) $($free.Height)"
+if ((Placed $mover) -ne $want) { $null = Shot "failed"; Fail "Left Half put the window at $(Placed $mover), not $want" }
+$null = Shot "73-left-half"
+Move-Front "right half"
+$want = "$mid $($free.Y) $($free.X + $free.Width - $mid) $($free.Height)"
+if ((Placed $mover) -ne $want) { $null = Shot "failed"; Fail "Right Half put the window at $(Placed $mover), not $want" }
+Move-Front "restore"
+if ((Placed $mover) -ne $began) { $null = Shot "failed"; Fail "Restore put the window at $(Placed $mover), not back at $began" }
 $titled.Values | Stop-Process -ErrorAction SilentlyContinue
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }

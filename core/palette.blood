@@ -251,6 +251,8 @@ pub enum Outcome {
     RestartApp { id: str }
     /// Switch to this window, or do something else with it or its app. Only switching and hiding hide the launcher.
     Window { handle: u64, pid: u64, ask: core.WindowAsk }
+    /// Hide, and move or size the window that comes to the front.
+    MoveWindow { command: core.WindowCommand }
     Quit
 }
 
@@ -699,6 +701,7 @@ fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
     if core.Act.of(e.id) is .Some(act) { return if p.act_question(act) is .Some(q) { let _ = p.ask(q); .None } else { p.carry_out(.Act { act }) } }
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
+    if core.WindowCommand.of_id(e.id) is .Some(command) { return .MoveWindow { command } }
     if Mode.of(e.id) is .Some(mode) {
         p.push(mode)
         if e.id == core.SWITCH_WINDOWS_BACK { p.early_steps = -1 }

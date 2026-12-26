@@ -178,3 +178,75 @@ uint32_t orlok_mods_held(void) {
     if (f & NSEventModifierFlagCommand) held |= 8;
     return held;
 }
+
+// ---- Moving the window in front ----
+// As Tinycast's WindowPlacementEngine applies a frame: by Accessibility, in points from the top left of the main
+// display, which is how Accessibility counts. The window lives until the next look.
+
+static AXUIElementRef front_ref;
+static uint64_t front_key;
+
+uint32_t orlok_window_moves_able(void) { return 1; }
+
+static BOOL frame_of(AXUIElementRef w, CGRect *r) {
+    CFTypeRef p = copy_value(w, kAXPositionAttribute), s = copy_value(w, kAXSizeAttribute);
+    BOOL ok = p && s && AXValueGetValue((AXValueRef)p, kAXValueTypeCGPoint, &r->origin) && AXValueGetValue((AXValueRef)s, kAXValueTypeCGSize, &r->size);
+    if (p) CFRelease(p);
+    if (s) CFRelease(s);
+    return ok;
+}
+
+// The window in front, then each display with the part the menu bar and the Dock leave free, as Linux answers.
+// 1 << 62 while Orlok may not use Accessibility.
+uint64_t orlok_front_window(uint8_t *out, uint64_t room) {
+    if (!AXIsProcessTrusted()) return 1ull << 62;
+    @autoreleasepool {
+        NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+        if (!app || app.processIdentifier == getpid()) return 0;
+        AXUIElementRef owner = AXUIElementCreateApplication(app.processIdentifier);
+        AXUIElementRef w = (AXUIElementRef)copy_value(owner, kAXFocusedWindowAttribute);
+        if (!w) w = (AXUIElementRef)copy_value(owner, kAXMainWindowAttribute);
+        CFRelease(owner);
+        CGRect f;
+        if (!w || !frame_of(w, &f)) { if (w) CFRelease(w); return 0; }
+        if (front_ref) CFRelease(front_ref);
+        front_ref = w;
+        front_key++;
+        NSMutableString *text = [NSMutableString stringWithFormat:@"%llu\t%.0f\t%.0f\t%.0f\t%.0f\n", front_key, f.origin.x, f.origin.y, f.size.width, f.size.height];
+        NSArray<NSScreen *> *screens = NSScreen.screens;
+        CGFloat top = screens.count ? NSMaxY(screens[0].frame) : 0;
+        for (NSScreen *s in screens) {
+            NSRect a = s.frame, v = s.visibleFrame;
+            unsigned id = [s.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+            [text appendFormat:@"%u\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", id ? id : 1, a.origin.x, top - NSMaxY(a), a.size.width, a.size.height, v.origin.x, top - NSMaxY(v), v.size.width, v.size.height];
+        }
+        const char *bytes = text.UTF8String;
+        size_t n = strlen(bytes);
+        if (n <= room) memcpy(out, bytes, n);
+        return n;
+    }
+}
+
+// Size, then place, then size again: a window keeps a size that will not fit where it is until it has moved.
+uint32_t orlok_window_place(uint64_t handle, int64_t x, int64_t y, int64_t w, int64_t h) {
+    if (!front_ref || handle != front_key || w <= 0 || h <= 0) return 0;
+    pid_t pid = 0;
+    AXUIElementGetPid(front_ref, &pid);
+    AXUIElementRef owner = AXUIElementCreateApplication(pid);
+    // An app that helps a screen reader animates every change, and lands somewhere between.
+    CFTypeRef helping = copy_value(owner, CFSTR("AXEnhancedUserInterface"));
+    BOOL was = helping && CFGetTypeID(helping) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)helping);
+    if (helping) CFRelease(helping);
+    if (was) AXUIElementSetAttributeValue(owner, CFSTR("AXEnhancedUserInterface"), kCFBooleanFalse);
+    CGSize size = CGSizeMake((CGFloat)w, (CGFloat)h);
+    CGPoint place = CGPointMake((CGFloat)x, (CGFloat)y);
+    AXValueRef sv = AXValueCreate(kAXValueTypeCGSize, &size), pv = AXValueCreate(kAXValueTypeCGPoint, &place);
+    AXUIElementSetAttributeValue(front_ref, kAXSizeAttribute, sv);
+    AXError moved = AXUIElementSetAttributeValue(front_ref, kAXPositionAttribute, pv);
+    AXUIElementSetAttributeValue(front_ref, kAXSizeAttribute, sv);
+    CFRelease(sv);
+    CFRelease(pv);
+    if (was) AXUIElementSetAttributeValue(owner, CFSTR("AXEnhancedUserInterface"), kCFBooleanTrue);
+    CFRelease(owner);
+    return moved == kAXErrorSuccess;
+}

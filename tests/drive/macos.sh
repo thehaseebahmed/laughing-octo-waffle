@@ -462,6 +462,22 @@ else
     press 'keystroke "alpha"'; press 'key code 36'; sleep 1
     front=$(osascript -e 'tell application "System Events" to get name of window 1 of process "TextEdit"' 2>&1) || true
     case $front in alpha-notes*) echo "switched to the window that was found" ;; *) fail "Return did not switch to alpha-notes, TextEdit's front window is '$front'" ;; esac
+    # Moving windows: Left Half puts TextEdit's window on the left of what the menu bar and the Dock leave free, Right
+    # Half on the right, and Restore back where it began, each read from System Events.
+    edit 's.setdefault("windowManagement", {})["enabled"] = True'; sleep 1
+    placed() { osascript -e 'tell application "System Events" to tell window 1 of process "TextEdit" to get (position & size)' | tr -d ','; }
+    free=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var s = $.NSScreen.screens.objectAtIndex(0), f = s.frame, v = s.visibleFrame; [v.origin.x, f.size.height - v.origin.y - v.size.height, v.size.width, v.size.height].join(" ")')
+    near() { python3 -c 'import sys; a, b = sys.argv[1].split(), sys.argv[2].split(); sys.exit(0 if len(a) == len(b) == 4 and all(abs(float(x) - float(y)) <= 1 for x, y in zip(a, b)) else 1)' "$1" "$2"; }
+    move() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open to move a window"; press "keystroke \"$1\""; press 'key code 36'; sleep 1.2; }
+    began=$(placed)
+    set -- $free; mid=$(python3 -c "import math; print(math.floor($1 + $3 / 2 + 0.5))")
+    move "left half"; shot 73-left-half
+    near "$(placed)" "$1 $2 $((mid - $1)) $4" || fail "Left Half put the window at $(placed), not $1 $2 $((mid - $1)) $4"
+    move "right half"
+    near "$(placed)" "$mid $2 $(($1 + $3 - mid)) $4" || fail "Right Half put the window at $(placed), not $mid $2 $(($1 + $3 - mid)) $4"
+    move "restore"
+    near "$(placed)" "$began" || fail "Restore put the window at $(placed), not back at $began"
+    echo "moved TextEdit's window to the left half, the right half and back"
 fi
 pkill -x TextEdit || true
 HOME="$home" "$bin" quit; ended quit

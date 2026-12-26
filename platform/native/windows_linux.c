@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <xcb/randr.h>
 #include <xcb/xcb.h>
 
 static xcb_connection_t *open_x(xcb_window_t *root) {
@@ -191,4 +192,126 @@ uint32_t orlok_mods_held(void) {
     }
     xcb_disconnect(c);
     return held;
+}
+
+// ---- Moving the window in front ----
+// Places are in pixels from the top left of the whole desktop, the window's with its frame, as `core.tiles` takes
+// them. Wayland lets no app move another's window, so there these answer nothing.
+
+typedef struct { int32_t x, y, w, h; } box;
+
+static box outer_of(xcb_connection_t *c, xcb_window_t root, xcb_window_t w, uint32_t ext[4]) {
+    box b = {0, 0, 0, 0};
+    ext[0] = ext[1] = ext[2] = ext[3] = 0;
+    xcb_get_geometry_reply_t *g = xcb_get_geometry_reply(c, xcb_get_geometry(c, w), NULL);
+    xcb_translate_coordinates_reply_t *t = xcb_translate_coordinates_reply(c, xcb_translate_coordinates(c, w, root, 0, 0), NULL);
+    xcb_get_property_reply_t *e = property(c, w, atom_of(c, "_NET_FRAME_EXTENTS"), XCB_ATOM_CARDINAL, 4);
+    if (e && e->format == 32 && xcb_get_property_value_length(e) >= 16) memcpy(ext, xcb_get_property_value(e), 16);
+    if (g && t) b = (box){t->dst_x - (int32_t)ext[0], t->dst_y - (int32_t)ext[2], g->width + (int32_t)(ext[0] + ext[1]), g->height + (int32_t)(ext[2] + ext[3])};
+    free(g); free(t); free(e);
+    return b;
+}
+
+static xcb_window_t active_of(xcb_connection_t *c, xcb_window_t root) {
+    xcb_get_property_reply_t *p = property(c, root, atom_of(c, "_NET_ACTIVE_WINDOW"), XCB_ATOM_WINDOW, 1);
+    xcb_window_t w = p ? *(xcb_window_t *)xcb_get_property_value(p) : XCB_WINDOW_NONE;
+    free(p);
+    return w;
+}
+
+static box crossing(box a, box b) {
+    int32_t x0 = a.x > b.x ? a.x : b.x, y0 = a.y > b.y ? a.y : b.y;
+    int32_t x1 = a.x + a.w < b.x + b.w ? a.x + a.w : b.x + b.w, y1 = a.y + a.h < b.y + b.h ? a.y + a.h : b.y + b.h;
+    return x1 > x0 && y1 > y0 ? (box){x0, y0, x1 - x0, y1 - y0} : a;
+}
+
+uint32_t orlok_window_moves_able(void) {
+    if (orlok_on_wayland()) return 0;
+    xcb_window_t root;
+    xcb_connection_t *c = open_x(&root);
+    if (!c) return 0;
+    xcb_disconnect(c);
+    return 1;
+}
+
+// The window in front on the first line: its number and its place with tabs between. Then each display: a number for
+// it, its place, and the part of it that panels and docks leave free. Answers as orlok_window_list does; nothing
+// when no window of another app is in front.
+uint64_t orlok_front_window(uint8_t *out, uint64_t room) {
+    if (orlok_on_wayland()) return 0;
+    xcb_window_t root;
+    xcb_connection_t *c = open_x(&root);
+    if (!c) return 0;
+    xcb_window_t w = active_of(c, root);
+    xcb_get_property_reply_t *owner = w ? property(c, w, atom_of(c, "_NET_WM_PID"), XCB_ATOM_CARDINAL, 1) : NULL;
+    int ours = owner && *(uint32_t *)xcb_get_property_value(owner) == (uint32_t)getpid();
+    free(owner);
+    if (!w || w == root || ours) { xcb_disconnect(c); return 0; }
+    uint32_t ext[4];
+    box f = outer_of(c, root, w, ext);
+    char text[4096];
+    int n = snprintf(text, sizeof text, "%u\t%d\t%d\t%d\t%d\n", w, f.x, f.y, f.w, f.h);
+    // The free area is one box for the whole desktop, so each display gets what of it falls on that display.
+    box free_area = {0, 0, 0, 0};
+    xcb_get_property_reply_t *desk = property(c, root, atom_of(c, "_NET_CURRENT_DESKTOP"), XCB_ATOM_CARDINAL, 1);
+    uint32_t at = desk ? *(uint32_t *)xcb_get_property_value(desk) : 0;
+    free(desk);
+    xcb_get_property_reply_t *wa = property(c, root, atom_of(c, "_NET_WORKAREA"), XCB_ATOM_CARDINAL, 4 * (at + 1));
+    if (wa && (uint32_t)xcb_get_property_value_length(wa) >= 16 * (at + 1)) { uint32_t *v = (uint32_t *)xcb_get_property_value(wa) + 4 * at; free_area = (box){(int32_t)v[0], (int32_t)v[1], (int32_t)v[2], (int32_t)v[3]}; }
+    free(wa);
+    xcb_randr_get_monitors_reply_t *all = xcb_randr_get_monitors_reply(c, xcb_randr_get_monitors(c, root, 1), NULL);
+    int count = 0;
+    for (xcb_randr_monitor_info_iterator_t m = all ? xcb_randr_get_monitors_monitors_iterator(all) : (xcb_randr_monitor_info_iterator_t){0}; m.rem && n < (int)sizeof text - 128; xcb_randr_monitor_info_next(&m)) {
+        box s = {m.data->x, m.data->y, m.data->width, m.data->height};
+        box v = free_area.w > 0 ? crossing(s, free_area) : s;
+        n += snprintf(text + n, sizeof text - (size_t)n, "%u\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", m.data->name ? m.data->name : (uint32_t)count + 1, s.x, s.y, s.w, s.h, v.x, v.y, v.w, v.h);
+        count++;
+    }
+    free(all);
+    if (count == 0) {
+        xcb_screen_t *scr = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
+        box s = {0, 0, scr->width_in_pixels, scr->height_in_pixels};
+        box v = free_area.w > 0 ? crossing(s, free_area) : s;
+        n += snprintf(text + n, sizeof text - (size_t)n, "1\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", s.x, s.y, s.w, s.h, v.x, v.y, v.w, v.h);
+    }
+    xcb_disconnect(c);
+    if ((uint64_t)n <= room) memcpy(out, text, (size_t)n);
+    return (uint64_t)n;
+}
+
+static void send_root(xcb_connection_t *c, xcb_window_t root, xcb_window_t w, xcb_atom_t type, uint32_t d0, uint32_t d1, uint32_t d2, uint32_t d3, uint32_t d4) {
+    xcb_client_message_event_t e = {.response_type = XCB_CLIENT_MESSAGE, .format = 32, .window = w, .type = type};
+    e.data.data32[0] = d0; e.data.data32[1] = d1; e.data.data32[2] = d2; e.data.data32[3] = d3; e.data.data32[4] = d4;
+    xcb_send_event(c, 0, root, XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY, (const char *)&e);
+}
+
+// Takes a window out of its maximized state and puts it there, frame and all. Answers 1 once the window manager has
+// moved it, or once it stopped changing: some keep a window to whole letters or away from panels.
+uint32_t orlok_window_place(uint64_t handle, int64_t x, int64_t y, int64_t w, int64_t h) {
+    if (orlok_on_wayland() || w <= 0 || h <= 0) return 0;
+    xcb_window_t root;
+    xcb_connection_t *c = open_x(&root);
+    if (!c) return 0;
+    xcb_window_t win = (xcb_window_t)handle;
+    uint32_t ext[4];
+    box was = outer_of(c, root, win, ext);
+    if (was.w == 0) { xcb_disconnect(c); return 0; }
+    send_root(c, root, win, atom_of(c, "_NET_WM_STATE"), 0, atom_of(c, "_NET_WM_STATE_MAXIMIZED_VERT"), atom_of(c, "_NET_WM_STATE_MAXIMIZED_HORZ"), 2, 0);
+    int32_t cw = (int32_t)w - (int32_t)(ext[0] + ext[1]), ch = (int32_t)h - (int32_t)(ext[2] + ext[3]);
+    if (cw < 1) cw = 1;
+    if (ch < 1) ch = 1;
+    // North west gravity: x and y are where the frame's corner goes. Source 2 says a pager asks, which window
+    // managers obey without second thoughts.
+    send_root(c, root, win, atom_of(c, "_NET_MOVERESIZE_WINDOW"), 1 | 0xF00 | (2 << 12), (uint32_t)x, (uint32_t)y, (uint32_t)cw, (uint32_t)ch);
+    xcb_flush(c);
+    box now = was, last = was;
+    for (int i = 0; i < 40; i++) {
+        usleep(10000);
+        now = outer_of(c, root, win, ext);
+        if (now.x == x && now.y == y && now.w == w && now.h == h) break;
+        if (i > 10 && memcmp(&now, &last, sizeof now) == 0 && memcmp(&now, &was, sizeof now) != 0) break;
+        last = now;
+    }
+    xcb_disconnect(c);
+    return 1;
 }
