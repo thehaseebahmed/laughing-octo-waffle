@@ -19,7 +19,7 @@ step() { printf '\n== %s\n' "$*"; "$@"; }
 step blood pkg fetch # the packages in package.lock, checked against their hashes
 step blood check
 step blood lint $ours
-step blood test $ours
+step blood test --all-reaching $ours
 [ "${1:-}" != quick ] || exit 0
 
 rm -rf out
@@ -29,7 +29,10 @@ step blood build app.main -o out/orlok.exe
 step blood build pictures.main -o out/pictures.exe
 mkdir -p out/fonts && cp assets/fonts/*.ttf out/fonts/
 
+# Symbols are drawn with the system's fonts. On Linux those differ per machine, so the pictures use the same two everywhere.
+[ $os != linux ] || export FONTCONFIG_FILE="$PWD/tests/fonts.conf"
 step ./out/orlok.exe pictures out/drawn
+unset FONTCONFIG_FILE
 bad=0
 step ./out/pictures.exe "tests/pictures/$os" out/drawn || bad=1
 

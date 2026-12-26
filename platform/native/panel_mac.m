@@ -15,6 +15,9 @@ uint32_t orlok_prepare_panel(void) {
     return count;
 }
 
+// Blood's ui lays glass behind a window here.
+uint32_t orlok_frost_panel(uint32_t on, uint32_t dark) { (void)on; (void)dark; return 0; }
+
 // Showing the panel already gives it the keyboard here.
 uint32_t orlok_focus_panel(void) { return 1; }
 
