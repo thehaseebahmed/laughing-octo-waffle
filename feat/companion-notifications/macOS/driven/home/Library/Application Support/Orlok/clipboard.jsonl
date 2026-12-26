@@ -1,13 +1,15 @@
-{"id":1,"text":"1498.8","app":"Orlok","at":1798280027.949752,"pinned":0.0,"gone":false}
-{"id":2,"text":"187.96 cm","app":"Orlok","at":1798280030.454734,"pinned":0.0,"gone":false}
-{"id":3,"text":"16 January, 2027","app":"Orlok","at":1798280032.99867,"pinned":0.0,"gone":false}
-{"id":4,"text":"2:00 AM","app":"Orlok","at":1798280035.487736,"pinned":0.0,"gone":false}
-{"id":5,"text":"18.75 GBP","app":"Orlok","at":1798280038.972656,"pinned":0.0,"gone":false}
-{"id":6,"text":"954.8305909","app":"Orlok","at":1798280042.460484,"pinned":0.0,"gone":false}
-{"id":7,"text":"42","app":"Orlok","at":1798280044.476956,"pinned":0.0,"gone":false}
-{"id":8,"text":"48","app":"Orlok","at":1798280120.086616,"pinned":0.0,"gone":false}
-{"id":9,"text":"first from outside","app":"TextEdit","at":1798280122.592896,"pinned":0.0,"gone":false}
-{"id":10,"text":"https://example.com/second","app":"TextEdit","at":1798280123.090703,"pinned":0.0,"gone":false}
-{"id":9,"text":"first from outside","app":"TextEdit","at":1798280127.450567,"pinned":0.0,"gone":false}
-{"id":10,"text":"https://example.com/second","app":"TextEdit","at":1798280123.090703,"pinned":1798280131.544277,"gone":false}
-{"id":11,"text":"🚀","app":"Orlok","at":1798280140.050359,"pinned":0.0,"gone":false}
+{"id":1,"text":"1498.8","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284775.2235851,"pinned":0.0,"gone":false}
+{"id":2,"text":"187.96 cm","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284777.73471,"pinned":0.0,"gone":false}
+{"id":3,"text":"16 January, 2027","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284780.265388,"pinned":0.0,"gone":false}
+{"id":4,"text":"2:00 AM","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284782.726673,"pinned":0.0,"gone":false}
+{"id":5,"text":"18.75 GBP","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284786.255584,"pinned":0.0,"gone":false}
+{"id":6,"text":"954.8305909","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284789.7335858,"pinned":0.0,"gone":false}
+{"id":7,"text":"hsl(10.6deg, 100%, 60%)","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284793.7737138,"pinned":0.0,"gone":false}
+{"id":8,"text":"42","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284795.275754,"pinned":0.0,"gone":false}
+{"id":9,"text":"48","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284879.31735,"pinned":0.0,"gone":false}
+{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798284881.8176699,"pinned":0.0,"gone":false}
+{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798284882.318718,"pinned":0.0,"gone":false}
+{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798284886.869875,"pinned":0.0,"gone":false}
+{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798284882.318718,"pinned":1798284891.008619,"gone":false}
+{"id":12,"text":"🚀","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798284899.7861671,"pinned":0.0,"gone":false}
+{"id":13,"text":"","picture":"e4d90ac0878ca13c.png","width":900,"height":500,"file":"","app":"Xcode","at":1798284915.7367492,"pinned":0.0,"gone":false}
