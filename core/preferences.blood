@@ -111,8 +111,8 @@ pub struct Preferences {
     /// The keys that the desktop took, in its words, or the command for a shortcut that a person makes.
     /// With GNOME they are ours to read, and "" while nothing opens the launcher.
     pub keys_words: str = ""
-    /// Whether the desktop is GNOME, whose Keyboard settings are where a person makes its shortcuts.
-    pub gnome: bool = false
+    /// Where the desktop keeps its shortcuts, when Orlok can take a person there.
+    pub keys_place: Option<core.Run> = .None
     /// What the welcome will ask GNOME for once it is closed with Start.
     pub planned: Option<u64> = .None
     /// The desktop puts no title bar on windows, as GNOME does not, so the window has a way to close of its own.
