@@ -84,7 +84,7 @@ test "the system's reader hands over each calendar with its name and owner" {
     assert [c.name.clone() for c in cals] == ["Birthdays", "Work", "Home"]
     assert cals[1].me == "sam@example.com" && cals[0].text.is_empty()
     let from = 1800000000.0
-    let ms = core.system_meetings(text, from, from + 30.0 * 86400.0, calc.Place {})
+    let ms = core.system_meetings(text, from, from + 30.0 * 86400.0, calc.Place {}, [])
     assert [m.title.clone() for m in ms] == ["Dentist", "Design review"]
     assert ms[0].calendar_name == "Home" && ms[1].calendar_name == "Work" && ms[1].link is .Some(_)
 }
@@ -98,5 +98,12 @@ test "a moment is written as a UTC time for the system's reader" {
 test "a calendar that may not be read gives no meetings" {
     let text = "${core.CALENDAR_DENIED}\r\n"
     assert core.system_calendars(text).is_empty()
-    assert core.system_meetings(text, 0.0, 1.0, calc.Place {}).is_empty()
+    assert core.system_meetings(text, 0.0, 1.0, calc.Place {}, []).is_empty()
+}
+
+test "a calendar that is switched off gives no meetings, and every calendar is named once" {
+    let text = "X-ORLOK-CALENDAR:Work\r\nX-ORLOK-ME:\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Design review\r\nDTSTART:20270115T100000Z\r\nDTEND:20270115T103000Z\r\nEND:VEVENT\r\nX-ORLOK-CALENDAR:Home\r\nX-ORLOK-ME:\r\nBEGIN:VEVENT\r\nUID:b\r\nSUMMARY:Dentist\r\nDTSTART:20270115T080000Z\r\nDTEND:20270115T090000Z\r\nEND:VEVENT\r\nX-ORLOK-CALENDAR:Work\r\nX-ORLOK-ME:\r\n"
+    assert core.system_calendar_names(text) == ["Work", "Home"]
+    let ms = core.system_meetings(text, 1800000000.0, 1800000000.0 + 30.0 * 86400.0, calc.Place {}, ["Home"])
+    assert [m.title.clone() for m in ms] == ["Design review"]
 }

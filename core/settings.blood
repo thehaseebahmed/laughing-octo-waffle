@@ -86,13 +86,16 @@ pub struct Settings {
     pub calendar: bool = false
     pub join_minutes: i64 = 5
     pub ics_address: str = ""
-    /// Whether a calendar can be read here. Not in the file.
+    /// The calendars left out, by name.
+    pub calendar_hidden: Vec<str> = []
+    /// Whether a calendar can be read here, and the names of the calendars last read. Not in the file.
     pub calendar_able: bool = true
+    pub calendar_names: Vec<str> = []
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 43] = [
+const KEYS: [(str, str); 44] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -100,7 +103,7 @@ const KEYS: [(str, str); 43] = [
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
-    ("notes", "enabled"), ("notes", "folder"), ("calendar", "enabled"), ("calendar", "joinWindowMinutes"), ("calendar", "icsAddress")
+    ("notes", "enabled"), ("notes", "folder"), ("calendar", "enabled"), ("calendar", "joinWindowMinutes"), ("calendar", "icsAddress"), ("calendar", "hiddenCalendars")
 ]
 
 /// The minutes before and after a start that the meeting card stands, as Tinycast offers them.
@@ -243,6 +246,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
             s.join_minutes = m
         }
         "calendar.icsAddress" => s.ics_address = if v is .Null { "" } else { (v.as_str() ?? return .Useless).trim().clone() }
+        "calendar.hiddenCalendars" => s.calendar_hidden = words_of(v) ?? return .Useless
         "notes.folder" => s.notes_folder = if v is .Null { "" } else { (v.as_str() ?? return .Useless).trim().clone() }
         "windowManagement.enabled" => s.window_moves = v.as_bool() ?? return .Useless
         "windowManagement.gap" => {
@@ -347,6 +351,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "calendar.enabled" => "${s.calendar}"
         "calendar.joinWindowMinutes" => "${s.join_minutes}"
         "calendar.icsAddress" => if s.ics_address.is_empty() { "null" } else { std.json.encode(s.ics_address) }
+        "calendar.hiddenCalendars" => std.json.encode(s.calendar_hidden)
         "notes.folder" => if s.notes_folder.is_empty() { "null" } else { std.json.encode(s.notes_folder) }
         "windowManagement.enabled" => "${s.window_moves}"
         "windowManagement.gap" => "${s.window_gap}"

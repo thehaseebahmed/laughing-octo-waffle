@@ -66,7 +66,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Notes, Calendar }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Notes, Calendar, JoinWindow, IcsFile, CalendarShown { at: u64 } }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -223,7 +223,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
         .SystemSettings => [core.Group { title: "System Settings", rows: [core.Row { setting: .SystemSettings, title: "Find system settings", control: .Switch { on: s.system_settings } }] }]
-        .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }, core.Row { setting: .Windows, title: "Switch windows", note: if s.windows_able { "Every open window of every app, last used first." } else { "This desktop does not let one app list the windows of others." }, control: .Switch { on: s.windows && s.windows_able } }, core.Row { setting: .Notes, title: "Notes", note: "Markdown files in one folder, found by title or text.", control: .Switch { on: s.notes } }, core.Row { setting: .Calendar, title: "Calendar", note: if s.calendar_able { core.calendar_note(on) } else { core.no_calendar_note(on) }, control: .Switch { on: s.calendar && s.calendar_able } }] }]
+        .Commands => with_calendar(core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }, core.Row { setting: .Windows, title: "Switch windows", note: if s.windows_able { "Every open window of every app, last used first." } else { "This desktop does not let one app list the windows of others." }, control: .Switch { on: s.windows && s.windows_able } }, core.Row { setting: .Notes, title: "Notes", note: "Markdown files in one folder, found by title or text.", control: .Switch { on: s.notes } }, core.Row { setting: .Calendar, title: "Calendar", note: if s.calendar_able { core.calendar_note(on) } else { core.no_calendar_note(on) }, control: .Switch { on: s.calendar && s.calendar_able } }] }, s, on)
         .Files => [core.Group { title: "File search", rows: [
             files
             core.Row { setting: .HiddenFiles, title: "Hidden files too", control: .Switch { on: s.file_hidden } }
@@ -297,6 +297,26 @@ priv fn gap_at(gap: i64) -> u64 {
     0
 }
 
+/// The commands, and once the calendar is on, a group for it: the meeting card's minutes, the `.ics` address on
+/// Windows, and a switch for each calendar last read.
+priv fn with_calendar(move commands: core.Group, s: core.Settings, on: core.System) -> Vec<core.Group> {
+    let groups: Vec<core.Group> = [commands]
+    if !(s.calendar && s.calendar_able) { return groups }
+    let rows: Vec<core.Row> = [core.Row { setting: .JoinWindow, title: "Card before a meeting", note: "It stands as long after the start too, until the meeting ends.", control: .Pick { options: ["$m min" for m in core.JOIN_WINDOWS], at: join_at(s.join_minutes) } }]
+    if on == .Windows { rows.push(core.Row { setting: .IcsFile, title: "Calendar address", note: if s.ics_address.is_empty() { "None yet: “icsAddress” under “calendar” in the settings file." } else { s.ics_address.clone() }, control: .Press { label: "Open", able: true } }) }
+    for i in 0..s.calendar_names.len() {
+        let name = s.calendar_names[i].clone()
+        rows.push(core.Row { setting: .CalendarShown { at: i }, title: name.clone(), control: .Switch { on: !s.calendar_hidden.any({ h => h == name }) } })
+    }
+    groups.push(core.Group { title: "Calendar", rows })
+    groups
+}
+
+priv fn join_at(minutes: i64) -> u64 {
+    for i in 0..core.JOIN_WINDOWS.len() { if core.JOIN_WINDOWS[i] == minutes { return i } }
+    2
+}
+
 priv fn column_at(columns: i64) -> u64 {
     for i in 0..core.COLUMNS.len() { if core.COLUMNS[i] == columns { return i } }
     0
@@ -323,7 +343,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
         .Press { setting } => match setting {
             .Ranking => if sure { return .ResetRanking } else { p.sure = true }
             .ClearClips => if sure { return .ClearClips } else { p.sure = true }
-            .File | .FileFolders | .WindowSizes => return .OpenFile
+            .File | .FileFolders | .WindowSizes | .IcsFile => return .OpenFile
             .Begin => { p.open = false; if p.keys_way == .Gnome && p.gnome_keys(p.gnome_at()) != p.keys_words { return .AskGnome } }
             .Shortcut => return .CopyCommand
             _ => {}
@@ -375,6 +395,12 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Windows => s.windows = !s.windows
         .Notes => s.notes = !s.notes
         .Calendar => s.calendar = !s.calendar
+        .CalendarShown { at } => if at < s.calendar_names.len() {
+            let name = s.calendar_names[at].clone()
+            let kept = [h.clone() for h in s.calendar_hidden if h != name]
+            if kept.len() == s.calendar_hidden.len() { kept.push(name) }
+            s.calendar_hidden = kept
+        }
         .WindowMoves => s.window_moves = !s.window_moves
         _ => {}
     }
@@ -394,6 +420,7 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .WindowGap => if at < core.GAPS.len() { s.window_gap = core.GAPS[at] }
         .WindowCycle => if at < core.WINDOW_CYCLES.len() { s.window_cycle = core.WINDOW_CYCLES[at] }
         .SkinTone => if at < core.TONES.len() { s.emoji_tone = core.TONES[at] }
+        .JoinWindow => if at < core.JOIN_WINDOWS.len() { s.join_minutes = core.JOIN_WINDOWS[at] }
         .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
         _ => {}
     }
@@ -421,6 +448,9 @@ priv fn more_words(setting: core.Setting) -> str {
         .HiddenFiles => "dot files"
         .FileFolders => "scopes ignore patterns exclude"
         .WindowSizes => "custom sizes own size width height"
+        .JoinWindow => "meeting card minutes before join"
+        .IcsFile => "ics address calendar url feed"
+        .CalendarShown { at: _ } => "calendar meetings hide show"
         _ => ""
     }
 }
