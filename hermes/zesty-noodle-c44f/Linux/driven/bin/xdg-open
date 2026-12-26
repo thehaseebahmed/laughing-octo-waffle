@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "$1" >> "/home/runner/work/orlok/orlok/out/driven/xdg.txt"
