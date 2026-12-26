@@ -850,6 +850,20 @@ xdotool type --delay 20 "with a key"; xdotool key Return
 until_true 50 heard 'started, key given' || { cat "$out/pi-heard.txt"; fail "the next Pi did not get the key"; }
 xdotool key ctrl+shift+c
 until_true 10 copied "A stand-in answer." || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the answer"
+# Chat History lists the chats in the files Pi keeps, here one written as Pi would, and Return opens it in Pi.
+mkdir -p "$XDG_DATA_HOME/orlok/ai/sessions"
+past="$XDG_DATA_HOME/orlok/ai/sessions/2026-12-20T09-00-00-000Z_drive.jsonl"
+printf '%s\n' '{"type":"session","version":3,"id":"drive","timestamp":"2026-12-20T09:00:00.000Z","cwd":"/"}' \
+  '{"type":"message","id":"a1","parentId":null,"timestamp":"2026-12-20T09:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"An earlier question"}]}}' \
+  '{"type":"message","id":"a2","parentId":"a1","timestamp":"2026-12-20T09:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"An earlier answer."}]}}' > "$past"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key Tab; sleep 0.3
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "history"; xdotool key Return
+sleep 0.5; shot 87-chat-history
+xdotool key Return
+until_true 50 heard "\"type\":\"switch_session\",\"sessionPath\":\"$past\"" || { cat "$out/pi-heard.txt"; fail "Return did not open the earlier chat in Pi"; }
+sleep 0.5; shot 88-chat-reopened
+xdotool key Escape Escape
 # Sign In in the actions lists the plans. Return on one opens the provider's page, here caught by a stand-in xdg-open,
 # and the address the browser ends on can be pasted when it cannot come back.
 printf '#!/bin/sh\necho "$@" >> "$(dirname "$0")/../opened.txt"\n' > "$out/bin/xdg-open"; chmod +x "$out/bin/xdg-open"
@@ -857,16 +871,16 @@ xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep
 xdotool key Tab; sleep 0.3
 xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "sign in"; xdotool key Return
 until_true 50 heard '"message":"/orlok-sign-ins"' || { cat "$out/pi-heard.txt"; fail "the plans did not ask Pi which are signed in"; }
-sleep 0.5; shot 87-ai-sign-in
+sleep 0.5; shot 89-ai-sign-in
 xdotool key Return
 until_true 50 heard '"message":"/orlok-sign-in openai"' || { cat "$out/pi-heard.txt"; fail "Return did not start the sign-in"; }
 until_true 50 grep -q 'https://auth.example.invalid/authorize?client=orlok' "$out/opened.txt" || fail "the provider's page was not opened"
 on_screen || { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
 xdotool type --delay 10 "http://127.0.0.1:1455/auth/callback?code=made-up"; sleep 0.3
-shot 88-ai-sign-in-paste
+shot 90-ai-sign-in-paste
 xdotool key Return
 until_true 50 heard '"type":"extension_ui_response","id":"q1","value":"http://127.0.0.1:1455/auth/callback?code=made-up"' || { cat "$out/pi-heard.txt"; fail "the pasted address did not reach Pi"; }
-sleep 0.5; shot 89-ai-signed-in
+sleep 0.5; shot 91-ai-signed-in
 "$bin" quit; ended 0 quit
 # Quitting ends Pi too.
 sleep 0.5; pgrep -f "$out/bin/pi --mode rpc" > /dev/null && fail "Pi still runs after quitting"

@@ -162,6 +162,12 @@ pub struct Palette {
     pub look_local: bool = false
     /// Account sign-ins through Pi, and the flow under way.
     pub sign_in: core.SignIn = core.SignIn {}
+    /// Earlier chats as their files have them, whether the app read them, what it is asked to do with them, and the
+    /// file of a chat to open, which the app reads.
+    pub past: Vec<core.PastChat> = []
+    pub past_known: bool = false
+    pub history_wish: Option<core.HistoryWish> = .None
+    pub opening_past: str = ""
 }
 
 pub enum Event {
@@ -379,6 +385,7 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.mode == .Chat { return .Some(if p.chat.is_busy() { "Stop" } else { "Send" }) }
     if p.mode == .Models { return if p.chosen_model() is .Some { .Some("Use Model") } else { .None } }
     if p.mode == .SignIn { return p.sign_in_verb() }
+    if p.mode == .ChatHistory { return if p.chosen_past_chat() is .Some { .Some("Open Chat") } else { .None } }
     if p.mode == .Keys { return if !p.key_for.is_empty() { .Some("Keep Key") } else if p.chosen_key() is .Some(k) { .Some(if p.has_key(k.id) { "Replace Key" } else { "Add Key" }) } else { .None } }
     if p.chosen_colour() is .Some { return .Some("Copy Color") }
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
@@ -493,6 +500,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.mode == .Chat { return .Some(p.chat_menu()) }
             if p.mode == .Keys { return p.key_menu() }
             if p.mode == .SignIn { return p.sign_in_menu() }
+            if p.mode == .ChatHistory { return p.history_menu() }
             if p.mode == .Models { let m = p.chosen_model() ?? return .None; return .Some(core.Menu { header: m.name.clone(), items: [core.MenuItem { title: "Use Model", action: .Run, chord: .Some(Chord.enter()) }] }) }
             if p.chosen_colour() is .Some(c) {
                 let primary = c.primary()
@@ -576,11 +584,12 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Chat || p.mode == .Models || p.mode == .Keys || p.mode == .SignIn { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Chat || p.mode == .Models || p.mode == .Keys || p.mode == .SignIn || p.mode == .ChatHistory { p.answer = .None; p.colour = .None }
     if p.mode == .Chat { p.sections = []; return }
     if p.mode == .Models { p.sections = p.model_sections(); return }
     if p.mode == .Keys { p.sections = p.key_sections(); return }
     if p.mode == .SignIn { p.sections = p.sign_in_sections(); return }
+    if p.mode == .ChatHistory { p.sections = p.history_sections(); return }
     if p.mode == .Windows { p.sections = p.window_sections(); return }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.sections = p.file_sections(); return }
@@ -723,6 +732,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.mode == .Models { return p.use_chosen_model() }
     if p.mode == .Keys { return p.keys_enter() }
     if p.mode == .SignIn { return p.sign_in_enter() }
+    if p.mode == .ChatHistory { return p.open_past_chat() }
     if p.chosen_colour() is .Some(c) { return p.do_action(.CopyColour { notation: c.primary() }) }
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
@@ -892,6 +902,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .Chat { ask } => return p.chat_do(ask)
         .ForgetKey => p.forget_chosen_key()
         .SignOut => p.sign_out_chosen()
+        .DeleteChat => p.delete_chosen_chat()
     }
     .None
 }

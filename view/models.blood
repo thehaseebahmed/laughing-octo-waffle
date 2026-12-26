@@ -68,6 +68,26 @@ fn sign_in_row(mut v: ui.View<core.Event>, i: u64, entry: u64, row: u64, p: core
     view.row_input(mut v, row)
 }
 
+/// The earlier chats: a row each, the first question, and when the chat started.
+fn past_chat_row(mut v: ui.View<core.Event>, i: u64, chat: core.PastChat, row: u64, p: core.Palette, c: view.Colors) {
+    let selected = row == p.selected
+    let kk = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(kk.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    let note = core.past_when(chat.when)
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - 2.0 * view.ROW_GAP - 120.0
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        view.bar(mut v, selected && p.menu is .None, c)
+        if selected && p.menu is .None { view.marker(mut v, "marker", chat.title, 13.0, most, kk) } else { view.title_text(mut v, chat.title, most, title) }
+        v.space()
+        view.title_text(mut v, note, 120.0, dim)
+    }
+    view.row_input(mut v, row)
+}
+
 /// What came of the last key, beside the menu button.
 fn key_line(mut v: ui.View<core.Event>, words: str, c: view.Colors) {
     let ink = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })

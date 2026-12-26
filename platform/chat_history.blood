@@ -1,0 +1,33 @@
+// What the files hold is read in core/chat_history.blood.
+/// The files in which Pi keeps chats, in `ai/sessions`.
+namespace platform
+
+/// How many of the newest files are read for the list.
+const PAST_CHATS: u64 = 200
+
+/// The earlier chats, from the newest files. Pi names each file by when it started, so the names sort by time.
+pub fn past_chats(places: core.AiPlaces) -> Vec<core.PastChat> needs { std.sys.Fs } {
+    let folder = places.join(["sessions"])
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(folder) ?? [] { if e.kind == .File && e.name.ends_with(".jsonl") { names.push(e.name.clone()) } }
+    names.sort()
+    let out: Vec<core.PastChat> = []
+    let n = names.len()
+    for i in 0..std.num.min<u64>(n, PAST_CHATS) {
+        let path = places.join(["sessions", names[n - 1 - i].clone()])
+        if core.past_chat(path, std.sys.Fs.read_text(path) ?? "") is .Some(c) { out.push(c) }
+    }
+    out
+}
+
+/// The questions and answers of one chat's file. Only a file in `ai/sessions` is read.
+pub fn past_chat_turns(places: core.AiPlaces, path: str) -> Vec<core.ChatTurn> needs { std.sys.Fs } {
+    if !path.starts_with(places.join(["sessions"])) { return [] }
+    core.past_turns(std.sys.Fs.read_text(path) ?? "")
+}
+
+/// Deletes one chat's file. Only a file in `ai/sessions` is deleted.
+pub fn delete_past_chat(places: core.AiPlaces, path: str) -> bool needs { std.sys.Fs } {
+    if !path.starts_with(places.join(["sessions"])) || !path.ends_with(".jsonl") { return false }
+    (try std.sys.Fs.remove(path)).is_ok()
+}

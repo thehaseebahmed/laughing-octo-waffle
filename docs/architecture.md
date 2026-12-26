@@ -370,7 +370,7 @@ Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child pr
 JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions, the system's
 part, the set-up in Settings ▸ AI and the chat in the launcher are there, and `orlok ai-setup` runs the set-up from a
 terminal, the model is chosen in the launcher, API keys are kept in the system's store, and Ollama and LM Studio are
-found, and an account can be signed in. Chat history is not yet:
+found, an account can be signed in, and earlier chats can be opened again:
 
 - `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
   Only a line feed ends a line, since U+2028 is text inside a JSON string.
@@ -398,6 +398,12 @@ found, and an account can be signed in. Chat history is not yet:
   extension UI notification whose message is `{"orlok": …}`; Pi's questions come as its own `select` and `input`
   dialogs. Orlok opens only `https://` pages, copies a device code on Return, and starts the chat's Pi again after a
   sign-in or sign-out.
+- `core/chat_history.blood` and `platform/chat_history.blood`: with Keep chats on, Pi keeps each chat as a session file
+  in `ai/sessions` (`--session-dir`). Chat History reads the newest 200 files, takes each one's questions and answers
+  from its `message` entries, and lists them by their first question. Return shows the chat and sends `switch_session`,
+  so Pi goes on in that file. The chat asks `get_state` for its file after its first question, and a Pi that starts
+  again opens that file with `switch_session` before anything else, so a chat stays in one file. Without a file, as
+  with Keep chats off, the next question brings the earlier ones along as before.
 - `core/ai_keys.blood` is the screen of API keys. A key typed there is never drawn: the field's letters take the
   panel's colour, and the list says only how many there are. Return hands it to the app, which runs
   `pi auth check --provider … --json` with the key in that one variable, and keeps it only when Pi says ready. The

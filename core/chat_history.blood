@@ -1,0 +1,164 @@
+// #60's "Chat History": Pi keeps each chat as a session file in Orlok's folder (`--session-dir`), as Pi 1.12's
+// docs/session-format.md describes, and an earlier one is opened again with `switch_session`.
+/// The list of earlier chats inside the launcher, read from the files that Pi keeps.
+namespace core
+
+/// An earlier chat: its file, when it started, its first question, and how many questions it has.
+@derive(Eq, Show)
+pub struct PastChat {
+    pub path: str
+    /// When it started, as Pi wrote it (ISO 8601).
+    pub when: str
+    pub title: str
+    pub questions: u64
+}
+
+/// What Orlok wrote before the next question when a Pi did not know the chat. Only the question is shown.
+const CARRIED: str = "Here is our chat so far:\n\n"
+const NEXT: str = "\n\nMy next message:\n\n"
+
+/// The questions and answers in a session file, in order. Pi's system messages, model changes and the rest are not
+/// part of the chat. A chat of an older Orlok that carried the questions before shows only the new one.
+pub fn past_turns(text: str) -> Vec<core.ChatTurn> {
+    let out: Vec<core.ChatTurn> = []
+    for line in text.split("\n") {
+        let v = std.json.Value.parse(line.trim()) ?? continue
+        if history_word(v, "type") != "message" { continue }
+        let m = history_field(v, "message") ?? continue
+        let words = history_text(m)
+        match history_word(m, "role") {
+            "user" => {
+                let question = if words.starts_with(CARRIED) && words.contains(NEXT) { words[(words.find(NEXT) ?? 0) + NEXT.len()..words.len()].clone() } else { words }
+                out.push(core.ChatTurn { question, asked: .Done })
+            }
+            "assistant" => {
+                let n = out.len()
+                if n > 0 && !words.is_empty() { out[n - 1].answer = core.chat_join(out[n - 1].answer.clone(), words) }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// One file as a row of the list. None for a file with no question, as when Pi started and nothing was asked.
+pub fn past_chat(path: str, text: str) -> Option<core.PastChat> {
+    let turns = core.past_turns(text)
+    if turns.is_empty() { return .None }
+    let first = text.split("\n")[0].clone()
+    let head = std.json.Value.parse(first.trim()) ?? std.json.Value.Null
+    let when = history_word(head, "timestamp")
+    let title = std.text.join(turns[0].question.split_whitespace(), " ")
+    .Some(core.PastChat { path: path.clone(), when, title, questions: turns.len() })
+}
+
+/// Newest first, by when they started.
+pub fn newest_first(move chats: Vec<core.PastChat>) -> Vec<core.PastChat> {
+    let left = chats
+    let out: Vec<core.PastChat> = []
+    while !left.is_empty() {
+        let best: u64 = 0
+        for i in 1..left.len() { if left[i].when > left[best].when { best = i } }
+        out.push(left[best].clone())
+        let rest: Vec<core.PastChat> = []
+        for i in 0..left.len() { if i != best { rest.push(left[i].clone()) } }
+        left = rest
+    }
+    out
+}
+
+/// "Dec 26, 11:19" from Pi's time, which is UTC. Empty when it cannot be read.
+pub fn past_when(when: str) -> str {
+    if when.len() < 16 { return "" }
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let month = std.text.parse_u64(when[5..7]) ?? return ""
+    let day = std.text.parse_u64(when[8..10]) ?? return ""
+    if month < 1 || month > 12 { return "" }
+    "${months[month - 1]} $day, ${when[11..16]}"
+}
+
+/// What the app is asked to do with the files of chats.
+@derive(Eq, Show)
+pub enum HistoryWish {
+    List
+    Delete { path: str }
+}
+
+/// Opens the earlier chats, and has the app read them.
+pub fn Palette.open_history(mut p: core.Palette) {
+    p.push(.ChatHistory)
+    p.history_wish = .Some(.List)
+}
+
+/// What the app read, newest first.
+pub fn Palette.take_past(mut p: core.Palette, move chats: Vec<core.PastChat>) {
+    p.past = core.newest_first(chats)
+    p.past_known = true
+    if p.mode == .ChatHistory { p.arrange(); p.land() }
+}
+
+fn Palette.history_sections(p: core.Palette) -> Vec<core.Section> {
+    let needle = core.fold_letters(p.query.trim())
+    let found: Vec<u64> = []
+    for i in 0..p.past.len() { if needle.is_empty() || core.Fuzzy.find(needle, core.fold_letters(p.past[i].title)) is .Some { found.push(i) } }
+    if found.is_empty() { [] } else { [core.Section { title: "Chats", entries: found }] }
+}
+
+/// The chat that is selected on its screen.
+pub fn Palette.chosen_past_chat(p: core.Palette) -> Option<core.PastChat> {
+    if p.mode != .ChatHistory { return .None }
+    .Some(p.past[p.index_at(p.selected)?].clone())
+}
+
+/// Return: the chat opens in the launcher, with what its file has, and Pi goes on in that file. The app reads the file.
+fn Palette.open_past_chat(mut p: core.Palette) -> core.Outcome {
+    let c = p.chosen_past_chat() ?? return .None
+    p.opening_past = c.path.clone()
+    .None
+}
+
+/// The app read the file of the chat to open.
+pub fn Palette.open_past_turns(mut p: core.Palette, path: str, turns: [core.ChatTurn]) {
+    if p.chat.open_past(path, turns) is .Some(line) { p.to_pi.push(line) } else { return }
+    p.query = ""
+    p.chat_lift = 0.0
+    if !p.pop() { p.summon(.Chat) }
+    if p.mode != .Chat { p.summon(.Chat) }
+}
+
+fn Palette.history_menu(p: core.Palette) -> Option<core.Menu> {
+    let c = p.chosen_past_chat() ?? return .None
+    .Some(core.Menu { header: c.title.clone(), items: [
+        core.MenuItem { title: "Open Chat", action: .Run, chord: .Some(Chord.enter()) }
+        core.MenuItem { title: "Delete Chat", action: .DeleteChat, starts_section: true, danger: true }
+    ] })
+}
+
+fn Palette.delete_chosen_chat(mut p: core.Palette) {
+    let c = p.chosen_past_chat() ?? return
+    p.history_wish = .Some(.Delete { path: c.path.clone() })
+    p.past = [x.clone() for x in p.past if x.path != c.path]
+    if p.chat.session == c.path { p.chat.session = "" }
+    p.arrange()
+}
+
+fn Palette.no_history(p: core.Palette) -> str {
+    if !p.past_known { return "Reading earlier chats…" }
+    if !p.query.trim().is_empty() { return "No matching chats" }
+    if p.settings.ai_keeps_chats { "No earlier chats yet." } else { "Chats are not kept. Keep chats is off under Settings ▸ AI." }
+}
+
+priv fn history_field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == key { return .Some(values[i].clone()) } }
+    .None
+}
+priv fn history_word(v: std.json.Value, key: str) -> str { if history_field(v, key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+/// A message's text: its content as words, or its text blocks in order.
+priv fn history_text(m: std.json.Value) -> str {
+    let .List { items } = history_field(m, "content") ?? return "" else { return history_word(m, "content") }
+    let out = ""
+    for i in 0..items.len() { if history_word(items[i], "type") == "text" { out = "$out${history_word(items[i], "text")}" } }
+    out
+}

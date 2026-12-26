@@ -20,7 +20,8 @@ test "tab asks what is typed, and the chat opens on its answer" {
     let _ = p.on(.SwitchScreen)
     assert p.mode == .Chat && p.query.is_empty() && p.below.len() == 1
     let lines = sent(mut p)
-    assert lines.len() == 1 && lines[0].contains("\"type\":\"prompt\"") && lines[0].contains("what is a launcher")
+    // The question, then the ask for the file that keeps the chat.
+    assert lines.len() == 2 && lines[0].contains("\"type\":\"prompt\"") && lines[0].contains("what is a launcher") && lines[1].contains("\"type\":\"get_state\"")
     assert p.chat.turns.len() == 1 && p.chat.is_busy() && p.verb() == .Some("Stop")
 }
 
@@ -66,7 +67,7 @@ test "return sends what is typed, and stops while an answer comes" {
     assert sent(mut p).is_empty()
     let _ = p.on(.Query { text: "hi" })
     let _ = p.on(.Activate)
-    assert p.query.is_empty() && sent(mut p).len() == 1
+    assert p.query.is_empty() && sent(mut p).len() == 2
     for line in [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS] { p.chat.heard(line) }
     // Typing meanwhile is kept for the next question.
     let _ = p.on(.Query { text: "next" })
@@ -85,13 +86,13 @@ test "the actions follow where the chat stands" {
     let _ = sent(mut p)
     let _ = p.on(.ToggleActions)
     let titles = [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items]
-    assert titles == ["Stop Response", "Copy Chat", "Change Model…", "API Keys…", "Sign In…"]
+    assert titles == ["Stop Response", "Copy Chat", "Chat History…", "Change Model…", "API Keys…", "Sign In…"]
     let _ = p.on(.Chat { ask: .Stop })
     assert p.menu is .None && sent(mut p).len() == 1
     for line in [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS, PI_STOPPED] { p.chat.heard(line) }
     let _ = p.on(.ToggleActions)
     let after = [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items]
-    assert after == ["Copy Last Response", "Copy Chat", "New Chat", "Change Model…", "API Keys…", "Sign In…"]
+    assert after == ["Copy Last Response", "Copy Chat", "New Chat", "Chat History…", "Change Model…", "API Keys…", "Sign In…"]
     assert p.on(.Chat { ask: .CopyAnswer }) == .Copy { text: "Hello! " }
     assert p.on(.Chat { ask: .CopyAll }) == .Copy { text: "You\n\nhi\n\nAI\n\nHello! " }
 }
@@ -138,7 +139,7 @@ test "the chat stays when the launcher is left and opened again" {
     let _ = p.on(.Escape)
     assert p.mode == .Launcher && p.chat.turns.len() == 1
     let _ = p.on(.SwitchScreen)
-    assert p.mode == .Chat && p.chat.turns.len() == 1 && sent(mut p).len() == 1
+    assert p.mode == .Chat && p.chat.turns.len() == 1 && sent(mut p).len() == 2
 }
 
 /// Whatever is pressed and whatever Pi says, in whatever order, the chat stays in one piece.
