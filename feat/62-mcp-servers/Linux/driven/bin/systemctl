@@ -1,2 +1,0 @@
-#!/bin/sh
-echo "systemctl $*" >> "/home/runner/work/orlok/orlok/out/driven/acts.txt"
