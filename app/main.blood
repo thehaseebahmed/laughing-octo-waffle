@@ -62,6 +62,8 @@ struct State {
     calendar_hidden_seen: Vec<str> = []
     /// The names of the calendars last read, which the settings show a switch for. A new settings file keeps them.
     calendar_names: Vec<str> = []
+    /// When the cards above an empty search last looked at their sources; 0 while the launcher is hidden.
+    widgets_at: f64 = 0.0
     ics_fetched_at: f64 = 0.0
     /// The `.ics` address last fetched. A new one is fetched at once.
     ics_fetched: str = ""
@@ -1214,6 +1216,22 @@ priv fn State.tend_notes(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { s
     r.invalidate(.Launcher)
 }
 
+/// The row of cards: each time the launcher opens and every 30 seconds while it is open, the clock moves on and the
+/// notes are read again. Nothing happens while it is hidden.
+priv fn State.tend_widgets(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Clock, ui.WindowHost } {
+    if s.demo { return }
+    if !s.panel.shown { s.widgets_at = 0.0; return }
+    let kinds = s.palette.widget_kinds()
+    let at = now()
+    if kinds.is_empty() || at - s.widgets_at < 30.0 { return }
+    s.widgets_at = at
+    s.palette.now = at
+    if kinds.any({ k => k == .Notes }) && s.palette.settings.notes && s.palette.mode == .Launcher {
+        if platform.read_notes(s.palette.notes_folder) is .Some((notes, texts)) { s.palette.set_notes(move notes, move texts) }
+    }
+    r.invalidate(.Launcher)
+}
+
 /// The screen of windows: reads them when it opens, switches when the shortcut's modifiers are let go, and does what
 /// was asked with a window. Switching happens before the launcher hides, while Orlok may still give the front away.
 priv fn State.tend_windows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Apps, std.sys.Clock, platform.Chrome, ui.WindowHost, std.sys.Stdio, std.sys.Process } {
@@ -1475,6 +1493,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
         if s.panel.shown && s.card_change_at > 0.0 { shell.every("meeting", std.time.millis(1000), .Tick) }
+        if s.panel.shown && !s.palette.widget_kinds().is_empty() { shell.every("widgets", std.time.millis(30000), .Tick) }
         if s.ics_busy || s.palette.settings.calendar && !s.palette.settings.ics_address.is_empty() { shell.every("calendar", std.time.millis(if s.ics_busy { 200 } else { 60000 }), .Tick) }
         if s.armed != 0 || s.windows_again_at > 0.0 { shell.every("windows", std.time.millis(20), .Tick) }
         if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }
@@ -1591,6 +1610,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         s.write_down(mut r)
         s.tend_windows(mut r)
         s.tend_notes(mut r)
+        s.tend_widgets(mut r)
         ics = s.tend_calendar(move ics, mut r)
         let turn = s.turn
         s.turn = .Stay

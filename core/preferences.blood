@@ -66,7 +66,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Notes, Calendar, JoinWindow, IcsFile, CalendarShown { at: u64 } }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Notes, Calendar, JoinWindow, IcsFile, CalendarShown { at: u64 }, Widgets, WidgetCard { at: u64 }, WidgetPlace { at: u64 }, WidgetTitles }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -207,6 +207,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             core.Group { title: "Calculator", rows: [
                 core.Row { setting: .Numbers, title: "Number format", note: "With a decimal comma, use ; between arguments.", control: .Pick { options: ["System", "1,234.5"], at: if s.english_numbers { 1 } else { 0 } } }
             ] }
+            widget_group(s)
             core.Group { title: "Search", rows: [
                 core.Row { setting: .Suggestions, title: "Show suggestions", note: "What you use most, when the search field is empty.", control: .Switch { on: s.suggestions } }
                 core.Row { setting: .Sensitivity, title: "Search sensitivity", note: "A lower one allows less exact matches.", control: .Pick { options: ["Low", "Medium", "High"], at: match s.sensitivity { .Low => 0, .Medium => 1, .High => 2 } } }
@@ -295,6 +296,31 @@ pub const GAPS: [i64; 7] = [0, 4, 8, 12, 16, 24, 32]
 priv fn gap_at(gap: i64) -> u64 {
     for i in 0..core.GAPS.len() { if core.GAPS[i] == gap { return i } }
     0
+}
+
+/// The row of cards above an empty search: whether it shows, a switch for each card, the place of each card in the
+/// row, and whether the Notes card shows titles.
+priv fn widget_group(s: core.Settings) -> core.Group {
+    let rows: Vec<core.Row> = [core.Row { setting: .Widgets, title: "Show widgets", note: "A row of cards above an empty search.", control: .Switch { on: !s.widgets.hidden } }]
+    for i in 0..core.WIDGETS.len() {
+        let w = core.WIDGETS[i]
+        rows.push(core.Row { setting: .WidgetCard { at: i }, title: w.title(), note: widget_note(w), control: .Switch { on: s.widgets.index_of(w) is .Some(_) } })
+    }
+    let n = s.widgets.slots.len()
+    if n > 1 {
+        for i in 0..n { rows.push(core.Row { setting: .WidgetPlace { at: i }, title: "Place of ${s.widgets.slots[i].kind.title()}", control: .Pick { options: ["${k + 1}" for k in 0..n], at: i } }) }
+    }
+    rows.push(core.Row { setting: .WidgetTitles, title: "Hide note titles", note: "The Notes card shows how many there are.", control: .Switch { on: s.widgets.hide_titles } })
+    core.Group { title: "Widgets", rows }
+}
+
+priv fn widget_note(w: core.Widget) -> str {
+    match w {
+        .Agenda => "The next meeting of today. Needs the calendar."
+        .Clocks => "The time in three places, and today's date."
+        .Notes => "The newest note. Needs notes."
+        .RecentFiles => "The file opened last. Needs file search."
+    }
 }
 
 /// The commands, and once the calendar is on, a group for it: the meeting card's minutes, the `.ics` address on
@@ -395,6 +421,12 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Windows => s.windows = !s.windows
         .Notes => s.notes = !s.notes
         .Calendar => s.calendar = !s.calendar
+        .Widgets => s.widgets.hidden = !s.widgets.hidden
+        .WidgetTitles => s.widgets.hide_titles = !s.widgets.hide_titles
+        .WidgetCard { at } => if at < core.WIDGETS.len() {
+            let w = core.WIDGETS[at]
+            if s.widgets.index_of(w) is .Some(_) { s.widgets.remove(w) } else { s.widgets.add(w, .None) }
+        }
         .CalendarShown { at } => if at < s.calendar_names.len() {
             let name = s.calendar_names[at].clone()
             let kept = [h.clone() for h in s.calendar_hidden if h != name]
@@ -421,6 +453,7 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .WindowCycle => if at < core.WINDOW_CYCLES.len() { s.window_cycle = core.WINDOW_CYCLES[at] }
         .SkinTone => if at < core.TONES.len() { s.emoji_tone = core.TONES[at] }
         .JoinWindow => if at < core.JOIN_WINDOWS.len() { s.join_minutes = core.JOIN_WINDOWS[at] }
+        .WidgetPlace { at: card } => if card < s.widgets.slots.len() { s.widgets.move_to(s.widgets.slots[card].kind, at) }
         .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
         _ => {}
     }
@@ -451,6 +484,7 @@ priv fn more_words(setting: core.Setting) -> str {
         .JoinWindow => "meeting card minutes before join"
         .IcsFile => "ics address calendar url feed"
         .CalendarShown { at: _ } => "calendar meetings hide show"
+        .Widgets | .WidgetCard { at: _ } | .WidgetPlace { at: _ } | .WidgetTitles => "widgets cards row arrange clock notes agenda files"
         _ => ""
     }
 }

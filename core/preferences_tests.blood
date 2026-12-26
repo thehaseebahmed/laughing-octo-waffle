@@ -42,8 +42,9 @@ test "every setting of the file is in the window, and changing it there changes 
         }
     }
     // Three keys are in the lists of rows, and eight only in the file while the calendar is off: the notes folder,
-    // and the calendar's minutes, address and hidden calendars among them. Four rows are buttons without a key.
-    assert seen.len() + 11 == KEYS.len() + 4
+    // and the calendar's minutes, address and hidden calendars among them. Four rows are buttons without a key, and
+    // the six rows of the widgets share the one key of their layout.
+    assert seen.len() + 11 == KEYS.len() + 4 + 5
 }
 
 test "the calendar's own settings come once it is on: the card's minutes, the address on Windows and a switch per calendar" {
@@ -254,4 +255,19 @@ test "a tab, Escape and Close leave the search, and recording the launcher's key
     assert p.search == "" && p.tab == .General && p.recording
     let _ = p.on(mut s, .Search { text: "files" })
     assert p.search == "files" && !p.recording
+}
+
+test "the widgets are arranged in the settings: a switch per card, the place of each, and their titles" {
+    let p = core.Preferences { open: true }
+    let s = core.Settings {}
+    assert p.on(mut s, .Flip { setting: .WidgetCard { at: 2 } }) == .Changed
+    assert p.on(mut s, .Flip { setting: .WidgetCard { at: 1 } }) == .Changed
+    assert s.widgets.kinds() == [core.Widget.Notes, .Clocks]
+    assert control_of(s, .General, .WidgetPlace { at: 1 }) == .Pick { options: ["1", "2"], at: 1 }
+    assert p.on(mut s, .Pick { setting: .WidgetPlace { at: 1 }, at: 0 }) == .Changed
+    assert s.widgets.kinds() == [core.Widget.Clocks, .Notes]
+    assert p.on(mut s, .Flip { setting: .Widgets }) == .Changed && s.widgets.visible().is_empty()
+    let _ = p.on(mut s, .Flip { setting: .Widgets })
+    assert p.on(mut s, .Flip { setting: .WidgetCard { at: 1 } }) == .Changed
+    assert s.widgets.kinds() == [core.Widget.Notes] && s.widgets.slots[0].span == 12
 }

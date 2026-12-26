@@ -113,6 +113,10 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         // Only in an empty field, where there is nothing to take away.
         if p.menu is .None && p.query.is_empty() && p.caret() is .None { v.on_key(ui.KeyIn.Backspace, ui.Mods {}, .Back) }
     }
+    if p.chosen_widget() is .Some && p.menu is .None {
+        v.on_key(ui.KeyIn.Left, ui.Mods {}, .Side { right: false })
+        v.on_key(ui.KeyIn.Right, ui.Mods {}, .Side { right: true })
+    }
     if p.mode == .Emoji {
         // With one cell or none, the arrows move the caret in the search.
         if p.menu is .None && p.row_count() > 1 {
@@ -224,6 +228,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .Cells { .. } => view.cells(mut v, i, lines[i], p, glyphs, c)
                 .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { c.heading(p.sections[section].title) }, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) } else if p.meeting.clone() is .Some(m) { view.meeting_card(mut v, i, m, p, look) }
+                .Widgets => view.widget_row(mut v, i, p, look)
                 .File { row, at } => view.found_row(mut v, i, p.found[at], row, p, c)
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Windows => view.window_row(mut v, i, p.windows[entry], row, p, icons, c)

@@ -17,7 +17,7 @@ pub fn Palette.meeting_card(p: core.Palette) -> Option<core.Meeting> {
 
 /// The meeting Return acts on: the card, or the selected row of My Schedule.
 pub fn Palette.chosen_meeting(p: core.Palette) -> Option<core.Meeting> {
-    if p.mode == .Launcher { return if p.selected == 0 && p.cards() > 0 { p.meeting.clone() } else { .None } }
+    if p.mode == .Launcher { return if p.selected == p.widget_rows() && p.cards() > p.widget_rows() { p.meeting.clone() } else { .None } }
     if p.mode != .Schedule { return .None }
     .Some(p.schedule[p.index_at(p.selected)?].clone())
 }

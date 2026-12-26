@@ -22,6 +22,7 @@ const PINNED: str = "Pinned"
 /// Where a new list begins: at the newest copy under the pins, so that Return is about that one. With something typed,
 /// the first match, pinned or not.
 fn Palette.first_row(p: core.Palette) -> u64 {
+    if p.mode == .Launcher && p.widget_rows() > 0 { return core.widgets_landing(true, p.row_count()) }
     if p.mode != .Clipboard || !p.query.trim().is_empty() || p.sections.len() < 2 || p.sections[0].title != PINNED { return 0 }
     p.sections[0].entries.len()
 }

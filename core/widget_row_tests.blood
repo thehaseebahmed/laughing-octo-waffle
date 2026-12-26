@@ -1,0 +1,64 @@
+namespace core
+
+priv fn widget_palette() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.now = 1800000000.0
+    p.settings.notes = true
+    p.notes_folder = "/home/sam/Notes"
+    p.notes = [core.NoteSummary { file: "Plan for the launch.md", modified: 3.0, first_line: .Some("Ship it on Friday") }, core.NoteSummary { file: "Groceries.md", modified: 2.0 }]
+    p.settings.widgets.add(.Notes, .None)
+    p.settings.widgets.add(.Clocks, .None)
+    p.reset()
+    p
+}
+
+test "the row of cards is row 0 of an empty launcher, and a fresh launcher lands on the first result after it" {
+    let p = widget_palette()
+    assert p.widget_kinds() == [core.Widget.Notes, .Clocks]
+    assert p.lines()[0].line == .Widgets
+    assert p.selected == 1 && p.chosen_widget() is .None
+    let _ = p.on(.Move { down: false })
+    assert p.selected == 0 && p.chosen_widget() == .Some(.Notes) && p.verb() == .Some("Open Note")
+    let _ = p.on(.Move { down: true })
+    assert p.selected == 1
+}
+
+test "left and right go along the row, stop at its ends, and Return does what the card is for" {
+    let p = widget_palette()
+    let _ = p.on(.Move { down: false })
+    let _ = p.on(.Side { right: false })
+    assert p.chosen_widget() == .Some(.Notes)
+    assert p.on(.Activate) == .OpenFile { path: core.joined("/home/sam/Notes", "Plan for the launch.md") }
+    let _ = p.on(.Move { down: false })
+    let _ = p.on(.Side { right: true })
+    let _ = p.on(.Side { right: true })
+    assert p.chosen_widget() == .Some(.Clocks) && p.verb() == .Some("Copy Time")
+    assert p.on(.Activate) is .Copy { text: _ }
+}
+
+test "typing takes the row away, and the row comes before a due meeting's card" {
+    let p = widget_palette()
+    let _ = p.on(.Query { text: " " })
+    assert p.widget_kinds().is_empty() && p.cards() == 0
+    let q = widget_palette()
+    q.settings.calendar = true
+    q.set_meetings([core.Meeting { id: "m", title: "Design review", start: q.now + 240.0, end: q.now + 2040.0, calendar_name: "Work", link: core.meeting_link(["https://meet.example.com/x"], .None) }])
+    q.reset()
+    assert q.cards() == 2 && q.selected == 1 && q.chosen_meeting() is .Some(_)
+    let _ = q.on(.Move { down: false })
+    assert q.chosen_widget() is .Some(_) && q.chosen_meeting() is .None
+}
+
+test "a card never turns its source on, and no text of a note stands on it" {
+    let p = widget_palette()
+    let face = p.widget_face(.Notes)
+    assert face.main == "Plan for the launch" && !face.main.contains("Friday") && !face.detail.contains("Friday")
+    p.settings.widgets.hide_titles = true
+    assert p.widget_face(.Notes).main == "Notes" && p.widget_face(.Notes).detail == "2"
+    p.settings.notes = false
+    assert p.widget_face(.Notes).off && p.widget_face(.Notes).main == "Notes is off"
+    let _ = p.on(.Move { down: false })
+    assert p.verb() == .Some("Open Settings") && p.on(.Activate) == .Launch { id: core.SETTINGS.clone() }
+    assert !p.settings.notes
+    assert p.widget_face(.Agenda).off && p.widget_face(.RecentFiles).off
+}
