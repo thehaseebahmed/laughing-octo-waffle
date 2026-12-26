@@ -1,1 +1,1 @@
-orlok: ready, press ctrl+option+j
+orlok: ready, press option+space
