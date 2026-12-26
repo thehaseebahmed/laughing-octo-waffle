@@ -7,7 +7,7 @@
 #include <shlobj.h>
 
 uint64_t orlok_app_name(uint64_t target, uint8_t *out, uint64_t room);
-enum { OFF = WM_APP + 1 };
+enum { OFF = WM_APP + 1, LOOK_LATER = 1 };
 
 static HWND listener;
 static UINT hidden, history, png;
@@ -156,7 +156,10 @@ uint32_t orlok_clip_put_picture(const uint8_t *bytes, uint64_t length, const uin
 }
 
 static LRESULT CALLBACK on(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
-    if (message == WM_CLIPBOARDUPDATE) { look(hwnd); return 0; }
+    // A moment later, and once for a burst: an app that renders what it copied only when asked, as .NET and Office
+    // do, may still be putting it there, and opening the clipboard now would make it wait for us and us for it.
+    if (message == WM_CLIPBOARDUPDATE) { SetTimer(hwnd, LOOK_LATER, 120, NULL); return 0; }
+    if (message == WM_TIMER && w == LOOK_LATER) { KillTimer(hwnd, LOOK_LATER); look(hwnd); return 0; }
     if (message == OFF) { RemoveClipboardFormatListener(hwnd); DestroyWindow(hwnd); PostQuitMessage(0); return 0; }
     return DefWindowProcW(hwnd, message, w, l);
 }
