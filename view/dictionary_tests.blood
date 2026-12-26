@@ -1,6 +1,6 @@
 namespace view
 
-test "the page hangs its numbers in a gutter, and Return copies it while the main key with Return opens it elsewhere" {
+test "the page hangs its numbers in a gutter, and Return copies it while on a Mac the main key with Return opens it elsewhere" {
     let d = Desk.open(Sample.Dictionary.palette())
     let blocks = ui.key(view.ROOT).child("panel").child("page-lantern").child("blocks")
     let word = d.place(blocks.child("block-0").child("head").child("word"))
@@ -14,7 +14,7 @@ test "the page hangs its numbers in a gutter, and Return copies it while the mai
     d.key(.Enter, ui.Mods {})
     assert d.last is .Copy { text } && text.starts_with("lan·tern | ˈlan(t)ərn |\nnoun (plural lanterns)\n1 a lamp")
     d.key(.Enter, ui.Mods { cmd: true })
-    assert d.last is .OpenLink { .. }
+    assert (d.last is .OpenLink { .. }) == (core.this_system() == .Mac)
 }
 
 test "a word that no dictionary knows says so, and the page has no actions" {

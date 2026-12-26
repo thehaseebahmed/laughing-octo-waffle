@@ -1,0 +1,60 @@
+// WordNet's files as `scripts/make-wordnet.py` writes them, made small.
+namespace core
+
+priv fn wn_words() -> str { "bank\tn 0,40 v 80\nbanks\tn 0\nbox\tn 120\ngo\tv 160\nice cream\tn 200\nrun\tv 240\n" }
+
+priv fn wn_forms() -> str { "best\ta\tgood\nbest\tr\twell\nbetter\ta\tgood\nwent\tv\tgo\n" }
+
+test "a line is found by its first field, and only by the whole of it" {
+    assert core.wordnet_line(wn_words(), "bank") == .Some("bank\tn 0,40 v 80")
+    assert core.wordnet_line(wn_words(), "ice cream") == .Some("ice cream\tn 200")
+    for key in ["run", "box", "go"] { assert core.wordnet_line(wn_words(), key) is .Some(l) && l.starts_with("$key\t") }
+    for key in ["ban", "banks2", "", "zebra", "a"] { assert core.wordnet_line(wn_words(), key) is .None }
+}
+
+test "the senses of a part of speech are its offsets, most used first" {
+    let line = core.wordnet_line(wn_words(), "bank") ?? return
+    assert core.wordnet_senses(line, "n") == [0, 40] && core.wordnet_senses(line, "v") == [80] && core.wordnet_senses(line, "a").is_empty()
+}
+
+test "WordNet's rules of detachment give the bases a word may have" {
+    assert core.wordnet_bases("boxes", "n") == ["boxes", "boxe", "box"]
+    assert core.wordnet_bases("running", "v") == ["running", "runne", "runn"]
+    assert core.wordnet_bases("berries", "n") == ["berries", "berrie", "berry"]
+    assert core.wordnet_bases("larger", "a") == ["larger", "larg", "large"]
+    assert core.wordnet_bases("quickly", "r") == ["quickly"]
+    // A word no longer than its ending stays as it is.
+    assert core.wordnet_bases("s", "n") == ["s"]
+}
+
+test "an irregular form has its bases for one part of speech" {
+    assert core.wordnet_irregular(wn_forms(), "went", "v") == ["go"]
+    assert core.wordnet_irregular(wn_forms(), "best", "a") == ["good"] && core.wordnet_irregular(wn_forms(), "best", "r") == ["well"]
+    assert core.wordnet_irregular(wn_forms(), "went", "n").is_empty() && core.wordnet_irregular(wn_forms(), "gone", "v").is_empty()
+}
+
+test "a WordNet answer becomes a page: kinds, numbered senses, their examples and their other words" {
+    let answer = "${core.WORDNET_MARK}bank\nn\tdepository financial institution, bank, banking concern\ta financial institution that accepts deposits; \"he cashed a check at the bank\"\nn\tbank\tsloping land beside a body of water; especially a river\nv\tbank\tdo business with a bank; \"Where do you bank?\"; \"I bank at the corner\"\n"
+    let m = core.meaning_of_answer("banks", answer) ?? return
+    let want: Vec<core.MeaningBlock> = [
+        .Headword { word: "bank", homograph: "", pronunciation: "" }
+        .PartOfSpeech { runs: [core.MeaningRun { text: "noun", style: .Label }] }
+        .Sense { number: "1", runs: [core.MeaningRun { text: "a financial institution that accepts deposits", style: .Plain }] }
+        .Example { runs: [core.MeaningRun { text: "he cashed a check at the bank", style: .Example }] }
+        .Paragraph { runs: [core.MeaningRun { text: "Also ", style: .Label }, core.MeaningRun { text: "depository financial institution, banking concern", style: .Plain }] }
+        .Sense { number: "2", runs: [core.MeaningRun { text: "sloping land beside a body of water; especially a river", style: .Plain }] }
+        .PartOfSpeech { runs: [core.MeaningRun { text: "verb", style: .Label }] }
+        .Sense { number: "1", runs: [core.MeaningRun { text: "do business with a bank", style: .Plain }] }
+        .Example { runs: [core.MeaningRun { text: "Where do you bank?", style: .Example }] }
+        .Example { runs: [core.MeaningRun { text: "I bank at the corner", style: .Example }] }
+    ]
+    assert m.term == "banks" && m.blocks == want
+    assert core.meaning_of_answer("x", "${core.WORDNET_MARK}x\n") is .None
+    assert core.meaning_of_answer("x", core.WORDNET_MARK) is .None
+}
+
+test "a sense found under another form does not offer that form as another word" {
+    let answer = "${core.WORDNET_MARK}banks\nv\tbank\ttip laterally\tbank\nv\tbank, deposit\tput into a bank account\tbank\n"
+    let m = core.meaning_of_answer("banks", answer) ?? return
+    assert m.blocks.len() == 5 && m.blocks[4] == .Paragraph { runs: [core.MeaningRun { text: "Also ", style: .Label }, core.MeaningRun { text: "deposit", style: .Plain }] }
+}

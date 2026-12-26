@@ -12,6 +12,8 @@ Linux) # copy its contents into /usr/local or ~/.local
     cp "$bin" "$out/bin/orlok"
     cp assets/fonts/* "$out/share/orlok/fonts/"
     cp LICENSE NOTICE.md "$out/share/orlok/"
+    # WordNet is the dictionary on Linux.
+    cp -r assets/wordnet "$out/share/orlok/"
     cp -r assets/icon/linux/hicolor "$out/share/icons/"
     # No Linux system brings this library, so the app does, and looks for it beside itself.
     mkdir -p "$out/lib/orlok"
@@ -68,6 +70,8 @@ END
     cp "$bin" "$out/orlok.exe"
     cp assets/fonts/* "$out/fonts/"
     cp LICENSE NOTICE.md "$out/"
+    # WordNet is the dictionary on Windows.
+    cp -r assets/wordnet "$out/"
     pwsh -NoProfile -File scripts/set-icon.ps1 -Program "$out/orlok.exe" -Icon assets/icon/windows/orlok.ico >&2
     echo "$out/orlok.exe"
     ;;

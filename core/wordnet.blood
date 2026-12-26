@@ -1,0 +1,137 @@
+/// The dictionary on Windows and Linux: WordNet 3.0, which comes with Orlok as three sorted text files that
+/// `scripts/make-wordnet.py` makes. The platform reads them, and here is everything that is decided about them: how
+/// a line is found, which base forms a word may have, and how the senses become a page.
+namespace core
+
+/// The first byte of an answer that comes from WordNet. Then the headword on a line of its own, and then one sense a
+/// line, as `senses.txt` has them: its part of speech, a tab, its words, a tab, its gloss, and then a tab and the form
+/// of the word that found it.
+pub const WORDNET_MARK: str = "\u{1c}"
+
+/// A part of speech has at most this many senses on the page. WordNet's `run` has 41 as a verb.
+pub const WORDNET_MOST: u64 = 24
+
+/// The parts of speech in the order of the page, with the letters that WordNet writes for them.
+pub const WORDNET_KINDS: [(str, str); 4] = [("n", "noun"), ("v", "verb"), ("a", "adjective"), ("r", "adverb")]
+
+/// The line of a sorted text whose first field, before a tab, is `key`. The text is sorted by its bytes, so a
+/// halving search finds it without reading every line.
+pub fn wordnet_line(sorted: str, key: str) -> Option<str> {
+    let start = wordnet_line_at(sorted, key) ?? return .None
+    let end = start
+    while end < sorted.len() && sorted.byte(end) != '\n' { end += 1 }
+    .Some(sorted[start..end].clone())
+}
+
+/// Where that line starts.
+priv fn wordnet_line_at(sorted: str, key: str) -> Option<u64> {
+    if key.is_empty() { return .None }
+    let lo: u64 = 0
+    let hi = sorted.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let start = mid
+        while start > lo && sorted.byte(start - 1) != '\n' { start -= 1 }
+        let end = start
+        while end < sorted.len() && sorted.byte(end) != '\n' { end += 1 }
+        let tab = start
+        while tab < end && sorted.byte(tab) != '\t' { tab += 1 }
+        match std.text.cmp(sorted[start..tab].clone(), key) {
+            .Equal => return .Some(start)
+            .Less => lo = end + 1
+            .Greater => hi = start
+        }
+    }
+    .None
+}
+
+/// What a word may be the inflection of, by WordNet's own rules of detachment: `boxes` may be `box`, `berries` may
+/// be `berry`. The word itself comes first. Irregular forms, as `went`, are in `forms.txt` instead.
+pub fn wordnet_bases(word: str, kind: str) -> Vec<str> {
+    let rules: Vec<(str, str)> = match kind {
+        "n" => [("s", ""), ("ses", "s"), ("xes", "x"), ("zes", "z"), ("ches", "ch"), ("shes", "sh"), ("men", "man"), ("ies", "y")]
+        "v" => [("s", ""), ("ies", "y"), ("es", "e"), ("es", ""), ("ed", "e"), ("ed", ""), ("ing", "e"), ("ing", "")]
+        "a" => [("er", ""), ("est", ""), ("er", "e"), ("est", "e")]
+        _ => []
+    }
+    let out: Vec<str> = [word.clone()]
+    for (ending, put) in rules {
+        if word.len() > ending.len() && word.ends_with(ending) {
+            let base = "${word[0..word.len() - ending.len()]}$put"
+            if !out.contains(base) { out.push(base) }
+        }
+    }
+    out
+}
+
+/// The senses of one part of speech in a line of `words.txt`, as byte offsets into `senses.txt`, most used first.
+pub fn wordnet_senses(line: str, kind: str) -> Vec<u64> {
+    let fields = line.split("\t")
+    if fields.len() < 2 { return [] }
+    let parts = fields[1].split(" ")
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i + 1 < parts.len() {
+        if parts[i] == kind { for n in parts[i + 1].split(",") { let at: Option<u64> = try std.text.parse_u64(n)
+            if at is .Some(x) { out.push(x) } } }
+        i += 2
+    }
+    out
+}
+
+/// The bases that `forms.txt` gives an irregular form for one part of speech: `went`, `v` is `go`.
+pub fn wordnet_irregular(forms: str, word: str, kind: str) -> Vec<str> {
+    let out: Vec<str> = []
+    // The same form can stand on several lines, one per part of speech, so the search lands on one of them and
+    // looks around it.
+    let from = wordnet_line_at(forms, word) ?? return out
+    while from > 0 {
+        let before = from - 1
+        let start = before
+        while start > 0 && forms.byte(start - 1) != '\n' { start -= 1 }
+        if !forms[start..before].starts_with("$word\t") { break }
+        from = start
+    }
+    let rest = forms[from..forms.len()].clone()
+    for l in rest.split("\n") {
+        let fields = l.split("\t")
+        if fields.len() < 3 || fields[0] != word { break }
+        if fields[1] == kind { for b in fields[2].split(" ") { out.push(b.replace("+", " ")) } }
+    }
+    out
+}
+
+/// The page for an answer from WordNet. Each sense's gloss splits into its definition and its examples, and its
+/// other words follow it.
+pub fn meaning_of_wordnet(term: str, answer: str) -> Option<core.Meaning> {
+    let body = answer[core.WORDNET_MARK.len()..answer.len()].clone()
+    let lines = body.split("\n")
+    if lines.len() < 2 || lines[0].trim().is_empty() { return .None }
+    let word = lines[0].trim()
+    let blocks: Vec<core.MeaningBlock> = [.Headword { word: word.clone(), homograph: "", pronunciation: "" }]
+    for (letter, name) in core.WORDNET_KINDS {
+        let n: u64 = 0
+        for line in lines {
+            let fields = line.split("\t")
+            if fields.len() < 3 || fields[0] != letter { continue }
+            if n == 0 { blocks.push(.PartOfSpeech { runs: [core.MeaningRun { text: name.clone(), style: .Label }] }) }
+            n += 1
+            let definition = ""
+            let examples: Vec<str> = []
+            for part in fields[2].split("; ") {
+                let p = part.trim()
+                if p.starts_with("\"") { examples.push(p.replace("\"", "").trim()) } else if !p.is_empty() {
+                    if !definition.is_empty() { definition.push("; ") }
+                    definition.push(p)
+                }
+            }
+            blocks.push(.Sense { number: "$n", runs: [core.MeaningRun { text: definition, style: .Plain }] })
+            for e in examples { if !e.is_empty() { blocks.push(.Example { runs: [core.MeaningRun { text: e.clone(), style: .Example }] }) } }
+            let form = if fields.len() > 3 { fields[3].lower() } else { word.lower() }
+            let others = [w.trim() for w in fields[1].split(", ") if w.trim().lower() != word.lower() && w.trim().lower() != form && !w.trim().is_empty()]
+            if !others.is_empty() { blocks.push(.Paragraph { runs: [core.MeaningRun { text: "Also ", style: .Label }, core.MeaningRun { text: std.text.join(others, ", "), style: .Plain }] }) }
+        }
+    }
+    if blocks.len() < 2 { return .None }
+    .Some(core.Meaning { term: term.clone(), blocks })
+}

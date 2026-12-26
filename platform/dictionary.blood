@@ -1,5 +1,6 @@
 // Follows DictionaryService.swift in Tinycast's Features/Dictionary/Service.
-/// The system's own dictionaries, entirely on this machine. A Mac's: elsewhere there are none that Orlok reads yet.
+/// The system's own dictionaries on a Mac, and WordNet, which comes with Orlok, on Windows and Linux. Either way it
+/// all stays on this machine.
 /// Looking a word up can take a while for a long entry, so another copy of this program does it, never the window's
 /// thread.
 namespace platform
@@ -12,8 +13,12 @@ pub extern service Words {
     fn able() -> u32 = "orlok_dictionary_able"
 }
 
-/// The answer for one word, as the system gave it.
-pub fn define(term: str) -> str needs { platform.Words } {
+/// Whether there is a dictionary to read: the system's own on a Mac, or WordNet where it came with Orlok.
+pub fn dictionary_able() -> bool needs { platform.Words, std.sys.Process, std.sys.Fs } { platform.Words.able() > 0 || platform.wordnet_folder() is .Some }
+
+/// The answer for one word: what a Mac's dictionaries say, or else what WordNet says.
+pub fn define(term: str) -> str needs { platform.Words, std.sys.Process, std.sys.Fs } {
+    if platform.Words.able() == 0 { return if platform.wordnet_folder() is .Some(folder) { platform.wordnet_define(folder, term) } else { "" } }
     let out: Vec<u8> = Vec.filled(1 << 16, 0)
     for _ in 0..3 {
         let used = platform.Words.define(std.bytes.of_str(term), mut out)
@@ -23,11 +28,54 @@ pub fn define(term: str) -> str needs { platform.Words } {
     ""
 }
 
+/// The folder with WordNet's three files: beside the fonts in each kind of package, or in the checkout.
+pub fn wordnet_folder() -> Option<str> needs { std.sys.Process, std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let here = std.path.parent_in(flavor, std.sys.Process.self_path() ?? "") ?? "."
+    let up = std.path.join_in(flavor, here, "..")
+    let share = std.path.join_in(flavor, std.path.join_in(flavor, up, "share"), core.SLUG)
+    for folder in [std.path.join_in(flavor, here, "wordnet"), std.path.join_in(flavor, share, "wordnet"), std.path.join_in(flavor, "assets", "wordnet")] {
+        if std.sys.Fs.exists(std.path.join_in(flavor, folder, "words.txt")) ?? false { return .Some(folder.clone()) }
+    }
+    .None
+}
+
+/// What WordNet says about a word, as `core.meaning_of_wordnet` reads it, or nothing. Each part of speech takes the
+/// senses of every form of the word that it knows, in this order: the word itself, an irregular base, then bases by
+/// WordNet's rules, as WordNet's own `morphy` does. Each sense says which form found it.
+pub fn wordnet_define(folder: str, term: str) -> str needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let word = term.trim().lower()
+    let words = std.sys.Fs.read_text(std.path.join_in(flavor, folder, "words.txt")) ?? return ""
+    let forms = std.sys.Fs.read_text(std.path.join_in(flavor, folder, "forms.txt")) ?? ""
+    let senses = std.sys.Fs.read_text(std.path.join_in(flavor, folder, "senses.txt")) ?? return ""
+    let head = ""
+    let body = ""
+    for (kind, _) in core.WORDNET_KINDS {
+        let tried: Vec<str> = [word.clone()]
+        for b in core.wordnet_irregular(forms, word, kind) { tried.push(b.clone()) }
+        for b in core.wordnet_bases(word, kind) { if !tried.contains(b) { tried.push(b.clone()) } }
+        let taken: Vec<u64> = []
+        for form in tried {
+            let line = core.wordnet_line(words, form) ?? continue
+            if head.is_empty() && !core.wordnet_senses(line, kind).is_empty() { head = form.clone() }
+            for at in core.wordnet_senses(line, kind) {
+                if taken.len() == core.WORDNET_MOST || at >= senses.len() || taken.contains(at) { continue }
+                taken.push(at)
+                let end = at
+                while end < senses.len() && senses.byte(end) != '\n' { end += 1 }
+                body.push("${senses[at..end]}\t$form\n")
+            }
+        }
+    }
+    if head.is_empty() { "" } else { "${core.WORDNET_MARK}$head\n$body" }
+}
+
 /// Where the other copy writes its answer.
 pub fn word_answer_file(cache: str) -> str { std.path.join_in(std.path.host_flavor(), cache, "word.txt") }
 
 /// The other copy's work: looks the word up and writes the answer into `into`, beside it first and then in its place.
-pub fn write_definition(term: str, into: str) -> bool needs { platform.Words, std.sys.Fs } {
+pub fn write_definition(term: str, into: str) -> bool needs { platform.Words, std.sys.Process, std.sys.Fs } {
     let _ = try std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(), into) ?? return false)
     let beside = "$into.new"
     if (try std.sys.Fs.write(beside, std.bytes.of_str(platform.define(term)))).is_err() { return false }

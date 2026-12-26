@@ -291,7 +291,8 @@ part that panels, the taskbar, the menu bar and the Dock leave free.
 ## The dictionary
 
 `Define Word` opens a screen whose search field is the word and whose page fills the panel. On a Mac the page comes from
-the dictionaries turned on in Dictionary.app. Elsewhere the command is not offered yet, and nor is its fallback.
+the dictionaries turned on in Dictionary.app. On Windows and Linux it comes from WordNet 3.0, which comes in the package.
+Where neither is there, the command is not offered, and nor is its fallback.
 
 - **The record's XHTML, not one line of text.** The public `DCSCopyTextDefinition` gives one unbroken line, so
   `platform/native/dictionary_mac.m` asks for each record through `DCSGetActiveDictionaries`,
@@ -303,6 +304,11 @@ the dictionaries turned on in Dictionary.app. Elsewhere the command is not offer
 - **Never on the window's thread.** Another copy of the program (`orlok define --into FILE WORD`) looks the word up once
   typing has rested for 90 ms, and writes the answer into `word.txt` in the cache. An answer for a word that is no
   longer typed is dropped, and the page before stays until the next one is there.
+- **WordNet is three sorted text files** in `assets/wordnet/`, made by `scripts/make-wordnet.py` from Princeton's own:
+  `words.txt` has each word with the byte offsets of its senses, most used first, `senses.txt` one sense a line, and
+  `forms.txt` the irregular forms (`went` is `go`). `core/wordnet.blood` finds a line by halving, takes WordNet's rules
+  for plurals and tenses, and turns the senses into the same blocks as a Mac's page. The package puts the folder beside
+  the fonts on Linux and beside the program on Windows. A Mac has its own dictionaries and does not carry it.
 - **The command gates the fallback.** Hiding Define Word, or every command, takes its fallback away too. The fallback's
   own switch hides only the fallback.
 - Blood's ui draws one style per text, so each block of the page takes one colour. The copy keeps every part.
