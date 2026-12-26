@@ -1,0 +1,49 @@
+// A picture file's preview in the Files screen: drawn small from the person's file, which is only read.
+namespace platform
+
+priv fn picture_file(path: str, w: u32, h: u32) -> Vec<u8> needs { std.sys.Fs } {
+    let pixels: Vec<u8> = []
+    for _ in 0..w.to_u64() * h.to_u64() { for b in [20u8, 120, 220, 255] { pixels.push(b) } }
+    let png = image.png_encode(image.Image { w, h, pixels }) ?? []
+    let _ = try std.sys.Fs.make_dir_all(std.path.parent_in(.Posix, path) ?? "/")
+    let _ = try std.sys.Fs.write(path, png.clone())
+    png
+}
+
+test "a picture file is drawn small for its preview, and the file itself is left as it was" {
+    provide { std.sys.MemFs } {
+        let png = picture_file("/home/sam/Pictures/beach.png", 1600, 900)
+        let to = platform.preview_of("/cache/previews", "/home/sam/Pictures/beach.png", 1700)
+        assert to.starts_with("/cache/previews/preview-") && to.ends_with(".png")
+        assert platform.make_preview("/home/sam/Pictures/beach.png", to)
+        let small = platform.load_preview(to) ?? image.Image { w: 0, h: 0, pixels: [] }
+        assert small.w.to_u64() == platform.SMALL_SIDE && small.h == 293
+        assert std.sys.Fs.read("/home/sam/Pictures/beach.png")? == png
+    }
+}
+
+test "a file that is no picture has no preview" {
+    provide { std.sys.MemFs } {
+        let _ = try std.sys.Fs.make_dir_all("/home/sam")
+        let _ = try std.sys.Fs.write("/home/sam/fake.png", std.bytes.of_str("not a picture"))
+        let to = platform.preview_of("/cache/previews", "/home/sam/fake.png", 1)
+        assert !platform.make_preview("/home/sam/fake.png", to) && platform.load_preview(to) is .None
+        assert !platform.make_preview("/home/sam/missing.png", to)
+    }
+}
+
+test "a file changed since has another preview" {
+    assert platform.preview_of("/c", "/a.png", 1) != platform.preview_of("/c", "/a.png", 2)
+    assert platform.preview_of("/c", "/a.png", 1) == platform.preview_of("/c", "/a.png", 1)
+}
+
+test "closing the screen takes away the previews, and nothing else" {
+    provide { std.sys.MemFs } {
+        let _ = picture_file("/cache/previews/keep.png", 2, 2)
+        let to = platform.preview_of("/cache/previews", "/home/sam/a.png", 1)
+        let _ = picture_file("/home/sam/a.png", 4, 4)
+        assert platform.make_preview("/home/sam/a.png", to)
+        platform.drop_previews("/cache/previews")
+        assert !(std.sys.Fs.exists(to) ?? true) && (std.sys.Fs.exists("/cache/previews/keep.png") ?? false) && (std.sys.Fs.exists("/home/sam/a.png") ?? false)
+    }
+}

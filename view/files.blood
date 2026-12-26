@@ -40,9 +40,28 @@ fn found_row(mut v: ui.View<core.Event>, i: u64, f: core.FoundFile, row: u64, p:
     row_input(mut v, row)
 }
 
-fn file_pane(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+/// A picture file is shown as itself, once its small copy is loaded under its path. Anything else by its sign.
+fn file_pane(mut v: ui.View<core.Event>, p: core.Palette, pictures: [view.Shown], look: view.Look) {
     let c = look.colors()
     let f = p.chosen_file() ?? return
+    let facts = p.file_facts(f)
+    for shown in pictures {
+        if shown.name != f.path || f.kind != .Image { continue }
+        let name = v.style(ui.Style { font: Face.Bold.font(13.0), color: .Some(view.solid(c.ink)) })
+        let frame = v.style(ui.Style { border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.CARD_RADIUS, clip_children: true })
+        let room = core.PANEL_W - view.CLIPS_W - view.HAIRLINE - 2.0 * view.CARD_PAD - view.LIST_INSET
+        let below = core.FIRST_HEAD_H + facts.len().to_f32() * (view.HAIRLINE + view.FACT_H) + 28.0
+        let high = std.num.min<f32>(view.PICTURE_H, core.PANEL_H - core.HEADER_H - view.LIST_INSET - core.FOOTER_H - below - 2.0 * view.CARD_PAD)
+        let size = view.fitted_size(shown.w, shown.h, room, high)
+        v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: view.pane_pad() }) { mut v =>
+            v.col("big", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+                v.stack("frame", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h }, style: frame }) { mut v => v.image("image", size, shown.image) }
+                v.text("name", core.short(f.name, 90), name)
+            }
+            view.facts(mut v, facts, c)
+        }
+        return
+    }
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.MENU_RADIUS })
     let name = v.style(ui.Style { font: Face.Bold.font(13.0), color: .Some(view.solid(c.ink)) })
     v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: view.pane_pad() }) { mut v =>
@@ -50,6 +69,6 @@ fn file_pane(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
             v.row("tile", ui.Box { w: .Fixed { pt: view.FILE_TILE }, h: .Fixed { pt: view.FILE_TILE }, align: .Center, justify: .Center, style: plate }) { mut v => view.file_sign(mut v, "sign", f.kind, view.FILE_TILE / 2.2, view.solid(if f.kind == .Folder { c.blood_text } else { c.ink_dim })) }
             v.text("name", core.short(f.name, 90), name)
         }
-        view.facts(mut v, p.file_facts(f), c)
+        view.facts(mut v, facts, c)
     }
 }

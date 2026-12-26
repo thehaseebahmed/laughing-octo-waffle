@@ -349,6 +349,11 @@ press 'key code 48'; sleep 0.3; press 'key code 36 using command down'; sleep 0.
 finder() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the files"; press 'keystroke "search files"'; press 'key code 36'; }
 mkdir -p "$home/Documents/letters"; for i in 1 2 3 4 5 6 7 8 9; do echo "$i" > "$home/Documents/letters/letter $i.txt"; done
 echo quarterly > "$home/Documents/Quarterly Report.txt"
+python3 -c 'import struct, sys, zlib
+w, h = 640, 360
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (40 + x * 200 // w, 90 + y * 120 // h, 200, 255)) for y in range(h))
+chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))' "$home/Documents/Holiday Photo.png"
 index="$home/Library/Caches/Orlok/files.index"; [ ! -e "$index" ] || fail "it made a list although the search is off"
 finder; shot 36-files-off; press 'key code 36'; wait_for "Return did not switch the search on" [ -e "$index" ]
 [ "$(stat -f %Lp "$index")" = 600 ] || fail "others can read the list of files"
@@ -359,6 +364,13 @@ finder; press 'keystroke "letter 7"'; press 'keystroke "x" using control down'; 
 [ -e "$home/Documents/letters/letter 7.txt" ] || fail "it went to the trash without a yes"
 press 'key code 48'; press 'key code 36'; wait_for "it did not go to the trash" [ ! -e "$home/Documents/letters/letter 7.txt" ]
 for i in 1 2 3 4; do press 'key code 53'; done; sleep 0.5
+# A picture file shows itself in the preview, and the small copy goes when the screen closes.
+previews="$home/Library/Caches/Orlok/previews"
+finder; press 'keystroke "holiday"'
+wait_for "the picture file has no preview" sh -c "ls '$previews'/preview-*.png > /dev/null 2>&1"
+sleep 0.5; shot 53-file-preview
+for i in 1 2 3 4; do press 'key code 53'; done
+wait_for "the preview stayed after the screen closed" sh -c "! ls '$previews'/preview-*.png > /dev/null 2>&1"
 # A file is copied as itself, and with that setting on the launcher finds files too.
 finder; press 'keystroke "quarterly"'; sleep 0.7; press 'keystroke "c" using command down'; sleep 0.8
 [ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the clipboard has '$(copied_file)' and not the file"

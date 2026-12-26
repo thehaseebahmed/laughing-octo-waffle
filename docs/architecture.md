@@ -148,6 +148,9 @@ through the folders in `fileSearch.scopes`, writes one file of names and ends, s
 - **The trash, never a delete.** `NSFileManager`, `IFileOperation` and `gio trash` do it, and only after a question.
 - **The file itself, or its path.** The main key with C puts the file on the clipboard as the system's file manager
   does, the same way a copied file in the clipboard history goes back. With Shift it is the path.
+- **A picture shows itself.** Another copy of this program (`orlok preview`) reads a picture file of up to 32 MB and
+  draws a small copy of at most 520 pixels into `previews/` in the cache folder, for only its owner to read. The
+  person's file is only read. The small copies go when the screen closes.
 - **In the launcher too,** with `fileSearch.showInLauncher`, off at first: the best five files under "Files", after what
   was ranked, once three letters or a whole path are typed. Their rows are `Line.File` and count in `Palette.found`,
   so no entry is taken for a file, and they have the actions of the screen.

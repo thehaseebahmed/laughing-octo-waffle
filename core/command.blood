@@ -32,6 +32,9 @@ pub enum Command {
     /// Make a copied picture ready in the clips folder, and write what it became into `answer`. The running copy starts
     /// this, so that it never decodes a picture on the window's thread.
     Picture { from: str, folder: str, answer: str }
+    /// Draw a small copy of one of the person's pictures for the Files screen's preview, into `to`. The person's own
+    /// file is only read.
+    Preview { from: str, to: str }
     /// Print why the arguments make no sense, and fail.
     Refused { why: str }
 }
@@ -73,6 +76,7 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "files" && args.len() > 1 { return .Files { query: joined_words(args[1..args.len()]) } }
     if args[0] == "files" { return .Refused { why: "files needs words to look for" } }
     if args[0] == "rates" && args.len() == 2 && is_address(args[1]) { return .Rates { from: args[1].clone() } }
+    if args[0] == "preview" { return if args.len() == 3 { .Preview { from: args[1].clone(), to: args[2].clone() } } else { .Refused { why: "preview needs a picture and a file to write" } } }
     if args[0] == "picture" { return if args.len() == 4 { .Picture { from: args[1].clone(), folder: args[2].clone(), answer: args[3].clone() } } else { .Refused { why: "picture needs a file, a folder and a file to answer in" } } }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
     if args.len() < want { return .Refused { why: "pictures needs a folder" } }
