@@ -370,7 +370,7 @@ Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child pr
 JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions, the system's
 part, the set-up in Settings ▸ AI and the chat in the launcher are there, and `orlok ai-setup` runs the set-up from a
 terminal, the model is chosen in the launcher, API keys are kept in the system's store, and Ollama and LM Studio are
-found. Account sign-in and chat history are not yet:
+found, and an account can be signed in. Chat history is not yet:
 
 - `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
   Only a line feed ends a line, since U+2028 is text inside a JSON string.
@@ -390,6 +390,14 @@ found. Account sign-in and chat history are not yet:
   list goes into the `models.json` of Orlok's own Pi, under the providers `ollama` and `lmstudio`. A server that does
   not answer keeps the models it had. Pi reads that file only when it starts, so a Pi that runs is ended once it is
   idle and the list is asked again. A linked Pi keeps its own file. Its models come first in the list.
+- `core/sign_in.blood` and `ai/pi/orlok-sign-in.js`: account sign-in uses Pi's own login flows. Pi's RPC has no login
+  command and `pi auth login` needs a terminal, so Orlok ships a small Pi extension that a separate Pi in RPC mode loads
+  with `--no-extensions --extension …` while the sign-in screen is open or a sign-in is under way. It adds
+  `/orlok-sign-ins`, `/orlok-sign-in <provider>` and `/orlok-sign-out <provider>`, which call `ModelRuntime.login` and
+  `logout`, so Pi keeps the credential in its own `auth.json`, as `pi auth login` would. Each step reaches Orlok as an
+  extension UI notification whose message is `{"orlok": …}`; Pi's questions come as its own `select` and `input`
+  dialogs. Orlok opens only `https://` pages, copies a device code on Return, and starts the chat's Pi again after a
+  sign-in or sign-out.
 - `core/ai_keys.blood` is the screen of API keys. A key typed there is never drawn: the field's letters take the
   panel's colour, and the list says only how many there are. Return hands it to the app, which runs
   `pi auth check --provider … --json` with the key in that one variable, and keeps it only when Pi says ready. The

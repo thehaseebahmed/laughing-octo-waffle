@@ -16,7 +16,7 @@ pub struct AiView {
 
 /// What a press in the AI tab asks the app to do.
 @derive(Copy, Eq, Show)
-pub enum AiAsk { UseFound, SetUp, Cancel, Update, Remove, DeleteChats, OpenSite, ChooseModel, ManageKeys }
+pub enum AiAsk { UseFound, SetUp, Cancel, Update, Remove, DeleteChats, OpenSite, ChooseModel, ManageKeys, SignIn }
 
 pub fn ai_ask(setting: core.Setting) -> core.AiAsk {
     match setting {
@@ -28,6 +28,7 @@ pub fn ai_ask(setting: core.Setting) -> core.AiAsk {
         .AiCredit => .OpenSite
         .AiModel => .ChooseModel
         .AiKeys => .ManageKeys
+        .AiSignIn => .SignIn
         _ => .SetUp
     }
 }
@@ -57,6 +58,7 @@ pub fn Settings.ai_groups(s: core.Settings, p: core.Preferences) -> Vec<core.Gro
             out.push(core.Group { title: "Model", rows: [
                 core.Row { setting: .AiModel, title: "Model", note: model, control: .Press { label: "Choose…", able: true } }
                 core.Row { setting: .AiKeys, title: "API keys", note: keys, control: .Press { label: "Manage…", able: true } }
+                core.Row { setting: .AiSignIn, title: "Accounts", note: "A plan you already pay for, such as ChatGPT or GitHub Copilot.", control: .Press { label: "Sign In…", able: true } }
             ] })
             out.push(core.Group { title: "Chats", rows: [
                 core.Row { setting: .AiKeepsChats, title: "Keep chats", note: "On this computer, so that earlier chats can be opened again.", control: .Switch { on: s.ai_keeps_chats } }
