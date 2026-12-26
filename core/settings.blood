@@ -37,6 +37,7 @@ pub struct Settings {
     pub suggestions: bool = true
     pub sensitivity: core.Sensitivity = .Medium
     pub apps: bool = true
+    pub system_settings: bool = true
     pub commands: bool = true
     pub quicklinks: bool = true
     pub actions: bool = true
@@ -58,10 +59,10 @@ pub struct Settings {
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 26] = [
+const KEYS: [(str, str); 28] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
-    ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
+    ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles")
 ]
@@ -74,9 +75,6 @@ pub struct Reading {
     pub settings: core.Settings
     pub problems: Vec<str>
 }
-
-/// Whether this row is one of the launcher's own commands.
-priv fn is_command(id: str) -> bool { id.starts_with("${core.SLUG}.") || id.starts_with(ACT_ID) }
 
 /// Some editors on Windows put a mark in front that says it is UTF-8.
 priv fn without_mark(text: str) -> str { if text.starts_with("\u{FEFF}") { text[3..text.len()].clone() } else { text.clone() } }
@@ -98,7 +96,7 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
     let .Object { keys: sections, values } = file else { out.problems.push("the file must hold one JSON object"); return out }
     // What the file leaves out about an app that it names is not set.
     let choices: Vec<core.Choice> = []
-    let named = false
+    let seen_buckets: Vec<str> = []
     for i in 0..sections.len() {
         let section = sections[i].clone()
         let known = false
@@ -107,8 +105,8 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
         let .Object { keys, values: members } = values[i] else { out.problems.push("“$section” must be an object"); continue }
         for j in 0..keys.len() {
             let key = "$section.${keys[j]}"
-            if key == "applications.apps" || key == "commands.builtIn" {
-                named = true
+            if key == "applications.apps" || key == "systemSettings.panes" || key == "commands.builtIn" {
+                seen_buckets.push(key.clone())
                 core.read_choices(members[j], key, s.choices, mut choices, mut out.problems)
                 continue
             }
@@ -119,7 +117,11 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
             }
         }
     }
-    if named { out.settings.choices = choices }
+    if !seen_buckets.is_empty() {
+        let kept: Vec<core.Choice> = [c.clone() for c in s.choices if !seen_buckets.contains(core.choice_bucket(c.id))]
+        for c in choices { kept.push(c.clone()) }
+        out.settings.choices = kept
+    }
     out
 }
 
@@ -156,6 +158,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "search.showsSuggestions" => s.suggestions = v.as_bool() ?? return .Useless
         "search.sensitivity" => s.sensitivity = match v.as_str() ?? "" { "low" => .Low, "medium" => .Medium, "high" => .High, _ => return .Useless }
         "applications.enabled" => s.apps = v.as_bool() ?? return .Useless
+        "systemSettings.enabled" => s.system_settings = v.as_bool() ?? return .Useless
         "commands.builtInEnabled" => s.commands = v.as_bool() ?? return .Useless
         "clipboard.enabled" => s.clipboard = v.as_bool() ?? return .Useless
         "clipboard.retentionDays" => {
@@ -237,6 +240,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "search.showsSuggestions" => "${s.suggestions}"
         "search.sensitivity" => match s.sensitivity { .Low => "\"low\"", .Medium => "\"medium\"", .High => "\"high\"" }
         "applications.enabled" => "${s.apps}"
+        "systemSettings.enabled" => "${s.system_settings}"
         "commands.builtInEnabled" => "${s.commands}"
         "clipboard.enabled" => "${s.clipboard}"
         "clipboard.retentionDays" => if s.clipboard_days == 0 { "\"forever\"" } else { "${s.clipboard_days}" }
@@ -252,7 +256,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         _ => {
             let out = "{"
             for c in s.choices {
-                if core.is_command(c.id) != (key == "commands.builtIn") || (c.alias.is_empty() && c.shown) { continue }
+                if core.choice_bucket(c.id) != key || (c.alias.is_empty() && c.shown) { continue }
                 if out != "{" { out.push(",") }
                 let alias = if c.alias.is_empty() { "null" } else { std.json.encode(c.alias) }
                 out.push("${std.json.encode(c.id)}:{\"alias\":$alias,\"showInLauncher\":${c.shown}}")
@@ -269,7 +273,7 @@ pub fn Settings.choice(s: core.Settings, id: str) -> core.Choice {
 
 /// Whether an entry is to be found at all.
 pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => true }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }

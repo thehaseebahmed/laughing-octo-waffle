@@ -1,0 +1,398 @@
+// Follows Tinycast's SettingsPaneScanner.swift and EntryNaming.swift.
+/// The system's own settings pages across macOS, Windows and Linux, and the words people search them by.
+namespace core
+
+/// Whether an entry id identifies a system settings page rather than an app or command.
+pub fn is_setting_page(id: str) -> bool {
+    id.starts_with("x-apple.systempreferences:") || id.starts_with("ms-settings:") || id.starts_with("setting:")
+}
+
+/// Which object in settings.json stores the alias and visibility choice for `id`.
+pub fn choice_bucket(id: str) -> str {
+    if id.starts_with("${core.SLUG}.") || id.starts_with(ACT_ID) { return "commands.builtIn" }
+    if core.is_setting_page(id) { return "systemSettings.panes" }
+    "applications.apps"
+}
+
+/// Everyday words that help find a settings page, keyed by a folded phrase matched against its title or id.
+priv const SETTING_WORDS: [(str, str); 30] = [
+    ("network", "wifi;wi-fi;wireless;ethernet;internet;lan;ip;dns;vpn;proxy")
+    ("wifi", "wifi;wireless;wlan;internet;network")
+    ("wi-fi", "wifi;wireless;wlan;internet;network")
+    ("display", "display;monitor;screen;resolution;brightness;scale;refresh rate;night shift")
+    ("sound", "audio;volume;speaker;speakers;microphone;mic;headphones;output;input")
+    ("bluetooth", "bluetooth;wireless;headphones;airpods;pair;devices")
+    ("battery", "battery;power;energy;sleep;charging;suspend")
+    ("power", "battery;power;energy;sleep;charging;suspend")
+    ("appearance", "dark mode;light mode;theme;accent;color;wallpaper")
+    ("personalization", "dark mode;light mode;theme;accent;color;wallpaper")
+    ("global theme", "dark mode;light mode;theme;accent;color;wallpaper")
+    ("wallpaper", "wallpaper;background;desktop;picture")
+    ("background", "wallpaper;background;desktop;picture")
+    ("keyboard", "keyboard;shortcuts;hotkeys;layout;input")
+    ("typing", "keyboard;shortcuts;hotkeys;layout;input")
+    ("mouse", "mouse;trackpad;touchpad;cursor;pointer;scroll")
+    ("trackpad", "mouse;trackpad;touchpad;cursor;pointer;scroll")
+    ("touchpad", "mouse;trackpad;touchpad;cursor;pointer;scroll")
+    ("notification", "alerts;badges;banners;do not disturb")
+    ("focus", "do not disturb;dnd;quiet;notifications")
+    ("date", "clock;timezone;time zone;calendar")
+    ("region", "locale;language;format;country")
+    ("accessibility", "accessibility;zoom;contrast;captions;screen reader")
+    ("universal access", "accessibility;zoom;contrast;captions;screen reader")
+    ("privacy", "privacy;security;permissions;camera;microphone;location")
+    ("printer", "printer;print;scanner")
+    ("storage", "disk;space;drive;capacity")
+    ("lock screen", "screen saver;screensaver;password;sleep")
+    ("default app", "browser;mail;handler")
+    ("font", "typeface;typography")
+]
+
+priv const MORE_SETTING_WORDS: [(str, str); 9] = [
+    ("night light", "blue light;warm;night shift")
+    ("startup", "startup;boot;login;autostart")
+    ("autostart", "startup;boot;login;autostart")
+    ("login item", "startup;boot;login;autostart")
+    ("taskbar", "dock;panel;taskbar;hot corners")
+    ("dock", "dock;panel;taskbar;hot corners")
+    ("multitask", "snap;workspaces;virtual desktops;windows")
+    ("about", "system info;version;specs;hardware")
+    ("clipboard", "copy;paste;history")
+]
+
+priv const EXTRA_SETTING_WORDS: [(str, str); 3] = [
+    ("vpn", "tunnel;network;wireguard")
+    ("sharing", "airdrop;screen sharing;file sharing")
+    ("gaming", "gaming;fps;xbox;controller")
+]
+
+priv fn has_str(items: [str], needle: str) -> bool {
+    for item in items { if item == needle { return true } }
+    false
+}
+
+priv fn add_unique_word(mut out: Vec<str>, seen: [str], word: str) {
+    let trimmed = word.trim()
+    let folded = core.fold(trimmed)
+    if folded.is_empty() || has_str(seen, folded) { return }
+    for existing in out { if core.fold(existing) == folded { return } }
+    out.push(trimmed.clone())
+}
+
+priv fn match_words_table(mut out: Vec<str>, seen: [str], folded_title: str, folded_id: str, table: [(str, str)]) {
+    for (needle, words) in table {
+        if folded_title.contains(needle) || folded_id.contains(needle) {
+            for word in words.split(";") { add_unique_word(mut out, seen, word) }
+        }
+    }
+}
+
+/// Extra search words for a settings page, leaving out anything already in its title, other names or keywords.
+pub fn setting_keywords(title: str, id: str, others: [str], existing: [str]) -> Vec<str> {
+    let seen: Vec<str> = [core.fold(title)]
+    for o in others { seen.push(core.fold(o)) }
+    for k in existing { seen.push(core.fold(k)) }
+    let folded_title = core.fold(title)
+    let folded_id = core.fold(id)
+    let out: Vec<str> = []
+    match_words_table(mut out, seen, folded_title, folded_id, SETTING_WORDS)
+    match_words_table(mut out, seen, folded_title, folded_id, MORE_SETTING_WORDS)
+    match_words_table(mut out, seen, folded_title, folded_id, EXTRA_SETTING_WORDS)
+    if folded_title.contains("game ") || folded_id.contains("gamebar") || folded_id.contains("gamemode") {
+        for word in ["gaming", "fps", "xbox", "controller"] { add_unique_word(mut out, seen, word) }
+    }
+    if folded_title.contains("clock") || folded_id.contains("clock") || folded_id.contains("datetime") || folded_id.contains("dateandtime") {
+        for word in ["clock", "timezone", "time zone", "calendar"] { add_unique_word(mut out, seen, word) }
+    }
+    if folded_title.contains("kscreen") || folded_id.contains("kscreen") {
+        for word in ["display", "monitor", "screen", "resolution", "brightness", "scale", "refresh rate", "night shift"] {
+            add_unique_word(mut out, seen, word)
+        }
+    }
+    if folded_title.contains("pulseaudio") || folded_id.contains("pulseaudio") {
+        for word in ["audio", "volume", "speaker", "speakers", "microphone", "mic", "headphones", "output", "input"] {
+            add_unique_word(mut out, seen, word)
+        }
+    }
+    out
+}
+
+/// Returns `app` with everyday settings search words appended to `entry.keywords`.
+pub fn with_setting_words(move app: core.App) -> core.App {
+    let extra = core.setting_keywords(app.entry.title, app.entry.id, app.entry.others, app.entry.keywords)
+    for word in extra { app.entry.keywords.push(word.clone()) }
+    app
+}
+
+// ---- macOS ----
+
+/// Panes whose bundle carries a junk or missing display name in ExtensionKit.
+priv const MAC_NAME_OVERRIDES: [(str, str); 2] = [
+    ("com.apple.Battery-Settings.extension", "Battery")
+    ("com.apple.HeadphoneSettings", "Headphones")
+]
+
+/// Panes whose bundle icon is ExtensionKit's placeholder brick.
+priv const MAC_ICON_OVERRIDES: [(str, str); 2] = [
+    ("com.apple.Battery-Settings.extension", "uttype:com.apple.graphic-icon.battery")
+    ("com.apple.HeadphoneSettings", "")
+]
+
+/// Panes that require administrator privileges or reset the machine.
+priv const MAC_ADMIN_PANES: [str; 3] = [
+    "com.apple.Startup-Disk-Settings.extension"
+    "com.apple.Transfer-Reset-Settings.extension"
+    "com.apple.Profiles-Settings.extension"
+]
+
+priv fn mac_override(table: [(str, str)], bundle_id: str) -> Option<str> {
+    for (id, value) in table { if id == bundle_id { return .Some(value.clone()) } }
+    .None
+}
+
+/// Parses lines `<bundle_id>\t<appex_path>\t<primary_name>[\t<alt_name>...]` from macOS ExtensionKit.
+pub fn mac_setting_pages(facts: str) -> Vec<core.App> {
+    let out: Vec<core.App> = []
+    let seen: Vec<str> = []
+    for line in facts.split("\n") {
+        let trimmed = line.trim()
+        if trimmed.is_empty() { continue }
+        let parts = [p.clone() for p in trimmed.split("\t")]
+        if parts.len() < 3 { continue }
+        let bundle_id = parts[0].trim().clone()
+        let appex_path = parts[1].trim().clone()
+        if bundle_id.is_empty() || seen.contains(bundle_id) || has_str(MAC_ADMIN_PANES, bundle_id) { continue }
+        let title: str = if mac_override(MAC_NAME_OVERRIDES, bundle_id) is .Some(name) { name } else { parts[2].trim().clone() }
+        if title.is_empty() { continue }
+        seen.push(bundle_id.clone())
+        let others: Vec<str> = []
+        if mac_override(MAC_NAME_OVERRIDES, bundle_id) is .None {
+            for i in 3..parts.len() {
+                let alt = parts[i].trim().clone()
+                if !alt.is_empty() && !others.contains(alt) { others.push(alt) }
+            }
+        }
+        let icon: str = if mac_override(MAC_ICON_OVERRIDES, bundle_id) is .Some(ov) { ov } else { appex_path }
+        let id = "x-apple.systempreferences:$bundle_id"
+        out.push(core.with_setting_words(core.App {
+            entry: core.Entry { id: id.clone(), title, kind: .SystemSetting, others }
+            run: .System { id }
+            icon
+        }))
+    }
+    out
+}
+
+// ---- Windows ----
+
+/// Microsoft Learn's `ms-settings:` reference: (uri, title, semicolon-separated alternates, min_build, max_build).
+/// `max_build` of 0 means no upper bound. Admin-only and hardware-specific pages are omitted.
+priv const WIN_PAGES: [(str, str, str, u64, u64); 69] = [
+    // System
+    ("ms-settings:display", "Display", "", 10240, 0)
+    ("ms-settings:sound", "Sound", "", 17134, 0)
+    ("ms-settings:apps-volume", "Volume Mixer", "", 17134, 0)
+    ("ms-settings:nightlight", "Night Light", "", 15063, 0)
+    ("ms-settings:notifications", "Notifications", "", 10240, 0)
+    ("ms-settings:quiethours", "Focus", "Focus Assist;Do Not Disturb", 17134, 0)
+    ("ms-settings:powersleep", "Power & Sleep", "Power & Battery;Battery", 10240, 0)
+    ("ms-settings:energyrecommendations", "Energy Recommendations", "", 22624, 0)
+    ("ms-settings:storagesense", "Storage", "", 10240, 0)
+    ("ms-settings:multitasking", "Multitasking", "", 10240, 0)
+    ("ms-settings:clipboard", "Clipboard", "", 17763, 0)
+    ("ms-settings:crossdevice", "Nearby Sharing", "Shared Experiences", 15063, 0)
+    ("ms-settings:about", "About", "", 10240, 0)
+    ("ms-settings:tabletmode", "Tablet Mode", "", 10240, 21999)
+    // Bluetooth & Devices
+    ("ms-settings:bluetooth", "Bluetooth & Devices", "Bluetooth", 10240, 0)
+    ("ms-settings:printers", "Printers & Scanners", "", 10240, 0)
+    ("ms-settings:mousetouchpad", "Mouse", "Mouse & Touchpad", 10240, 0)
+    ("ms-settings:typing", "Typing", "", 10240, 0)
+    ("ms-settings:pen", "Pen & Windows Ink", "", 14393, 0)
+    ("ms-settings:autoplay", "AutoPlay", "", 10240, 0)
+    ("ms-settings:usb", "USB", "", 10240, 0)
+    ("ms-settings:camera", "Cameras", "", 22000, 0)
+    ("ms-settings:mobile-devices", "Mobile Devices", "Phone Link", 16299, 0)
+    // Network & Internet
+    ("ms-settings:network-status", "Network & Internet", "", 10240, 0)
+    ("ms-settings:network-ethernet", "Ethernet", "", 10240, 0)
+    ("ms-settings:network-vpn", "VPN", "", 10240, 0)
+    ("ms-settings:network-proxy", "Proxy", "", 10240, 0)
+    ("ms-settings:network-airplanemode", "Airplane Mode", "", 10240, 0)
+    ("ms-settings:network-mobilehotspot", "Mobile Hotspot", "", 14393, 0)
+    ("ms-settings:network-advancedsettings", "Advanced Network Settings", "", 22000, 0)
+    // Personalization
+    ("ms-settings:personalization", "Personalization", "", 10240, 0)
+    ("ms-settings:personalization-background", "Background", "", 10240, 0)
+    ("ms-settings:personalization-colors", "Colors", "", 10240, 0)
+    ("ms-settings:themes", "Themes", "", 15063, 0)
+    ("ms-settings:lockscreen", "Lock Screen", "", 10240, 0)
+    ("ms-settings:personalization-start", "Start", "", 10240, 0)
+    ("ms-settings:taskbar", "Taskbar", "", 10240, 0)
+    ("ms-settings:fonts", "Fonts", "", 17134, 0)
+    ("ms-settings:personalization-lighting", "Dynamic Lighting", "", 22631, 0)
+    // Apps
+    ("ms-settings:appsfeatures", "Installed Apps", "Apps & Features", 10240, 0)
+    ("ms-settings:defaultapps", "Default Apps", "", 10240, 0)
+    ("ms-settings:defaultbrowsersettings", "Default Browser Settings", "", 10240, 21999)
+    ("ms-settings:startupapps", "Startup Apps", "", 17134, 0)
+    ("ms-settings:videoplayback", "Video Playback", "", 16299, 0)
+    // Accounts
+    ("ms-settings:yourinfo", "Your Info", "", 10240, 0)
+    ("ms-settings:emailandaccounts", "Email & Accounts", "", 10240, 0)
+    ("ms-settings:signinoptions", "Sign-in Options", "", 10240, 0)
+    ("ms-settings:sync", "Windows Backup", "Sync Your Settings", 10240, 0)
+    // Time & Language
+    ("ms-settings:dateandtime", "Date & Time", "", 10240, 0)
+    ("ms-settings:regionlanguage", "Language & Region", "", 10240, 0)
+    ("ms-settings:regionformatting", "Region", "", 10240, 0)
+    ("ms-settings:speech", "Speech", "", 10240, 0)
+    // Gaming
+    ("ms-settings:gaming-gamebar", "Game Bar", "", 15063, 0)
+    ("ms-settings:gaming-gamemode", "Game Mode", "", 15063, 0)
+    // Accessibility
+    ("ms-settings:easeofaccess-display", "Accessibility: Display", "Text Size", 10240, 0)
+    ("ms-settings:easeofaccess-visualeffects", "Visual Effects", "", 18362, 0)
+    ("ms-settings:easeofaccess-mousepointer", "Mouse Pointer & Touch", "", 18362, 0)
+    ("ms-settings:easeofaccess-magnifier", "Magnifier", "", 10240, 0)
+    ("ms-settings:easeofaccess-colorfilter", "Color Filters", "", 16299, 0)
+    ("ms-settings:easeofaccess-highcontrast", "Contrast Themes", "High Contrast", 10240, 0)
+    ("ms-settings:easeofaccess-narrator", "Narrator", "", 10240, 0)
+    ("ms-settings:easeofaccess-closedcaptioning", "Captions", "Closed Captions", 10240, 0)
+    ("ms-settings:easeofaccess-hearingaids", "Hearing Devices", "", 26100, 0)
+    ("ms-settings:easeofaccess-keyboard", "Accessibility: Keyboard", "", 10240, 0)
+    // Privacy
+    ("ms-settings:privacy", "Privacy", "", 10240, 0)
+    ("ms-settings:privacy-location", "Location Privacy", "", 10240, 0)
+    ("ms-settings:privacy-webcam", "Camera Privacy", "", 10240, 0)
+    ("ms-settings:privacy-microphone", "Microphone Privacy", "", 10240, 0)
+    ("ms-settings:privacy-notifications", "Notifications Privacy", "", 10240, 0)
+]
+
+priv const WIN_PRIVACY_MORE: [(str, str, str, u64, u64); 2] = [
+    ("ms-settings:privacy-backgroundapps", "Background Apps", "", 10240, 21999)
+    ("ms-settings:search", "Search Permissions", "", 18362, 0)
+]
+
+/// Parses a Windows `CurrentBuildNumber` string as a decimal build number. Returns 0 when invalid.
+pub fn parse_windows_build(text: str) -> u64 {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return 0 }
+    let value: u64 = 0
+    for b in std.bytes.of_str(trimmed) {
+        if b < '0' || b > '9' { return 0 }
+        if value > 1_000_000_000 { return 0 }
+        value = value * 10 + (b - '0').to_u64()
+    }
+    value
+}
+
+priv fn push_win_pages(mut out: Vec<core.App>, build: u64, table: [(str, str, str, u64, u64)]) {
+    for (uri, title, alts, min_build, max_build) in table {
+        if build < min_build || (max_build > 0 && build > max_build) { continue }
+        let others: Vec<str> = [a.trim().clone() for a in alts.split(";") if !a.trim().is_empty()]
+        out.push(core.with_setting_words(core.App {
+            entry: core.Entry { id: uri.clone(), title: title.clone(), kind: .SystemSetting, others }
+            run: .System { id: uri.clone() }
+        }))
+    }
+}
+
+/// Windows Settings pages available on the given Windows build number.
+pub fn windows_setting_pages(build: u64) -> Vec<core.App> {
+    if build < 10240 { return [] }
+    let out: Vec<core.App> = []
+    push_win_pages(mut out, build, WIN_PAGES)
+    push_win_pages(mut out, build, WIN_PRIVACY_MORE)
+    out
+}
+
+// ---- Linux ----
+
+priv const ADMIN_PROGRAMS: [str; 9] = ["pkexec", "sudo", "gksudo", "gksu", "kdesu", "kdesudo", "beesu", "xdg-su", "lxqt-sudo"]
+
+/// Whether a command line invokes a privilege-escalation wrapper that requires an administrator.
+pub fn is_admin_command(argv: [str]) -> bool {
+    if argv.is_empty() { return false }
+    let program = argv[0].clone()
+    let base = std.path.file_name_in(.Posix, program) ?? program
+    has_str(ADMIN_PROGRAMS, base)
+}
+
+/// Standard non-admin `gnome-control-center` panels: (panel argument, title, freedesktop icon name).
+priv const GNOME_PAGES: [(str, str, str); 22] = [
+    ("wifi", "Wi-Fi", "network-wireless")
+    ("network", "Network", "preferences-system-network")
+    ("bluetooth", "Bluetooth", "bluetooth")
+    ("display", "Displays", "preferences-desktop-display")
+    ("sound", "Sound", "preferences-desktop-sound")
+    ("power", "Power", "preferences-system-power")
+    ("multitasking", "Multitasking", "preferences-desktop-multitasking")
+    ("background", "Appearance", "preferences-desktop-wallpaper")
+    ("applications", "Apps", "preferences-desktop-default-applications")
+    ("notifications", "Notifications", "preferences-system-notifications")
+    ("search", "Search", "preferences-system-search")
+    ("online-accounts", "Online Accounts", "goa-panel")
+    ("sharing", "Sharing", "preferences-system-sharing")
+    ("mouse", "Mouse & Touchpad", "preferences-desktop-peripherals")
+    ("keyboard", "Keyboard", "preferences-desktop-keyboard")
+    ("color", "Color", "preferences-color")
+    ("printers", "Printers", "printer")
+    ("universal-access", "Accessibility", "preferences-desktop-accessibility")
+    ("privacy", "Privacy & Security", "preferences-system-privacy")
+    ("system", "System", "preferences-system")
+    ("datetime", "Date & Time", "preferences-system-time")
+    ("region", "Region & Language", "preferences-desktop-locale")
+]
+
+/// Standard non-admin Plasma 6 `kcmshell6` modules: (module name, title, freedesktop icon name).
+priv const KDE_PAGES: [(str, str, str); 22] = [
+    ("kcm_kscreen", "Display & Monitor", "preferences-desktop-display")
+    ("kcm_pulseaudio", "Sound", "preferences-desktop-sound")
+    ("kcm_bluetooth", "Bluetooth", "preferences-system-bluetooth")
+    ("kcm_networkmanagement", "Connections", "preferences-system-network")
+    ("kcm_powerdevilprofilesconfig", "Power Management", "preferences-system-power")
+    ("kcm_lookandfeel", "Global Theme", "preferences-desktop-theme")
+    ("kcm_colors", "Colors", "preferences-desktop-color")
+    ("kcm_wallpaper", "Wallpaper", "preferences-desktop-wallpaper")
+    ("kcm_fonts", "Fonts", "preferences-desktop-font")
+    ("kcm_keyboard", "Keyboard", "preferences-desktop-keyboard")
+    ("kcm_mouse", "Mouse", "input-mouse")
+    ("kcm_touchpad", "Touchpad", "input-touchpad")
+    ("kcm_keys", "Shortcuts", "preferences-desktop-keyboard-shortcuts")
+    ("kcm_notifications", "Notifications", "preferences-desktop-notifications")
+    ("kcm_clock", "Date & Time", "preferences-system-time")
+    ("kcm_regionandlang", "Region & Language", "preferences-desktop-locale")
+    ("kcm_access", "Accessibility", "preferences-desktop-accessibility")
+    ("kcm_componentchooser", "Default Applications", "preferences-desktop-default-applications")
+    ("kcm_autostart", "Autostart", "preferences-system-startup")
+    ("kcm_printer_manager", "Printers", "preferences-devices-printer")
+    ("kcm_nightlight", "Night Light", "redshift-status-on")
+    ("kcm_about-distro", "About this System", "help-about")
+]
+
+pub fn gnome_setting_pages() -> Vec<core.App> {
+    let out: Vec<core.App> = []
+    for (page, title, icon) in GNOME_PAGES {
+        let id = "setting:gnome:$page"
+        out.push(core.with_setting_words(core.App {
+            entry: core.Entry { id: id.clone(), title: title.clone(), kind: .SystemSetting }
+            run: .Program { argv: ["gnome-control-center", page.clone()], dir: "" }
+            icon: icon.clone()
+        }))
+    }
+    out
+}
+
+pub fn kde_setting_pages() -> Vec<core.App> {
+    let out: Vec<core.App> = []
+    for (module, title, icon) in KDE_PAGES {
+        let id = "setting:kde:$module"
+        out.push(core.with_setting_words(core.App {
+            entry: core.Entry { id: id.clone(), title: title.clone(), kind: .SystemSetting }
+            run: .Program { argv: ["kcmshell6", module.clone()], dir: "" }
+            icon: icon.clone()
+        }))
+    }
+    out
+}

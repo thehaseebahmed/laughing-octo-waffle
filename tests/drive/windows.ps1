@@ -115,6 +115,7 @@ if ($red -lt 100) { Fail "the program does not have its icon ($red red pixels)" 
 & $Bin apps | Out-File -Encoding utf8 "$Out\apps.txt"
 Get-Content "$Out\apps.txt" | Select-Object -First 60
 if (-not (Select-String -Quiet "^Notepad`t" "$Out\apps.txt")) { Fail "it did not find Notepad" }
+if (-not (Select-String -Quiet "^Display`tms-settings:display$" "$Out\apps.txt")) { Get-Content "$Out\apps.txt" | Select-Object -First 80; Fail "it did not find the Display settings page" }
 $running = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
 
 # From here on it is the resident copy.
@@ -195,6 +196,22 @@ Summon; Sees $true "the shortcut did not open it over the app"
 Click-In $other 200 -14
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+
+# System settings pages: type display, take a picture, press Return, and check Settings is in front.
+Summon; Sees $true "the shortcut did not open it before settings page"
+[System.Windows.Forms.SendKeys]::SendWait("display"); Start-Sleep -Milliseconds 500
+$null = Shot "70-settings-page"
+Press 0x0D
+$settingsWin = [IntPtr]::Zero
+for ($i = 0; $i -lt 150; $i++) {
+    $settingsWin = [Win]::FindWindowW("ApplicationFrameWindow", "Settings")
+    if (-not (On-Screen) -and $settingsWin -ne [IntPtr]::Zero -and [Win]::GetForegroundWindow() -eq $settingsWin) { break }
+    Start-Sleep -Milliseconds 100
+}
+if ((On-Screen) -or $settingsWin -eq [IntPtr]::Zero -or [Win]::GetForegroundWindow() -ne $settingsWin) { $null = Shot "failed"; Fail "Settings did not open in front (shown $(On-Screen), front $([Win]::GetForegroundWindow()), settings $settingsWin)" }
+Start-Sleep 1
+$null = Shot "71-settings-opened"
+Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 
 # The tray icon. Windows 11 keeps new ones behind the arrow, so open that and click the icon there.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
