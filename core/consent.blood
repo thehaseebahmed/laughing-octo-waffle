@@ -1,0 +1,93 @@
+// Follows Tinycast's DeepLinkConsentPolicy.swift and DeepLinkSource.swift.
+/// Which links ask first, what Always Allow remembers of them, and which of the launcher's own commands a link may run.
+namespace core
+
+/// The launcher's own commands that a link can run. Quit has none, so that no page ends the program.
+@derive(Copy, Eq, Show)
+pub enum Linked {
+    Theme, Settings, SettingsFile, Clipboard, Files, Quicklinks, NewQuicklink, ImportQuicklinks, ExportQuicklinks,
+    CalculatorHistory, Emoji, SwitchWindows, SwitchWindowsBack, SearchNotes, CreateNote, JoinMeeting, MySchedule,
+    ArrangeWidgets
+}
+
+pub const LINKED: [core.Linked; 18] = [.Theme, .Settings, .SettingsFile, .Clipboard, .Files, .Quicklinks, .NewQuicklink, .ImportQuicklinks, .ExportQuicklinks, .CalculatorHistory, .Emoji, .SwitchWindows, .SwitchWindowsBack, .SearchNotes, .CreateNote, .JoinMeeting, .MySchedule, .ArrangeWidgets]
+
+pub fn Linked.id(l: core.Linked) -> str {
+    match l {
+        .Theme => core.SWITCH_THEME
+        .Settings => core.SETTINGS
+        .SettingsFile => core.SETTINGS_FILE
+        .Clipboard => core.CLIPBOARD
+        .Files => core.SEARCH_FILES
+        .Quicklinks => core.QUICKLINKS
+        .NewQuicklink => core.NEW_QUICKLINK
+        .ImportQuicklinks => core.IMPORT_QUICKLINKS
+        .ExportQuicklinks => core.EXPORT_QUICKLINKS
+        .CalculatorHistory => core.CALCULATOR_HISTORY
+        .Emoji => core.EMOJI_SEARCH
+        .SwitchWindows => core.SWITCH_WINDOWS
+        .SwitchWindowsBack => core.SWITCH_WINDOWS_BACK
+        .SearchNotes => core.SEARCH_NOTES
+        .CreateNote => core.CREATE_NOTE
+        .JoinMeeting => core.JOIN_MEETING
+        .MySchedule => core.MY_SCHEDULE
+        .ArrangeWidgets => core.ARRANGE_WIDGETS
+    }
+}
+
+pub fn Linked.of(id: str) -> Option<core.Linked> {
+    for l in LINKED { if l.id() == id { return .Some(l) } }
+    .None
+}
+
+/// Whether running it does something outside the launcher. Opening one of its screens does not. No `_`, so that a new
+/// command does not build until somebody decided.
+pub fn Linked.acts(l: core.Linked) -> bool {
+    match l {
+        // The theme is changed and written, a note is made, a meeting is joined.
+        .Theme | .CreateNote | .JoinMeeting => true
+        .Settings | .SettingsFile | .Clipboard | .Files | .Quicklinks | .NewQuicklink | .ImportQuicklinks | .ExportQuicklinks
+            | .CalculatorHistory | .Emoji | .SwitchWindows | .SwitchWindowsBack | .SearchNotes | .MySchedule | .ArrangeWidgets => false
+    }
+}
+
+/// Whether a link leads to something that acts outside the launcher. No `_` here either.
+pub fn LinkTarget.acts(t: core.LinkTarget) -> bool {
+    match t {
+        .Search | .Settings { .. } | .Note { .. } => false
+        // System actions, window commands and sizes and quicklinks all reach beyond the launcher.
+        .Row { id } => if core.Linked.of(id) is .Some(l) { l.acts() } else { true }
+    }
+}
+
+/// A link from outside asks first when it carries anything, since a page chose that, or when it acts outside the
+/// launcher.
+pub fn Link.must_ask(l: core.Link) -> bool { !l.input_empty() || l.target.acts() }
+
+/// What Always Allow keeps: the row alone, or the row with exactly what the link carried, so that it never covers
+/// other text. The row is escaped, so that a `?` in its name cannot fake where the two meet.
+pub fn Link.allow_key(l: core.Link) -> str {
+    let row = match l.target.clone() {
+        .Search => "search"
+        .Row { id } => id
+        .Settings { page } => "settings/$page"
+        .Note { name } => "note/$name"
+    }
+    let query = l.query()
+    "${core.link_escaped(row)}${if query.is_empty() { "" } else { "?$query" }}"
+}
+
+/// Where a link came from: from outside, or from a quicklink of the launcher's own, which somebody chose here.
+@derive(Copy, Eq, Show)
+pub enum LinkSource { Outside, Own }
+
+/// A quicklink that reached a quicklink could reach itself, and that never ends.
+pub fn LinkSource.may_run(s: core.LinkSource, t: core.LinkTarget) -> bool {
+    if s == .Own && t is .Row { id } && id.starts_with("quicklink:") { return false }
+    true
+}
+
+/// Whether it asks before it runs: a link of its own never does, since somebody picked it in the launcher.
+pub fn LinkSource.asks(s: core.LinkSource, l: core.Link, allowed: [str]) -> bool {
+    s == .Outside && l.must_ask() && !allowed.any({ a => a == l.allow_key() })
+}

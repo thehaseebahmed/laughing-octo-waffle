@@ -1,0 +1,296 @@
+// Follows Tinycast's DeepLink.swift and DeepLinkInput.swift.
+/// `orlok://` links: what one leads to and what it carries, read from its text and written back. See docs/features.md.
+namespace core
+
+pub const LINK_SCHEME: str = "orlok"
+/// The most one parameter may hold, in bytes of UTF-8: one letter can carry any number of marks.
+pub const LINK_LIMIT: u64 = 65536
+/// How much of what a link carries its question shows.
+const SUMMARY_LENGTH: u64 = 160
+
+/// The text that follows `arguments=`: an object fills fields by name, a list fills them in order.
+@derive(Eq, Show)
+pub enum LinkArguments {
+    /// By name, sorted, so that the same values always make the same link.
+    Named { pairs: Vec<(str, str)> }
+    Ordered { values: Vec<str> }
+}
+
+/// The text that follows `context=`: one thing to make, or a list of them to add.
+@derive(Eq, Show)
+pub enum LinkContext {
+    Fields { pairs: Vec<(str, str)> }
+    List { items: Vec<Vec<(str, str)>> }
+}
+
+/// Where a link leads.
+@derive(Eq, Show)
+pub enum LinkTarget {
+    /// The launcher, with the link's text typed into it.
+    Search
+    /// A row of the launcher by its id, run as its own shortcut runs it.
+    Row { id: str }
+    /// The settings, on this page.
+    Settings { page: str }
+    /// A note, by its file name, which is all a note is known by.
+    Note { name: str }
+}
+
+@derive(Eq, Show)
+pub struct Link {
+    pub target: core.LinkTarget
+    pub text: Option<str> = .None
+    pub arguments: Option<core.LinkArguments> = .None
+    pub context: Option<core.LinkContext> = .None
+}
+
+/// What came of reading a link.
+@derive(Eq, Show)
+pub enum LinkRead {
+    Read { link: core.Link }
+    /// It is one of ours and leads nowhere: no such kind, command or page.
+    Unknown
+    /// It is not ours, or what it carries is broken or too big, so none of it counts.
+    Refused
+}
+
+/// The kinds of row that a link can name, besides the launcher's own commands. Apps and the system's settings have none:
+/// the system opens those already.
+const ROW_KINDS: [str; 4] = ["system-action", "window-command", "window-size", "quicklink"]
+/// What a command's id starts with, and what stands in the link in its place.
+const COMMAND_ID: str = "orlok."
+const COMMAND_KIND: str = "command"
+
+pub fn Link.input_empty(l: core.Link) -> bool { l.text is .None && l.arguments is .None && l.context is .None }
+
+pub fn Link.read(text: str) -> core.LinkRead {
+    let colon = text.find("://") ?? return .Refused
+    if text[0..colon].lower() != LINK_SCHEME { return .Refused }
+    let rest = text[colon + 3..text.len()].clone()
+    // A fragment is for the page that a link is on, and says nothing here.
+    let end = rest.find("#") ?? rest.len()
+    let mark = rest.find("?") ?? end
+    if mark > end { mark = end }
+    let place = rest[0..mark].clone()
+    let query = if mark < end { rest[mark + 1..end].clone() } else { "" }
+    let slash = place.find("/") ?? place.len()
+    let host = (link_decoded(place[0..slash]) ?? return .Refused).lower()
+    let path = if slash < place.len() { link_decoded(place[slash + 1..place.len()]) ?? return .Refused } else { "" }
+    let link = core.Link { target: .Search }
+    if !link.take_query(query) { return .Refused }
+    link.target = target_of(host, path) ?? return .Unknown
+    .Read { link }
+}
+
+priv fn target_of(host: str, path: str) -> Option<core.LinkTarget> {
+    if path.is_empty() { return if host.is_empty() || host == "search" { .Some(.Search) } else { .None } }
+    if host == "settings" { return if core.Tab.of_slug(path) is .Some { .Some(.Settings { page: path.lower() }) } else { .None } }
+    if host == "note" { return if path.contains("/") || path.contains("\\") || path == "." || path == ".." { .None } else { .Some(.Note { name: path.clone() }) } }
+    if host == COMMAND_KIND {
+        if path.contains("/") { return .None }
+        let id = "$COMMAND_ID$path"
+        return if core.Linked.of(id) is .Some { .Some(.Row { id }) } else { .None }
+    }
+    for kind in ROW_KINDS { if host == kind { return .Some(.Row { id: "$kind:$path" }) } }
+    .None
+}
+
+/// Reads `fallbackText`, `arguments` and `context`, whatever their case. False when one of them is broken or too big.
+priv fn Link.take_query(mut l: core.Link, query: str) -> bool {
+    for pair in query.split("&") {
+        if pair.is_empty() { continue }
+        let eq = pair.find("=") ?? pair.len()
+        let name = (link_decoded(pair[0..eq]) ?? return false).lower()
+        let value = if eq < pair.len() { link_decoded(pair[eq + 1..pair.len()]) ?? return false } else { "" }
+        if value.is_empty() { continue }
+        if value.len() > LINK_LIMIT { return false }
+        match name {
+            "fallbacktext" => l.text = .Some(value)
+            "arguments" => l.arguments = .Some(link_arguments_of(value) ?? return false)
+            "context" => l.context = .Some(link_context_of(value) ?? return false)
+            _ => {}
+        }
+    }
+    true
+}
+
+/// Undoes `%41`; .None for a broken escape or bytes that are not UTF-8. A `+` stays a `+`.
+priv fn link_decoded(text: str) -> Option<str> {
+    let .Ok(bytes) = try std.enc.percent_decode_bytes(std.bytes.of_str(text)) else { return .None }
+    let .Ok(out) = try std.text.from_utf8(bytes) else { return .None }
+    .Some(out)
+}
+
+/// What a JSON value says as the text of a field. Objects and lists have none.
+priv fn link_scalar(v: std.json.Value) -> Option<str> {
+    match v {
+        .Null => .Some("")
+        .Bool { value } => .Some(if value { "true" } else { "false" })
+        .Number { value } => .Some(if v.as_i64() is .Some(n) { "$n" } else { value.text.clone() })
+        .Str { value } => .Some(value.clone())
+        _ => .None
+    }
+}
+
+/// An object's values as text, sorted by name; .None when one of them is nested, so half of one never passes for it.
+priv fn link_pairs_of(v: std.json.Value) -> Option<Vec<(str, str)>> {
+    let .Object { keys, values } = v else { return .None }
+    let out: Vec<(str, str)> = []
+    for i in 0..keys.len() {
+        let text = link_scalar(values[i]) ?? return .None
+        if out.any({ p => p.0 == keys[i] }) { continue }
+        out.push((keys[i].clone(), text))
+    }
+    out.sort_by({ a, b => a.0.cmp(b.0) })
+    .Some(out)
+}
+
+priv fn link_arguments_of(text: str) -> Option<core.LinkArguments> {
+    let .Ok(v) = try std.json.Value.parse(text) else { return .None }
+    if v.is_object() { return .Some(.Named { pairs: link_pairs_of(v) ?? return .None }) }
+    let .List { items } = v else { return .None }
+    let values: Vec<str> = []
+    for i in 0..items.len() { values.push(link_scalar(items[i]) ?? return .None) }
+    .Some(.Ordered { values })
+}
+
+priv fn link_context_of(text: str) -> Option<core.LinkContext> {
+    let .Ok(v) = try std.json.Value.parse(text) else { return .None }
+    if v.is_object() { return .Some(.Fields { pairs: link_pairs_of(v) ?? return .None }) }
+    let .List { items } = v else { return .None }
+    let all: Vec<Vec<(str, str)>> = []
+    for i in 0..items.len() { all.push(link_pairs_of(items[i]) ?? return .None) }
+    .Some(.List { items: all })
+}
+
+priv fn object_text(pairs: [(str, str)]) -> str {
+    let out = "{"
+    for i in 0..pairs.len() { out.push("${if i == 0 { "" } else { "," }}${std.json.encode(pairs[i].0)}:${std.json.encode(pairs[i].1)}") }
+    out.push("}")
+    out
+}
+
+pub fn LinkArguments.json(a: core.LinkArguments) -> str {
+    match a {
+        .Named { pairs } => object_text(pairs)
+        .Ordered { values } => {
+            let out = "["
+            for i in 0..values.len() { out.push("${if i == 0 { "" } else { "," }}${std.json.encode(values[i])}") }
+            out.push("]")
+            out
+        }
+    }
+}
+
+pub fn LinkContext.json(c: core.LinkContext) -> str {
+    match c {
+        .Fields { pairs } => object_text(pairs)
+        .List { items } => {
+            let out = "["
+            for i in 0..items.len() { out.push("${if i == 0 { "" } else { "," }}${object_text(items[i])}") }
+            out.push("]")
+            out
+        }
+    }
+}
+
+/// Only letters, digits and `-._~` stay as they are, so the text reads back the same in any program.
+pub fn link_escaped(text: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text) {
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' || b == '~'
+        if plain { out.push_byte(b) } else { out.push("%"); out.push_byte(std.enc.hex_digit_upper((b >> 4).to_u64())); out.push_byte(std.enc.hex_digit_upper((b & 15).to_u64())) }
+    }
+    out
+}
+
+/// The query that the link carries, as it is written: `fallbackText=…&arguments=…&context=…`, or empty.
+pub fn Link.query(l: core.Link) -> str {
+    let parts: Vec<str> = []
+    if l.text.clone() is .Some(t) { parts.push("fallbackText=${link_escaped(t)}") }
+    if l.arguments.clone() is .Some(a) { parts.push("arguments=${link_escaped(a.json())}") }
+    if l.context.clone() is .Some(c) { parts.push("context=${link_escaped(c.json())}") }
+    std.text.join(parts, "&")
+}
+
+/// The kind and the rest of where the link leads, as they are written.
+priv fn LinkTarget.place(t: core.LinkTarget) -> str {
+    match t {
+        .Search => "search"
+        .Settings { page } => "settings/${link_escaped(page)}"
+        .Note { name } => "note/${link_escaped(name)}"
+        .Row { id } => {
+            if id.starts_with(COMMAND_ID) { return "$COMMAND_KIND/${link_escaped(id[COMMAND_ID.len()..id.len()])}" }
+            let colon = id.find(":") ?? return ""
+            "${id[0..colon]}/${link_escaped(id[colon + 1..id.len()])}"
+        }
+    }
+}
+
+/// The link written out, so that reading it gives it back. .None where a parameter is over the limit.
+pub fn Link.text(l: core.Link) -> Option<str> {
+    if l.text.clone() is .Some(t) && t.len() > LINK_LIMIT { return .None }
+    if l.arguments.clone() is .Some(a) && a.json().len() > LINK_LIMIT { return .None }
+    if l.context.clone() is .Some(c) && c.json().len() > LINK_LIMIT { return .None }
+    let query = l.query()
+    .Some("$LINK_SCHEME://${l.target.place()}${if query.is_empty() { "" } else { "?$query" }}")
+}
+
+/// The link of a launcher row, or .None for a row that no link can run, so that a copied link always leads somewhere.
+pub fn row_link(id: str) -> Option<str> {
+    if !links_to(id) { return .None }
+    core.Link { target: .Row { id: id.clone() } }.text()
+}
+
+/// Whether a link can name this row.
+pub fn links_to(id: str) -> bool {
+    if id.starts_with(COMMAND_ID) { return core.Linked.of(id) is .Some }
+    for kind in ROW_KINDS { if id.starts_with("$kind:") && id.len() > kind.len() + 1 { return true } }
+    false
+}
+
+/// What a link carries, as its question shows it: cut at 160 letters.
+pub fn Link.summary(l: core.Link) -> str {
+    let parts: Vec<str> = []
+    if l.text.clone() is .Some(t) { parts.push(t) }
+    if l.arguments.clone() is .Some(a) { parts.push(a.json()) }
+    if l.context.clone() is .Some(c) { parts.push(c.json()) }
+    let full = std.text.join(parts, " · ")
+    if std.text.char_count(full) <= SUMMARY_LENGTH { return full }
+    let out = ""
+    let n: u64 = 0
+    for c in full.chars() { if n == SUMMARY_LENGTH { break }; out.push_char(c); n += 1 }
+    "$out…"
+}
+
+/// A page of the settings as a link names it.
+pub fn Tab.slug(t: core.Tab) -> str {
+    match t {
+        .SystemSettings => "system-settings"
+        _ => t.title().lower()
+    }
+}
+
+pub fn Tab.of_slug(slug: str) -> Option<core.Tab> {
+    let wanted = slug.lower()
+    for t in core.TABS { if t.slug() == wanted { return .Some(t) } }
+    .None
+}
+
+/// Named values fill the first field of each name; values in order fill fields in order; with neither, the text fills
+/// the first field. Answers (field number, value).
+pub fn Link.field_values(l: core.Link, names: [str]) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    match l.arguments.clone() {
+        .Some(.Ordered { values }) => { for i in 0..std.num.min<u64>(values.len(), names.len()) { out.push((i, values[i].clone())) } }
+        .Some(.Named { pairs }) => {
+            let claimed: Vec<str> = []
+            for i in 0..names.len() {
+                if claimed.contains(names[i]) { continue }
+                for p in pairs { if p.0 == names[i] { out.push((i, p.1.clone())); claimed.push(names[i].clone()); break } }
+            }
+        }
+        .None => if l.text.clone() is .Some(t) && names.len() > 0 { out.push((0, t)) }
+    }
+    out
+}
