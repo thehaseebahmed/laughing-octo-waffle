@@ -8,6 +8,8 @@ pub struct Section {
     pub entries: Vec<u64>
     /// Each of its rows takes what is typed as its value.
     pub takes_words: bool = false
+    /// Its rows are found files, counted in `Palette.found`, and not entries.
+    pub files: bool = false
 }
 
 /// Something the list shows, from the top. Section titles are never selectable and take no row number.
@@ -15,6 +17,8 @@ pub struct Section {
 pub enum Line {
     Head { section: u64 }
     Row { row: u64, entry: u64 }
+    /// A found file among the launcher's rows, by its place in `Palette.found`.
+    File { row: u64, at: u64 }
     /// A row of cells: `count` of a section's entries from `first` on. The first of them is the row numbered `row`.
     Cells { section: u64, first: u64, row: u64, count: u64 }
     /// The calculator's answer, or a colour. It counts as the first row.
@@ -151,6 +155,8 @@ pub enum Event {
     DropAll
     TogglePin
     CopyPath
+    /// The file itself, as a file manager copies it.
+    CopyFile
     /// The form for the selected quicklink, or for a new one.
     EditLink
     NewLink
@@ -341,7 +347,18 @@ fn Palette.index_at(p: core.Palette, row: u64) -> Option<u64> {
     if row < p.cards() { return .None }
     let left = row - p.cards()
     for s in p.sections {
-        if left < s.entries.len() { return .Some(s.entries[left]) }
+        if left < s.entries.len() { return if s.files && p.mode == .Launcher { .None } else { .Some(s.entries[left]) } }
+        left -= s.entries.len()
+    }
+    .None
+}
+
+/// The place in `Palette.found` of a file row among the launcher's rows.
+fn Palette.file_at(p: core.Palette, row: u64) -> Option<u64> {
+    if row < p.cards() || p.mode != .Launcher { return .None }
+    let left = row - p.cards()
+    for s in p.sections {
+        if left < s.entries.len() { return if s.files { .Some(s.entries[left]) } else { .None } }
         left -= s.entries.len()
     }
     .None
@@ -365,7 +382,8 @@ pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
             row += 1
         }
         for e in p.sections[i].entries {
-            out.push(core.Placed { line: .Row { row, entry: e }, top, height: core.ROW_H })
+            let line: core.Line = if p.sections[i].files && p.mode == .Launcher { .File { row, at: e } } else { .Row { row, entry: e } }
+            out.push(core.Placed { line, top, height: core.ROW_H })
             top += core.ROW_H
             row += 1
         }
@@ -524,6 +542,8 @@ fn Palette.arrange(mut p: core.Palette) {
         let ranked = core.rank([p.names[c.at].clone() for c in all], [c.signals.clone() for c in all], query, p.settings.sensitivity)
         let found = [all[i].at for i in ranked]
         if !found.is_empty() { sections.push(core.Section { title: "Results", entries: move found }) }
+        // Files come after what was ranked, so that Return on a typed app's name never opens a file.
+        if p.launcher_files() is .Some(files) { sections.push(files) }
         if p.words_section() is .Some(more) { sections.push(more) }
     }
     p.sections = move sections
@@ -592,7 +612,7 @@ fn Palette.follow(mut p: core.Palette) {
     p.hover = false
     if p.selected == 0 { p.scroll = 0.0; return }
     for placed in p.lines() {
-        let here = match placed.line { .Row { row, .. } => row == p.selected, .Cells { row, count, .. } => p.selected >= row && p.selected < row + count, _ => false }
+        let here = match placed.line { .Row { row, .. } => row == p.selected, .File { row, .. } => row == p.selected, .Cells { row, count, .. } => p.selected >= row && p.selected < row + count, _ => false }
         // The first cells bring their title with them.
         if here && placed.line is .Cells { row: 0, .. } { p.scroll = 0.0 } else if here {
             p.scroll = core.reveal(p.scroll, placed.top, placed.top + placed.height, core.BAND_H)
@@ -746,6 +766,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .PasteClip | .CopyClip | .PasteKeep => return if p.mode == .Emoji { p.use_chosen_emoji(action) } else { p.use_clip(action) }
         .ShowFile => if p.chosen_file() is .Some(f) { return .ShowFile { path: f.path.clone() } }
         .PastePath => if p.chosen_file() is .Some(f) { return .Paste { text: f.path.clone(), stay: false } }
+        .CopyFile => if p.chosen_file() is .Some(f) { return .CopyFile { path: f.path.clone() } }
         .CopyPath => if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
         .ShowKind { filter } => p.show_files(filter)
         .TogglePin => if p.mode == .Quicklinks { p.pin_link() } else if p.mode == .Emoji { p.toggle_emoji_pin() } else { p.toggle_pin() }
@@ -761,7 +782,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .Choose { at } => { let field = p.caret() ?? return .None; p.set_value(field, p.arguments()[field].options[at].clone()) }
         .ShowOnly { filter } => p.show_only(filter)
         .UseAnswer => {
-            if p.mode == .Files { return p.do_action(.ShowFile) }
+            if p.chosen_file() is .Some { return p.do_action(.ShowFile) }
             if p.mode == .LinkForm { return p.run() }
             if p.mode == .Emoji { return p.use_chosen_emoji(.CopyClip) }
             // The main key with Return does whatever Return alone does not.
@@ -851,6 +872,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .DropRow => return p.do_action(.DropRow)
         .TogglePin => return p.do_action(.TogglePin)
         .CopyPath => return p.do_action(.CopyPath)
+        .CopyFile => return p.do_action(.CopyFile)
         .ToggleFilter => p.toggle_menu(.Filter)
         .EditLink => return p.do_action(.EditLink)
         .NewLink => return p.do_action(.NewLink)
