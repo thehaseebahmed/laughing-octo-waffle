@@ -4,17 +4,18 @@ namespace view
 
 pub const MENU_PLACEHOLDER: str = "Search for actions…"
 
-/// `icons` has one image per entry, in the same order, or none where there is no picture for it.
-pub fn launcher(p: core.Palette, icons: [ui.ImageId], look: view.Look, mut v: ui.View<core.Event>) {
+/// `icons` has one image per entry, in the same order, or none where there is no picture for it. `glyphs` has the
+/// pictures of emoji that are there already.
+pub fn launcher(p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], look: view.Look, mut v: ui.View<core.Event>) {
     let panel = view.open_panel(mut v, look)
-    list(mut v, p, icons, look)
+    list(mut v, p, icons, glyphs, look)
     fades(mut v, p, look)
     v.col("bars", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         header(mut v, p, look)
         v.space()
         footer(mut v, p, look)
     }
-    if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, p, open, content, look) }
+    if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, p, open, content, glyphs, look) }
     if p.question.clone() is .Some(q) { question(mut v, q, look) }
     v.end(move panel)
     v.on_input() { move e =>
@@ -80,6 +81,21 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         // Only in an empty field, where there is nothing to take away.
         if p.menu is .None && p.query.is_empty() && p.caret() is .None { v.on_key(ui.KeyIn.Backspace, ui.Mods {}, .Back) }
     }
+    if p.mode == .Emoji {
+        // With one cell or none, the arrows move the caret in the search.
+        if p.menu is .None && p.row_count() > 1 {
+            v.on_key(ui.KeyIn.Left, ui.Mods {}, .Side { right: false })
+            v.on_key(ui.KeyIn.Right, ui.Mods {}, .Side { right: true })
+        }
+        v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
+        // The plus is on a key of its own, with Shift, or on the key of the equals sign.
+        for ch in "+=".chars() {
+            v.on_key(ui.KeyIn.Char { ch }, main, .Zoom { zoom: .In })
+            v.on_key(ui.KeyIn.Char { ch }, ui.Mods { shift: true, ..main }, .Zoom { zoom: .In })
+        }
+        v.on_key(ui.KeyIn.Char { ch: '-' }, main, .Zoom { zoom: .Out })
+        v.on_key(ui.KeyIn.Char { ch: '0' }, main, .Zoom { zoom: .Actual })
+    }
     v.on_key(ui.KeyIn.Char { ch: 'k' }, main, .ToggleActions)
     v.on_key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { shift: true, ..main }, .ToggleFavorite)
     v.on_key(ui.KeyIn.Char { ch: 'h' }, ui.Mods { shift: true, ..main }, .HideEntry)
@@ -89,6 +105,7 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     v.on_key(ui.KeyIn.Enter, main, .UseAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { opt: true }, .PasteAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true, ..main }, .CopyCalculation)
+    if p.mode == .Emoji { return }
     // 1 to 9, then 0 for the tenth, as they are on the keyboard.
     let slot: u64 = 0
     for ch in "1234567890".chars() { v.on_key(ui.KeyIn.Char { ch }, main, .OpenFavorite { slot }); slot += 1 }
@@ -126,7 +143,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     }
 }
 
-priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], look: view.Look) {
+priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
     let lines = p.lines()
     if p.form.clone() is .Some(f) { view.link_form(mut v, p, f, look); return }
@@ -134,16 +151,16 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
     if p.has_pane() {
         let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, lines, look) }
+            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, glyphs, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
             if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, look) }
         }
         return
     }
-    rows(mut v, p, icons, lines, look)
+    rows(mut v, p, icons, glyphs, lines, look)
 }
 
-priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], lines: [core.Placed], look: view.Look) {
+priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], lines: [core.Placed], look: view.Look) {
     let c = look.colors()
     // Only lines that touch the panel are drawn.
     let first: u64 = 0
@@ -154,6 +171,8 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
     v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.LIST_INSET, 0.0) }, at) { mut v =>
         for i in first..end {
             match lines[i].line {
+                .Head { section } if p.mode == .Emoji => view.grid_heading(mut v, i, p.sections[section], section == 0, p, c)
+                .Cells { .. } => view.cells(mut v, i, lines[i], p, glyphs, c)
                 .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { c.heading(p.sections[section].title) }, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
@@ -418,6 +437,7 @@ priv fn footer(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
             v.on_click(.ToggleAppMenu)
             view.menu_icon(mut v, "lines", view.solid(c.ink_dim))
         }
+        if p.chosen_emoji() is .Some(e) { view.emoji_name(mut v, e, c) }
         v.space()
         if p.verb() is .Some(verb) {
             v.row("actions", ui.Box { w: .Hug, h: .Fixed { pt: view.MENU_BUTTON }, pad: ui.Insets.all(4.0), gap: 2.0, align: .Center, style: group }) { mut v =>
@@ -439,7 +459,7 @@ priv fn bar_button(mut v: ui.View<core.Event>, key: str, words: str, primary: bo
     }
 }
 
-priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, content: core.Menu, look: view.Look) {
+priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, content: core.Menu, glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
     let plate = v.style(ui.Style { clip_children: true, ..view.plate(c.slab_hover, c.skin.menu, c) })
     let head = v.style(ui.Style { font: c.font(.Medium, 11.0), color: .Some(view.solid(c.ink_dim)) })
@@ -454,12 +474,12 @@ priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, c
                 if content.items.is_empty() { no_match(mut v, c) }
                 for i in 0..content.items.len() {
                     if i > 0 { boundary(mut v, i, content.items[i].starts_section, rule) }
-                    menu_row(mut v, i, content.items[i], i == open.selected, look)
+                    menu_row(mut v, i, content.items[i], i == open.selected, if open.kind == .Tone { p.in_tone_of(content.items[i].action) } else { "" }, glyphs, look)
                 }
             }
             v.rect("rule", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
             let ink = field_style(mut v, if open.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(18.0, 0.0), c)
-            v.field("search", if open.kind == .Filter { "Search types…" } else if open.kind == .Choice { "Search choices…" } else { view.MENU_PLACEHOLDER }, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(c.font(.Regular, 13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
+            v.field("search", if open.kind == .Filter { "Search types…" } else if open.kind == .Choice { "Search choices…" } else if open.kind == .Tone { "Search skin tones…" } else { view.MENU_PLACEHOLDER }, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(c.font(.Regular, 13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
             keys(mut v, p, look)
         }
         // A click on the menu's own padding must not reach what is behind it.
@@ -515,7 +535,7 @@ priv fn no_match(mut v: ui.View<core.Event>, c: view.Colors) {
     v.row("none", ui.Box { h: .Fixed { pt: view.MENU_ROW_H }, align: .Center, justify: .Center }) { mut v => v.text("words", "No results", ink) }
 }
 
-priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, selected: bool, look: view.Look) {
+priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, selected: bool, picture: str, glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
     let k = c.row(selected)
     let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
@@ -525,6 +545,7 @@ priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, select
         v.on_click(.PickMenuItem { item: i })
         if selected { view.marker(mut v, "marker", item.title, 13.0, view.MENU_W, if item.danger && c.picked == c.slab { view.Colors { ink: c.blood_text, ..k } } else { k }) } else { v.text("title", item.title, ink) }
         v.space()
+        if !picture.is_empty() { view.glyph(mut v, picture, view.MENU_GLYPH, glyphs, c) }
         if item.chord.clone() is .Some(chord) { view.caps(mut v, "caps", chord.caps(look.mac), k) }
         v.spacer("end", .Fixed { pt: 5.0 }, .Fixed { pt: 1.0 })
     }

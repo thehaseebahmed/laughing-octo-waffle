@@ -229,6 +229,9 @@ pub const FLUENT_ACRYLIC_LIGHT: view.Colors = view.Colors {
     ..view.FLUENT_LIGHT
 }
 
+/// The skin tones as Unicode's own chart shows them, in the order of `core.TONES`. The first is the yellow of an emoji without one.
+pub const SKIN: [u32; 6] = [0xFFCC22, 0xF7DECE, 0xF3D2A2, 0xD5AB88, 0xAF7E57, 0x7C533E]
+
 pub fn Colors.of(style: core.Style, theme: ui.tokens.Theme) -> view.Colors {
     let (dark, light) = match style {
         .Orlok => (view.DARK, view.LIGHT)

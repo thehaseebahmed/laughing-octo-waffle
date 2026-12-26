@@ -18,6 +18,8 @@ pub struct Skin {
     pub panel: f32
     pub row: f32
     pub card: f32
+    /// One emoji in the grid.
+    pub cell: f32
     pub menu: f32
     pub menu_row: f32
     pub question: f32
@@ -35,13 +37,13 @@ pub struct Skin {
 }
 
 /// Tinycast's corners.
-pub const ORLOK: view.Skin = view.Skin { torn: true, system_face: false, capitals: true, body: 13.0, caption: 11.0, panel: 26.0, row: 10.0, card: 10.0, menu: 16.0, menu_row: 10.0, question: 20.0, icon: 6.0, keycap: 6.0, control: 6.0, button: .Rounded, button_radius: 10.0 }
+pub const ORLOK: view.Skin = view.Skin { torn: true, system_face: false, capitals: true, body: 13.0, caption: 11.0, panel: 26.0, row: 10.0, card: 10.0, cell: 12.0, menu: 16.0, menu_row: 10.0, question: 20.0, icon: 6.0, keycap: 6.0, control: 6.0, button: .Rounded, button_radius: 10.0 }
 
 /// Corners share their centre with the corner around them: a row is 8 points inside the panel, so its corner is 8 less.
-pub const GLASS: view.Skin = view.Skin { body: 13.0, caption: 11.0, panel: 26.0, row: 18.0, card: 18.0, menu: 20.0, menu_row: 12.0, question: 26.0, icon: 7.0, keycap: 6.0, control: 12.0, glass: .Pill, shadow: 0.3 }
+pub const GLASS: view.Skin = view.Skin { body: 13.0, caption: 11.0, panel: 26.0, row: 18.0, card: 18.0, cell: 14.0, menu: 20.0, menu_row: 12.0, question: 26.0, icon: 7.0, keycap: 6.0, control: 12.0, glass: .Pill, shadow: 0.3 }
 
 /// 8 for what lies over something else, 4 for what is inside it.
-pub const FLUENT: view.Skin = view.Skin { bar: true, body: 14.0, caption: 12.0, panel: 8.0, row: 4.0, card: 4.0, menu: 8.0, menu_row: 4.0, question: 8.0, icon: 4.0, keycap: 4.0, control: 4.0, button: .Rounded, button_radius: 4.0, shadow: 0.28 }
+pub const FLUENT: view.Skin = view.Skin { bar: true, body: 14.0, caption: 12.0, panel: 8.0, row: 4.0, card: 4.0, cell: 4.0, menu: 8.0, menu_row: 4.0, question: 8.0, icon: 4.0, keycap: 4.0, control: 4.0, button: .Rounded, button_radius: 4.0, shadow: 0.28 }
 
 /// Extra large, large, medium, small and extra small are 28, 16, 12, 8 and 4.
-pub const MATERIAL: view.Skin = view.Skin { body: 14.0, caption: 12.0, panel: 28.0, row: 16.0, card: 16.0, menu: 16.0, menu_row: 12.0, question: 28.0, icon: 8.0, keycap: 4.0, control: 12.0, shadow: 0.3 }
+pub const MATERIAL: view.Skin = view.Skin { body: 14.0, caption: 12.0, panel: 28.0, row: 16.0, card: 16.0, cell: 12.0, menu: 16.0, menu_row: 12.0, question: 28.0, icon: 8.0, keycap: 4.0, control: 12.0, shadow: 0.3 }

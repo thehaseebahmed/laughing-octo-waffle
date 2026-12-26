@@ -22,6 +22,7 @@ its source in Blood's `site/`, both read on 25 December 2026.
 | Action menu | 320 wide, corner 16, rows 36 high with corner 10, inset 8 from the panel edge |
 | Dialog | 420 wide, corner 20, buttons 34 high |
 | Spacing scale | 2, 4, 6, 8, 10, 12, 18, 20 |
+| Emoji cell | 56 high, corner 12, 10 apart, 6 to 10 in a row that fill the width. The grid is 16 from the edge, its sections 14 apart |
 | Edge fade | rows dissolve under both bars: 78 at the top, 80 at the bottom |
 
 States, in order: selected beats hovered beats plain. Hover arms only when the pointer moves, never

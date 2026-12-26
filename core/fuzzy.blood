@@ -41,13 +41,13 @@ pub fn Fuzzy.find(query: [u32], name: [u32]) -> Option<core.Fuzzy> {
     .Some(core.Fuzzy { tier: .Subsequence, spread: core.spread(query, name) ?? return .None, ..base })
 }
 
-priv fn starts_at(query: [u32], name: [u32], at: u64) -> bool {
+fn starts_at(query: [u32], name: [u32], at: u64) -> bool {
     if at + query.len() > name.len() { return false }
     for i in 0..query.len() { if name[at + i] != query[i] { return false } }
     true
 }
 
-priv fn is_word_letter(c: u32) -> bool {
+fn is_word_letter(c: u32) -> bool {
     if std.text.Char.check(c) is .Some(ch) { std.text.is_alphanumeric(ch) } else { false }
 }
 
