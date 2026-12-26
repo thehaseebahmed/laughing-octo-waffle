@@ -264,6 +264,12 @@ until_true 30 gone || fail "copying the payment did not hide it"
 until_true 10 copied "954.8305909" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the payment"
 # The history of answers is a screen of its own, with a way back.
 summon() { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
+# A colour that is typed: a card with its swatch, and its actions copy it in another notation.
+summon; xdotool type --delay 30 '#FF5733'; sleep 0.3
+shot 50-colour
+xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 hsl; sleep 0.2; xdotool key Return
+until_true 30 gone || fail "copying the colour did not hide it"
+until_true 10 copied "hsl(10.6deg, 100%, 60%)" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the colour as hsl()"
 summon; xdotool type --delay 30 '6 * 7'; sleep 0.2; xdotool key Return
 until_true 30 gone; until_true 10 copied 42 || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not 42"
 # A notice says so for a moment, and leaves the keyboard where it is.

@@ -316,6 +316,15 @@ $null = Shot "19-loan"
 Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the payment" }
 & $Bin quit; Ended "quit"
+# A colour that is typed: a card with its swatch, and its actions copy it in another notation.
+Open-To-Type
+[System.Windows.Forms.SendKeys]::SendWait("#FF5733"); Start-Sleep -Milliseconds 400
+$null = Shot "46-colour"
+[System.Windows.Forms.SendKeys]::SendWait("^k"); Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("hsl"); Start-Sleep -Milliseconds 300
+Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "hsl(10.6deg, 100%, 60%)") { Fail "the clipboard has '$(Get-Clipboard)' and not the colour as hsl()" }
+& $Bin quit; Ended "quit"
 # The history of answers is a screen of its own, with a way back.
 function Chord([byte[]]$hold, [byte]$key) { foreach ($h in $hold) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }; Press $key; foreach ($h in $hold) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 200 }
 function Open-History { Open-To-Type; [System.Windows.Forms.SendKeys]::SendWait("calculator history"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; if (-not (On-Screen)) { Fail "the history did not open inside the launcher" } }

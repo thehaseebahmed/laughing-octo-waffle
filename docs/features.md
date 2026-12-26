@@ -33,7 +33,8 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Emoji and symbols | Yes | Yes | Yes | Yes | Drawn with the system's own emoji font. Windows has no pictures of flags, only their letters, and Linux needs Pango and an emoji font, which desktops bring. English keywords only |
 | File search | Native | Native | Native | Native | Names only, never what is inside. Off until switched on. A new list each time the screen opens, and every quarter of an hour |
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
-| Clipboard history | Native | Native | Native | Partly | Text only so far. Pictures, files and colours come next. In GNOME over XWayland |
+| Clipboard history | Native | Native | Native | Partly | Text, and colours drawn as colours. Pictures and files come next. In GNOME over XWayland |
+| Colours | Yes | Yes | Yes | Yes | A typed colour gets a card, and copies as hex, `rgba()`, `hsl()` or `oklch()` |
 | Quicklinks | Yes | Yes | Yes | Yes | Web addresses, folders and searches by name. What is selected cannot be filled in yet |
 | Snippets from the launcher | Yes | Yes | Yes | Yes | |
 | Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |
