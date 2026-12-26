@@ -315,7 +315,8 @@ grep -q hunter2 "$clips" && fail "a password was kept"
 "$out/copy" parts 'a long text that comes in parts' & kids="$kids $!"; until_true 30 grep -q 'a long text that comes in parts' "$clips" || fail "a copy in parts was not noticed"
 paper Editor 'Ctrl <Key>v'
 summon; xdotool type --delay 30 'clipboard history'; sleep 0.2; xdotool key Return; sleep 0.3; shot 34-clipboard
-xdotool key Down Down Return
+# Control and N or J move down as the arrows do, here where Control and P is the filter.
+xdotool key ctrl+n ctrl+j Return
 until_true 30 pasted 'first from outside' || { shot failed; fail "the app got '$(cat "$out/paper.txt")' and not the third copy"; }
 # Pinning, and pasting while the launcher stays.
 summon; xdotool key Tab; sleep 0.2; xdotool type --delay 30 second; sleep 0.2; xdotool key ctrl+period; sleep 0.3
@@ -460,6 +461,9 @@ opened() { until_true 30 gone || fail "opening $1 did not hide it"; until_true 3
 links="$XDG_DATA_HOME/orlok/quicklinks.json"; [ ! -e "$links" ] || fail "it wrote quicklinks before anybody changed one"
 again; xdotool type --delay 30 'zqx b&c'; sleep 0.3; shot 42-web-search; xdotool key Return
 opened 'https://www.google.com/search?q=zqx%20b%26c'
+# Several lines pasted into the search field become one.
+printf 'zqx\nlines' | xclip -i -selection clipboard; again; xdotool key ctrl+v; sleep 0.3; xdotool key Return
+opened 'https://www.google.com/search?q=zqx%20lines'
 again; xdotool type --delay 30 'new quicklink'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key Return; sleep 0.2; shot 43-quicklink-form-empty
 xdotool type --delay 30 'https://example.com/?q={argument}'; xdotool key Tab; xdotool type --delay 30 'Mail Archive'; sleep 0.2; shot 44-quicklink-form
 xdotool key Return; until_true 30 [ -e "$links" ] || fail "the quicklink was not written down"

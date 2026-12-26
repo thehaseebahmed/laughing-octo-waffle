@@ -303,7 +303,8 @@ osascript -l JavaScript -e 'ObjC.import("AppKit"); const b = $.NSPasteboard.gene
 sleep 1.2; grep -q hunter2 "$clips" && fail "a password was kept"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the clipboard history"
 press 'keystroke "clipboard histo"'; press 'key code 36'; sleep 0.5; shot 33-clipboard
-press 'key code 125'; press 'key code 36'; sleep 1.5; shot 34-clipboard-pasted
+# Control and N moves down as the down arrow does.
+press 'key code 45 using control down'; press 'key code 36'; sleep 1.5; shot 34-clipboard-pasted
 if [ "$got" = 48 ]; then
     got=$(osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"' 2>&1) || true
     [ "$got" = "48first from outside" ] || fail "TextEdit has '$got' and not the second newest copy too"

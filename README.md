@@ -53,7 +53,9 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **System actions** | `lock`, `sleep`, `restart`, `volume 25`, `mute`, `dark`, `empty trash`. Whatever ends or deletes something asks first |
 
 Escape goes back or closes it. The main key (Command on a Mac, Control elsewhere) with K shows what else you can do with a row,
-and with a comma it opens the settings.
+and with a comma it opens the settings. Control with N or J moves down and with P or K up, as the arrows do, except where
+Control is the main key and already does something else with that letter: K for the actions, N for a new quicklink and P for the filter.
+Several lines pasted into the search become one.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="tests/pictures/linux/money-light.png">
