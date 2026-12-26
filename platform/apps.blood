@@ -45,6 +45,8 @@ pub extern service Apps {
     fn window_fullscreen(handle: u64, on: u32) -> u32 = "orlok_window_fullscreen"
     /// Whether windows here have a full screen of the system's own. Windows has none.
     fn window_full_able() -> u32 = "orlok_window_full_able"
+    /// Moves a window of the last list of `windows`, for the measuring tool in `spikes/`.
+    fn place_listed(handle: u64, pid: u64, x: i64, y: i64, w: i64, h: i64) -> u32 = "orlok_window_place_listed"
 }
 
 const MACOS: u8 = 1
