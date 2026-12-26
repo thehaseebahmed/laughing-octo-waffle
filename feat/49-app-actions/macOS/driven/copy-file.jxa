@@ -1,0 +1,11 @@
+ObjC.import("Foundation")
+ObjC.import("AppKit")
+function run(argv) {
+  const path = argv[0]
+  const board = $.NSPasteboard.generalPasteboard
+  board.clearContents
+  const items = $.NSMutableArray.array
+  items.addObject($.NSURL.fileURLWithPath(path))
+  if (!board.writeObjects(items)) throw new Error("the clipboard did not take the file")
+  if (!board.stringForType($.NSPasteboardTypeFileURL)) throw new Error("the clipboard has no file URL after writing " + path)
+}
