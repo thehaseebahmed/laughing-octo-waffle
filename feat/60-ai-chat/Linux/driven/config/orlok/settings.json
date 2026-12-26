@@ -1,0 +1,75 @@
+{
+  "general": {
+    "launcherShortcut": "option+space",
+    "showInTray": true,
+    "launchAtLogin": false,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "system",
+    "style": "orlok",
+    "followCursorAcrossDisplays": true,
+    "compactMode": false
+  },
+  "calculator": {
+    "numberStyle": "system"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {}
+  },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {}
+  },
+  "quicklinks": {
+    "enabled": true
+  },
+  "systemActions": {
+    "enabled": true
+  },
+  "clipboard": {
+    "enabled": true,
+    "retentionDays": 90,
+    "defaultAction": "paste",
+    "disabledApps": []
+  },
+  "fileSearch": {
+    "enabled": false,
+    "scopes": [
+      "~"
+    ],
+    "ignorePatterns": [],
+    "removedDefaultPatterns": [],
+    "includesHiddenFiles": false,
+    "showInLauncher": false
+  },
+  "emoji": {
+    "enabled": true,
+    "columns": 8,
+    "skinTone": "none"
+  },
+  "windows": {
+    "enabled": false
+  },
+  "windowManagement": {
+    "enabled": false,
+    "gap": 0,
+    "cycle": "off",
+    "customSizes": []
+  },
+  "ai": {
+    "enabled": true,
+    "keepsChats": true,
+    "pi": "linked"
+  }
+}
