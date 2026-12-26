@@ -93,5 +93,5 @@ test "the environment of a child keeps this one's and puts Orlok's over it" {
 test "Pi's lock files are found beside the program, in an app, under share, or in the source tree" {
     let folders = platform.pi_files_folders("/opt/orlok/bin/orlok")
     assert folders.len() == 4 && folders[0] == "/opt/orlok/bin/pi" && folders[3] == "ai/pi"
-    provide { std.sys.Host } { assert platform.find_pi_files(folders) == .Some("ai/pi") }
+    provide { std.sys.Host } { assert platform.find_pi_files(folders) == .Some(std.path.join_in(std.path.host_flavor(), "ai", "pi")) }
 }

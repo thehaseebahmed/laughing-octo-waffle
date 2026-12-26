@@ -88,7 +88,6 @@ priv enum Doing {
 pub struct AiStep {
     priv doing: platform.Doing
     priv child: Option<std.sys.IoChild> = .None
-    priv out: std.bytes.Bytes
     priv places: core.AiPlaces
     priv told: u64 = 0
 }
@@ -129,7 +128,7 @@ pub fn begin_step(work: core.SetupWork, places: core.AiPlaces, machine: core.Mac
         .Settle { copy } => { platform.settle(places, copy); (.Done { event: .None }, .None) }
         .Clear => { platform.clear_part(places); (.Done { event: .None }, .None) }
     }
-    platform.AiStep { doing, child: move child, out: std.bytes.Bytes.new(), places: places.clone() }
+    platform.AiStep { doing, child: move child, places: places.clone() }
 }
 
 /// A step whose child started, or one that ends at once with `failed` when it could not.
@@ -144,16 +143,8 @@ priv fn started(move doing: platform.Doing, move child: Option<std.sys.IoChild>,
 pub fn AiStep.poll(mut s: platform.AiStep) -> Option<core.SetupEvent> needs { std.sys.Process, std.sys.Fs } {
     if s.doing is .Done { event } { let e = event.clone(); s.doing = .Done { event: .None }; return e }
     let .Some(child) = move s.child else { s.child = .None; return .None }
-    // What it prints is read as it comes, so that a full pipe never stops it.
-    let more = std.bytes.Bytes.new()
-    for _ in 0..64 {
-        more.clear()
-        let read: u64 = if (try child.read_stdout_within(mut more, 0)) is .Ok(n) { n } else { 0 }
-        if read == 0 { break }
-        for b in more.view_of() { s.out.push_byte(b) }
-    }
-    let ended = !((try child.try_wait()) is .Ok(.None))
-    if !ended {
+    // Waiting no time at all also reads what it printed, so that a full pipe never stops it.
+    if (try child.wait_within(0)) is .Ok(.None) {
         s.child = .Some(move child)
         if s.doing is .Fetching { file, .. } {
             let got = if (try std.sys.Fs.stat(file)) is .Ok(st) { st.len } else { 0 }
@@ -162,8 +153,10 @@ pub fn AiStep.poll(mut s: platform.AiStep) -> Option<core.SetupEvent> needs { st
         return .None
     }
     s.child = .None
-    let code: i64 = match try child.close_exit() { .Ok(.Code { code }) => code.to_i64(), _ => -1 }
-    let said = std.text.from_utf8_lossy(s.out.view_of())
+    let (code, said): (i64, str) = match try child.close() {
+        .Ok(out) => (match out.status { .Code { code } => code.to_i64(), _ => -1 }, out.stdout.clone())
+        _ => (-1, "")
+    }
     s.finish(code, said)
 }
 
