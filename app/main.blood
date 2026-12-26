@@ -753,6 +753,8 @@ priv fn State.tend_pictures(mut s: State, move busy: Option<Readying>, mut r: ui
                 let own = made.name == s.own_picture && s.palette.clips.has_picture(made.name)
                 if clears == s.palette.clears && !own { s.palette.copied_picture(made.name.clone(), made.w, made.h, app) }
                 if !s.palette.clips.has_picture(made.name) { platform.drop_picture(platform.clips_folder(s.folder), made.name) }
+                // Written down at once: nothing may wake the loop again soon, as on a Mac while the launcher is hidden.
+                if !s.demo { let _ = platform.keep_clips(s.folder, mut s.palette.clips) }
                 r.invalidate(.Launcher)
             }
             .None

@@ -412,7 +412,7 @@ $drop = New-Object System.Collections.Specialized.StringCollection; $null = $dro
 $data = New-Object System.Windows.Forms.DataObject; $data.SetFileDropList($drop)
 [System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
 Kept "Quarterly Report.txt"
-if (Select-String -Quiet -SimpleMatch "quarterly" $clips) { Fail "what is in a copied file was kept" }
+if (Select-String -Quiet -CaseSensitive -SimpleMatch "quarterly" $clips) { Fail "what is in a copied file was kept" }
 Reopen; Press 0x09; Start-Sleep -Milliseconds 500; $null = Shot "48-clipboard-file"
 Chord 0x11 0x0D; Start-Sleep -Milliseconds 800
 $files = [System.Windows.Forms.Clipboard]::GetFileDropList()
