@@ -410,7 +410,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 44 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 45 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -794,6 +794,14 @@ xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sl
 xdotool type --delay 30 'my schedule'; sleep 0.3; xdotool key Return; sleep 0.8; shot 82-schedule
 for _ in 1 2 3 4; do gone && break; xdotool key Escape; sleep 0.4; done
 gone || fail "Escape did not hide the launcher after the schedule"
+# Widgets: with Notes and World Clocks on, the row of cards leads the empty launcher. Up goes into it, the arrows go
+# along it, and Return on the Notes card opens the newest note.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s.setdefault("widgets", {})["layout"] = {"cards": [{"id": "notes", "span": 6}, {"id": "worldClocks", "span": 6}], "hidden": False, "hideTitles": False, "zones": ["Europe/London", "Asia/Tokyo", "America/New_York"]}; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+sleep 1; rm -f "$out/xdg.txt"
+xdotool key ctrl+shift+k; until_true 30 on_screen || fail "the launcher did not open for the widgets"; until_true 20 front Orlok; sleep 0.8
+xdotool key Up; sleep 0.2; xdotool key Right; sleep 0.2; shot 83-widgets
+xdotool key Left; sleep 0.2; xdotool key Return; until_true 30 gone || fail "Return on the Notes card did not hide the launcher"
+until_true 30 grep -qx "$notes/Other.md" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "Return on the Notes card did not open the newest note"; }
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

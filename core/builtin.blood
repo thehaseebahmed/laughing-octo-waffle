@@ -34,6 +34,7 @@ pub fn own_commands() -> Vec<core.Entry> {
         core.Entry { id: core.CREATE_NOTE.clone(), title: "Create Note", kind: .Command, keywords: ["new", "markdown", "write"] }
         core.Entry { id: core.JOIN_MEETING.clone(), title: "Join Meeting", kind: .Command, keywords: ["calendar", "call", "zoom", "meet"] }
         core.Entry { id: core.MY_SCHEDULE.clone(), title: "My Schedule", kind: .Command, keywords: ["calendar", "meetings", "agenda", "events"] }
+        core.Entry { id: core.ARRANGE_WIDGETS.clone(), title: "Arrange Widgets", kind: .Command, keywords: ["cards", "widgets", "clock", "row"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }

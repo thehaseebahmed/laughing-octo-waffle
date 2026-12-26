@@ -23,6 +23,8 @@ pub enum Line {
     Cells { section: u64, first: u64, row: u64, count: u64 }
     /// The calculator's answer, or a colour. It counts as the first row.
     Card
+    /// The row of cards above an empty search. It is row 0, and the meeting's card after it.
+    Widgets
 }
 
 @derive(Copy, Eq, Show)
@@ -159,6 +161,10 @@ pub struct Palette {
     /// calendar was read, and `calendar_problem` says why it could not be.
     pub meetings: Vec<core.Meeting> = []
     pub meeting: Option<core.Meeting> = .None
+    /// The card lit in the row of cards, while it is there.
+    pub widget: Option<core.Widget> = .None
+    /// What a media player plays, for the Now Playing card.
+    pub playing: Option<core.Playing> = .None
     pub schedule: Vec<core.Meeting> = []
     pub meetings_due: bool = true
     pub calendar_problem: str = ""
@@ -336,7 +342,7 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.scroll = 0.0
     p.expanded = false
     p.arrange()
-    p.selected = 0
+    p.selected = p.first_row()
 }
 
 /// Opens again with the last search still there.
@@ -372,7 +378,7 @@ pub fn Palette.row_count(p: core.Palette) -> u64 {
 }
 
 /// How many rows are cards. They come first.
-fn Palette.cards(p: core.Palette) -> u64 { if p.answer is .Some || p.colour is .Some || p.meeting is .Some { 1 } else { 0 } }
+fn Palette.cards(p: core.Palette) -> u64 { p.widget_rows() + if p.answer is .Some || p.colour is .Some || p.meeting is .Some { 1 } else { 0 } }
 
 /// The answer, when its card is what Return acts on. A card that says what is wrong has nothing to copy.
 priv fn Palette.chosen_answer(p: core.Palette) -> Option<calc.Answer> { if p.selected == 0 && p.answer.clone() is .Some(a) && a.problem.is_empty() { .Some(a) } else { .None } }
@@ -382,6 +388,7 @@ pub fn Palette.chosen_colour(p: core.Palette) -> Option<core.Colour> { if p.sele
 
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
+    if p.chosen_widget() is .Some(w) { return .Some(p.widget_verb(w)) }
     if p.chosen_colour() is .Some { return .Some("Copy Color") }
     if p.chosen_meeting() is .Some(m) { return .Some(if m.link is .Some(_) { "Join" } else { "No Link" }) }
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
@@ -433,11 +440,16 @@ pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
     let out: Vec<core.Placed> = []
     let top = core.LIST_TOP
     let row: u64 = 0
+    if p.widget_rows() > 0 {
+        out.push(core.Placed { line: .Widgets, top, height: core.WIDGETS_H })
+        top += core.WIDGETS_H
+        row += 1
+    }
     for i in 0..p.sections.len() {
         let height = if i == 0 { core.FIRST_HEAD_H } else { core.HEAD_H }
         out.push(core.Placed { line: .Head { section: i }, top, height })
         top += height
-        if i == 0 && p.cards() > 0 {
+        if i == 0 && p.cards() > p.widget_rows() {
             out.push(core.Placed { line: .Card, top, height: core.CARD_H })
             top += core.CARD_H
             row += 1
@@ -460,7 +472,8 @@ pub fn Palette.content_height(p: core.Palette) -> f32 {
     let heads = p.sections.len().to_f32()
     let titles = if heads > 0.0 { core.FIRST_HEAD_H + (heads - 1.0) * core.HEAD_H } else { 0.0 }
     let cards = p.cards()
-    core.LIST_TOP + titles + cards.to_f32() * core.CARD_H + (p.row_count() - cards).to_f32() * core.ROW_H + core.LIST_BOTTOM
+    let widgets = p.widget_rows()
+    core.LIST_TOP + titles + widgets.to_f32() * core.WIDGETS_H + (cards - widgets).to_f32() * core.CARD_H + (p.row_count() - cards).to_f32() * core.ROW_H + core.LIST_BOTTOM
 }
 
 pub fn Palette.scroll_limit(p: core.Palette) -> f32 { core.scroll_limit(p.content_height(), core.BAND_H) }
@@ -521,6 +534,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.mode == .Quicklinks || p.mode == .LinkForm { return p.link_menu() }
             if p.mode == .Windows { return p.window_menu() }
             if p.mode == .Notes { return p.note_menu(std.os.target_os() == 1) }
+            if p.chosen_widget() is .Some(w) { return .Some(p.widget_menu(w)) }
             if p.chosen_meeting() is .Some { return p.meeting_menu() }
             let e = p.entry_at(p.selected) ?? return .None
             // A fallback is not the row it opens: nothing about it is learned, pinned or hidden here.
@@ -721,6 +735,7 @@ priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
 }
 
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
+    if p.chosen_widget() is .Some(w) { return p.run_widget(w) }
     if p.chosen_colour() is .Some(c) { return p.do_action(.CopyColour { notation: c.primary() }) }
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
@@ -755,6 +770,7 @@ fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
     if e.id == core.NEW_QUICKLINK { p.open_form(false); return .None }
     if e.id == core.CREATE_NOTE { return .CreateNote }
     if e.id == core.JOIN_MEETING { return p.join_next() }
+    if e.id == core.ARRANGE_WIDGETS { return .Launch { id: core.SETTINGS.clone() } }
     .Launch { id: e.id }
 }
 
@@ -862,6 +878,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .CopyFile => if p.chosen_file() is .Some(f) { return .CopyFile { path: f.path.clone() } }
         .NewNote => return .CreateNote
         .Schedule => { p.push(.Schedule); return .None }
+        .RunWidget => return if p.chosen_widget() is .Some(w) { p.run_widget(w) } else { .None }
         .CopyPath => if p.meeting_link_text() is .Some(t) { return .Copy { text: t } } else if p.chosen_note() is .Some(n) { return .Copy { text: p.note_path(n.file) } } else if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
         .ShowKind { filter } => p.show_files(filter)
         .TogglePin => if p.mode == .Quicklinks { p.pin_link() } else if p.mode == .Emoji { p.toggle_emoji_pin() } else { p.toggle_pin() }
@@ -938,7 +955,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             }
         }
         // The compact bar shows no row, so Return has nothing to open.
-        .Side { right } => if p.mode == .Emoji && p.menu is .None { p.step_cell(if right { .Right } else { .Left }) }
+        .Side { right } => if p.mode == .Emoji && p.menu is .None { p.step_cell(if right { .Right } else { .Left }) } else if p.menu is .None { p.step_widget(right) }
         .Zoom { zoom } => return p.do_action(.Zoom { zoom })
         .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else if p.compact() { .None } else { p.run() }
         .Escape => {

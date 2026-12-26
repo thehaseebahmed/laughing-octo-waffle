@@ -91,11 +91,15 @@ pub struct Settings {
     /// Whether a calendar can be read here, and the names of the calendars last read. Not in the file.
     pub calendar_able: bool = true
     pub calendar_names: Vec<str> = []
+    /// Whether what a media player plays can be read here. Not in the file.
+    pub player_able: bool = true
+    /// The row of cards above an empty search.
+    pub widgets: core.WidgetLayout = core.WidgetLayout {}
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 44] = [
+const KEYS: [(str, str); 45] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -104,6 +108,7 @@ const KEYS: [(str, str); 44] = [
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
     ("notes", "enabled"), ("notes", "folder"), ("calendar", "enabled"), ("calendar", "joinWindowMinutes"), ("calendar", "icsAddress"), ("calendar", "hiddenCalendars")
+    ("widgets", "layout")
 ]
 
 /// The minutes before and after a start that the meeting card stands, as Tinycast offers them.
@@ -247,6 +252,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         }
         "calendar.icsAddress" => s.ics_address = if v is .Null { "" } else { (v.as_str() ?? return .Useless).trim().clone() }
         "calendar.hiddenCalendars" => s.calendar_hidden = words_of(v) ?? return .Useless
+        "widgets.layout" => s.widgets = core.widget_layout_of(v) ?? return .Useless
         "notes.folder" => s.notes_folder = if v is .Null { "" } else { (v.as_str() ?? return .Useless).trim().clone() }
         "windowManagement.enabled" => s.window_moves = v.as_bool() ?? return .Useless
         "windowManagement.gap" => {
@@ -352,6 +358,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "calendar.joinWindowMinutes" => "${s.join_minutes}"
         "calendar.icsAddress" => if s.ics_address.is_empty() { "null" } else { std.json.encode(s.ics_address) }
         "calendar.hiddenCalendars" => std.json.encode(s.calendar_hidden)
+        "widgets.layout" => s.widgets.to_json()
         "notes.folder" => if s.notes_folder.is_empty() { "null" } else { std.json.encode(s.notes_folder) }
         "windowManagement.enabled" => "${s.window_moves}"
         "windowManagement.gap" => "${s.window_gap}"

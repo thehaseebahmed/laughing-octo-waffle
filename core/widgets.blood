@@ -1,0 +1,254 @@
+/// The row of cards above an empty search: which cards, how wide, and which is selected. Ported from Tinycast's
+/// `WidgetLayout`, `WidgetNavigation` and `WidgetStatus`
+/// (Tinycast/Features/Widgets/Model at d86200b). Orlok has the cards that need no web service.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Widget { Agenda, Clocks, Notes, RecentFiles, NowPlaying }
+
+/// Every card, in the order the settings offer them.
+pub const WIDGETS: [core.Widget; 5] = [.Agenda, .Clocks, .Notes, .RecentFiles, .NowPlaying]
+
+/// Its name in the settings file, as Tinycast spells it.
+pub fn Widget.key(w: core.Widget) -> str {
+    match w { .Agenda => "agenda", .Clocks => "worldClocks", .Notes => "notes", .RecentFiles => "recentFiles", .NowPlaying => "nowPlaying" }
+}
+
+pub fn Widget.title(w: core.Widget) -> str {
+    match w { .Agenda => "Agenda", .Clocks => "World Clocks", .Notes => "Notes", .RecentFiles => "Recent Files", .NowPlaying => "Now Playing" }
+}
+
+pub fn widget_of(key: str) -> Option<core.Widget> {
+    for w in core.WIDGETS { if w.key() == key { return .Some(w) } }
+    .None
+}
+
+/// A card and its width, in twelfths of the row.
+@derive(Copy, Eq, Show)
+pub struct Slot {
+    pub kind: core.Widget
+    pub span: i64
+}
+
+pub const WIDGET_LIMIT: u64 = 4
+pub const ZONE_LIMIT: u64 = 12
+/// The widths a card can have.
+pub const SPANS: [i64; 6] = [3, 4, 6, 8, 9, 12]
+
+@derive(Eq, Show)
+pub struct WidgetLayout {
+    pub slots: Vec<core.Slot> = []
+    /// "Show Widgets" off: the row is kept, and shows nothing.
+    pub hidden: bool = false
+    /// The Notes card shows how many notes there are, and no titles.
+    pub hide_titles: bool = false
+    /// The World Clocks card's places.
+    pub zones: Vec<str> = ["Europe/London", "Asia/Tokyo", "America/New_York"]
+}
+
+pub fn WidgetLayout.visible(l: core.WidgetLayout) -> Vec<core.Slot> { if l.hidden { [] } else { l.slots.clone() } }
+
+pub fn WidgetLayout.kinds(l: core.WidgetLayout) -> Vec<core.Widget> { [s.kind for s in l.visible()] }
+
+/// At most four different cards whose widths fill the row, and one to twelve different places that exist.
+pub fn WidgetLayout.valid(l: core.WidgetLayout) -> bool {
+    if l.slots.len() > core.WIDGET_LIMIT { return false }
+    let total: i64 = 0
+    for i in 0..l.slots.len() {
+        if !core.SPANS.any({ s => s == l.slots[i].span }) { return false }
+        for j in 0..i { if l.slots[j].kind == l.slots[i].kind { return false } }
+        total += l.slots[i].span
+    }
+    if !l.slots.is_empty() && total != 12 { return false }
+    if l.zones.is_empty() || l.zones.len() > core.ZONE_LIMIT { return false }
+    for i in 0..l.zones.len() {
+        if calc.zone(l.zones[i]) is .None { return false }
+        for j in 0..i { if l.zones[j] == l.zones[i] { return false } }
+    }
+    true
+}
+
+pub fn WidgetLayout.index_of(l: core.WidgetLayout, kind: core.Widget) -> Option<u64> {
+    for i in 0..l.slots.len() { if l.slots[i].kind == kind { return .Some(i) } }
+    .None
+}
+
+/// Adds a card at the end, all of them equally wide, or in the place of another, with its width. Adding shows the row.
+pub fn WidgetLayout.add(mut l: core.WidgetLayout, kind: core.Widget, replacing: Option<core.Widget>) {
+    if l.index_of(kind) is .Some(_) { return }
+    match replacing {
+        .Some(old) => {
+            let i = l.index_of(old) ?? return
+            l.slots[i] = core.Slot { kind, span: l.slots[i].span }
+        }
+        .None => {
+            if l.slots.len() >= core.WIDGET_LIMIT { return }
+            l.slots.push(core.Slot { kind, span: 12 })
+            l.equalize()
+        }
+    }
+    l.hidden = false
+}
+
+pub fn WidgetLayout.remove(mut l: core.WidgetLayout, kind: core.Widget) {
+    let i = l.index_of(kind) ?? return
+    l.slots = [l.slots[j] for j in 0..l.slots.len() if j != i]
+    l.equalize()
+    if l.slots.is_empty() { l.hidden = false }
+}
+
+priv fn WidgetLayout.equalize(mut l: core.WidgetLayout) {
+    let n = l.slots.len().to_i64()
+    for i in 0..l.slots.len() { l.slots[i].span = 12 / n }
+}
+
+/// Moves a card to another place in the row, with its width.
+pub fn WidgetLayout.move_to(mut l: core.WidgetLayout, kind: core.Widget, to: u64) {
+    let i = l.index_of(kind) ?? return
+    if to >= l.slots.len() { return }
+    let moved = l.slots[i]
+    let rest = [l.slots[j] for j in 0..l.slots.len() if j != i]
+    let out: Vec<core.Slot> = []
+    for j in 0..rest.len() {
+        if j == to { out.push(moved) }
+        out.push(rest[j])
+    }
+    if to == rest.len() { out.push(moved) }
+    l.slots = out
+}
+
+/// The widths a card can take with this many cards in the row.
+pub fn WidgetLayout.sizes(l: core.WidgetLayout) -> Vec<i64> {
+    match l.slots.len() { 2 => [3, 4, 6, 8, 9], 3 => [3, 4, 6], _ => [] }
+}
+
+/// The next width up or down for a card, when there is one.
+pub fn WidgetLayout.size_for(l: core.WidgetLayout, kind: core.Widget, step: i64) -> Option<i64> {
+    let i = l.index_of(kind)?
+    let sizes = l.sizes()
+    let now = position_of(sizes, l.slots[i].span)?.to_i64() + step
+    if now < 0 || now >= sizes.len().to_i64() { return .None }
+    .Some(sizes[now.to_u64()])
+}
+
+priv fn position_of(all: [i64], n: i64) -> Option<u64> {
+    for i in 0..all.len() { if all[i] == n { return .Some(i) } }
+    .None
+}
+
+/// Gives a card another width. With two cards the other takes the rest; with three a wide one has two narrow ones.
+pub fn WidgetLayout.resize(mut l: core.WidgetLayout, kind: core.Widget, span: i64) {
+    let i = l.index_of(kind) ?? return
+    if !l.sizes().any({ s => s == span }) || l.slots[i].span == span { return }
+    if l.slots.len() == 2 {
+        l.slots[i].span = span
+        l.slots[1 - i].span = 12 - span
+    } else if span == 4 {
+        l.equalize()
+    } else {
+        let wide = if span == 6 { i } else { (i + 1) % 3 }
+        for j in 0..l.slots.len() { l.slots[j].span = if j == wide { 6 } else { 3 } }
+    }
+}
+
+/// The card beside one, stopping at the ends. A card not in the row gives the first.
+pub fn WidgetLayout.adjacent(l: core.WidgetLayout, kind: core.Widget, delta: i64) -> Option<core.Widget> {
+    if l.slots.is_empty() { return .None }
+    let i = (l.index_of(kind) ?? return .Some(l.slots[0].kind)).to_i64() + delta
+    let last = l.slots.len().to_i64() - 1
+    .Some(l.slots[(if i < 0 { 0 } else if i > last { last } else { i }).to_u64()].kind)
+}
+
+/// How the settings file writes the row.
+pub fn WidgetLayout.to_json(l: core.WidgetLayout) -> str {
+    let cards = ""
+    for i in 0..l.slots.len() { cards.push("${if i > 0 { ", " } else { "" }}{\"id\": \"${l.slots[i].kind.key()}\", \"span\": ${l.slots[i].span}}") }
+    "{\"cards\": [$cards], \"hidden\": ${l.hidden}, \"hideTitles\": ${l.hide_titles}, \"zones\": ${std.json.encode(l.zones)}}"
+}
+
+/// The row as the settings file has it, or None for anything that is not a valid row.
+pub fn widget_layout_of(v: std.json.Value) -> Option<core.WidgetLayout> {
+    let .List { items } = field(v, "cards")? else { return .None }
+    if items.len() > core.WIDGET_LIMIT { return .None }
+    let l = core.WidgetLayout { hidden: field(v, "hidden")?.as_bool()?, hide_titles: field(v, "hideTitles")?.as_bool()? }
+    let .List { items: places } = field(v, "zones")? else { return .None }
+    l.zones = []
+    for i in 0..places.len() { l.zones.push(places[i].as_str()?) }
+    for k in 0..items.len() {
+        let kind = core.widget_of(field(items[k], "id")?.as_str()?)?
+        let width = field(items[k], "span")?.as_f64()?
+        if width != std.f64.floor(width) || width < 0.0 || width > 12.0 { return .None }
+        l.slots.push(core.Slot { kind, span: width.to_i64() })
+    }
+    if !l.valid() { return .None }
+    .Some(l)
+}
+
+priv fn field(v: std.json.Value, name: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == name { return .Some(values[i].clone()) } }
+    .None
+}
+
+/// Where the selection is in the launcher's rows, as the cards and a due meeting change: the row of cards is row 0,
+/// the meeting's card the next, then the ordinary results.
+@derive(Eq, Show)
+pub struct WidgetNav {
+    pub kinds: Vec<core.Widget> = []
+    pub meeting: bool = false
+    /// The launcher was just opened anew, so the selection goes where a fresh one lands.
+    pub popped: bool = false
+}
+
+/// Whether an Up arrow goes into the row: only from an empty search, while there are cards, on a bare key that is not
+/// held down, and when no shortcut of the compact bar is selected.
+pub fn widgets_enter(query: str, has_widgets: bool, bare: bool, repeated: bool, shortcut: bool) -> bool {
+    query.is_empty() && has_widgets && bare && !repeated && !shortcut
+}
+
+/// Where a fresh launcher's selection lands: the first result after the cards, unless the cards are all there is.
+pub fn widgets_landing(has_widgets: bool, count: u64) -> u64 { if has_widgets && count > 1 { 1 } else { 0 } }
+
+pub fn WidgetNav.first_result(n: core.WidgetNav) -> u64 { if n.kinds.is_empty() { 0 } else { 1 } }
+pub fn WidgetNav.first_entry(n: core.WidgetNav) -> u64 { n.first_result() + if n.meeting { 1 } else { 0 } }
+
+/// The row selected now, for the one selected before the cards or the meeting came or went.
+pub fn WidgetNav.selection(n: core.WidgetNav, previous: core.WidgetNav, at: u64, count: u64) -> u64 {
+    if previous.popped { return core.widgets_landing(!n.kinds.is_empty(), count) }
+    if count == 0 { return 0 }
+    if at < previous.first_result() { return 0 }
+    if at < previous.first_entry() { return std.num.min<u64>(n.first_result(), count - 1) }
+    std.num.min<u64>(n.first_entry() + at - previous.first_entry(), count - 1)
+}
+
+/// The card selected now: the same one while it stays, else the one in its place, or the last.
+pub fn WidgetNav.card(n: core.WidgetNav, previous: core.WidgetNav, selected: Option<core.Widget>) -> Option<core.Widget> {
+    if n.kinds.is_empty() { return .None }
+    let chosen = match selected { .Some(w) => w, .None => if previous.kinds.is_empty() { return .None } else { previous.kinds[0] } }
+    if n.kinds.any({ k => k == chosen }) { return .Some(chosen) }
+    let old: u64 = 0
+    for i in 0..previous.kinds.len() { if previous.kinds[i] == chosen { old = i } }
+    .Some(n.kinds[std.num.min<u64>(old, n.kinds.len() - 1)])
+}
+
+/// What a card says when it has nothing to show, or a count in place of titles that are hidden.
+@derive(Eq, Show)
+pub struct WidgetStatus {
+    pub title: str
+    pub detail: str
+}
+
+pub fn widget_off(source: str) -> core.WidgetStatus { core.WidgetStatus { title: "$source is off", detail: "Turn it on in Settings" } }
+
+pub fn no_events() -> core.WidgetStatus { core.WidgetStatus { title: "Nothing on your calendar", detail: "Enjoy the free time" } }
+
+pub fn nothing_playing(able: bool) -> core.WidgetStatus { core.WidgetStatus { title: "Nothing playing", detail: if able { "Play something in any app" } else { "Not on this system yet" } } }
+
+pub fn no_files() -> core.WidgetStatus { core.WidgetStatus { title: "No recent files", detail: "Files you open show here" } }
+
+/// The Notes card with no notes, or with titles hidden. None when it lists titles.
+pub fn notes_status(count: u64, hide_titles: bool) -> Option<core.WidgetStatus> {
+    if count == 0 { return .Some(core.WidgetStatus { title: "No notes yet", detail: "Create Note starts one" }) }
+    if !hide_titles { return .None }
+    .Some(core.WidgetStatus { title: "Notes", detail: "$count" })
+}

@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, NoteList, NoteSearch, NoteEmpty, MeetingCard, Schedule, ScheduleEmpty, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, NoteList, NoteSearch, NoteEmpty, MeetingCard, Schedule, ScheduleEmpty, Widgets, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 73] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .NoteList, .NoteSearch, .NoteEmpty, .MeetingCard, .Schedule, .ScheduleEmpty, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 74] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .NoteList, .NoteSearch, .NoteEmpty, .MeetingCard, .Schedule, .ScheduleEmpty, .Widgets, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -72,6 +72,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .MeetingCard => "meeting-card"
         .Schedule => "schedule"
         .ScheduleEmpty => "schedule-empty"
+        .Widgets => "widgets"
         .WindowCommands => "window-commands"
         .LinkForm => "quicklink-form"
         .LinkFormWrong => "quicklink-form-problem"
@@ -317,6 +318,29 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             p.arrange()
             return p
         }
+        .Widgets => {
+            p.settings.calendar = true
+            p.settings.notes = true
+            p.settings.files = true
+            p.notes_folder = "/home/sam/.local/share/orlok/Notes"
+            let meetings: Vec<core.Meeting> = []
+            for (title, minutes, length, link) in SAMPLE_MEETINGS {
+                let start = p.now + (minutes * 60).to_f64()
+                if minutes > 30 { meetings.push(core.Meeting { id: title.clone(), title: title.clone(), start, end: start + (length * 60).to_f64(), calendar_name: "Work", link: core.meeting_link([link.clone()], .None) }) }
+            }
+            p.set_meetings(meetings)
+            p.set_files(sample_files(p.now))
+            let notes: Vec<core.NoteSummary> = []
+            for (file, ago, _) in SAMPLE_NOTES { notes.push(core.NoteSummary { file: file.clone(), modified: p.now - ago }) }
+            p.set_notes(notes, [])
+            p.settings.widgets.add(.Clocks, .None)
+            p.settings.widgets.add(.Agenda, .None)
+            p.settings.widgets.add(.Notes, .None)
+            p.settings.widgets.resize(.Clocks, 6)
+            p.reset()
+            let _ = p.on(.Move { down: false })
+            return p
+        }
         .NoteList | .NoteSearch | .NoteEmpty => {
             p.settings.notes = true
             p.notes_folder = "/home/sam/.local/share/orlok/Notes"
@@ -461,9 +485,9 @@ const SAMPLE_WINDOWS: [core.OpenWindow; 6] = [
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing, Calendar }
+pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing, Calendar, Widgets }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 17] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing, .Calendar]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 18] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing, .Calendar, .Widgets]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -482,6 +506,7 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Find => "settings-find"
         .FindNothing => "settings-find-nothing"
         .Calendar => "settings-calendar"
+        .Widgets => "widgets-arrange"
         .Emoji => "settings-emoji"
         .Welcome => "welcome"
     }
@@ -508,6 +533,13 @@ pub fn SettingsSample.palette(s: view.SettingsSample) -> core.Palette {
         w.window_moves = true
         w.window_gap = 8
         w.window_sizes = [core.WindowSize { name: "Writing", width: core.SizeLength.of(1200.0, .Points), height: core.SizeLength.of(90.0, .Percent) }, core.WindowSize { name: "Side Notes", width: core.SizeLength.of(25.0, .Percent), height: core.SizeLength.of(100.0, .Percent), spot: .Right }]
+        p.apply(w, [], false)
+    }
+    if s == .Widgets {
+        let w = p.settings.clone()
+        w.widgets.add(.Clocks, .None)
+        w.widgets.add(.Agenda, .None)
+        w.widgets.add(.Notes, .None)
         p.apply(w, [], false)
     }
     if s == .Calendar {
@@ -546,6 +578,7 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Find => p.search = "keep"
         .FindNothing => p.search = "zzz"
         .Calendar => p.search = "calendar"
+        .Widgets => p.search = "widgets"
     }
     p
 }

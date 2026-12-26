@@ -529,6 +529,17 @@ Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue | Stop-Process
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("my schedule"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 800; $null = Shot "82-schedule"
 1..4 | ForEach-Object { Press 0x1B }
 Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
+# Widgets: with the Agenda and World Clocks on, the row of cards leads the empty launcher. Up goes into it, the arrows
+# go along it, and Return on World Clocks copies its first place's time. A note would open in the app for Markdown,
+# which a fresh Windows does not have, so the note is opened by the Linux drive.
+$s = Get-Content -Raw $file | ConvertFrom-Json
+$layout = [pscustomobject]@{ cards = @([pscustomobject]@{ id = "agenda"; span = 6 }, [pscustomobject]@{ id = "worldClocks"; span = 6 }); hidden = $false; hideTitles = $false; zones = @("Europe/London", "Asia/Tokyo") }
+$s | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ layout = $layout }) -Force; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file
+Start-Sleep -Milliseconds 800
+Reopen; Press 0x26; Press 0x27; $null = Shot "83-widgets"
+Press 0x25; Press 0x27; Press 0x0D
+Until-True { (Get-Clipboard) -match '^\d{1,2}:\d{2}( [AP]M)?$' } "Return on World Clocks did not copy the time"
+$s.widgets.layout.hidden = $true; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file; Start-Sleep -Milliseconds 500
 # The system's own actions: a restart that is only asked about, and the look, there and back. Nothing here restarts a real computer.
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("restart"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; $null = Shot "43-restart"
 1..3 | ForEach-Object { Press 0x1B }

@@ -4,7 +4,7 @@ namespace view
 /// The meeting's title, when it starts and ends, its service, and a countdown in the corner.
 fn meeting_card(mut v: ui.View<core.Event>, i: u64, m: core.Meeting, p: core.Palette, look: view.Look) {
     let c = look.colors()
-    let selected = p.selected == 0
+    let selected = p.selected == p.widget_rows()
     let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: c.skin.card, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
     let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
     let soon = v.style(ui.Style { font: c.font(.Medium, 13.0), color: .Some(view.solid(c.accent)) })
@@ -27,7 +27,7 @@ fn meeting_card(mut v: ui.View<core.Event>, i: u64, m: core.Meeting, p: core.Pal
             v.text("countdown", core.countdown(m.start, p.now), soon)
         }
     }
-    row_input(mut v, 0)
+    row_input(mut v, p.widget_rows())
 }
 
 /// One meeting of My Schedule: its start and end, its title, and a countdown or its day at the end.

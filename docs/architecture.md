@@ -269,6 +269,16 @@ There is no note window yet. Blood 0.0.23 draws a multi-line `View.editor`, but 
 typing, and a `SharedDocument` gives no way to read its text back, so a note could not be saved. Both are open issues in
 Blood, and the owner chose to wait for them rather than write an editor here.
 
+## Widgets
+
+`core/widgets.blood` holds the row's layout, ported from Tinycast's `WidgetLayout` and `WidgetNavigation` with its
+tests: up to four different cards whose widths, in twelfths, fill the row; adding and removing make them equally wide,
+moving and replacing keep a width; and where the selection goes as cards or a due meeting come and go. The row is one
+line of the launcher (`Line.Widgets`), counted as row 0 before the meeting's card, with one selection of its own, so
+the flat selection index still has one place for it. `core/widget_row.blood` says what each card shows and does. A card
+never turns its source on, and shows the note's name, never its text. The app looks at the sources only while the
+launcher is open: when it opens and every 30 seconds.
+
 ## Meetings
 
 `core/meeting.blood` has the calendar's decisions, ported from Tinycast's `MeetingLink`, `UpcomingWindow` and

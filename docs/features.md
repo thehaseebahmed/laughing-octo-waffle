@@ -68,7 +68,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | AI chat | Yes | Yes | Yes | Yes | Apple Intelligence as a route: macOS only |
 | Quick actions on selected text | Native | Native | Native | Partly | Apple's translator: macOS only |
 | MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |
-| Widgets | Partly | Partly | Partly | Partly | Card by card; some need calendar or notes first |
+| Widgets | Partly | Partly | Partly | Partly | World Clocks, Agenda, Notes and Recent Files everywhere; Now Playing on Linux, from MPRIS. A card whose source is off says so and opens the settings. Now Playing on macOS and Windows and the system graphs come later; weather and flights wait for the owner, since they need a web service |
 | Calendar and meeting join | Native | Partly | Native | Native | Off until switched on. A card before a meeting, Join Meeting and My Schedule for the next seven days. Once on, Settings ▸ Commands sets the card's minutes and has a switch per calendar. Linux reads the calendars that Evolution Data Server keeps for GNOME Calendar, Evolution and online accounts. Windows reads an `.ics` address from the settings file every 15 minutes, since it has no calendar a plain app can read. macOS reads the Calendar app's calendars through EventKit, after asking once. `ORLOK_CALENDAR` names an `.ics` file to read on any system |
 | Backup | Yes | Yes | Yes | Yes | |
 | Raycast import | Yes | Yes | Yes | Yes | Needs AES-GCM and scrypt from the system |

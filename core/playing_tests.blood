@@ -1,0 +1,16 @@
+namespace core
+
+const METADATA: str = "method return time=1.2 sender=:1.5 -> destination=:1.9 serial=7 reply_serial=2\n   variant       array [\n         dict entry(\n            string \"mpris:trackid\"\n            variant                object path \"/org/mpris/MediaPlayer2/Track/3\"\n         )\n         dict entry(\n            string \"xesam:title\"\n            variant                string \"Clair de lune\"\n         )\n         dict entry(\n            string \"xesam:artist\"\n            variant                array [\n                  string \"Claude Debussy\"\n               ]\n         )\n      ]\n"
+
+test "what a player plays is read from what dbus-send printed" {
+    assert core.mpris_status("method return time=1.2\n   variant       string \"Playing\"\n") == "Playing"
+    assert core.mpris_track(METADATA) == ("Clair de lune", "Claude Debussy")
+    assert core.mpris_track("method return\n   variant       array [\n      ]\n") == ("", "")
+}
+
+test "a stopped player or one with no track is idle" {
+    assert core.playing_of("Playing", "Clair de lune", "Claude Debussy") is .Some(p) && p.artist == "Claude Debussy"
+    assert core.playing_of("Paused", "Clair de lune", "") is .Some(_)
+    assert core.playing_of("Stopped", "Clair de lune", "") is .None
+    assert core.playing_of("Playing", " ", "") is .None
+}

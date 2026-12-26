@@ -1,0 +1,134 @@
+/// The row of cards in the launcher: row 0 above everything else while the search is empty, with its own selection of
+/// one card. Left and right move along it, down goes to the list, and Return does what the selected card is for. A
+/// card never turns its source on: one whose source is off says so, and offers the settings.
+namespace core
+
+/// Opens the settings where the row of cards is arranged.
+pub const ARRANGE_WIDGETS: str = "orlok.arrange-widgets"
+
+/// The cards the launcher shows now: only with nothing typed, and not in the compact bar.
+pub fn Palette.widget_kinds(p: core.Palette) -> Vec<core.Widget> {
+    if p.mode != .Launcher || !p.query.is_empty() || p.compact() { return [] }
+    p.settings.widgets.kinds()
+}
+
+/// 1 when the row of cards is the first row, else 0.
+pub fn Palette.widget_rows(p: core.Palette) -> u64 { if p.widget_kinds().is_empty() { 0 } else { 1 } }
+
+/// The card that Return acts on: the selected one while the row is selected.
+pub fn Palette.chosen_widget(p: core.Palette) -> Option<core.Widget> {
+    if p.selected != 0 || p.widget_rows() == 0 { return .None }
+    p.shown_widget()
+}
+
+/// The card lit in the row, whether or not the row is selected.
+pub fn Palette.shown_widget(p: core.Palette) -> Option<core.Widget> {
+    let kinds = p.widget_kinds()
+    if kinds.is_empty() { return .None }
+    if p.widget is .Some(w) && kinds.any({ k => k == w }) { return .Some(w) }
+    .Some(kinds[0])
+}
+
+/// To the card beside the selected one, stopping at the ends.
+pub fn Palette.step_widget(mut p: core.Palette, right: bool) {
+    let w = p.chosen_widget() ?? return
+    p.widget = p.settings.widgets.adjacent(w, if right { 1 } else { -1 })
+}
+
+/// What a card shows: its kind, its main line and a line under it, or the status of one with nothing to show.
+@derive(Eq, Show)
+pub struct WidgetFace {
+    pub title: str
+    pub main: str
+    pub detail: str
+    /// Its source is off, so Return offers the settings.
+    pub off: bool = false
+}
+
+pub fn Palette.widget_face(p: core.Palette, w: core.Widget) -> core.WidgetFace {
+    let place = calc.Place { now: p.now, ..p.place.clone() }
+    match w {
+        .Clocks => {
+            let parts: Vec<str> = []
+            for z in p.settings.widgets.zones { if calc.zone(z) is .Some(zone) { parts.push("${zone_city(z)} ${calc.Place { zone, ..place.clone() }.wall(p.now)}") } }
+            core.WidgetFace { title: w.title(), main: std.text.join(parts[0..std.num.min<u64>(3, parts.len())].to_vec(), " · "), detail: "${calc.weekday_name(place.today())}, ${calc.day_month(place.today())}" }
+        }
+        .Notes => {
+            if !p.settings.notes { return status_face(w, core.widget_off("Notes"), true) }
+            if core.notes_status(p.notes.len(), p.settings.widgets.hide_titles) is .Some(s) { return status_face(w, s, false) }
+            let more = p.notes.len() - 1
+            core.WidgetFace { title: w.title(), main: core.note_title(p.notes[0].file), detail: if more == 0 { "The only note" } else if more == 1 { "and 1 more" } else { "and $more more" } }
+        }
+        .Agenda => {
+            if !(p.settings.calendar && p.settings.calendar_able) { return status_face(w, core.widget_off("Calendar"), true) }
+            let next = p.agenda_next() ?? return status_face(w, core.no_events(), false)
+            core.WidgetFace { title: w.title(), main: "${place.wall(next.start)} ${next.title}", detail: if next.all_day { "All day" } else { core.countdown(next.start, p.now) } }
+        }
+        .NowPlaying => {
+            let playing = p.playing.clone() ?? return status_face(w, core.nothing_playing(p.settings.player_able), false)
+            core.WidgetFace { title: w.title(), main: playing.title.clone(), detail: if playing.status == "Paused" { "Paused" } else if playing.artist.is_empty() { "Playing" } else { playing.artist.clone() } }
+        }
+        .RecentFiles => {
+            if !p.settings.files { return status_face(w, core.widget_off("File search"), true) }
+            let recent = p.files.recent(.All, p.now)
+            if recent.is_empty() { return status_face(w, core.no_files(), false) }
+            core.WidgetFace { title: w.title(), main: recent[0].name.clone(), detail: core.short(recent[0].folder, 40) }
+        }
+    }
+}
+
+priv fn status_face(w: core.Widget, s: core.WidgetStatus, off: bool) -> core.WidgetFace { core.WidgetFace { title: w.title(), main: s.title.clone(), detail: s.detail.clone(), off } }
+
+/// "New York" for America/New_York.
+priv fn zone_city(name: str) -> str {
+    let at = name.rfind("/") ?? return name.replace("_", " ")
+    name[at + 1..].clone().replace("_", " ")
+}
+
+/// The next meeting of today that has not ended, other than the one the meeting card shows.
+pub fn Palette.agenda_next(p: core.Palette) -> Option<core.Meeting> {
+    let place = calc.Place { now: p.now, ..p.place.clone() }
+    let shown = if p.meeting.clone() is .Some(m) { m.id } else { "" }
+    for m in core.agenda(p.meetings, p.now) {
+        if m.id != shown && place.day(m.start) <= place.today() { return .Some(m.clone()) }
+    }
+    .None
+}
+
+/// What Return does on a card.
+pub fn Palette.widget_verb(p: core.Palette, w: core.Widget) -> str {
+    if p.widget_face(w).off { return "Open Settings" }
+    match w {
+        .Clocks => "Copy Time"
+        .Notes => if p.notes.is_empty() { "Create Note" } else { "Open Note" }
+        .Agenda => "My Schedule"
+        .RecentFiles => if p.files.recent(.All, p.now).is_empty() { "Search Files" } else { "Open" }
+        .NowPlaying => if p.playing.clone() is .Some(pl) && pl.status == "Playing" { "Pause" } else { "Play" }
+    }
+}
+
+pub fn Palette.run_widget(mut p: core.Palette, w: core.Widget) -> core.Outcome {
+    if p.widget_face(w).off { return .Launch { id: core.SETTINGS.clone() } }
+    match w {
+        .Clocks => {
+            let zone = calc.zone(p.settings.widgets.zones[0]) ?? return .None
+            .Copy { text: calc.Place { zone, now: p.now, ..p.place.clone() }.wall(p.now) }
+        }
+        .Notes => if p.notes.is_empty() { .CreateNote } else { .OpenFile { path: p.note_path(p.notes[0].file) } }
+        .Agenda => { p.push(.Schedule); .None }
+        .RecentFiles => {
+            let recent = p.files.recent(.All, p.now)
+            if recent.is_empty() { p.push(.Files); return .None }
+            .OpenFile { path: recent[0].path.clone() }
+        }
+        .NowPlaying => if p.settings.player_able { .Act { act: .PlayPause } } else { .None }
+    }
+}
+
+/// The selected card's actions: what Return does, and the settings that arrange the row.
+pub fn Palette.widget_menu(p: core.Palette, w: core.Widget) -> core.Menu {
+    core.Menu { header: w.title(), items: [
+        core.MenuItem { title: p.widget_verb(w), action: .RunWidget, chord: .Some(core.Chord.enter()) }
+        core.MenuItem { title: "Arrange Widgets…", action: .OpenSettings, starts_section: true }
+    ] }
+}
