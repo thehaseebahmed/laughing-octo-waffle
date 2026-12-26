@@ -323,7 +323,8 @@ chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.p
 open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 END
 osascript -e "set the clipboard to (read (POSIX file \"$out/copied.png\") as «class PNGf»)"
-kept '"picture":"[0-9a-f]'
+# Another copy of the program makes it small, which takes longer than a text. What is in the folder says how far it got.
+n=0; until grep -q '"picture":"[0-9a-f]' "$clips"; do n=$((n + 1)); [ $n -lt 150 ] || { ls -la "$(dirname "$clips")/clips" 2>&1; tail -3 "$clips"; fail "a copied picture was not kept"; }; sleep 0.1; done
 pictures="$home/Library/Application Support/Orlok/clips"
 wait_for "the picture has no small copy" sh -c "ls '$pictures'/*-small.png > /dev/null 2>&1"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the picture"
