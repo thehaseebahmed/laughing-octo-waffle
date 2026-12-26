@@ -1,0 +1,72 @@
+// Follows Tinycast's quicklinks.md, "Import & export".
+/// Quicklinks to and from a file of a person's own choosing.
+namespace core
+
+/// The name and link of each entry in a file to import: `{"version": 1, "quicklinks": [...]}`, as the export writes it
+/// and Tinycast does, or a bare list. An entry without a name or a link is left out. None when it is no such file.
+pub fn imported_links(text: str) -> Option<Vec<(str, str)>> {
+    let trimmed = if text.starts_with("\u{FEFF}") { text[3..text.len()].clone() } else { text.clone() }
+    let file = std.json.Value.parse(trimmed) ?? return .None
+    match file {
+        .List { items } => { let all: Vec<std.json.Value> = []; for i in 0..items.len() { all.push(items[i].clone()) }; .Some(entries_of(all)) }
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let .List { items } = values[i] else { continue }
+                if keys[i] != "quicklinks" { continue }
+                let all: Vec<std.json.Value> = []
+                for j in 0..items.len() { all.push(items[j].clone()) }
+                return .Some(entries_of(all))
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+priv fn entries_of(items: [std.json.Value]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for item in items {
+        let .Object { keys, values } = item else { continue }
+        let name = ""
+        let link = ""
+        for i in 0..keys.len() {
+            if keys[i] == "name" { name = (values[i].as_str() ?? "").trim().clone() }
+            if keys[i] == "link" { link = (values[i].as_str() ?? "").trim().clone() }
+        }
+        if !name.is_empty() && !link.is_empty() { out.push((name, link)) }
+    }
+    out
+}
+
+/// What an import did: how many came in, and how many were there already.
+@derive(Eq, Show)
+pub struct Merged {
+    pub added: u64
+    pub skipped: u64
+}
+
+/// Adds the entries of a file. One whose name, in any case, or link is there already is skipped, also when it is
+/// earlier in the same file. Each new one gets a new id, so that it takes no other's shortcut or favorite.
+pub fn Quicklinks.merge(mut q: core.Quicklinks, incoming: [(str, str)], now: f64) -> core.Merged {
+    let names = [core.fold(l.name.trim()) for l in q.all]
+    let links = [l.link.trim().clone() for l in q.all]
+    let out = core.Merged { added: 0, skipped: 0 }
+    for (name, link) in incoming {
+        let key = core.fold(name)
+        if names.contains(key) || links.contains(link) { out.skipped += 1; continue }
+        names.push(key)
+        links.push(link.clone())
+        let id = q.new_id(now + out.added.to_f64() / 1000.0)
+        q.all.push(core.Quicklink { id, name: name.clone(), link: link.clone(), created: now })
+        out.added += 1
+    }
+    if out.added > 0 { q.changes += 1 }
+    out
+}
+
+/// What it says after an import.
+pub fn Merged.words(m: core.Merged) -> str {
+    let came = if m.added == 1 { "1 quicklink came in" } else { "${m.added} quicklinks came in" }
+    if m.skipped == 0 { return came }
+    "$came, ${m.skipped} ${if m.skipped == 1 { "was" } else { "were" }} there already"
+}

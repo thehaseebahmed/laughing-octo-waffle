@@ -6,6 +6,34 @@ pub extern service FileActs {
     fn show(path: [u8]) -> u32 = "orlok_show_file"
     /// Moves it to the trash, or answers 0. It is never deleted outright.
     fn trash(path: [u8]) -> u32 = "orlok_trash_file"
+    /// The system's own window to pick a file to open, or with `save` a file to write, which asks itself before a
+    /// file is replaced. `name` is the name it offers. Answers the bytes of the path, written only when they fit, 0 when
+    /// nothing was picked, or 1 << 32 where the system has no such window here, as on Linux.
+    fn choose(save: u32, name: [u8], mut out: [u8]) -> u64 = "orlok_choose_file"
+}
+
+/// The system's window to pick a JSON file: to open, or with `save` to write as `name`. None when nobody picked one.
+/// On Linux it asks zenity, or KDE's kdialog, whichever there is.
+pub fn choose_file(save: bool, name: str) -> Option<str> needs { platform.FileActs, std.sys.Process, std.sys.Env } {
+    let out: Vec<u8> = Vec.filled(4096, 0)
+    let used = platform.FileActs.choose(if save { 1 } else { 0 }, std.bytes.of_str(name), mut out)
+    if used == 0 { return .None }
+    if used < (1u64 << 32) { return if used <= out.len() { .Some(std.text.from_utf8_lossy(out[0..used])) } else { .None } }
+    let home = platform.home_folder()
+    let zenity = if save { ["zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Export Quicklinks", "--filename=$home/$name", "--file-filter=*.json"].to_vec() } else { ["zenity", "--file-selection", "--title=Import Quicklinks", "--file-filter=*.json", "--file-filter=*"].to_vec() }
+    if answer_of(zenity) is .Some(path) { return .Some(path) }
+    let kde = if save { ["kdialog", "--getsavefilename", "$home/$name", "*.json"].to_vec() } else { ["kdialog", "--getopenfilename", home.clone(), "*.json"].to_vec() }
+    answer_of(kde)
+}
+
+/// The one line a small program printed, when it ended well.
+priv fn answer_of(argv: [str]) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    let out = std.sys.run_bytes(cmd, 65536) ?? return .None
+    if !(out.status is .Code { code: 0 }) { return .None }
+    let line = std.text.from_utf8_lossy(out.stdout).trim().clone()
+    if line.is_empty() || line.contains("\n") { .None } else { .Some(line) }
 }
 
 const INDEX: str = "files.index"

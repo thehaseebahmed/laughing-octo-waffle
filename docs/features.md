@@ -39,7 +39,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
 | Clipboard history | Native | Native | Native | Partly | Text, pictures, files, and colours drawn as colours. Wayland outside GNOME keeps text only. In GNOME over XWayland |
 | Colours | Yes | Yes | Yes | Yes | A typed colour gets a card, and copies as hex, `rgba()`, `hsl()` or `oklch()` |
-| Quicklinks | Yes | Yes | Yes | Yes | Web addresses, folders and searches by name. What is selected cannot be filled in yet |
+| Quicklinks | Yes | Yes | Yes | Yes | Web addresses, folders and searches by name. What is selected cannot be filled in yet. Import and export through the system's own file window; on Linux zenity or kdialog, the desktop portal not yet |
 | Snippets from the launcher | Yes | Yes | Yes | Yes | |
 | Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |
 | Paste into the previous app | Native | Native | Native | Partly | Wayland: sway, Hyprland, niri and others made with wlroots. Elsewhere it copies |

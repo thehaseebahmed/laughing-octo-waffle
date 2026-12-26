@@ -1,0 +1,33 @@
+namespace core
+
+priv fn library() -> core.Quicklinks {
+    core.Quicklinks { all: [core.Quicklink { id: "quicklink:1", name: "Notes", link: "~/Notes" }, core.Quicklink { id: "quicklink:2", name: "Maps", link: "https://maps.example.com/?q={argument}" }].to_vec() }
+}
+
+test "a file to import is the versioned document or a bare list, and entries without a name or link are left out" {
+    assert core.imported_links("{\"version\": 1, \"quicklinks\": [{\"name\": \"Wiki\", \"link\": \"https://w.example\"}, {\"name\": \"\", \"link\": \"x\"}]}") == .Some([("Wiki", "https://w.example")].to_vec())
+    assert core.imported_links("[{\"name\": \" Docs \", \"link\": \"~/Docs\", \"id\": \"x\"}, {\"link\": \"y\"}, 3]") == .Some([("Docs", "~/Docs")].to_vec())
+    assert core.imported_links("not json") is .None && core.imported_links("{\"other\": []}") is .None
+}
+
+test "an entry whose name or link is there already is skipped, also within the same file, and new ones get new ids" {
+    let q = library()
+    let m = q.merge([("notes", "~/Other"), ("Elsewhere", "~/Notes"), ("Wiki", "https://w.example"), ("WIKI", "https://x.example"), ("Mail", "https://w.example"), ("Docs", "~/Docs")], 5.0)
+    assert m == core.Merged { added: 2, skipped: 4 }
+    assert [l.name.clone() for l in q.all] == ["Notes", "Maps", "Wiki", "Docs"]
+    assert q.all[2].id != q.all[3].id && q.all[2].id != "quicklink:1" && q.all[2].id != "quicklink:2"
+}
+
+test "exporting and importing again brings back exactly what was missing" {
+    let q = library()
+    let text = q.written()
+    q.remove("quicklink:2")
+    let m = q.merge(core.imported_links(text) ?? [], 9.0)
+    assert m == core.Merged { added: 1, skipped: 1 } && q.all.len() == 2
+}
+
+test "an import says how many came in and how many were there already" {
+    assert core.Merged { added: 3, skipped: 0 }.words() == "3 quicklinks came in"
+    assert core.Merged { added: 1, skipped: 1 }.words() == "1 quicklink came in, 1 was there already"
+    assert core.Merged { added: 0, skipped: 2 }.words() == "0 quicklinks came in, 2 were there already"
+}
