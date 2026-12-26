@@ -1,2 +1,4 @@
 orlok: ready, press alt+space
 orlok: there is no tray here for its icon
+orlok: ready, press ctrl+f8
+orlok: quicklinks.json in /home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/data/orlok cannot be read, so it is left as it is

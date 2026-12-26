@@ -1,18 +1,18 @@
 {
   "general": {
-    "launcherShortcut": "option+space",
+    "launcherShortcut": "ctrl+f8",
     "showInTray": true,
     "launchAtLogin": false,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "system",
+    "theme": "light",
     "followCursorAcrossDisplays": true,
     "compactMode": false
   },
   "calculator": {
-    "numberStyle": "system"
+    "numberStyle": "english"
   },
   "search": {
     "showsSuggestions": true,
@@ -20,7 +20,13 @@
   },
   "applications": {
     "enabled": true,
-    "apps": {}
+    "apps": {
+      "proof.desktop": {
+        "shortcut": null,
+        "alias": "zz",
+        "showInLauncher": true
+      }
+    }
   },
   "commands": {
     "builtInEnabled": true,
@@ -41,11 +47,11 @@
   "fileSearch": {
     "enabled": false,
     "scopes": [
-      "~"
+      "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/files"
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
     "includesHiddenFiles": false,
-    "showInLauncher": false
+    "showInLauncher": true
   }
 }
