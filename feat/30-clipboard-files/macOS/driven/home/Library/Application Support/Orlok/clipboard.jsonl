@@ -1,14 +1,16 @@
-{"id":1,"text":"1498.8","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255421.779808,"pinned":0.0,"gone":false}
-{"id":2,"text":"187.96 cm","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255424.279579,"pinned":0.0,"gone":false}
-{"id":3,"text":"16 January, 2027","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255426.82991,"pinned":0.0,"gone":false}
-{"id":4,"text":"2:00 AM","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255429.2818408,"pinned":0.0,"gone":false}
-{"id":5,"text":"18.75 GBP","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255433.308268,"pinned":0.0,"gone":false}
-{"id":6,"text":"954.8305909","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255436.782228,"pinned":0.0,"gone":false}
-{"id":7,"text":"hsl(10.6deg, 100%, 60%)","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255440.803314,"pinned":0.0,"gone":false}
-{"id":8,"text":"42","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255443.472394,"pinned":0.0,"gone":false}
-{"id":9,"text":"48","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798255494.413053,"pinned":0.0,"gone":false}
-{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798255496.9118679,"pinned":0.0,"gone":false}
-{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798255497.415057,"pinned":0.0,"gone":false}
-{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798255502.004658,"pinned":0.0,"gone":false}
-{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798255497.415057,"pinned":1798255506.181451,"gone":false}
-{"id":12,"text":"","picture":"e4d90ac0878ca13c.png","width":900,"height":500,"file":"","app":"loginwindow","at":1798255510.533461,"pinned":0.0,"gone":false}
+{"id":1,"text":"1498.8","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261760.9192278,"pinned":0.0,"gone":false}
+{"id":2,"text":"187.96 cm","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261763.469551,"pinned":0.0,"gone":false}
+{"id":3,"text":"16 January, 2027","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261765.937131,"pinned":0.0,"gone":false}
+{"id":4,"text":"2:00 AM","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261768.45188,"pinned":0.0,"gone":false}
+{"id":5,"text":"18.75 GBP","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261772.45204,"pinned":0.0,"gone":false}
+{"id":6,"text":"954.8305909","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261775.9350631,"pinned":0.0,"gone":false}
+{"id":7,"text":"hsl(10.6deg, 100%, 60%)","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261779.9786,"pinned":0.0,"gone":false}
+{"id":8,"text":"42","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261781.47191,"pinned":0.0,"gone":false}
+{"id":9,"text":"48","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798261835.463212,"pinned":0.0,"gone":false}
+{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798261838.0510678,"pinned":0.0,"gone":false}
+{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798261838.551017,"pinned":0.0,"gone":false}
+{"id":10,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798261843.1428459,"pinned":0.0,"gone":false}
+{"id":11,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"TextEdit","at":1798261838.551017,"pinned":1798261847.4255,"gone":false}
+{"id":12,"text":"","picture":"e4d90ac0878ca13c.png","width":900,"height":500,"file":"","app":"Xcode","at":1798261852.123748,"pinned":0.0,"gone":false}
+{"id":13,"text":"","picture":"","width":0,"height":0,"file":"/Users/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/home/Documents/Quarterly Report.txt","app":"Xcode","at":1798261857.055031,"pinned":0.0,"gone":false}
+{"id":13,"text":"","picture":"","width":0,"height":0,"file":"/Users/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/home/Documents/Quarterly Report.txt","app":"Xcode","at":1798261859.464522,"pinned":0.0,"gone":false}
