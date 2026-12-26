@@ -479,6 +479,14 @@ Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letters"); Start-Sleep -Milliseconds 500; Press 0x0D
 Until-True { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } } "the folder did not open"
 (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } | ForEach-Object { $_.Quit() }
+# A file is copied as itself, and with that setting on the launcher finds files too.
+Finder; [System.Windows.Forms.SendKeys]::SendWait("quarterly"); Start-Sleep -Milliseconds 700; Chord 0x11 0x43
+Until-True { $f = [System.Windows.Forms.Clipboard]::GetFileDropList(); $f.Count -eq 1 -and $f[0] -eq "$docs\Quarterly Report.txt" } "the clipboard does not have the file"
+$s = Get-Content -Raw $file | ConvertFrom-Json; $s.fileSearch | Add-Member -NotePropertyName showInLauncher -NotePropertyValue $true -Force; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file
+Start-Sleep -Milliseconds 600
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("quarterly"); Start-Sleep -Milliseconds 700; $null = Shot "52-launcher-files"; Press 0x0D
+Until-True { Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "Quarterly Report*" } "a file in the launcher did not open"
+Get-Process notepad | Where-Object MainWindowTitle -like "Quarterly Report*" | Stop-Process
 # Quicklinks: one made in the form asks for its value and opens in the browser.
 $links = "$env:APPDATA\Orlok\quicklinks.json"
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("new quicklink"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300
