@@ -57,6 +57,15 @@ priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look)
 priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Color) {
     match tab {
         .General | .Welcome => view.kind_sign(mut v, key, .SystemSetting, ink)
+        .SystemSettings => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
+            let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+            ctx.arc(ui.canvas.Pt.new(7.0, 7.0), 2.2, 0.0, 6.2832, line)
+            ctx.arc(ui.canvas.Pt.new(7.0, 7.0), 4.5, 0.0, 6.2832, line)
+            for i in 0..8 {
+                let a = i.to_f32() * 0.7854
+                ctx.line(ui.canvas.Pt.new(7.0 + 4.5 * std.f32.cos(a), 7.0 + 4.5 * std.f32.sin(a)), ui.canvas.Pt.new(7.0 + 6.3 * std.f32.cos(a), 7.0 + 6.3 * std.f32.sin(a)), line)
+            }
+        }
         .Commands => view.kind_sign(mut v, key, .Command, ink)
         .Clipboard => view.form_sign(mut v, key, .Prose, ink)
         .Emoji => view.smile_sign(mut v, key, ink)
@@ -245,7 +254,16 @@ pub fn pressed(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> str {
 priv fn listed(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Palette, icons: [ui.ImageId], look: view.Look) {
     let c = look.colors()
     let s = launcher.settings
-    let on = if p.tab == .Applications { s.apps } else { s.commands }
+    let on = match p.tab {
+        .Applications => s.apps
+        .SystemSettings => s.system_settings
+        _ => s.commands
+    }
+    let prompt: str = match p.tab {
+        .Applications => "Search applications…"
+        .SystemSettings => "Search system settings…"
+        _ => "Search commands…"
+    }
     let quiet = words(mut v, Face.Regular, 13.0, c.ink_dim)
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
     let field = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if p.filter.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(c.blood)), pad: ui.Insets.xy(0.0, 0.0) })
@@ -253,7 +271,7 @@ priv fn listed(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pa
     sheet(mut v, "list", c) { mut v =>
         v.row("filter", ui.Box { h: .Fixed { pt: view.LISTED_H }, pad: ui.Insets.xy(view.CARD_PAD, 0.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
             view.search_icon(mut v, "icon", 16.0, view.solid(c.ink_dim))
-            v.field("search", if p.tab == .Applications { "Search applications…" } else { "Search commands…" }, p.filter, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(Face.Regular.font(13.0)), style: field }) { move text => .Filter { text: move text } }
+            v.field("search", prompt, p.filter, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(Face.Regular.font(13.0)), style: field }) { move text => .Filter { text: move text } }
         }
         let rows = launcher.listed(p.tab, p.filter)
         if rows.is_empty() {

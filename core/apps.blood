@@ -36,7 +36,7 @@ pub fn tidy(move apps: Vec<core.App>) -> Vec<core.App> {
         let twin = false
         let same_version = false
         for j in 0..apps.len() {
-            if i == j { continue }
+            if i == j || apps[i].entry.kind != apps[j].entry.kind { continue }
             if keys[i] == keys[j] || (!apps[i].family.is_empty() && apps[i].family == apps[j].family) { twin = true }
             if keys[i] == keys[j] && apps[i].version == apps[j].version { same_version = true }
         }

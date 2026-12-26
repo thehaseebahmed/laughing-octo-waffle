@@ -3,20 +3,21 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, Commands, Clipboard, Files, Emoji
+pub enum Tab { General, Applications, SystemSettings, Commands, Clipboard, Files, Emoji
     /// Only at the very first start, and not among the others.
     Welcome
 }
 
-pub const TABS: [core.Tab; 6] = [.General, .Applications, .Commands, .Clipboard, .Files, .Emoji]
+pub const TABS: [core.Tab; 7] = [.General, .Applications, .SystemSettings, .Commands, .Clipboard, .Files, .Emoji]
 
 /// Whether a list of rows from the launcher is under the settings.
-pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .Commands }
+pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .SystemSettings || t == .Commands }
 
 pub fn Tab.title(t: core.Tab) -> str {
     match t {
         .General => "General"
         .Applications => "Applications"
+        .SystemSettings => "System Settings"
         .Commands => "Commands"
         .Clipboard => "Clipboard"
         .Files => "Files"
@@ -30,6 +31,7 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
         .General | .Clipboard | .Files | .Emoji | .Welcome => false
         .Applications => e.kind == .Application
+        .SystemSettings => e.kind == .SystemSetting
         .Commands => e.kind == .Command || e.kind == .SystemAction
     }
 }
@@ -61,7 +63,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders, Emoji, Columns, SkinTone }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders, Emoji, Columns, SkinTone }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -191,6 +193,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             core.Group { title: "Ready", rows: [core.Row { setting: .Begin, title: "Type an app, a sum, or anything to look up", note: "All of this can be changed later in the settings.", control: .Press { label: "Start", able: true } }] }
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
+        .SystemSettings => [core.Group { title: "System Settings", rows: [core.Row { setting: .SystemSettings, title: "Find system settings", control: .Switch { on: s.system_settings } }] }]
         .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }] }]
         .Files => [core.Group { title: "File search", rows: [
             files
@@ -302,6 +305,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Pointer => s.follows_pointer = !s.follows_pointer
         .Suggestions => s.suggestions = !s.suggestions
         .Apps => s.apps = !s.apps
+        .SystemSettings => s.system_settings = !s.system_settings
         .Commands => s.commands = !s.commands
         .Quicklinks => s.quicklinks = !s.quicklinks
         .Actions => s.actions = !s.actions
