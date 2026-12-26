@@ -371,6 +371,32 @@ priv const KDE_PAGES: [(str, str, str); 22] = [
     ("kcm_about-distro", "About this System", "help-about")
 ]
 
+/// GNOME's Keyboard page, where a person makes a shortcut by hand.
+pub fn gnome_keyboard_settings() -> core.Run {
+    .Program { argv: ["gnome-control-center", "keyboard"], dir: "" }
+}
+
+/// KDE Plasma's Shortcuts module, where a person makes a shortcut by hand.
+pub fn kde_shortcut_settings() -> core.Run {
+    .Program { argv: ["kcmshell6", "kcm_keys"], dir: "" }
+}
+
+/// The desktop's own place for making shortcuts, or None where Orlok has nowhere to send a person.
+/// `desktop` is `XDG_CURRENT_DESKTOP`, such as "ubuntu:GNOME", and `config` is the folder where the person's
+/// settings of their own live.
+pub fn shortcut_settings(desktop: str, config: str) -> Option<core.Run> {
+    for name in desktop.split(":") {
+        let which = core.fold(name)
+        if which == "gnome" { return .Some(gnome_keyboard_settings()) }
+        if which == "kde" { return .Some(kde_shortcut_settings()) }
+        // Compositors with no settings window of their own keep their shortcuts in a file.
+        if which == "hyprland" { return .Some(.File { path: core.joined(core.joined(config, "hypr"), "hyprland.conf") }) }
+        if which == "sway" { return .Some(.File { path: core.joined(core.joined(config, "sway"), "config") }) }
+        if which == "niri" { return .Some(.File { path: core.joined(core.joined(config, "niri"), "config.kdl") }) }
+    }
+    .None
+}
+
 pub fn gnome_setting_pages() -> Vec<core.App> {
     let out: Vec<core.App> = []
     for (page, title, icon) in GNOME_PAGES {

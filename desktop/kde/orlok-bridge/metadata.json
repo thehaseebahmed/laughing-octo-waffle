@@ -1,0 +1,15 @@
+{
+    "KPlugin": {
+        "Id": "orlok-bridge",
+        "Name": "Orlok Bridge",
+        "Description": "Lets the Orlok launcher list, move and tile windows on KDE Plasma under Wayland, where programs may not move each other's windows.",
+        "Version": "1",
+        "License": "AGPL-3.0-only",
+        "Website": "https://github.com/thehaseebahmed/laughing-octo-waffle",
+        "EnabledByDefault": false,
+        "ServiceTypes": ["KWin/Script"]
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

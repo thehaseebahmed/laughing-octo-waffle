@@ -1,20 +1,27 @@
 name: ci
 on:
   pull_request:
+    # edited: a stacked pull request that moves onto main gets its Mac check then.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_call: # release.yml runs all of this first
 permissions:
   contents: write # only to publish pictures to the screenshots branch
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  # An edit that keeps the base runs nothing, so it gets a group of its own rather than cancel the checks under way.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && '-edit' || '' }}
   cancel-in-progress: true
 jobs:
   check:
+    # An edit runs the checks again only when it moved the pull request onto another base.
+    if: github.event.action != 'edited' || github.event.changes.base != null
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        # GitHub runs only a few Mac jobs at once, so the Mac check runs where it decides something: on pull requests
+        # into main, on main itself and for a release. A stacked pull request gets it when it moves onto main.
+        os: ${{ fromJSON((github.event_name != 'pull_request' || github.base_ref == 'main') && '["ubuntu-24.04", "macos-15", "windows-2025"]' || '["ubuntu-24.04", "windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:

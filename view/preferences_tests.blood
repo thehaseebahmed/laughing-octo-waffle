@@ -199,11 +199,20 @@ test "a row records keys of its own, and keys another row has offer to move" {
     assert o.palette.settings.choice("app.Files").shortcut == "ctrl+option+c" && o.palette.settings.choice("app.Calendar").shortcut.is_empty()
 }
 
-test "Quit has no keys to record, and Wayland says why the rows have none" {
+test "Quit has no keys to record, and Wayland shows nothing for a row's keys" {
     let o = Office.open(core.Preferences { open: true, tab: .Commands })
     assert o.scene.rect_of(listed_row(core.QUIT).child("keys")) is .None && o.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .Some
     let w = Office.open(core.Preferences { open: true, tab: .Commands, keys_way: .Desktop })
-    assert w.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .None && w.scene.rect_of(listed_row(core.CLIPBOARD).child("press")) is .Some
+    assert w.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .None && w.scene.rect_of(listed_row(core.CLIPBOARD).child("press")) is .None
+    assert w.scene.rect_of(listed_row(core.CLIPBOARD).child("no-keys")) is .None
+}
+
+test "on a desktop with shortcut settings the Wayland button is a keyboard that opens them" {
+    let o = Office.open(core.Preferences { open: true, tab: .Commands, keys_way: .Desktop, keys_place: .Some(core.kde_shortcut_settings()) })
+    assert o.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .None
+    assert o.scene.rect_of(listed_row(core.CLIPBOARD).child("press").child("sign")) is .Some
+    o.click(listed_row(core.CLIPBOARD).child("press"))
+    assert o.last == .OpenKeyboard
 }
 
 priv fn fallback_ids(o: Office) -> Vec<str> { [o.palette.entries[at].id.clone() for at in o.palette.fallbacks()] }

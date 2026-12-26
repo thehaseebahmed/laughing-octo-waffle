@@ -1,0 +1,8 @@
+{
+  "uuid": "orlok-bridge@orlok.dev",
+  "name": "Orlok Bridge",
+  "description": "Lets the Orlok launcher list, move and tile windows on GNOME under Wayland, where programs may not move each other's windows. Answers only to Orlok itself.",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "url": "https://github.com/thehaseebahmed/laughing-octo-waffle",
+  "version-name": "1"
+}

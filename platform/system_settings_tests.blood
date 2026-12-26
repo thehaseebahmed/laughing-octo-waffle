@@ -20,6 +20,22 @@ priv const LINUX_KDE: [(str, str); 6] = [
     ("PATH", "/bin:/usr/bin"), ("LANG", "en_US.UTF-8"), ("XDG_DATA_HOME", "")
 ]
 
+priv const LINUX_HYPRLAND: [(str, str); 6] = [
+    ("HOME", "/home/sam"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CURRENT_DESKTOP", "Hyprland")
+    ("PATH", "/bin:/usr/bin"), ("LANG", "en_US.UTF-8"), ("XDG_CONFIG_HOME", "")
+]
+
+test "shortcut settings open where the desktop keeps them, and only when a config file is there" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_KDE)?) } {
+        assert platform.keyboard_settings() == .Some(core.Run.Program { argv: ["kcmshell6", "kcm_keys"], dir: "" })
+    }
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_HYPRLAND)?) } {
+        assert platform.keyboard_settings() is .None
+        put_text("/home/sam/.config/hypr/hyprland.conf", "bind = SUPER, space, exec, orlok toggle")?
+        assert platform.keyboard_settings() == .Some(core.Run.File { path: "/home/sam/.config/hypr/hyprland.conf" })
+    }
+}
+
 test "Linux settings pages read NoDisplay Settings entries without duplicating apps or admin tools" {
     provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_GNOME)?) } {
         put_text("/usr/share/applications/sound.desktop", "[Desktop Entry]\nType=Application\nName=Sound\nCategories=Settings;\nExec=pavucontrol\n")?

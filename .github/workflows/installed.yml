@@ -18,13 +18,13 @@ jobs:
       ORLOK_QUIET: 1
     steps:
       - if: runner.os == 'Linux'
-        run: wget -qO- https://orlok.dev/install.sh | sh && ~/.local/bin/orlok --version | tee version.txt
+        run: wget -qO- https://orlok.thehaseebahmed.com/install.sh | sh && ~/.local/bin/orlok --version | tee version.txt
       - if: runner.os == 'macOS'
-        run: curl -fsSL https://orlok.dev/install.sh | sh && /Applications/Orlok.app/Contents/MacOS/orlok --version | tee version.txt
+        run: curl -fsSL https://orlok.thehaseebahmed.com/install.sh | sh && /Applications/Orlok.app/Contents/MacOS/orlok --version | tee version.txt
       - if: runner.os == 'Windows'
         shell: powershell
         run: |
-          irm https://orlok.dev/install.ps1 | iex
+          irm https://orlok.thehaseebahmed.com/install.ps1 | iex
           & "$env:LOCALAPPDATA\Programs\Orlok\orlok.exe" --version | Out-File -Encoding ascii version.txt
           Get-Content version.txt
       - if: github.event_name == 'release'
