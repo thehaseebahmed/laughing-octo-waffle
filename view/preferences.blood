@@ -329,7 +329,8 @@ priv fn one(mut v: ui.View<core.Wish>, e: core.Entry, choice: core.Choice, on: b
         }
         if !clash.is_empty() { press(mut v, "Move here", true, false, .Move, c) }
         // Wayland lets a program have one shortcut, through the desktop, and that one opens the launcher.
-        if !core.bindable(e.id) { v.rect("no-keys", ui.Box { w: .Fixed { pt: view.NAME_W } }) } else if ours { keys_of(mut v, launcher.settings.caps_of(e.id, view.system_of(look)), p.recording && p.for_row == e.id, .RecordRow { id: e.id.clone() }, look) } else if p.gnome { gnome_keys(mut v, look) } else { press(mut v, "Not on Wayland", false, false, .Escape, c) }
+        // GNOME keeps its shortcuts in its Keyboard settings; elsewhere the row leaves the column empty.
+        if !core.bindable(e.id) || (!ours && !p.gnome) { v.rect("no-keys", ui.Box { w: .Fixed { pt: view.NAME_W } }) } else if ours { keys_of(mut v, launcher.settings.caps_of(e.id, view.system_of(look)), p.recording && p.for_row == e.id, .RecordRow { id: e.id.clone() }, look) } else { gnome_keys(mut v, look) }
         other_name(mut v, e, choice.alias, p, c)
         if core.is_settings(e.id) { v.rect("always", ui.Box { w: .Fixed { pt: view.TICK } }) } else { tick(mut v, choice.shown, .Show { id: e.id.clone() }, c) }
     }
