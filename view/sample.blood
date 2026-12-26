@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, AppActionsRunning }
 
-pub const SAMPLES: [view.Sample; 55] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart]
+pub const SAMPLES: [view.Sample; 56] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .AppActionsRunning]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -54,6 +54,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .FilesOff => "files-off"
         .FilesTrash => "files-trash"
         .FilesPicture => "files-picture"
+        .AppActionsRunning => "app-actions-running"
         .LauncherFiles => "launcher-files"
         .Words => "web-search"
         .Arguments => "quicklink-arguments"
@@ -120,6 +121,13 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if s == .LongActions { let _ = p.on(.ToggleActions) }
         }
         .Actions => {
+            let _ = p.on(.Move { down: true })
+            let _ = p.on(.ToggleActions)
+        }
+        .AppActionsRunning => {
+            // Two apps run, and every app has a file to show.
+            p.running = ["app.Firefox", "app.Ghostty"]
+            p.places = [(e.id.clone(), "/usr/share/applications/${e.title}.desktop") for e in p.entries if e.kind == .Application]
             let _ = p.on(.Move { down: true })
             let _ = p.on(.ToggleActions)
         }

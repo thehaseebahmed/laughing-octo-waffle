@@ -37,6 +37,14 @@ struct State {
     turn: core.Turn = .Show
     /// The app to open once the panel is gone.
     opening: Option<core.Run> = .None
+    /// The apps that run, by id with their processes, as the launcher saw when it opened.
+    running: Vec<(str, Vec<u64>)> = []
+    /// An app to ask to end once the panel is gone, and whether by force.
+    ending: Option<(str, bool)> = .None
+    /// An app to restart once the panel is gone, and one that restarts: its id, the processes it waits for to end,
+    /// and until when it waits.
+    restart_wish: Option<str> = .None
+    restarting: Option<(str, Vec<u64>, f64)> = .None
     /// What to put on the clipboard once the panel is gone.
     copying: Option<str> = .None
     /// What to do with the whole computer once the panel is gone.
@@ -220,6 +228,21 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         }
         .OpenFile { path } => s.file_wish = .OpenFile { path }
         .ShowFile { path } => s.file_wish = .ShowFile { path }
+        .EndApp { id, force } => if s.demo {
+            s.picked = .Some(if force { "force quit $id" } else { "quit $id" })
+            s.turn = .Quit
+        } else {
+            s.ending = .Some((move id, force))
+            s.turn = .Hide { give_back: true }
+        }
+        // Nothing gets the keyboard back: either the app that opens again takes it, or the one that would not quit wants it.
+        .RestartApp { id } => if s.demo {
+            s.picked = .Some("restart $id")
+            s.turn = .Quit
+        } else {
+            s.restart_wish = .Some(move id)
+            s.turn = .Hide { give_back: false }
+        }
         .Trash { path } => s.file_wish = .Trash { path }
         .OpenLink { link, values } => if s.demo { s.picked = .Some(link); s.turn = .Quit } else { s.file_wish = .OpenLink { link, values } }
         .Act { act } => if s.demo { s.picked = .Some(act.done()); s.turn = .Quit } else { s.acting = .Some(act); s.turn = .Hide { give_back: true } }
@@ -630,7 +653,7 @@ priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { 
 }
 
 /// Shows the panel as if for the first time, or with the search of a moment ago.
-priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Env, platform.Login, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Apps, std.sys.Env, platform.Login, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Here, platform.Keys, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     if !s.demo {
         // Somebody may have travelled since the last time.
         s.settle_in()
@@ -647,6 +670,7 @@ priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys
     s.before = platform.Paste.front()
     if s.before > 0 { s.behind = s.before }
     s.palette.in_front = if s.before > 0 { platform.app_name(s.before, s.apps) } else { "" }
+    s.look_running()
     let _ = platform.Chrome.prepare_panel()
     r.with_window(.Launcher) { mut sh => s.at = home(sh, s.palette.settings.follows_pointer) }
     s.panel.set(true)
@@ -891,6 +915,51 @@ priv fn State.scan(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Env 
     s.icons = s.icons.moved(s.palette.entries, entries)
     s.palette.set_entries(move entries)
     s.apps = move apps
+    s.palette.places = places_of(s.apps)
+}
+
+/// For each app with a file that stands for it: its id and that file.
+priv fn places_of(apps: [core.App]) -> Vec<(str, str)> { [(a.entry.id.clone(), a.place.clone()) for a in apps if !a.place.is_empty()] }
+
+/// Which apps run now. Looked at when the launcher opens, which is quick on every system.
+priv fn State.look_running(mut s: State) needs { platform.Apps } {
+    if s.demo { return }
+    s.running = platform.running_apps(s.apps)
+    s.palette.running = [id.clone() for (id, _) in s.running]
+}
+
+priv fn State.pids_of(s: State, id: str) -> Vec<u64> {
+    for (at, pids) in s.running { if at == id { return pids.clone() } }
+    []
+}
+
+priv fn State.title_of(s: State, id: str) -> str {
+    for a in s.apps { if a.entry.id == id { return a.entry.title.clone() } }
+    "The app"
+}
+
+/// Restart waits this long for an app to end. One that does not is not opened again.
+const RESTART_WAIT: f64 = 5.0
+
+priv fn State.begin_restart(mut s: State, id: str, mut r: ui.app.Runner<Win, Msg>) needs { platform.Apps, std.sys.Process, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+    let pids = s.pids_of(id)
+    if !platform.end_processes(pids, false) { s.tell("${s.title_of(id)} could not be asked to quit", .Failed, mut r); return }
+    s.restarting = .Some((id.clone(), move pids, now() + RESTART_WAIT))
+}
+
+/// Opens a restarting app again once all of it has ended, or gives up after five seconds.
+priv fn State.tend_restart(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Apps, std.sys.Process, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+    let (id, pids, until) = s.restarting.clone() ?? return
+    if !platform.any_alive(pids) {
+        s.restarting = .None
+        for a in s.apps { if a.entry.id == id { s.opening = .Some(a.run.clone()) } }
+        if s.opening.take() is .Some(run) && !platform.open_app(run) { s.tell("${s.title_of(id)} could not be opened again", .Failed, mut r) }
+        return
+    }
+    if now() >= until || now() + RESTART_WAIT < until {
+        s.restarting = .None
+        s.tell("${s.title_of(id)} did not quit, so it was not opened again", .Neutral, mut r)
+    }
 }
 
 priv fn entries_of(apps: [core.App]) -> Vec<core.Entry> {
@@ -1008,6 +1077,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     r.set_fonts(move fonts)
     let icons = Icons.for_entries(entries.len())
     let s = State { palette: if demo { view.sample_palette() } else { core.Palette.new(move entries, []) }, apps: move apps, icons, demo }
+    s.palette.places = places_of(s.apps)
     if !demo { s.recall() }
     if way is .Resident { hidden: true, .. } { s.turn = .Stay }
     if way is .Resident { rates, shortcut, .. } { s.source = rates.clone(); s.keys = shortcut.clone() }
@@ -1049,6 +1119,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
+        if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
         if readying is .Some || !s.incoming.is_empty() || previewing is .Some { shell.every("pictures", std.time.millis(40), .Pictures) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
@@ -1196,6 +1267,9 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             if !words.is_empty() { s.tell(words, if done { .Done } else { .Failed }, mut r) }
         }
         if s.opening.take() is .Some(run) && !platform.open_app(run) { s.tell("It could not be opened", .Failed, mut r) }
+        if s.ending.take() is .Some((id, force)) && !platform.end_processes(s.pids_of(id), force) { s.tell("${s.title_of(id)} could not be asked to quit", .Failed, mut r) }
+        if s.restart_wish.take() is .Some(id) { s.begin_restart(id, mut r) }
+        s.tend_restart(mut r)
         if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
         if s.scan_due && s.focus_tries == 0 && !s.field_due {
             s.scan_due = false
@@ -1205,6 +1279,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.scanning && platform.Apps.ready() > 0 {
             s.scanning = false
             s.scan()
+            // An app found just now may run already.
+            s.look_running()
             s.system_dark = platform.Here.dark() != 0
             s.palette.apply(s.palette.settings.clone(), s.palette.problems.clone(), s.system_dark)
             s.take_rows(mut r)

@@ -25,6 +25,9 @@ pub struct App {
     pub folder: str = ""
     /// Linux: the name or path of its icon. The other systems know it by the app itself.
     pub icon: str = ""
+    /// The file that stands for it, which Show in Folder shows and its running copies are matched by:
+    /// the bundle on a Mac, the program that Windows starts, the desktop file on Linux. Empty when there is none.
+    pub place: str = ""
 }
 
 /// Sorts apps by name and says which is which when two look the same: by version, and by folder too

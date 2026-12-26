@@ -8,10 +8,14 @@
 #include <shlobj.h>
 #include <shlguid.h>
 #include <shobjidl.h>
+#include <tlhelp32.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+// PKEY_Link_TargetParsingPath, by its own name, since not every SDK's headers define it.
+static const PROPERTYKEY link_target = { { 0xB9B4B3FC, 0x2B51, 0x4A42, { 0xB5, 0xD8, 0x32, 0x41, 0x46, 0xAF, 0xCF, 0x25 } }, 2 };
 
 typedef struct { uint8_t *out; uint64_t room, used; } Text;
 
@@ -38,7 +42,16 @@ static uint64_t list(uint8_t *out, uint64_t room) {
             if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_PARENTRELATIVEPARSING, &id)) &&
                 SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_NORMALDISPLAY, &name)) && *id && *name) {
                 put(&t, id, '\t');
-                put(&t, name, '\n');
+                put(&t, name, '\t');
+                // A classic program says which file it starts. A Store app has none to show.
+                IShellItem2 *more = NULL;
+                WCHAR *target = NULL;
+                if (SUCCEEDED(IShellItem_QueryInterface(item, &IID_IShellItem2, (void **)&more))) {
+                    if (FAILED(IShellItem2_GetString(more, &link_target, &target))) target = NULL;
+                    IShellItem2_Release(more);
+                }
+                put(&t, target ? target : L"", '\n');
+                CoTaskMemFree(target);
             }
             CoTaskMemFree(id);
             CoTaskMemFree(name);
@@ -247,4 +260,68 @@ uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint
     if (have) one.step = NOTHING;
     ReleaseSRWLockExclusive(&icon_lock);
     return have ? drawn : draw(of, of_len, side, out, room);
+}
+
+// The person's own programs that run: one line each, the process id, a tab, the path of its program, a
+// tab, and the name of its program. Answers how many bytes that is, and writes them only when they all fit.
+uint64_t orlok_running_list(uint8_t *out, uint64_t room) {
+    Text t = { out, room, 0 };
+    DWORD session = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session);
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W e = { .dwSize = sizeof e };
+    for (BOOL more = Process32FirstW(snap, &e); more; more = Process32NextW(snap, &e)) {
+        DWORD theirs = 0;
+        if (!ProcessIdToSessionId(e.th32ProcessID, &theirs) || theirs != session) continue;
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
+        if (!p) continue;
+        WCHAR path[MAX_PATH * 4];
+        DWORD size = sizeof path / sizeof *path;
+        BOOL named = QueryFullProcessImageNameW(p, 0, path, &size);
+        CloseHandle(p);
+        if (!named) continue;
+        WCHAR pid[16];
+        wsprintfW(pid, L"%lu", e.th32ProcessID);
+        put(&t, pid, '\t');
+        put(&t, path, '\t');
+        put(&t, e.szExeFile, '\n');
+    }
+    CloseHandle(snap);
+    return t.used;
+}
+
+typedef struct { DWORD pid; UINT closed; } Closing;
+
+static BOOL CALLBACK close_one(HWND w, LPARAM data) {
+    Closing *c = (Closing *)data;
+    DWORD owner = 0;
+    GetWindowThreadProcessId(w, &owner);
+    if (owner == c->pid && IsWindowVisible(w) && !GetWindow(w, GW_OWNER)) { PostMessageW(w, WM_CLOSE, 0, 0); c->closed++; }
+    return TRUE;
+}
+
+// Asks a program to end by closing its windows, as their close buttons would, or with 'force' ends it
+// at once. Answers 1 when it was asked.
+uint32_t orlok_running_end(uint64_t pid, uint32_t force) {
+    if (pid == 0 || pid == GetCurrentProcessId() || pid > 0xFFFFFFFFu) return 0;
+    if (force) {
+        HANDLE p = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)pid);
+        if (!p) return 0;
+        BOOL ended = TerminateProcess(p, 1);
+        CloseHandle(p);
+        return ended != 0;
+    }
+    Closing c = { (DWORD)pid, 0 };
+    EnumWindows(close_one, (LPARAM)&c);
+    return c.closed > 0;
+}
+
+// Whether a process with this id still runs.
+uint32_t orlok_running_alive(uint64_t pid) {
+    HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+    if (!p) return 0;
+    DWORD state = WaitForSingleObject(p, 0);
+    CloseHandle(p);
+    return state == WAIT_TIMEOUT;
 }

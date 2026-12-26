@@ -1,0 +1,56 @@
+namespace core
+
+priv fn with_apps() -> core.Palette {
+    let p = core.Palette.new([core.Entry { id: "app.firefox", title: "Firefox", kind: .Application }, core.Entry { id: "app.notes", title: "Notes", kind: .Application }, core.Entry { id: "cmd.x", title: "Lock Screen", kind: .SystemAction }].to_vec(), [])
+    p.places = [("app.firefox", "/apps/firefox.desktop"), ("app.notes", "")]
+    p.running = ["app.firefox"]
+    p
+}
+
+priv fn app_titles(p: core.Palette) -> Vec<str> { [item.title.clone() for item in (p.menu_content() ?? return []).items] }
+
+test "a running app's actions show it in its folder, and restart, quit and force quit it, in that order" {
+    let p = with_apps()
+    let _ = p.on(.Query { text: "firefox" })
+    let _ = p.on(.ToggleActions)
+    let t = app_titles(p)
+    assert t.contains("Show in Folder") || t.contains("Show in Finder")
+    let at = [i for i in 0..t.len() if t[i] == "Restart Application"]
+    assert at.len() == 1 && t[at[0] + 1] == "Quit Application" && t[at[0] + 2].starts_with("Force Quit") && at[0] + 3 == t.len()
+}
+
+test "an app that does not run has no ending actions, and one with no file to show has no Show in Folder" {
+    let p = with_apps()
+    let _ = p.on(.Query { text: "notes" })
+    let _ = p.on(.ToggleActions)
+    let t = app_titles(p)
+    assert !t.contains("Quit Application") && !t.contains("Restart Application") && !t.contains("Show in Folder") && !t.contains("Show in Finder")
+    let _ = p.on(.CloseMenu)
+    assert p.on(.QuitApp { force: false }) == .None && p.on(.RestartApp) == .None && p.on(.UseAnswer) == .None
+}
+
+test "the keys of a running app ask the app to end, by force, or to restart" {
+    let p = with_apps()
+    let _ = p.on(.Query { text: "firefox" })
+    assert p.on(.QuitApp { force: false }) == .EndApp { id: "app.firefox", force: false }
+    assert p.on(.QuitApp { force: true }) == .EndApp { id: "app.firefox", force: true }
+    assert p.on(.RestartApp) == .RestartApp { id: "app.firefox" }
+    assert p.on(.UseAnswer) == .ShowFile { path: "/apps/firefox.desktop" }
+}
+
+test "the ending actions are only for apps" {
+    let p = with_apps()
+    p.running = ["cmd.x"]
+    let _ = p.on(.Query { text: "lock" })
+    assert p.on(.QuitApp { force: false }) == .None && p.running_app() is .None
+}
+
+test "on Linux Quit and Force Quit have no keys, and elsewhere they do" {
+    let p = with_apps()
+    let e = p.entries[0].clone()
+    let linux = p.ending_items(e, .Linux)
+    assert linux[1].chord is .None && linux[2].chord is .None && linux[0].chord is .Some
+    let windows = p.ending_items(e, .Windows)
+    assert windows[1].chord is .Some && windows[2].title == "Force Quit"
+    assert p.ending_items(e, .Mac)[2].title == "Force Quit Application"
+}
