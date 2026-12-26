@@ -200,3 +200,11 @@ test "Quit has no keys to record, and Wayland says why the rows have none" {
     let w = Office.open(core.Preferences { open: true, tab: .Commands, keys_way: .Desktop })
     assert w.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .None && w.scene.rect_of(listed_row(core.CLIPBOARD).child("press")) is .Some
 }
+
+test "on GNOME the Wayland button is a keyboard that opens GNOME's Keyboard settings" {
+    let o = Office.open(core.Preferences { open: true, tab: .Commands, keys_way: .Gnome, gnome: true })
+    assert o.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .None
+    assert o.scene.rect_of(listed_row(core.CLIPBOARD).child("press").child("sign")) is .Some
+    o.click(listed_row(core.CLIPBOARD).child("press"))
+    assert o.last == .OpenKeyboard
+}

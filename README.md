@@ -92,7 +92,8 @@ send what you typed.
   sets them up there. [What it changes](docs/install.md#the-shortcut-on-ubuntu), and how to do it by hand.
 - Other desktops with X11 may use Alt+Space themselves too. Orlok then says so, and you pick other keys in the settings.
 - On Wayland the desktop decides who gets a shortcut. Make one in the desktop's own settings that runs `orlok toggle`. In sway that is
-  `bindsym $mod+space exec orlok toggle`.
+  `bindsym $mod+space exec orlok toggle`. In GNOME, a row's key button in the settings is a keyboard icon that opens GNOME's
+  Keyboard settings, where shortcuts are made.
 - On Wayland it was seen running in sway and in GNOME 46, which Ubuntu 24.04 has. KDE and Hyprland still need somebody to try them.
 - GNOME shows copies to no Wayland app, so there the clipboard history hears them over XWayland, which Ubuntu has. Orlok
   cannot press keys in another app there, so picking an old copy puts it on the clipboard, and you press Ctrl+V.

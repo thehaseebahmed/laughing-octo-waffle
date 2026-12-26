@@ -259,6 +259,7 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .ClearClips => s.palette.clear_clips()
         .CopyCommand => s.copying = .Some(s.window.keys_words.clone())
         .AskGnome => s.for_gnome = .Some(s.window.gnome_wish())
+        .OpenKeyboard => s.opening = .Some(core.gnome_keyboard_settings())
     }
     // The first thing after the welcome is the launcher itself.
     if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
@@ -1066,6 +1067,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
+    // GNOME keeps the shortcuts a person makes in its own Keyboard settings.
+    s.window.gnome = system() == .Linux && core.is_gnome(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
     let _ = platform.Chrome.stage(core.TOP_MARGIN, 0.0)
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {

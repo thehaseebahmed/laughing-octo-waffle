@@ -19,7 +19,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | System settings panes | Native | Native | Partly | Partly | macOS: ExtensionKit panes; Windows: build-gated `ms-settings:` table; Linux: `NoDisplay=true` `Categories=Settings` `.desktop` files plus GNOME/KDE panels. Admin-only pages are omitted |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
 | Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present. In GNOME it writes the shortcut into GNOME's settings, once keys are picked. Else a desktop shortcut runs `orlok toggle` |
-| A shortcut for any app, command or system action | Yes | Yes | Native | No | X11 grabs each one. Wayland lets a program have one shortcut through the desktop, and that one opens the launcher. Quicklinks get theirs with their own form |
+| A shortcut for any app, command or system action | Yes | Yes | Native | No | X11 grabs each one. Wayland lets a program have one shortcut through the desktop, and that one opens the launcher. In GNOME a row's key button is a keyboard icon that opens GNOME's Keyboard settings, where shortcuts are made. Quicklinks get theirs with their own form |
 | Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |
 | Tray icon | Native | Native | Native | Partly | GNOME needs an extension, on X11 too |
 | Settings window, settings file | Yes | Yes | Yes | Yes | |

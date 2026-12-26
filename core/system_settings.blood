@@ -371,6 +371,11 @@ priv const KDE_PAGES: [(str, str, str); 22] = [
     ("kcm_about-distro", "About this System", "help-about")
 ]
 
+/// GNOME's Keyboard page, where a person makes a shortcut by hand.
+pub fn gnome_keyboard_settings() -> core.Run {
+    .Program { argv: ["gnome-control-center", "keyboard"], dir: "" }
+}
+
 pub fn gnome_setting_pages() -> Vec<core.App> {
     let out: Vec<core.App> = []
     for (page, title, icon) in GNOME_PAGES {

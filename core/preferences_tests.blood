@@ -175,6 +175,13 @@ test "keys that a person made in GNOME are shown among the others" {
     assert first_row(p).control == .Pick { options: ["None", "Alt+Space", "Super+Space", "Ctrl+Space", "Ctrl+Alt+K"], at: 4 }
 }
 
+test "on GNOME a row's keys open GNOME's Keyboard settings" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, tab: .Commands, keys_way: .Gnome, gnome: true }
+    assert p.on(mut s, .OpenKeyboard) == .OpenKeyboard && s == core.Settings {}
+    assert core.gnome_keyboard_settings() == core.Run.Program { argv: ["gnome-control-center", "keyboard"], dir: "" }
+}
+
 test "the welcome proposes keys, and asks GNOME for them only after Start" {
     let p = core.Preferences { open: true, tab: .Welcome, keys_way: .Gnome }
     let s = core.Settings {}
