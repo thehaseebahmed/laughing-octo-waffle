@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode, ChatHistory, ToolQuestion, ChatTool }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode, ChatHistory, ToolQuestion, ChatTool, McpServers }
 
-pub const SAMPLES: [view.Sample; 81] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode, .ChatHistory, .ToolQuestion, .ChatTool]
+pub const SAMPLES: [view.Sample; 82] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode, .ChatHistory, .ToolQuestion, .ChatTool, .McpServers]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -91,6 +91,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .ChatHistory => "chat-history"
         .ToolQuestion => "mcp-question"
         .ChatTool => "chat-tool"
+        .McpServers => "settings-mcp"
     }
 }
 
@@ -363,6 +364,14 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if s == .Keys { p.key_done(.Kept { provider: "openai" }); return p }
             let _ = p.on(.Activate)
             let _ = p.on(.Query { text: "sk-ant-api03-made-up-for-the-picture" })
+        }
+        .McpServers => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.open_mcp()
+            p.mcp.wish = .None
+            p.take_mcp(core.mcp_servers("{\"servers\":[{\"name\":\"adder\",\"transport\":\"node adder.js\",\"state\":\"connected\",\"tools\":[\"add\",\"subtract\"]},{\"name\":\"docs\",\"transport\":\"https://docs.example/mcp\",\"state\":\"needs-auth\",\"tools\":[]},{\"name\":\"tickets\",\"transport\":\"https://tickets.example/mcp\",\"state\":\"failed\",\"tools\":[],\"error\":\"The server answered 503\"}]}"))
+            p.mcp_said("adder is added.")
         }
         .ToolQuestion | .ChatTool => {
             p.settings.ai = true

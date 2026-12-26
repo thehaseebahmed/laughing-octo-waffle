@@ -1,0 +1,44 @@
+/// `pi mcp …`, run for the servers' screen. What it prints goes to a file that is read and removed once it ends; a
+/// server's token is only ever in its environment.
+namespace platform
+
+/// One run of Pi with `mcp` arguments.
+pub struct McpRun {
+    priv child: Option<std.sys.IoChild> = .None
+    priv said: str = ""
+    priv failed: str = ""
+}
+
+/// Starts it. None when it cannot start.
+pub fn start_mcp_run(how: core.PiStart) -> Option<platform.McpRun> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let base = std.path.join_in(std.path.host_flavor(), or_else(env("TMPDIR"), or_else(env("TEMP"), "/tmp")), "${core.SLUG}-mcp-${std.sys.Process.pid()}")
+    let said = "$base.out"
+    let failed = "$base.err"
+    let cmd = std.sys.command(how.program)
+    for a in how.args { std.sys.arg(mut cmd, a) }
+    if !how.folder.is_empty() && (try std.sys.Fs.make_dir_all(how.folder)).is_ok() { std.sys.in_dir(mut cmd, how.folder) }
+    cmd.env = .Some(platform.child_environment(std.sys.Env.vars(), how.env))
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: said.clone() }, stderr: .File { path: failed.clone() }, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.McpRun { child: .Some(move child), said, failed }) } else { .None }
+}
+
+/// Once it has ended: whether it succeeded, what it printed, and what it said went wrong. None while it runs.
+pub fn McpRun.poll(mut m: platform.McpRun) -> Option<(bool, str, str)> needs { std.sys.Process, std.sys.Fs } {
+    let .Some(child) = move m.child else { m.child = .None; return .Some((false, "", "")) }
+    if (try child.try_wait()) is .Ok(.None) { m.child = .Some(move child); return .None }
+    m.child = .None
+    let ok = (try child.close_exit()) is .Ok(.Code { code: 0 })
+    let out = std.sys.Fs.read_text(m.said) ?? ""
+    let err = std.sys.Fs.read_text(m.failed) ?? ""
+    let _ = (try std.sys.Fs.remove(m.said)).is_ok()
+    let _ = (try std.sys.Fs.remove(m.failed)).is_ok()
+    .Some((ok, out, err))
+}
+
+/// Stops it, if it still runs.
+pub fn McpRun.stop(move m: platform.McpRun) needs { std.sys.Process, std.sys.Fs } {
+    let platform.McpRun { child, said, failed } = move m
+    if move child is .Some(c) { c.abort() }
+    let _ = (try std.sys.Fs.remove(said)).is_ok()
+    let _ = (try std.sys.Fs.remove(failed)).is_ok()
+}

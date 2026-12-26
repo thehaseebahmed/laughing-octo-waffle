@@ -43,8 +43,9 @@ test "every setting of the file is in the window, and changing it there changes 
     }
     // Three keys are in the lists of rows, and ten only in the file: two of them AI's until it is set up, the model and
     // the keys, which the launcher chooses and keeps, and the tools and the servers they may use without asking, which
-    // show once AI is set up. Five rows are buttons without a key.
-    assert seen.len() + 13 == KEYS.len() + 5
+    // show once AI is set up, and the servers whose tokens are kept, which only the servers' screen changes. Five rows
+    // are buttons without a key.
+    assert seen.len() + 14 == KEYS.len() + 5
 }
 
 test "a new shortcut is recorded, or not" {
@@ -272,13 +273,14 @@ test "the AI tab follows the set-up, and each press asks the app for its step" {
 test "once ready it says which Pi, and removing AI or its chats takes two presses" {
     let mine = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Own { copy: "runtime-24.24.0-1.12.0", version: "1.12.0" }, command: "'/ai/node' '/ai/cli.js'" })
     assert mine[1].title == "Pi 1.12.0, Orlok's own copy" && mine[1].note.contains("'/ai/node'") && mine[1].control == .Press { label: "Update", able: false }
-    assert mine[2].setting == .AiRemove && mine[3].setting == .AiModel && mine[4].setting == .AiKeys && mine[5].setting == .AiSignIn && mine[6].setting == .AiTools && mine[7].setting == .AiKeepsChats && mine[8].setting == .AiDeleteChats
+    assert mine[2].setting == .AiRemove && mine[3].setting == .AiModel && mine[4].setting == .AiKeys && mine[5].setting == .AiSignIn && mine[6].setting == .AiTools && mine[7].setting == .AiMcp && mine[8].setting == .AiKeepsChats && mine[9].setting == .AiDeleteChats
     assert mine[4].note.starts_with("None yet.") && ai_rows(core.Settings { ai: true, ai_keys: ["anthropic", "openai", "groq"] }, core.AiView { stage: .Ready })[4].note == "Anthropic, OpenAI and Groq"
     assert mine[3].note == "Pi's own choice, until you pick one." && mine[3].control == .Press { label: "Choose…", able: true }
     assert mine[5].control == .Press { label: "Sign In…", able: true } && core.ai_ask(.AiSignIn) == .SignIn
     assert mine[6].control == .Switch { on: false } && mine[6].title == "Let the model use tools"
+    assert mine[7].control == .Press { label: "Manage…", able: true } && core.ai_ask(.AiMcp) == .ManageMcp
     let allowed = ai_rows(core.Settings { ai: true, ai_tools: true, ai_tools_allowed: ["adder", "docs"] }, core.AiView { stage: .Ready })
-    assert allowed[7].setting == .AiToolsAllowed && allowed[7].note == "adder and docs" && allowed[7].control == .Press { label: "Ask Again", able: true }
+    assert allowed[8].setting == .AiToolsAllowed && allowed[8].note == "adder and docs" && allowed[8].control == .Press { label: "Ask Again", able: true }
     let waiting = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Own { copy: "c", version: "1.10.0" }, update_waiting: true })
     assert waiting[1].control == .Press { label: "Update", able: true }
     let linked = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Linked { pi: core.PiLook { path: "/usr/bin/pi", version: "1.13.0" } } })

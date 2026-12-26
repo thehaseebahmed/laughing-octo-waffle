@@ -19,6 +19,8 @@ pub enum ChatAsk {
     SignIn
     /// Opens the earlier chats.
     History
+    /// Opens the MCP servers, while tools are on.
+    Servers
     /// The person's answer to the tool call that waits.
     AllowAlways
     AllowChat
@@ -67,6 +69,7 @@ pub fn Palette.chat_do(mut p: core.Palette, ask: core.ChatAsk) -> core.Outcome {
         .Keys => p.open_keys()
         .SignIn => p.open_sign_in()
         .History => p.open_history()
+        .Servers => p.open_mcp()
         .AllowAlways => p.choose_tool(.Always)
         .AllowChat => p.choose_tool(.ThisChat)
         .Decline => p.choose_tool(.Decline)
@@ -111,6 +114,7 @@ fn Palette.chat_menu(p: core.Palette) -> core.Menu {
     items.push(core.MenuItem { title: "Change Model…", action: .Chat { ask: .Models }, detail: p.model_in_use(), starts_section: items.len() > 0 && !p.settings.ai_keeps_chats })
     items.push(core.MenuItem { title: "API Keys…", action: .Chat { ask: .Keys } })
     items.push(core.MenuItem { title: "Sign In…", action: .Chat { ask: .SignIn } })
+    if p.settings.ai_tools { items.push(core.MenuItem { title: "MCP Servers…", action: .Chat { ask: .Servers } }) }
     core.Menu { header: "Chat", items }
 }
 

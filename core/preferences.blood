@@ -69,7 +69,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 @derive(Copy, Eq, Show)
 pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes
     /// The AI tab: its switch, the set-up's steps, which Pi is used, chats, removing it, and the credit.
-    Ai, AiUse, AiSetUp, AiCancel, AiPi, AiKeepsChats, AiDeleteChats, AiRemove, AiCredit, AiModel, AiKeys, AiSignIn, AiTools, AiToolsAllowed
+    Ai, AiUse, AiSetUp, AiCancel, AiPi, AiKeepsChats, AiDeleteChats, AiRemove, AiCredit, AiModel, AiKeys, AiSignIn, AiTools, AiToolsAllowed, AiMcp
 }
 
 @derive(Eq, Show)
@@ -336,7 +336,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
             // Only a person's press takes back what they allowed always.
             .AiToolsAllowed => s.ai_tools_allowed = []
             .AiRemove | .AiDeleteChats => if sure { return .Ai { ask: core.ai_ask(setting) } } else { p.sure = true }
-            .AiUse | .AiSetUp | .AiCancel | .AiPi | .AiCredit | .AiModel | .AiKeys | .AiSignIn => return .Ai { ask: core.ai_ask(setting) }
+            .AiUse | .AiSetUp | .AiCancel | .AiPi | .AiCredit | .AiModel | .AiKeys | .AiSignIn | .AiMcp => return .Ai { ask: core.ai_ask(setting) }
             _ => {}
         }
         // The launcher's keys are recorded in their own tab, where the field for them is.
@@ -437,6 +437,7 @@ priv fn more_words(setting: core.Setting) -> str {
         .AiKeys => "api key keys token anthropic openai gemini credentials"
         .AiSignIn => "account sign in login subscription plan chatgpt codex copilot github"
         .AiTools | .AiToolsAllowed => "mcp tools servers allow permission"
+        .AiMcp => "mcp servers tools add remove sign in token"
         .AiRemove => "delete uninstall"
         _ => ""
     }
