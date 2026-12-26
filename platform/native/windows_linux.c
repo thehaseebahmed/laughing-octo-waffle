@@ -308,11 +308,15 @@ uint32_t orlok_window_place(uint64_t handle, int64_t x, int64_t y, int64_t w, in
     send_root(c, root, win, atom_of(c, "_NET_MOVERESIZE_WINDOW"), 1 | 0xF00 | (2 << 12), (uint32_t)x, (uint32_t)y, (uint32_t)cw, (uint32_t)ch);
     xcb_flush(c);
     box now = was, last = was;
-    for (int i = 0; i < 40; i++) {
-        usleep(10000);
+    // A millisecond at a time: a window manager answers in well under one, and tiling waits on this. A terminal keeps to
+    // whole letters and never lands exactly, so a window that moved and then stayed still for 5 ms has landed.
+    int still = 0;
+    for (int i = 0; i < 400; i++) {
+        usleep(1000);
         now = outer_of(c, root, win, ext);
         if (now.x == x && now.y == y && now.w == w && now.h == h) break;
-        if (i > 10 && memcmp(&now, &last, sizeof now) == 0 && memcmp(&now, &was, sizeof now) != 0) break;
+        still = memcmp(&now, &last, sizeof now) == 0 && memcmp(&now, &was, sizeof now) != 0 ? still + 1 : 0;
+        if (still >= 5) break;
         last = now;
     }
     xcb_disconnect(c);
@@ -345,3 +349,6 @@ uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) {
     xcb_disconnect(c);
     return (uint32_t)done;
 }
+
+// Any window of the last list, as the measuring tool in spikes/ moves them. The process number is not needed here.
+uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int64_t y, int64_t w, int64_t h) { (void)pid; return orlok_window_place(handle, x, y, w, h); }

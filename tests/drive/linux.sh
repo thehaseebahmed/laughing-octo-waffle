@@ -696,6 +696,8 @@ python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["wi
 for t in alpha-notes beta-list gamma-log; do xterm -T $t -e sleep 600 >/dev/null 2>&1 & kids="$kids $!"; done
 until_true 50 xdotool search --name '^gamma-log$' || fail "the terminals did not open"
 sleep 1
+# How fast windows move here, for tiling (#65). It only prints.
+[ -x ./out/moves.exe ] && ./out/moves.exe || echo "moves: not measured"
 xdotool windowminimize "$(xdotool search --name '^beta-list$' | head -1)"; sleep 1
 xdotool key ctrl+shift+y; until_true 30 on_screen || fail "the shortcut of the windows did not open them"
 until_true 20 front Orlok; sleep 0.8; shot 67-windows

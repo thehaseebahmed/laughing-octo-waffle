@@ -1,0 +1,7 @@
+/// Measures how fast Orlok can move other apps' windows on this system, before tiling is built on it (#65).
+Package {
+    name: "moves"
+    src: "."
+    entry: "moves.main"
+    deps: [Dep { name: "core" }, Dep { name: "platform", allow_ffi: true }]
+}

@@ -281,3 +281,18 @@ uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) {
     if (done) usleep(750000);
     return done;
 }
+
+// Any window of the last list, as the measuring tool in spikes/ moves them: size, place, size again.
+uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int64_t y, int64_t w, int64_t h) {
+    AXUIElementRef win = window_at(handle, (pid_t)pid);
+    if (!win || w <= 0 || h <= 0) return 0;
+    CGSize size = CGSizeMake((CGFloat)w, (CGFloat)h);
+    CGPoint place = CGPointMake((CGFloat)x, (CGFloat)y);
+    AXValueRef sv = AXValueCreate(kAXValueTypeCGSize, &size), pv = AXValueCreate(kAXValueTypeCGPoint, &place);
+    AXUIElementSetAttributeValue(win, kAXSizeAttribute, sv);
+    AXError moved = AXUIElementSetAttributeValue(win, kAXPositionAttribute, pv);
+    AXUIElementSetAttributeValue(win, kAXSizeAttribute, sv);
+    CFRelease(sv);
+    CFRelease(pv);
+    return moved == kAXErrorSuccess;
+}
