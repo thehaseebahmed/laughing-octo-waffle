@@ -1,0 +1,107 @@
+// The cases #65 asks for. Nothing in Tinycast to port.
+namespace core
+
+priv fn rec_display() -> core.TileScreen { core.TileScreen { id: 1, frame: wr(0.0, 0.0, 1440.0, 900.0), visible: wr(0.0, 0.0, 1440.0, 900.0) } }
+priv fn rec_desk(n: u64) -> core.Desk {
+    let d = core.new_desk().with_displays([rec_display()])
+    for w in 1..(n + 1) { d = d.add(w, "Editor", .Normal, wr(50.0, 50.0, 300.0, 200.0)) }
+    d
+}
+priv fn somewhere() -> core.Rect { wr(50.0, 50.0, 300.0, 200.0) }
+priv fn left() -> core.Rect { wr(0.0, 0.0, 720.0, 900.0) }
+priv fn right() -> core.Rect { wr(720.0, 0.0, 720.0, 900.0) }
+
+/// What the system would show after doing the steps, for windows that take their place.
+priv fn did(seen: [core.Seen], steps: [core.Step]) -> Vec<core.Seen> {
+    let out = seen.to_vec()
+    for st in steps {
+        for i in 0..out.len() {
+            match st {
+                .Place { window, frame } => if out[i].window == window { out[i] = core.Seen { frame, ..out[i] } }
+                .Hide { window } => if out[i].window == window { out[i] = core.Seen { hidden: true, ..out[i] } }
+                .Show { window } => if out[i].window == window { out[i] = core.Seen { hidden: false, ..out[i] } }
+            }
+        }
+    }
+    out
+}
+
+test "windows that take their place need one round, and then nothing" {
+    let d = rec_desk(2)
+    let seen = [core.Seen { window: 1, frame: somewhere() }, core.Seen { window: 2, frame: somewhere() }]
+    let (steps, r) = core.plan_steps(d, seen, core.Reconcile {})
+    assert steps == [core.Step.Place { window: 1, frame: left() }, .Place { window: 2, frame: right() }].to_vec()
+    let (again, _) = core.plan_steps(d, did(seen, steps), r)
+    assert again.is_empty()
+}
+
+test "a window that refuses its place is asked twice, then keeps what it took" {
+    let d = rec_desk(2)
+    // A terminal that will only be 700 wide.
+    let kept = wr(0.0, 0.0, 700.0, 900.0)
+    let seen = [core.Seen { window: 1, frame: kept }, core.Seen { window: 2, frame: right() }]
+    let (one, r1) = core.plan_steps(d, seen, core.Reconcile {})
+    assert one == [core.Step.Place { window: 1, frame: left() }].to_vec()
+    let (two, r2) = core.plan_steps(d, seen, r1)
+    assert two == [core.Step.Place { window: 1, frame: left() }].to_vec()
+    let (three, r3) = core.plan_steps(d, seen, r2)
+    assert three.is_empty() && r3.refused == [(1u64, left())].to_vec()
+    // It stays let off while its place is the same.
+    assert core.plan_steps(d, seen, r3).0.is_empty()
+    // A new place is a new try.
+    let (moved, _) = core.plan_steps(d.add(3, "Editor", .Normal, somewhere()), [core.Seen { window: 1, frame: kept }, core.Seen { window: 2, frame: right() }, core.Seen { window: 3, frame: somewhere() }], r3)
+    assert moved.any({ s => s == core.Step.Place { window: 2, frame: wr(720.0, 0.0, 720.0, 450.0) } })
+}
+
+test "the steps end after two rounds, whatever the windows do" {
+    let d = rec_desk(4)
+    let seen = [core.Seen { window: w, frame: somewhere() } for w in 1..5u64]
+    let r = core.Reconcile {}
+    let rounds: u64 = 0
+    loop {
+        let (steps, next) = core.plan_steps(d, seen, r)
+        if steps.is_empty() { break }
+        rounds += 1
+        r = next
+        assert rounds <= core.PLACE_TRIES
+    }
+}
+
+test "a window closed halfway is let go" {
+    let d = rec_desk(2)
+    let (steps, _) = core.plan_steps(d, [core.Seen { window: 1, frame: somewhere() }], core.Reconcile {})
+    assert steps == [core.Step.Place { window: 1, frame: left() }].to_vec()
+    assert core.gone_windows(d, [core.Seen { window: 1, frame: left() }]) == [2u64].to_vec()
+    let after = d.remove(2)
+    assert core.plan_steps(after, [core.Seen { window: 1, frame: left() }], core.Reconcile {}).0 == [core.Step.Place { window: 1, frame: wr(0.0, 0.0, 1440.0, 900.0) }].to_vec()
+}
+
+test "a window that reports late, or opens another while it is placed, is taken in on the next round" {
+    let d = rec_desk(1)
+    let seen = [core.Seen { window: 1, frame: wr(0.0, 0.0, 1440.0, 900.0) }, core.Seen { window: 8, frame: somewhere() }]
+    assert core.unknown_windows(d, seen) == [8u64].to_vec()
+    let more = d.add(8, "Editor", .Normal, somewhere())
+    let (steps, _) = core.plan_steps(more, seen, core.Reconcile {})
+    assert steps == [core.Step.Place { window: 1, frame: left() }, .Place { window: 8, frame: right() }].to_vec()
+}
+
+test "windows of a workspace out of view are put aside, and brought back" {
+    let d = rec_desk(2)
+    let seen = [core.Seen { window: 1, frame: left() }, core.Seen { window: 2, frame: right() }]
+    let (away, _) = core.plan_steps(d.go(2), seen, core.Reconcile {})
+    assert away == [core.Step.Hide { window: 1 }, .Hide { window: 2 }].to_vec()
+    let (back, _) = core.plan_steps(d, did(seen, away), core.Reconcile {})
+    assert back == [core.Step.Show { window: 1 }, .Show { window: 2 }].to_vec()
+}
+
+test "what the person does wins: a drop on another window trades places, anywhere else it floats" {
+    let d = rec_desk(2)
+    let traded = d.person_moved(1, wr(800.0, 100.0, 600.0, 600.0))
+    assert traded.space(1).tree.windows() == [2u64, 1].to_vec() && traded.focus == 1
+    let floated = d.person_moved(1, wr(100.0, 100.0, 300.0, 300.0))
+    assert floated.space(1).floating == [(1u64, wr(100.0, 100.0, 300.0, 300.0))].to_vec()
+    // Not moved at all: nothing changes.
+    assert d.person_moved(1, left()) == d
+    // A floating window keeps where it was put.
+    assert floated.person_moved(1, wr(10.0, 10.0, 300.0, 300.0)).space(1).floating == [(1u64, wr(10.0, 10.0, 300.0, 300.0))].to_vec()
+}
