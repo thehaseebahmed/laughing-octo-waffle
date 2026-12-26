@@ -50,6 +50,9 @@ pub const LIGHT: view.Colors = view.Colors {
     blood_text: 0xB10D24
 }
 
+/// The skin tones as Unicode's own chart shows them, in the order of `core.TONES`. The first is the yellow of an emoji without one.
+pub const SKIN: [u32; 6] = [0xFFCC22, 0xF7DECE, 0xF3D2A2, 0xD5AB88, 0xAF7E57, 0x7C533E]
+
 pub fn Colors.of(theme: ui.tokens.Theme) -> view.Colors {
     match theme {
         .Dark => view.DARK

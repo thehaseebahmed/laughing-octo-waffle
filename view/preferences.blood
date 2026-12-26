@@ -59,6 +59,7 @@ priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Col
         .General | .Welcome => view.kind_sign(mut v, key, .SystemSetting, ink)
         .Commands => view.kind_sign(mut v, key, .Command, ink)
         .Clipboard => view.form_sign(mut v, key, .Prose, ink)
+        .Emoji => view.smile_sign(mut v, key, ink)
         .Files => view.file_sign(mut v, key, .Folder, 14.0, ink)
         .Applications => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
             let line = ui.canvas.StrokeStyle { width: 1.5, ink }
@@ -172,7 +173,8 @@ priv fn pick(mut v: ui.View<core.Wish>, setting: core.Setting, options: [str], a
         for i in 0..options.len() {
             v.row_ix(i, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(9.0, 0.0), align: .Center, style: if i == at { here } else { other } }) { mut v =>
                 v.on_click(.Pick { setting, at: i })
-                v.text("name", options[i], if i == at { strong } else { faint })
+                // Six names would not fit beside each other, and the row says the one that counts.
+                if setting == .SkinTone { v.rect("swatch", ui.Box { w: .Fixed { pt: view.SWATCH }, h: .Fixed { pt: view.SWATCH }, style: v.style(ui.Style { corners: .Capsule, bg: .Some(view.solid(view.SKIN[i])) }) }) } else { v.text("name", options[i], if i == at { strong } else { faint }) }
             }
         }
     }

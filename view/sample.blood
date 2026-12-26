@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 47] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart]
+pub const SAMPLES: [view.Sample; 51] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -55,6 +55,10 @@ pub fn Sample.name(s: view.Sample) -> str {
         .LinkFormWrong => "quicklink-form-problem"
         .SystemRows => "system-actions"
         .Restart => "restart-question"
+        .Emoji => "emoji"
+        .EmojiSearch => "emoji-search"
+        .EmojiEmpty => "emoji-empty"
+        .EmojiTones => "emoji-tones"
         .HistoryEmpty => "history-empty"
         .Question => "question"
     }
@@ -207,6 +211,21 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             let _ = p.on(.Query { text: if s == .SystemRows { "volume" } else { "restart" } })
             if s == .Restart { let _ = p.on(.Activate) }
         }
+        .Emoji | .EmojiSearch | .EmojiEmpty | .EmojiTones => {
+            // One of each sort that a system can fail to draw: a flag, a family, a skin tone, a joined pair, a keycap and
+            // plain symbols.
+            for glyph in ["🇩🇪", "👨‍👩‍👧‍👦", "👋", "🏳️‍🌈", "❤️", "1️⃣", "🚀", "→", "€", "〒"] { core.use_emoji(mut p.emoji_uses, glyph, p.now) }
+            p.emoji_pins = ["👍", "🎉", "🏴‍☠️"]
+            p.settings.emoji_tone = .Medium
+            p.in_front = "Firefox"
+            p.push(.Emoji)
+            match s {
+                .EmojiSearch => { let _ = p.on(.Query { text: "heart" }); let _ = p.on(.Side { right: true }) }
+                .EmojiEmpty => { let _ = p.on(.Query { text: "qqq" }) }
+                .EmojiTones => { let _ = p.on(.ToggleActions); let _ = p.on(.MenuQuery { text: "tone" }); let _ = p.on(.Activate) }
+                _ => {}
+            }
+        }
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }
             let _ = p.on(.Query { text: "€20 to pounds" })
@@ -271,9 +290,9 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Commands, Clipboard, Files, Welcome }
+pub enum SettingsSample { General, Recording, Applications, Searched, Commands, Clipboard, Files, Emoji, Welcome }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 8] = [.General, .Recording, .Applications, .Searched, .Commands, .Clipboard, .Files, .Welcome]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 9] = [.General, .Recording, .Applications, .Searched, .Commands, .Clipboard, .Files, .Emoji, .Welcome]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -284,6 +303,7 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Commands => "settings-commands"
         .Clipboard => "settings-clipboard"
         .Files => "settings-files"
+        .Emoji => "settings-emoji"
         .Welcome => "welcome"
     }
 }
@@ -305,6 +325,7 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Commands => p.tab = .Commands
         .Clipboard => p.tab = .Clipboard
         .Files => p.tab = .Files
+        .Emoji => p.tab = .Emoji
         .Welcome => p.tab = .Welcome
     }
     p

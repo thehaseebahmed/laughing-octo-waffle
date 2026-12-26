@@ -71,6 +71,17 @@ pub fn equals_sign<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     }
 }
 
+/// A smiling face, for the emoji.
+pub fn smile_sign<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+        let middle = ui.canvas.Pt.new(7.0, 7.0)
+        ctx.arc(middle, 5.75, 0.0, 6.2832, line)
+        ctx.arc(middle, 2.75, 0.4, 2.7416, line)
+        for x in [5.0f32, 9.0] { ctx.line(ui.canvas.Pt.new(x, 4.9), ui.canvas.Pt.new(x, 5.9), line) }
+    }
+}
+
 /// An arrow that goes round, which asks for the same thing again. `turn` is how far round it is, from 0 to 1.
 pub fn again_sign<Msg>(mut v: ui.View<Msg>, key: str, size: f32, turn: f32, ink: ui.Color) {
     v.canvas(key, ui.Size { w: size, h: size }) { mut ctx, _ =>

@@ -1,0 +1,64 @@
+// Follows Tinycast's EmojiGridView.swift.
+/// The grid of emoji and symbols. Only the rows on the panel are drawn, of about 250.
+namespace view
+
+/// The picture of a glyph, as `Palette.glyphs_in_view` names it. No image where the system could not draw one: then its
+/// letters are drawn like any text.
+@derive(Eq, Show)
+pub struct Glyph {
+    pub text: str
+    pub image: ui.ImageId
+}
+
+/// How many pixels a glyph has on each side: enough for its size on a sharp screen.
+pub const GLYPH_SIDE: u64 = 64
+
+pub fn cell_w(columns: u64) -> f32 { (core.PANEL_W - 2.0 * view.GRID_INSET - core.CELL_GAP * (columns - 1).to_f32()) / columns.to_f32() }
+
+/// The title of a section, and how many cells it has.
+fn grid_heading(mut v: ui.View<core.Event>, i: u64, s: core.Section, first: bool, p: core.Palette, c: view.Colors) {
+    let title = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let count = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_faint)) })
+    let pad = ui.Insets { left: view.GRID_INSET - view.LIST_INSET, top: 0.0, right: 0.0, bottom: view.GRID_HEAD_PAD, specified: true }
+    v.row_ix(i, ui.Box { h: .Fixed { pt: if first { core.FIRST_GRID_HEAD_H } else { core.GRID_HEAD_H } }, gap: view.GRID_HEAD_PAD, align: .End, pad }) { mut v =>
+        v.text("title", s.title.upper(), title)
+        v.text("count", p.place.numbers.write(core.grouped(s.entries.len())), count)
+    }
+}
+
+/// One row of cells. The same emoji can be in two sections, so the section is part of a cell's key.
+fn cells(mut v: ui.View<core.Event>, i: u64, placed: core.Placed, p: core.Palette, glyphs: [view.Glyph], c: view.Colors) {
+    let .Cells { section, first, row, count } = placed.line else { return }
+    let w = view.cell_w(p.columns())
+    v.row_ix(i, ui.Box { h: .Fixed { pt: placed.height }, gap: core.CELL_GAP, pad: ui.Insets.xy(view.GRID_INSET - view.LIST_INSET, 0.0) }) { mut v =>
+        for n in 0..count {
+            let e = p.emoji.all[p.sections[section].entries[first + n]].clone()
+            let selected = row + n == p.selected
+            // An open menu has the red: Return acts on its row, not on this cell.
+            let edge = if !selected { c.slab_hover } else if p.menu is .None { c.blood } else { c.line }
+            let fill = if selected { c.slab } else { c.slab_hover }
+            let box = v.style(ui.Style { bg: .Some(view.solid(fill)), hover_bg: .Some(view.solid(if p.hover { c.slab } else { fill })), border_w: view.CELL_EDGE, border: .Some(view.solid(edge)), radius: view.CELL_RADIUS })
+            v.row("cell-$section-${first + n}", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: core.CELL_H }, align: .Center, justify: .Center, style: box }) { mut v =>
+                glyph(mut v, e.in_tone(p.settings.emoji_tone), view.GLYPH, glyphs, c)
+            }
+            row_input(mut v, row + n)
+        }
+    }
+}
+
+/// A glyph's picture. While it is still being drawn its place stays empty.
+fn glyph(mut v: ui.View<core.Event>, text: str, size: f32, glyphs: [view.Glyph], c: view.Colors) {
+    for g in glyphs {
+        if g.text != text { continue }
+        if g.image.is_none() { v.text("letters", text, v.style(ui.Style { font: Face.Regular.font(size * view.LETTERS_SHARE), color: .Some(view.solid(c.ink)) })) } else { v.image("picture", ui.Size { w: size, h: size }, g.image) }
+        return
+    }
+}
+
+/// The name of the selected emoji, beside the menu button and on the same ground, because the grid goes on under it.
+fn emoji_name(mut v: ui.View<core.Event>, e: core.Emoji, c: view.Colors) {
+    let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink)) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: .Capsule })
+    v.spacer("beside", .Fixed { pt: view.LIST_INSET }, .Fixed { pt: 1.0 })
+    v.row("name", ui.Box { w: .Hug, h: .Fixed { pt: view.MENU_BUTTON }, max_w: view.EMOJI_NAME_W, pad: ui.Insets.xy(view.CARD_PAD, 0.0), align: .Center, style: plate }) { mut v => v.text("words", e.title(), ink) }
+}
