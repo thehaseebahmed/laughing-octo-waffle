@@ -361,7 +361,13 @@ tiling took it in.
 
 - **Linux X11** is first: `PropertyChange` and `SubstructureNotify` on the root window. A window manager that tiles
   already (i3, bspwm, awesome, Sway, Hyprland and others, by its own name) is left alone.
-- **macOS and Windows** report nothing yet, so the setting says that this desktop does not let Orlok tile; they follow.
+- **Windows**: `SetWinEventHook` on a thread of its own, with its own message loop, for windows shown, hidden,
+  minimised, brought back, cloaked, closed, brought to the front and dragged to a new place (the end of a drag, never
+  each step). Orlok's own windows start no round. The report lists the windows that Alt and Tab shows on this virtual
+  desktop, in real pixels as for moving the window in front; a window with an owner is a dialog, one without a frame
+  to resize it by has a fixed size. Putting aside is minimising, as on X11, so a window put aside is still in the
+  taskbar. The border is four layered windows that clicks go through, and the workspace is in the tray's tooltip.
+- **macOS** reports nothing yet, so the setting says that this desktop does not let Orlok tile; it follows.
 - **The way back is on disk first.** Before any window moves or is put aside, `tiling.json` in the folder of what it
   remembers holds where each window was and whether tiling hid it. If it cannot be written, nothing moves. Switching
   off and quitting use it and throw it away. A start that finds one, after a crash or a forced quit, shows what tiling

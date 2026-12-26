@@ -136,7 +136,7 @@ static RECT seen_rect(HWND w) {
     return r;
 }
 
-typedef struct { char *text; int n, room; } display_list;
+typedef struct { char *text; int n, room; const char *lead; } display_list;
 
 static BOOL CALLBACK add_display(HMONITOR m, HDC dc, LPRECT unused, LPARAM data) {
     (void)dc; (void)unused;
@@ -147,7 +147,7 @@ static BOOL CALLBACK add_display(HMONITOR m, HDC dc, LPRECT unused, LPARAM data)
     uint32_t id = 2166136261u;
     for (const wchar_t *c = info.szDevice; *c; c++) id = (id ^ (uint32_t)*c) * 16777619u;
     RECT s = info.rcMonitor, v = info.rcWork;
-    l->n += snprintf(l->text + l->n, (size_t)(l->room - l->n), "%u\t%ld\t%ld\t%ld\t%ld\t%ld\t%ld\t%ld\t%ld\n", id ? id : 1, s.left, s.top, s.right - s.left, s.bottom - s.top, v.left, v.top, v.right - v.left, v.bottom - v.top);
+    l->n += snprintf(l->text + l->n, (size_t)(l->room - l->n), "%s%u\t%ld\t%ld\t%ld\t%ld\t%ld\t%ld\t%ld\t%ld\n", l->lead ? l->lead : "", id ? id : 1, s.left, s.top, s.right - s.left, s.bottom - s.top, v.left, v.top, v.right - v.left, v.bottom - v.top);
     return TRUE;
 }
 
@@ -194,7 +194,151 @@ uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) { (void)handle; (
 // Any window of the last list, as the measuring tool in spikes/ moves them.
 uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int64_t y, int64_t w, int64_t h) { (void)pid; return orlok_window_place(handle, x, y, w, h); }
 
-// Tiling (#65) comes to this system in a later pull request: nothing is reported or watched yet.
-uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) { (void)out; (void)room; return 0; }
-uint32_t orlok_tiling_watch(uint32_t on) { (void)on; return 0; }
-uint32_t orlok_tiling_border(int64_t x, int64_t y, int64_t w, int64_t h, uint32_t width, uint32_t rgb) { (void)x; (void)y; (void)w; (void)h; (void)width; (void)rgb; return 0; }
+// ---- Tiling (#65) ----
+// Places are in real pixels, as for moving the window in front: the report and the moves both count per display.
+
+uint32_t orlok_tell(uint32_t number);
+enum { WINDOWS_CHANGED = 7, QUIET_MS = 30 };
+
+// 0 normal, 1 dialog (it has an owner), 4 one whose size is fixed (no frame to resize it by).
+static int kind_of(HWND w) {
+    if (GetWindow(w, GW_OWNER)) return 1;
+    if (!(GetWindowLongPtrW(w, GWL_STYLE) & WS_THICKFRAME)) return 4;
+    return 0;
+}
+
+typedef struct { char *text; int n, room; DWORD own; } tiling_list;
+
+static BOOL CALLBACK tiling_each(HWND w, LPARAM data) {
+    tiling_list *l = (tiling_list *)data;
+    if (!alt_tab_window(w) || l->n > l->room - 1024) return TRUE;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (pid == l->own) return TRUE;
+    char app[512];
+    app_name(pid, app, sizeof app);
+    RECT f = seen_rect(w);
+    l->n += snprintf(l->text + l->n, (size_t)(l->room - l->n), "W\t%llu\t%lu\t%d\t%d\t%ld\t%ld\t%ld\t%ld\t%s\n", (unsigned long long)(uintptr_t)w, (unsigned long)pid, kind_of(w), IsIconic(w) ? 1 : 0, f.left, f.top, f.right - f.left, f.bottom - f.top, app);
+    return TRUE;
+}
+
+// What tiling needs, as on Linux: the window manager's name, the window in front, every window Alt and Tab shows on
+// this virtual desktop (those on others are cloaked), and the displays.
+uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) {
+    DPI_AWARENESS_CONTEXT was = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    static char text[1 << 16];
+    tiling_list l = { text, 0, (int)sizeof text, GetCurrentProcessId() };
+    l.n = snprintf(text, sizeof text, "M\tWindows\nA\t%llu\n", (unsigned long long)(uintptr_t)GetForegroundWindow());
+    EnumWindows(tiling_each, (LPARAM)&l);
+    display_list d = { text, l.n, (int)sizeof text, "S\t" };
+    EnumDisplayMonitors(NULL, NULL, add_display, (LPARAM)&d);
+    SetThreadDpiAwarenessContext(was);
+    if ((uint64_t)d.n <= room) memcpy(out, text, (size_t)d.n);
+    return (uint64_t)d.n;
+}
+
+static HANDLE watcher;
+static DWORD watcher_id;
+static volatile LONG watching;
+static UINT_PTR quiet_timer;
+static int changed;
+
+static void CALLBACK heard(HWINEVENTHOOK hook, DWORD event, HWND w, LONG object, LONG child, DWORD thread, DWORD at) {
+    (void)hook; (void)thread; (void)at;
+    if (object != OBJID_WINDOW || child != CHILDID_SELF || !w || GetAncestor(w, GA_ROOT) != w) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    // Orlok's own windows, its border among them, never start a round.
+    if (pid == GetCurrentProcessId() && event != EVENT_SYSTEM_FOREGROUND) return;
+    changed = 1;
+    // One round for a burst of events, once it has been quiet for a moment.
+    quiet_timer = SetTimer(NULL, quiet_timer, QUIET_MS, NULL);
+}
+
+// Sleeps in its own message loop until the system says that a window was shown, hidden, minimised, brought back,
+// dragged to a new place, closed or brought to the front. No timer runs while nothing happens.
+static DWORD WINAPI watch_windows(LPVOID unused) {
+    (void)unused;
+    MSG m;
+    PeekMessageW(&m, NULL, WM_USER, WM_USER, PM_NOREMOVE);
+    HWINEVENTHOOK hooks[5] = {
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, heard, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS),
+        SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, NULL, heard, 0, 0, WINEVENT_OUTOFCONTEXT),
+        SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, NULL, heard, 0, 0, WINEVENT_OUTOFCONTEXT),
+        SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, NULL, heard, 0, 0, WINEVENT_OUTOFCONTEXT),
+        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, NULL, heard, 0, 0, WINEVENT_OUTOFCONTEXT),
+    };
+    while (watching && GetMessageW(&m, NULL, 0, 0) > 0) {
+        if (m.message != WM_TIMER) { DispatchMessageW(&m); continue; }
+        // While a mouse button is held the person is still dragging: what counts is where they let go.
+        if (GetAsyncKeyState(VK_LBUTTON) & 0x8000 || GetAsyncKeyState(VK_RBUTTON) & 0x8000) continue;
+        KillTimer(NULL, quiet_timer);
+        quiet_timer = 0;
+        if (changed) { changed = 0; orlok_tell(WINDOWS_CHANGED); }
+    }
+    for (int i = 0; i < 5; i++) if (hooks[i]) UnhookWinEvent(hooks[i]);
+    if (quiet_timer) KillTimer(NULL, quiet_timer);
+    quiet_timer = 0;
+    return 0;
+}
+
+// Starts or stops the watch. Answers 1 while it runs.
+uint32_t orlok_tiling_watch(uint32_t on) {
+    if (on && !watching) {
+        watching = 1;
+        watcher = CreateThread(NULL, 0, watch_windows, NULL, 0, &watcher_id);
+        if (!watcher) { watching = 0; return 0; }
+    } else if (!on && watching) {
+        watching = 0;
+        PostThreadMessageW(watcher_id, WM_QUIT, 0, 0);
+        WaitForSingleObject(watcher, 2000);
+        CloseHandle(watcher);
+        watcher = NULL;
+    }
+    return watching ? 1 : 0;
+}
+
+// The border: four thin windows of Orlok's red over the edges of the window in front. Clicks go through them
+// (layered and transparent to the mouse), they never take the keyboard, and the taskbar does not show them.
+static HWND borders[4];
+static HBRUSH border_brush;
+static COLORREF border_color = (COLORREF)-1;
+
+static LRESULT CALLBACK border_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
+    if (m == WM_NCHITTEST) return HTTRANSPARENT;
+    return DefWindowProcW(w, m, a, b);
+}
+
+uint32_t orlok_tiling_border(int64_t x, int64_t y, int64_t w, int64_t h, uint32_t width, uint32_t rgb) {
+    if (width == 0 || w <= 2 * (int64_t)width || h <= 2 * (int64_t)width) {
+        for (int i = 0; i < 4; i++) if (borders[i]) ShowWindow(borders[i], SW_HIDE);
+        return 0;
+    }
+    COLORREF color = RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    static ATOM kind;
+    if (!kind) {
+        WNDCLASSEXW c = {.cbSize = sizeof c, .lpfnWndProc = border_proc, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"OrlokTilingBorder"};
+        kind = RegisterClassExW(&c);
+        if (!kind) return 0;
+    }
+    if (color != border_color) {
+        if (border_brush) DeleteObject(border_brush);
+        border_brush = CreateSolidBrush(color);
+        border_color = color;
+        for (int i = 0; i < 4; i++) if (borders[i]) { SetClassLongPtrW(borders[i], GCLP_HBRBACKGROUND, (LONG_PTR)border_brush); InvalidateRect(borders[i], NULL, TRUE); }
+    }
+    DPI_AWARENESS_CONTEXT was = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    int64_t t = width;
+    int64_t parts[4][4] = {{x, y, w, t}, {x, y + h - t, w, t}, {x, y + t, t, h - 2 * t}, {x + w - t, y + t, t, h - 2 * t}};
+    for (int i = 0; i < 4; i++) {
+        if (!borders[i]) {
+            borders[i] = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, L"OrlokTilingBorder", L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, GetModuleHandleW(NULL), NULL);
+            if (!borders[i]) { SetThreadDpiAwarenessContext(was); return 0; }
+            SetClassLongPtrW(borders[i], GCLP_HBRBACKGROUND, (LONG_PTR)border_brush);
+            SetLayeredWindowAttributes(borders[i], 0, 255, LWA_ALPHA);
+        }
+        SetWindowPos(borders[i], HWND_TOPMOST, (int)parts[i][0], (int)parts[i][1], (int)parts[i][2], (int)parts[i][3], SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+    SetThreadDpiAwarenessContext(was);
+    return 1;
+}

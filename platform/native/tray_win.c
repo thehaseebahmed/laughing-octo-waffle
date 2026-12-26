@@ -1,6 +1,7 @@
 // Windows: the icon in the corner of the taskbar. A click opens the launcher and a right click its menu.
 // It has a hidden window on a thread of its own, so an open menu does not hold up the launcher.
 #include <stdint.h>
+#include <string.h>
 #include <windows.h>
 #include <shellapi.h>
 
@@ -99,5 +100,21 @@ void orlok_hide_tray(void) {
     row_count = 0;
 }
 
-// Tiling (#65) shows its workspace in the tray once it comes to this system.
-uint32_t orlok_tray_label(const uint8_t *what, uint64_t len) { (void)what; (void)len; return 0; }
+// The workspace in view, for tiling (#65): the taskbar shows no text beside an icon, so it goes in the tooltip.
+uint32_t orlok_tray_label(const uint8_t *what, uint64_t len) {
+    char text[16];
+    size_t n = len < sizeof text - 1 ? (size_t)len : sizeof text - 1;
+    memcpy(text, what, n);
+    text[n] = 0;
+    WCHAR label[16], tip[64];
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, label, 16);
+    lstrcpynW(tip, name, 32);
+    if (n) { lstrcatW(tip, L", workspace "); lstrcatW(tip, label); }
+    lstrcpynW(icon.szTip, tip, 64);
+    if (!window) return 0;
+    UINT flags = icon.uFlags;
+    icon.uFlags = NIF_TIP | NIF_SHOWTIP;
+    BOOL done = Shell_NotifyIconW(NIM_MODIFY, &icon);
+    icon.uFlags = flags;
+    return done ? 1 : 0;
+}

@@ -708,6 +708,21 @@ if ((Placed $mover) -ne $want) { $null = Shot "failed"; Fail "the size of one's 
 $null = Shot "76-own-size"
 Move-Front "restore"
 if ((Placed $mover) -ne $began) { $null = Shot "failed"; Fail "Restore after a size of one's own put the window at $(Placed $mover), not back at $began" }
+# Tiling (#65): switched on in the settings file, the windows share the free area, so the window moves into it; switched
+# off, it goes back where it was. Which other windows the machine has open decides the tiles, so only that is looked at.
+function Set-Tiling($on) {
+    $s = Get-Content -Raw $set | ConvertFrom-Json
+    $s | Add-Member -NotePropertyName tiling -NotePropertyValue ([pscustomobject]@{ enabled = $on }) -Force
+    $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $set
+}
+function Inside($box) { $p = $box -split ' ' | ForEach-Object { [int]$_ }; $p[0] -ge $free.X - 1 -and $p[1] -ge $free.Y - 1 -and $p[0] + $p[2] -le $free.X + $free.Width + 1 -and $p[1] + $p[3] -le $free.Y + $free.Height + 1 }
+Set-Tiling $true
+Until-True { (Placed $mover) -ne $began } "tiling did not move the window"
+Start-Sleep 1
+if (-not (Inside (Placed $mover))) { $null = Shot "failed"; Fail "tiling put the window at $(Placed $mover), outside the free area $free" }
+$null = Shot "78-tiled"
+Set-Tiling $false
+Until-True { (Placed $mover) -eq $began } "switching tiling off did not put the window back at $began, it is at $(Placed $mover)"
 $titled.Values | Stop-Process -ErrorAction SilentlyContinue
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
