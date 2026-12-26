@@ -41,8 +41,27 @@ test "every setting of the file is in the window, and changing it there changes 
             }
         }
     }
-    // Three keys are in the lists of rows, and seven only in the file: the notes folder, the card's minutes and the .ics address among them. Four rows are buttons without a key.
-    assert seen.len() + 10 == KEYS.len() + 4
+    // Three keys are in the lists of rows, and eight only in the file while the calendar is off: the notes folder,
+    // and the calendar's minutes, address and hidden calendars among them. Four rows are buttons without a key.
+    assert seen.len() + 11 == KEYS.len() + 4
+}
+
+test "the calendar's own settings come once it is on: the card's minutes, the address on Windows and a switch per calendar" {
+    let p = core.Preferences { open: true }
+    let s = core.Settings { calendar: true, calendar_names: ["Work", "Home"] }
+    assert control_of(s, .Commands, .JoinWindow) == .Pick { options: ["1 min", "2 min", "5 min", "10 min", "15 min"], at: 2 }
+    assert p.on(mut s, .Pick { setting: .JoinWindow, at: 4 }) == .Changed && s.join_minutes == 15
+    assert control_of(s, .Commands, .CalendarShown { at: 1 }) == .Switch { on: true }
+    assert p.on(mut s, .Flip { setting: .CalendarShown { at: 1 } }) == .Changed && s.calendar_hidden == ["Home"]
+    assert control_of(s, .Commands, .CalendarShown { at: 1 }) == .Switch { on: false }
+    let _ = p.on(mut s, .Flip { setting: .CalendarShown { at: 1 } })
+    assert s.calendar_hidden.is_empty()
+    assert control_of(s, .Commands, .IcsFile) == .Press { label: "not there", able: false }
+    let windows = s.groups(core.Preferences { tab: .Commands }, true, 5, .Windows)
+    assert windows[1].rows.any({ r => r.setting == .IcsFile })
+    assert p.on(mut s, .Press { setting: .IcsFile }) == .OpenFile
+    let off = core.Settings { calendar: false, calendar_names: ["Work"] }
+    assert off.groups(core.Preferences { tab: .Commands }, true, 5, .Linux).len() == 1
 }
 
 test "a new shortcut is recorded, or not" {

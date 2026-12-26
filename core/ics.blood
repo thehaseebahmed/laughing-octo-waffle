@@ -333,10 +333,18 @@ pub const CALENDAR_DENIED: str = "X-ORLOK-DENIED"
 /// What My Schedule says then.
 pub const DENIED_WORDS: str = "Orlok may not read your calendars. Allow it under Privacy & Security ▸ Calendars in System Settings"
 
-/// The meetings of every calendar the system's reader gave, in the order they start.
-pub fn system_meetings(text: str, from: f64, to: f64, place: calc.Place) -> Vec<core.Meeting> {
+/// The names of the calendars the system's reader gave, each once, in its order.
+pub fn system_calendar_names(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in core.system_calendars(text) { if !out.any({ n => n == c.name }) { out.push(c.name.clone()) } }
+    out
+}
+
+/// The meetings of every calendar the system's reader gave, but those left out by name, in the order they start.
+pub fn system_meetings(text: str, from: f64, to: f64, place: calc.Place, hidden: [str]) -> Vec<core.Meeting> {
     let all: Vec<core.Meeting> = []
     for c in core.system_calendars(text) {
+        if hidden.any({ h => h == c.name }) { continue }
         let me: Vec<str> = if c.me.is_empty() { [] } else { [c.me.clone()] }
         for m in core.ics_meetings(c.text, from, to, place, me, c.name.clone()) { all.push(m.clone()) }
     }

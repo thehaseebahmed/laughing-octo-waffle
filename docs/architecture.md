@@ -295,7 +295,9 @@ thread of its own, since a calendar's backend can take seconds to start, and han
 iCalendar text after a line with its name and owner, which `core.system_meetings` reads. libdbus is loaded while
 running, as for the other parts that talk to the desktop, so a machine without Evolution Data Server only lacks the
 calendar. The app reads them at the start, when the launcher opens and a minute on, and while it is open one tick a
-second looks whether the card's time came, from `core.next_card_change`.
+second looks whether the card's time came, from `core.next_card_change`. The settings keep the calendars left out by
+name (`calendar.hiddenCalendars`); the names of those last read are known only while the app runs, and Settings ▸
+Commands shows a switch for each once the calendar is on.
 
 ## Moving windows
 

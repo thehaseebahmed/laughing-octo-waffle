@@ -58,6 +58,10 @@ struct State {
     ics_busy: bool = false
     /// The system's calendars are being read beside the window, between these two moments.
     calendar_reading: Option<(f64, f64)> = .None
+    /// The calendars that were left out when the meetings were last read, so that switching one reads them again.
+    calendar_hidden_seen: Vec<str> = []
+    /// The names of the calendars last read, which the settings show a switch for. A new settings file keeps them.
+    calendar_names: Vec<str> = []
     ics_fetched_at: f64 = 0.0
     /// The row whose shortcut stepped through the windows, until its modifiers are looked at.
     arm_due: Option<str> = .None
@@ -1123,6 +1127,7 @@ priv fn State.tend_calendar(mut s: State, move fetch: Option<platform.Download>,
         if opened || platform.open_app(.Address { to: web }) { s.turn = .Hide { give_back: false } } else { s.tell("The meeting could not be opened", .Failed, mut r) }
     }
     s.palette.settings.calendar_able = platform.calendar_able()
+    if s.palette.settings.calendar_names != s.calendar_names { s.palette.settings.calendar_names = s.calendar_names.clone() }
     if !(s.palette.settings.calendar && s.palette.settings.calendar_able) { s.card_change_at = 0.0; return fetch }
     let at = now()
     let cache = platform.calendar_cache(s.cache)
@@ -1144,12 +1149,17 @@ priv fn State.tend_calendar(mut s: State, move fetch: Option<platform.Download>,
             s.calendar_reading = .None
             s.palette.now = at
             if text.starts_with(core.CALENDAR_DENIED) { s.palette.calendar_problem = core.DENIED_WORDS.clone() }
-            s.palette.set_meetings(core.system_meetings(text, from, to, s.palette.place))
+            s.calendar_names = core.system_calendar_names(text)
+            s.palette.settings.calendar_names = s.calendar_names.clone()
+            s.calendar_hidden_seen = s.palette.settings.calendar_hidden.clone()
+            s.palette.set_meetings(core.system_meetings(text, from, to, s.palette.place, s.palette.settings.calendar_hidden))
+            r.invalidate(.Settings)
             s.card_change_at = core.next_card_change(s.palette.meetings, at, s.palette.settings.join_minutes) ?? 0.0
             r.invalidate(.Launcher)
         }
     }
     s.ics_busy = still is .Some || s.calendar_reading is .Some
+    if s.calendar_hidden_seen != s.palette.settings.calendar_hidden { s.calendar_hidden_seen = s.palette.settings.calendar_hidden.clone(); s.calendar_read_at = 0.0 }
     let stale = s.calendar_read_at == 0.0 || s.panel.shown && (s.palette.meetings_due || at - s.calendar_read_at >= 60.0)
     if stale {
         s.calendar_read_at = at

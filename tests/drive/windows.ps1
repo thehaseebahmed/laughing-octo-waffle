@@ -512,6 +512,21 @@ Reopen; [System.Windows.Forms.SendKeys]::SendWait("example page"); Start-Sleep -
 Press 0x0D; Until-True { Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue } "no browser opened"
 Start-Sleep 3; $null = Shot "42-quicklink-opened"
 Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+# Calendar: the .ics address in the settings, served here, is fetched into the cache. A meeting in three minutes then
+# leads the empty launcher, Return opens its link in the browser, and My Schedule lists it.
+$served = "$Out\served"; $null = New-Item -ItemType Directory -Force $served
+$from = (Get-Date).ToUniversalTime().AddMinutes(3).ToString("yyyyMMdd'T'HHmm'00Z'"); $till = (Get-Date).ToUniversalTime().AddMinutes(33).ToString("yyyyMMdd'T'HHmm'00Z'")
+"BEGIN:VCALENDAR`r`nVERSION:2.0`r`nBEGIN:VEVENT`r`nUID:drive-1`r`nSUMMARY:Design review`r`nDTSTART:$from`r`nDTEND:$till`r`nURL:https://example.com/design`r`nEND:VEVENT`r`nEND:VCALENDAR`r`n" | Set-Content -NoNewline -Encoding ascii "$served\calendar.ics"
+$server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", "`"$served`"" -PassThru -WindowStyle Hidden
+$s = Get-Content -Raw $file | ConvertFrom-Json; $s | Add-Member -NotePropertyName calendar -NotePropertyValue ([pscustomobject]@{ enabled = $true; icsAddress = "http://127.0.0.1:8765/calendar.ics" }) -Force; $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file
+Start-Sleep -Milliseconds 800
+Reopen; Until-True { Test-Path "$env:LOCALAPPDATA\Orlok\calendar.ics" } "the calendar's address was not fetched"
+Start-Sleep -Milliseconds 800; 1..2 | ForEach-Object { Press 0x1B }; Reopen; Start-Sleep -Milliseconds 800; $null = Shot "81-meeting-card"
+Press 0x0D; Until-True { Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue } "Return on the meeting card did not open its link"
+Get-Process msedge, firefox, chrome -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("my schedule"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 800; $null = Shot "82-schedule"
+1..4 | ForEach-Object { Press 0x1B }
+Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
 # The system's own actions: a restart that is only asked about, and the look, there and back. Nothing here restarts a real computer.
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("restart"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; $null = Shot "43-restart"
 1..3 | ForEach-Object { Press 0x1B }

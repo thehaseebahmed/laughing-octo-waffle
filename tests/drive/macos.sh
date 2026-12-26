@@ -54,6 +54,8 @@ grep -q "^Displays	x-apple.systempreferences:" "$out/apps.txt" || { cat "$out/ap
 
 # From here on it is the resident copy, with a folder of its own to be found in.
 TMPDIR="$out/run/"; export TMPDIR; rm -rf "$TMPDIR"; mkdir -m 700 "$TMPDIR"
+# The calendar comes from a stand-in .ics file, written only when the calendar steps begin, so that macOS is not asked.
+ORLOK_CALENDAR="$out/calendar.ics"; export ORLOK_CALENDAR; rm -f "$ORLOK_CALENDAR"
 cat > "$out/see.js" <<'END'
 // Whether the launcher's panel is on the screen, and which app has the keyboard.
 ObjC.import("AppKit"); ObjC.import("CoreGraphics")
@@ -249,6 +251,17 @@ for style in glass fluent material; do
     done
 done
 edit 's["appearance"]["style"] = "orlok"'; sleep 0.5; again "it did not open in its own style again"; shot 45-orlok-again; press 'key code 53'; sleep 0.5
+# Calendar: a meeting in three minutes leads the empty launcher, Return opens its link in the browser, and My Schedule
+# lists it.
+from=$(date -u -v+3M +%Y%m%dT%H%M00Z); till=$(date -u -v+33M +%Y%m%dT%H%M00Z)
+printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:drive-1\r\nSUMMARY:Design review\r\nDTSTART:%s\r\nDTEND:%s\r\nURL:https://example.com/design\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' "$from" "$till" > "$ORLOK_CALENDAR"
+edit 's.setdefault("calendar", {})["enabled"] = True'; sleep 1
+again "it did not open for the meeting card"; sleep 1; shot 81-meeting-card
+press 'key code 36'
+n=0; until see | grep -qE "^hidden (Safari|Google Chrome|Firefox|Microsoft Edge)$"; do n=$((n + 1)); [ $n -lt 100 ] || { see; shot failed; fail "Return on the meeting card did not open its link"; }; sleep 0.1; done
+pkill -x Safari || true
+again "it did not open for My Schedule"; press 'keystroke "my schedule"'; press 'key code 36'; sleep 1; shot 82-schedule
+press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 # A mistake is said, and costs nothing. An editor that writes in place is noticed as well.
 python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"light\"", "\"blue\"").replace("\"showInTray\": false", "\"showInTray\": true"); open(f, "w").write(t)' "$set"
 said "“appearance.theme” has a value" "it did not say what is wrong in the file"
