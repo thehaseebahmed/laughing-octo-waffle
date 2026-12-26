@@ -1,0 +1,211 @@
+About	x-apple.systempreferences:com.apple.SystemProfiler.AboutExtension
+About This Mac	/System/Library/CoreServices/Applications/About This Mac.app
+Accessibility	x-apple.systempreferences:com.apple.Accessibility-Settings.extension
+Accessibility Inspector (5.0 · /Applications/Xcode.app/Contents/Applications)	/Applications/Xcode.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_16.0.0.app/Contents/Applications)	/Applications/Xcode_16.0.0.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_16.1.0.app/Contents/Applications)	/Applications/Xcode_16.1.0.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_16.2.0.app/Contents/Applications)	/Applications/Xcode_16.2.0.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_16.3.0.app/Contents/Applications)	/Applications/Xcode_16.3.0.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_26.0.1.app/Contents/Applications)	/Applications/Xcode_26.0.1.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_26.1.1.app/Contents/Applications)	/Applications/Xcode_26.1.1.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_26.2.0.app/Contents/Applications)	/Applications/Xcode_26.2.0.app/Contents/Applications/Accessibility Inspector.app
+Accessibility Inspector (5.0 · /Applications/Xcode_26.3.0.app/Contents/Applications)	/Applications/Xcode_26.3.0.app/Contents/Applications/Accessibility Inspector.app
+Activity Monitor	/System/Applications/Utilities/Activity Monitor.app
+AirDrop	/System/Library/CoreServices/Finder.app/Contents/Applications/AirDrop.app
+AirDrop & Handoff	x-apple.systempreferences:com.apple.AirDrop-Handoff-Settings.extension
+AirPort Utility	/System/Applications/Utilities/AirPort Utility.app
+App Store	/System/Applications/App Store.app
+Appearance	x-apple.systempreferences:com.apple.Appearance-Settings.extension
+Apple Account	x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings
+AppleCare & Warranty	x-apple.systempreferences:com.apple.Coverage-Settings.extension
+Archive Utility	/System/Library/CoreServices/Applications/Archive Utility.app
+Audio MIDI Setup	/System/Applications/Utilities/Audio MIDI Setup.app
+Automator	/System/Applications/Automator.app
+Battery	x-apple.systempreferences:com.apple.Battery-Settings.extension
+Bluetooth	x-apple.systempreferences:com.apple.BluetoothSettings
+Bluetooth File Exchange	/System/Applications/Utilities/Bluetooth File Exchange.app
+Books	/System/Applications/Books.app
+Boot Camp Assistant	/System/Applications/Utilities/Boot Camp Assistant.app
+Calculator	/System/Applications/Calculator.app
+Calendar	/System/Applications/Calendar.app
+CDs & DVDs	x-apple.systempreferences:com.apple.CD-DVD-Settings.extension
+Chess	/System/Applications/Chess.app
+Class Progress	x-apple.systempreferences:com.apple.ClassKit-Settings.extension
+Classroom	x-apple.systempreferences:com.apple.Classroom-Settings.extension
+Clock	/System/Applications/Clock.app
+ColorSync Utility	/System/Applications/Utilities/ColorSync Utility.app
+Computer	/System/Library/CoreServices/Finder.app/Contents/Applications/Computer.app
+Console	/System/Applications/Utilities/Console.app
+Contacts	/System/Applications/Contacts.app
+Control Center	x-apple.systempreferences:com.apple.ControlCenter-Settings.extension
+Create ML (6.2 · /Applications/Xcode.app/Contents/Applications)	/Applications/Xcode.app/Contents/Applications/Create ML.app
+Create ML (6.0 Beta)	/Applications/Xcode_16.0.0.app/Contents/Applications/Create ML.app
+Create ML (6.1 · /Applications/Xcode_16.1.0.app/Contents/Applications)	/Applications/Xcode_16.1.0.app/Contents/Applications/Create ML.app
+Create ML (6.1 · /Applications/Xcode_16.2.0.app/Contents/Applications)	/Applications/Xcode_16.2.0.app/Contents/Applications/Create ML.app
+Create ML (6.2 · /Applications/Xcode_16.3.0.app/Contents/Applications)	/Applications/Xcode_16.3.0.app/Contents/Applications/Create ML.app
+Create ML (6.2 · /Applications/Xcode_26.0.1.app/Contents/Applications)	/Applications/Xcode_26.0.1.app/Contents/Applications/Create ML.app
+Create ML (6.2 · /Applications/Xcode_26.1.1.app/Contents/Applications)	/Applications/Xcode_26.1.1.app/Contents/Applications/Create ML.app
+Create ML (6.2 · /Applications/Xcode_26.2.0.app/Contents/Applications)	/Applications/Xcode_26.2.0.app/Contents/Applications/Create ML.app
+Create ML (6.2 · /Applications/Xcode_26.3.0.app/Contents/Applications)	/Applications/Xcode_26.3.0.app/Contents/Applications/Create ML.app
+Date & Time	x-apple.systempreferences:com.apple.Date-Time-Settings.extension
+Desk View	/System/Library/CoreServices/Applications/Desk View.app
+Desktop & Dock	x-apple.systempreferences:com.apple.Desktop-Settings.extension
+Dictionary	/System/Applications/Dictionary.app
+Digital Color Meter	/System/Applications/Utilities/Digital Color Meter.app
+Directory Utility	/System/Library/CoreServices/Applications/Directory Utility.app
+Disk Utility	/System/Applications/Utilities/Disk Utility.app
+Displays	x-apple.systempreferences:com.apple.Displays-Settings.extension
+DVD Player	/System/Library/CoreServices/Applications/DVD Player.app
+Expansion Slot Utility	/System/Library/CoreServices/Applications/Expansion Slot Utility.app
+FaceTime	/System/Applications/FaceTime.app
+Family	x-apple.systempreferences:com.apple.Family-Settings.extension
+Feedback Assistant	/System/Library/CoreServices/Applications/Feedback Assistant.app
+FileMerge (2.11 · /Applications/Xcode.app/Contents/Applications)	/Applications/Xcode.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_16.0.0.app/Contents/Applications)	/Applications/Xcode_16.0.0.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_16.1.0.app/Contents/Applications)	/Applications/Xcode_16.1.0.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_16.2.0.app/Contents/Applications)	/Applications/Xcode_16.2.0.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_16.3.0.app/Contents/Applications)	/Applications/Xcode_16.3.0.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_26.0.1.app/Contents/Applications)	/Applications/Xcode_26.0.1.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_26.1.1.app/Contents/Applications)	/Applications/Xcode_26.1.1.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_26.2.0.app/Contents/Applications)	/Applications/Xcode_26.2.0.app/Contents/Applications/FileMerge.app
+FileMerge (2.11 · /Applications/Xcode_26.3.0.app/Contents/Applications)	/Applications/Xcode_26.3.0.app/Contents/Applications/FileMerge.app
+Find My	/System/Applications/FindMy.app
+Finder	/System/Library/CoreServices/Finder.app
+Firefox	/Applications/Firefox.app
+Focus	x-apple.systempreferences:com.apple.Focus-Settings.extension
+Folder Actions Setup	/System/Library/CoreServices/Applications/Folder Actions Setup.app
+FollowUps	x-apple.systempreferences:com.apple.FollowUpSettings.FollowUpSettingsExtension
+Font Book	/System/Applications/Font Book.app
+Freeform	/System/Applications/Freeform.app
+Game Center	x-apple.systempreferences:com.apple.Game-Center-Settings.extension
+Game Controllers	x-apple.systempreferences:com.apple.Game-Controller-Settings.extension
+Google Chrome	/Applications/Google Chrome.app
+Google Chrome for Testing	/Applications/Google Chrome for Testing.app
+Grapher	/System/Applications/Utilities/Grapher.app
+Headphones	x-apple.systempreferences:com.apple.HeadphoneSettings
+Home	/System/Applications/Home.app
+iCloud Drive	/System/Library/CoreServices/Finder.app/Contents/Applications/iCloud Drive.app
+Icon Composer (1.0)	/Applications/Xcode_26.0.1.app/Contents/Applications/Icon Composer.app
+Icon Composer (1.1)	/Applications/Xcode_26.1.1.app/Contents/Applications/Icon Composer.app
+Icon Composer (1.2 · /Applications/Xcode_26.2.0.app/Contents/Applications)	/Applications/Xcode_26.2.0.app/Contents/Applications/Icon Composer.app
+Icon Composer (1.2 · /Applications/Xcode_26.3.0.app/Contents/Applications)	/Applications/Xcode_26.3.0.app/Contents/Applications/Icon Composer.app
+IDLE (3.11.9)	/Applications/Python 3.11/IDLE.app
+IDLE (3.12.10)	/Applications/Python 3.12/IDLE.app
+IDLE (3.13.17)	/Applications/Python 3.13/IDLE.app
+IDLE (3.14.11)	/Applications/Python 3.14/IDLE.app
+IDLE (3.15.3)	/Applications/Python 3.15/IDLE.app
+Image Capture	/System/Applications/Image Capture.app
+Image Playground	/System/Applications/Image Playground.app
+Instruments (16.4)	/Applications/Xcode.app/Contents/Applications/Instruments.app
+Instruments (16.0)	/Applications/Xcode_16.0.0.app/Contents/Applications/Instruments.app
+Instruments (16.1)	/Applications/Xcode_16.1.0.app/Contents/Applications/Instruments.app
+Instruments (16.2)	/Applications/Xcode_16.2.0.app/Contents/Applications/Instruments.app
+Instruments (16.3)	/Applications/Xcode_16.3.0.app/Contents/Applications/Instruments.app
+Instruments (26.0.1)	/Applications/Xcode_26.0.1.app/Contents/Applications/Instruments.app
+Instruments (26.1.1)	/Applications/Xcode_26.1.1.app/Contents/Applications/Instruments.app
+Instruments (26.2)	/Applications/Xcode_26.2.0.app/Contents/Applications/Instruments.app
+Instruments (26.3)	/Applications/Xcode_26.3.0.app/Contents/Applications/Instruments.app
+Internet Accounts	x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension
+iOS App Installer	/System/Library/CoreServices/Applications/iOS App Installer.app
+iPhone Mirroring	/System/Applications/iPhone Mirroring.app
+Keyboard	x-apple.systempreferences:com.apple.Keyboard-Settings.extension
+Keychain Access	/System/Library/CoreServices/Applications/Keychain Access.app
+Language & Region	x-apple.systempreferences:com.apple.Localization-Settings.extension
+Launchpad	/System/Applications/Launchpad.app
+Lock Screen	x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension
+Login Items	x-apple.systempreferences:com.apple.LoginItems-Settings.extension
+Mail	/System/Applications/Mail.app
+Maps	/System/Applications/Maps.app
+Messages	/System/Applications/Messages.app
+Microsoft Edge	/Applications/Microsoft Edge.app
+Migration Assistant	/System/Applications/Utilities/Migration Assistant.app
+Mission Control	/System/Applications/Mission Control.app
+Mouse	x-apple.systempreferences:com.apple.Mouse-Settings.extension
+Music	/System/Applications/Music.app
+Network	/System/Library/CoreServices/Finder.app/Contents/Applications/Network.app
+Network	x-apple.systempreferences:com.apple.Network-Settings.extension
+News	/System/Applications/News.app
+Notes	/System/Applications/Notes.app
+Notifications	x-apple.systempreferences:com.apple.Notifications-Settings.extension
+Orlok	/Users/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/home/Applications/Orlok.app
+Passwords	/System/Applications/Passwords.app
+Photo Booth	/System/Applications/Photo Booth.app
+Photos	/System/Applications/Photos.app
+Podcasts	/System/Applications/Podcasts.app
+PowerShell	/Applications/PowerShell.app
+Preview	/System/Applications/Preview.app
+Print Center	/System/Applications/Utilities/Print Center.app
+Printers & Scanners	x-apple.systempreferences:com.apple.Print-Scan-Settings.extension
+Privacy & Security	x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension
+Python Launcher (3.11.9)	/Applications/Python 3.11/Python Launcher.app
+Python Launcher (3.12.10)	/Applications/Python 3.12/Python Launcher.app
+Python Launcher (3.13.17)	/Applications/Python 3.13/Python Launcher.app
+Python Launcher (3.14.11)	/Applications/Python 3.14/Python Launcher.app
+Python Launcher (3.15.3)	/Applications/Python 3.15/Python Launcher.app
+QuickTime Player	/System/Applications/QuickTime Player.app
+Reality Composer Pro (2.0 · /Applications/Xcode.app/Contents/Applications)	/Applications/Xcode.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_16.0.0.app/Contents/Applications)	/Applications/Xcode_16.0.0.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_16.1.0.app/Contents/Applications)	/Applications/Xcode_16.1.0.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_16.2.0.app/Contents/Applications)	/Applications/Xcode_16.2.0.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_16.3.0.app/Contents/Applications)	/Applications/Xcode_16.3.0.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_26.0.1.app/Contents/Applications)	/Applications/Xcode_26.0.1.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_26.1.1.app/Contents/Applications)	/Applications/Xcode_26.1.1.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_26.2.0.app/Contents/Applications)	/Applications/Xcode_26.2.0.app/Contents/Applications/Reality Composer Pro.app
+Reality Composer Pro (2.0 · /Applications/Xcode_26.3.0.app/Contents/Applications)	/Applications/Xcode_26.3.0.app/Contents/Applications/Reality Composer Pro.app
+Recents (15.5 · /System/Library/CoreServices/Finder.app/Contents/Applications)	/System/Library/CoreServices/Finder.app/Contents/Applications/All My Files.app
+Recents (15.5 · /System/Library/CoreServices/Finder.app/Contents/Applications)	/System/Library/CoreServices/Finder.app/Contents/Applications/Recents.app
+Reminders	/System/Applications/Reminders.app
+Safari	/Applications/Safari.app
+Screen Saver	x-apple.systempreferences:com.apple.ScreenSaver-Settings.extension
+Screen Sharing	/System/Applications/Utilities/Screen Sharing.app
+Screen Time	x-apple.systempreferences:com.apple.Screen-Time-Settings.extension
+Screenshot	/System/Applications/Utilities/Screenshot.app
+Script Editor	/System/Applications/Utilities/Script Editor.app
+Sharing	x-apple.systempreferences:com.apple.Sharing-Settings.extension
+Shortcuts	/System/Applications/Shortcuts.app
+Simulator (16.0 · /Applications/Xcode.app/Contents/Developer/Applications)	/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app
+Simulator (16.0 · /Applications/Xcode_16.0.0.app/Contents/Developer/Applications)	/Applications/Xcode_16.0.0.app/Contents/Developer/Applications/Simulator.app
+Simulator (16.0 · /Applications/Xcode_16.1.0.app/Contents/Developer/Applications)	/Applications/Xcode_16.1.0.app/Contents/Developer/Applications/Simulator.app
+Simulator (16.0 · /Applications/Xcode_16.2.0.app/Contents/Developer/Applications)	/Applications/Xcode_16.2.0.app/Contents/Developer/Applications/Simulator.app
+Simulator (16.0 · /Applications/Xcode_16.3.0.app/Contents/Developer/Applications)	/Applications/Xcode_16.3.0.app/Contents/Developer/Applications/Simulator.app
+Simulator (26.0 · /Applications/Xcode_26.0.1.app/Contents/Developer/Applications)	/Applications/Xcode_26.0.1.app/Contents/Developer/Applications/Simulator.app
+Simulator (26.0 · /Applications/Xcode_26.1.1.app/Contents/Developer/Applications)	/Applications/Xcode_26.1.1.app/Contents/Developer/Applications/Simulator.app
+Simulator (26.0 · /Applications/Xcode_26.2.0.app/Contents/Developer/Applications)	/Applications/Xcode_26.2.0.app/Contents/Developer/Applications/Simulator.app
+Simulator (26.0 · /Applications/Xcode_26.3.0.app/Contents/Developer/Applications)	/Applications/Xcode_26.3.0.app/Contents/Developer/Applications/Simulator.app
+Siri	/System/Applications/Siri.app
+Siri	x-apple.systempreferences:com.apple.Siri-Settings.extension
+Software Update	x-apple.systempreferences:com.apple.Software-Update-Settings.extension
+Sound	x-apple.systempreferences:com.apple.Sound-Settings.extension
+Spotlight	x-apple.systempreferences:com.apple.Spotlight-Settings.extension
+Stickies	/System/Applications/Stickies.app
+Stocks	/System/Applications/Stocks.app
+Storage	x-apple.systempreferences:com.apple.settings.Storage
+System Information	/System/Applications/Utilities/System Information.app
+System Settings	/System/Applications/System Settings.app
+Terminal	/System/Applications/Utilities/Terminal.app
+TextEdit	/System/Applications/TextEdit.app
+Ticket Viewer	/System/Library/CoreServices/Applications/Ticket Viewer.app
+Time Machine	/System/Applications/Time Machine.app
+Time Machine	x-apple.systempreferences:com.apple.Time-Machine-Settings.extension
+Tips	/System/Applications/Tips.app
+Touch ID & Password	x-apple.systempreferences:com.apple.Touch-ID-Settings.extension
+Trackpad	x-apple.systempreferences:com.apple.Trackpad-Settings.extension
+TV	/System/Applications/TV.app
+Users & Groups	x-apple.systempreferences:com.apple.Users-Groups-Settings.extension
+Voice Memos	/System/Applications/VoiceMemos.app
+VoiceOver Utility	/System/Applications/Utilities/VoiceOver Utility.app
+VPN	x-apple.systempreferences:com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension
+Wallet & Apple Pay	x-apple.systempreferences:com.apple.WalletSettingsExtension
+Wallpaper	x-apple.systempreferences:com.apple.Wallpaper-Settings.extension
+Weather	/System/Applications/Weather.app
+Wireless Diagnostics	/System/Library/CoreServices/Applications/Wireless Diagnostics.app
+Wi‑Fi	x-apple.systempreferences:com.apple.wifi-settings-extension
+Xcode (16.4)	/Applications/Xcode.app
+Xcode_16.0.0 (16.0)	/Applications/Xcode_16.0.0.app
+Xcode_16.1.0 (16.1)	/Applications/Xcode_16.1.0.app
+Xcode_16.2.0 (16.2)	/Applications/Xcode_16.2.0.app
+Xcode_16.3.0 (16.3)	/Applications/Xcode_16.3.0.app
+Xcode_26.0.1 (26.0.1)	/Applications/Xcode_26.0.1.app
+Xcode_26.1.1 (26.1.1)	/Applications/Xcode_26.1.1.app
+Xcode_26.2.0 (26.2)	/Applications/Xcode_26.2.0.app
+Xcode_26.3.0 (26.3)	/Applications/Xcode_26.3.0.app
