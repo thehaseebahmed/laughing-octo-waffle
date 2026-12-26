@@ -35,6 +35,52 @@ static bool tap(WORD hold, WORD key) {
     return SendInput(n, in, sizeof *in) == n;
 }
 
+// The microphone: muted or not now, 2 for muted and 3 for not, or 0 when it could not be changed.
+static uint32_t microphone(void) {
+    IMMDeviceEnumerator *all = NULL;
+    IMMDevice *mic = NULL;
+    IAudioEndpointVolume *volume = NULL;
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    uint32_t answer = 0;
+    if (SUCCEEDED(CoCreateInstance(&SOUND_DEVICES, NULL, CLSCTX_ALL, &SOUND_DEVICES_CALLS, (void **)&all))
+        && SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(all, eCapture, eCommunications, &mic))
+        && SUCCEEDED(IMMDevice_Activate(mic, &VOLUME_CALLS, CLSCTX_ALL, NULL, (void **)&volume))) {
+        BOOL quiet = FALSE;
+        if (SUCCEEDED(IAudioEndpointVolume_GetMute(volume, &quiet)) && SUCCEEDED(IAudioEndpointVolume_SetMute(volume, !quiet, NULL))
+            && SUCCEEDED(IAudioEndpointVolume_GetMute(volume, &quiet)))
+            answer = quiet ? 2 : 3;
+    }
+    if (volume) IAudioEndpointVolume_Release(volume);
+    if (mic) IMMDevice_Release(mic);
+    if (all) IMMDeviceEnumerator_Release(all);
+    if (SUCCEEDED(com)) CoUninitialize();
+    return answer;
+}
+
+// Explorer's own switch for hidden files, and its windows told to look again. 2 when they show now, 3 when not.
+static BOOL CALLBACK refresh_folder(HWND window, LPARAM unused) {
+    (void)unused;
+    WCHAR kind[64];
+    if (GetClassNameW(window, kind, 64) && (!lstrcmpW(kind, L"CabinetWClass") || !lstrcmpW(kind, L"Progman") || !lstrcmpW(kind, L"WorkerW"))) {
+        HWND view = FindWindowExW(window, NULL, L"SHELLDLL_DefView", NULL);
+        // 41504 is the command behind Explorer's own Refresh.
+        if (view) PostMessageW(view, WM_COMMAND, 41504, 0);
+    }
+    return TRUE;
+}
+
+static uint32_t hidden_files(void) {
+    const WCHAR *where = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    DWORD hidden = 2, size = sizeof hidden;
+    RegGetValueW(HKEY_CURRENT_USER, where, L"Hidden", RRF_RT_REG_DWORD, NULL, &hidden, &size);
+    // 1 shows them, and 2 does not.
+    hidden = hidden == 1 ? 2 : 1;
+    if (RegSetKeyValueW(HKEY_CURRENT_USER, where, L"Hidden", REG_DWORD, &hidden, sizeof hidden)) return 0;
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+    EnumWindows(refresh_folder, 0);
+    return hidden == 1 ? 2 : 3;
+}
+
 // step: 0 sets the volume to 'percent', 1 and -1 change it a little, 2 turns the sound off or on.
 static bool sound(int step, uint32_t percent) {
     IMMDeviceEnumerator *all = NULL;
@@ -98,6 +144,16 @@ uint32_t orlok_act(uint32_t number, uint32_t value) {
             // It says E_UNEXPECTED about a bin that is empty already.
             return SUCCEEDED(how) || how == E_UNEXPECTED;
         }
+        case 19: return microphone();
+        case 21: return hidden_files();
         default: return 0;
     }
+}
+
+// Core Audio's questions are a Mac's alone. A status of 1 says so.
+uint64_t orlok_mic(uint32_t op, uint32_t device, uint32_t value) {
+    (void)op;
+    (void)device;
+    (void)value;
+    return (uint64_t)1 << 32;
 }

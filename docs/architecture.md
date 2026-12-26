@@ -238,6 +238,20 @@ Windows, and where no program does it, `platform/native/acts_*` asks the system.
 - macOS asks once whether Orlok may control System Events or the Finder, and the media keys need Accessibility.
 - Linux has no screen saver or "show desktop" that all desktops share, so those two rows are not there. Log Out works on
   GNOME, KDE Plasma, Xfce, Cinnamon and MATE.
+- **What came of it is said** (`core.ActAnswer`): done, failed and why, a switch that is on or off now, or how many it did
+  something to. `Act.told` turns that into the notice.
+- **The microphone** is muted on the default input: on a Mac through Core Audio, step by step in
+  `core/microphone.blood` as Tinycast does it, and only called done once the same device says so; on Windows through
+  `IAudioEndpointVolume` on the default input; on Linux with `wpctl`, else `pactl`.
+- **Hidden files** follow the Finder's `AppleShowAllFiles` (and the Finder starts again), Explorer's `Hidden` (and its
+  windows look again), or GTK's `show-hidden`, which GNOME's Files reads.
+- **Quit All** counts the apps that run when it asks, but Orlok and the file manager (the Finder, Explorer, Nautilus,
+  Dolphin, Thunar, Nemo, Caja, PCManFM), and asks each one as Quit does. It looks again before it asks them.
+- **Only on a Mac:** ejecting every disk at once, hiding the other apps and showing all again, Stage Manager and
+  Bluetooth. Bluetooth's power has no public call, so it is looked up at run time, as Tinycast does. Bluetooth is left
+  out on Windows and Linux, and so is ejecting, for now. Dismissing notifications is not done on any system: on a Mac it
+  walks Notification Center's accessibility tree, which changes with each macOS version, and nobody here could see it
+  run.
 
 ## The first start, and every login
 

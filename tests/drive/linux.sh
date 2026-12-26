@@ -544,6 +544,15 @@ xterm -T QuitMe -e sleep 600 & first=$!
 until_true 50 front QuitMe || fail "the app to force to quit did not open"
 again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 'force'; sleep 0.2; xdotool key Return
 until_true 60 ended_pid $first || fail "Force Quit did not end the app"
+# Quit All asks first, with how many, and then asks each app nicely, as Quit does.
+xterm -T QuitMe -e sleep 600 & first=$!
+until_true 50 front QuitMe || fail "the app for Quit All did not open"
+again; xdotool type --delay 30 'quit all'; sleep 0.4; xdotool key Return; sleep 0.3; shot 66-quit-all
+xdotool key Escape; sleep 0.5; xdotool search --name '^QuitMe$' >/dev/null || fail "Escape on Quit All quit the app"
+xdotool key Escape Escape; until_true 30 gone
+again; xdotool type --delay 30 'quit all'; sleep 0.4; xdotool key Return; sleep 0.3; xdotool key Tab Return
+until_true 60 sh -c "! xdotool search --name '^QuitMe\$' >/dev/null" || fail "Quit All did not close the app's window"
+pgrep -f "^$bin" >/dev/null || fail "Quit All ended the launcher too"
 rm "$XDG_DATA_HOME/applications/quitme.desktop"
 # A name in another script is found by its Latin spelling.
 cat > "$XDG_DATA_HOME/applications/cyrillic.desktop" <<END
@@ -605,6 +614,16 @@ xdotool key Return; sleep 0.4; grep -q systemctl "$out/acts.txt" && fail "Return
 xdotool key Return; sleep 0.2; xdotool key Escape; sleep 0.3; grep -q systemctl "$out/acts.txt" && fail "Escape restarted the computer"
 xdotool key Return; sleep 0.2; xdotool key Tab Return; until_true 30 gone || fail "restarting did not hide it"
 sleep 0.3; [ "$(grep -c systemctl "$out/acts.txt")" = 1 ] && grep -qx 'systemctl reboot' "$out/acts.txt" || { cat "$out/acts.txt"; fail "it did something else than restart once"; }
+# The microphone is muted at once, and the notice says what it is now.
+printf '#!/bin/sh\necho "wpctl $*" >> "%s"\n[ "$1" != get-volume ] || echo "Volume: 0.40 [MUTED]"\n' "$out/acts.txt" > "$out/bin/wpctl"
+again; xdotool type --delay 30 'microphone'; sleep 0.3; xdotool key Return; until_true 30 gone || fail "muting the microphone did not hide it"
+until_true 30 grep -qxF 'wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle' "$out/acts.txt" || { cat "$out/acts.txt"; fail "the microphone was not muted"; }
+sleep 0.3; shot 65-microphone
+# Hidden files: GTK's own setting, as GNOME's Files reads it, the other way round.
+printf '#!/bin/sh\necho "gsettings $*" >> "%s"\n[ "$1" != get ] || echo false\n' "$out/acts.txt" > "$out/bin/gsettings"; chmod +x "$out/bin/gsettings"
+again; xdotool type --delay 30 'hidden files'; sleep 0.3; xdotool key Return; until_true 30 gone || fail "showing hidden files did not hide it"
+until_true 30 grep -qxF 'gsettings set org.gtk.gtk4.Settings.FileChooser show-hidden true' "$out/acts.txt" || { cat "$out/acts.txt"; fail "hidden files were not shown"; }
+rm "$out/bin/gsettings"
 # Hidden from inside, it is gone from the search and noted in the file.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 zither; xdotool key ctrl+shift+h; sleep 0.4

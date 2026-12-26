@@ -1,0 +1,51 @@
+// Follows Tinycast's SystemActionRunner+Microphone.swift.
+/// Muting the microphone on a Mac, step by step: the system's default input is looked up once, and the change is only
+/// called done once that same device says so.
+namespace core
+
+/// What is asked of Core Audio, and what it answers: a status that is 0 when it went well, and a value.
+@derive(Copy, Eq, Show)
+pub enum MicAsk {
+    /// The default input, as the value. 0 is no device.
+    Device
+    /// Whether it has a mute: 1 or 0.
+    Has { device: u32 }
+    /// Whether its mute can be changed by a program.
+    Settable { device: u32 }
+    /// Whether it is muted.
+    Read { device: u32 }
+    Write { device: u32, muted: u32 }
+    /// A little time for the device to apply it.
+    Wait
+}
+
+/// How the code for a Mac knows each question.
+pub fn MicAsk.number(a: core.MicAsk) -> u32 { match a { .Device => 1, .Has { .. } => 2, .Settable { .. } => 3, .Read { .. } => 4, .Write { .. } => 5, .Wait => 6 } }
+
+/// Mutes the default input, or turns it on again. Answers whether it is muted now, or why it could not be changed.
+pub fn toggle_microphone(call: core.MicAsk -> (u32, u32)) -> std.Result<bool, str> {
+    let (found, device) = call(.Device)
+    if found != 0 || device == 0 { return .Err("No audio input device is available.") }
+    if call(.Has { device }).1 == 0 { return .Err("The current microphone does not support software mute.") }
+    let (control, settable) = call(.Settable { device })
+    if control != 0 || settable == 0 { return .Err("The current microphone mute is controlled externally.") }
+    let (read, was) = call(.Read { device })
+    if read != 0 { return .Err("macOS could not read microphone mute (error $read).") }
+    let muted = was == 0
+    let (wrote, _) = call(.Write { device, muted: if muted { 1 } else { 0 } })
+    if wrote != 0 { return .Err("macOS could not change microphone mute (error $wrote).") }
+    // Core Audio applies a change later, so the answer waits for the device.
+    for i in 0..11 {
+        let (status, now) = call(.Read { device })
+        if status != 0 { return .Err("macOS could not read microphone mute (error $status).") }
+        if (now != 0) == muted { return .Ok(muted) }
+        if i < 10 { let _ = call(.Wait) }
+    }
+    .Err("The microphone did not confirm the mute change. Try again.")
+}
+
+/// What the code for one system answers.
+pub fn ActAnswer.of_code(code: u32) -> core.ActAnswer {
+    if code >= 65536 { return .Count { n: (code - 65536).to_u64() } }
+    match code { 1 => .Done, 2 => .Toggled { on: true }, 3 => .Toggled { on: false }, _ => .Failed { why: "" } }
+}

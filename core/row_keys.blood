@@ -38,7 +38,7 @@ pub fn Settings.caps_of(s: core.Settings, id: str, on: core.System) -> Vec<str> 
 /// Whether a row's shortcut needs the launcher on the screen: for a screen of its own, or a question first.
 pub fn Palette.needs_panel(p: core.Palette, id: str) -> bool {
     if core.Mode.of(id) is .Some || id == core.NEW_QUICKLINK { return true }
-    if core.Act.of(id) is .Some(act) { return act.question() is .Some }
+    if core.Act.of(id) is .Some(act) { return act.question() is .Some || act == .QuitAll }
     false
 }
 
