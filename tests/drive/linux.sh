@@ -365,7 +365,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 25 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 26 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -425,6 +425,17 @@ until_true 30 [ ! -e "$out/files/letters/brand new.txt" ] || fail "it did not go
 [ -e "$XDG_DATA_HOME/Trash/files/brand new.txt" ] || { find "$XDG_DATA_HOME" "$out/files" -maxdepth 3 -name '*rash*'; fail "it is gone, and not in the trash"; }
 sleep 0.3; shot 41-files-trashed
 xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the search for files"
+# A file is copied as itself, and with that setting on the launcher finds files too.
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 'quarterly'; sleep 0.4
+xdotool key ctrl+c; until_true 30 gone || fail "copying a file did not hide it"
+until_true 30 sh -c "timeout 2 xclip -o -selection clipboard -t text/uri-list | grep -q 'Quarterly%20Report.pdf'" || fail "the clipboard has no link to the file"
+edit 's["fileSearch"]["showInLauncher"] = True'; sleep 0.6
+opened=$(grep -c "Quarterly Report.pdf" "$out/xdg.txt")
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'quarterly'; sleep 0.5; shot 56-launcher-files
+xdotool key Return; until_true 30 gone || fail "opening a file from the launcher did not hide it"
+until_true 30 sh -c "[ \$(grep -c 'Quarterly Report.pdf' '$out/xdg.txt') -gt $opened ]" || { cat "$out/xdg.txt"; fail "a file in the launcher did not open"; }
 edit 's["fileSearch"]["enabled"] = False'; until_true 30 [ ! -e "$index" ] || fail "switched off, the list is still there"
 # Quicklinks: what is typed goes to a web search, and one made in the form asks for its value.
 again() { xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }

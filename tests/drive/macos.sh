@@ -359,6 +359,13 @@ finder; press 'keystroke "letter 7"'; press 'keystroke "x" using control down'; 
 [ -e "$home/Documents/letters/letter 7.txt" ] || fail "it went to the trash without a yes"
 press 'key code 48'; press 'key code 36'; wait_for "it did not go to the trash" [ ! -e "$home/Documents/letters/letter 7.txt" ]
 for i in 1 2 3 4; do press 'key code 53'; done; sleep 0.5
+# A file is copied as itself, and with that setting on the launcher finds files too.
+finder; press 'keystroke "quarterly"'; sleep 0.7; press 'keystroke "c" using command down'; sleep 0.8
+[ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the clipboard has '$(copied_file)' and not the file"
+edit 's["fileSearch"]["showInLauncher"] = True'; sleep 1
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for files in the launcher"
+press 'keystroke "quarterly"'; sleep 0.7; shot 52-launcher-files
+press 'key code 36'; wait_for "a file in the launcher did not open" pgrep -qx TextEdit; pkill -x TextEdit || true
 # Quicklinks: a folder by name, and what is typed goes to a web search.
 links="$home/Library/Application Support/Orlok/quicklinks.json"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the quicklinks"

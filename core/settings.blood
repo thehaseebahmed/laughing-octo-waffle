@@ -51,16 +51,18 @@ pub struct Settings {
     /// Which of `core.SKIPPED` are found after all.
     pub file_keeps: Vec<str> = []
     pub file_hidden: bool = false
+    /// Whether the best files for what is typed show in the launcher too, under "Files".
+    pub files_in_launcher: bool = false
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 25] = [
+const KEYS: [(str, str); 26] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
-    ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles")
+    ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -183,6 +185,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "fileSearch.ignorePatterns" => s.file_ignores = words_of(v) ?? return .Useless
         "fileSearch.removedDefaultPatterns" => s.file_keeps = words_of(v) ?? return .Useless
         "fileSearch.includesHiddenFiles" => s.file_hidden = v.as_bool() ?? return .Useless
+        "fileSearch.showInLauncher" => s.files_in_launcher = v.as_bool() ?? return .Useless
         _ => return .Unknown
     }
     .Taken
@@ -263,6 +266,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "fileSearch.ignorePatterns" => std.json.encode(s.file_ignores)
         "fileSearch.removedDefaultPatterns" => std.json.encode(s.file_keeps)
         "fileSearch.includesHiddenFiles" => "${s.file_hidden}"
+        "fileSearch.showInLauncher" => "${s.files_in_launcher}"
         _ => {
             let out = "{"
             for c in s.choices {

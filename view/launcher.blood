@@ -65,8 +65,13 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
             v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
         }
     }
-    if p.mode == .Files {
+    if p.chosen_file() is .Some {
+        v.on_key(ui.KeyIn.Char { ch: 'c' }, main, .CopyFile)
         v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .CopyPath)
+    }
+    // Files in the launcher go to the trash as they do in their own screen.
+    if p.mode == .Launcher && p.chosen_file() is .Some { v.on_key(ui.KeyIn.Char { ch: 'x' }, if look.mac { ui.Mods { ctrl: true } } else { main }, .DropRow) }
+    if p.mode == .Files {
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
     }
     if p.mode == .Clipboard {
@@ -156,6 +161,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
             match lines[i].line {
                 .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { p.sections[section].title.upper() }, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) }
+                .File { row, at } => view.found_row(mut v, i, p.found[at], row, p, c)
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)

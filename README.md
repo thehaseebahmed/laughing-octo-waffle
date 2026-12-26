@@ -47,7 +47,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
 | **Clipboard history** | Tab. Return pastes what you pick into the app you came from, pictures and files included |
 | **Colours** | `#FF5733` or `rgb(255 87 51)`. The actions copy it as hex, `rgba()`, `hsl()` or `oklch()` |
-| **Find files** | `Search Files`. By name, and off until you switch it on |
+| **Find files** | `Search Files`. By name, and off until you switch it on. In the launcher too, if you like |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
 | **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them |
 | **System actions** | `lock`, `sleep`, `restart`, `volume 25`, `mute`, `dark`, `empty trash`. Whatever ends or deletes something asks first |

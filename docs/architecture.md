@@ -146,6 +146,11 @@ through the folders in `fileSearch.scopes`, writes one file of names and ends, s
 - **How fresh it is.** A new list is made when the screen opens and the last is a minute old, and otherwise every
   quarter of an hour. There are no watchers: they need one handle per folder on Linux, and a big home runs out of them.
 - **The trash, never a delete.** `NSFileManager`, `IFileOperation` and `gio trash` do it, and only after a question.
+- **The file itself, or its path.** The main key with C puts the file on the clipboard as the system's file manager
+  does, the same way a copied file in the clipboard history goes back. With Shift it is the path.
+- **In the launcher too,** with `fileSearch.showInLauncher`, off at first: the best five files under "Files", after what
+  was ranked, once three letters or a whole path are typed. Their rows are `Line.File` and count in `Palette.found`,
+  so no entry is taken for a file, and they have the actions of the screen.
 
 ## Quicklinks and places to fill in
 
