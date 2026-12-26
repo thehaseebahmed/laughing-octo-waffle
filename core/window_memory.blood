@@ -9,7 +9,8 @@ pub struct WindowRecord {
     pub restore: core.Rect
     /// Where it was seen after the last move, not where it was sent.
     pub applied: core.Rect
-    pub command: core.WindowCommand
+    /// None for a size of one's own, which never cycles.
+    pub command: Option<core.WindowCommand>
     pub tile: Option<core.WindowCommand>
     pub step: i64
     /// Where it landed. A press on another display starts a new chain.
@@ -59,6 +60,11 @@ priv fn frames_near(a: core.Rect, b: core.Rect) -> bool {
 /// The four rules, in order: a window seen for the first time keeps where it is; one moved by hand since starts over
 /// there; the same command on the same display goes on with the cycle; anything else starts the cycle over.
 pub fn WindowMemory.decide(m: core.WindowMemory, key: u64, command: core.WindowCommand, now_at: core.Rect, screen: u64, length: i64, now: f64) -> core.WindowDecision {
+    m.decide_for(key, .Some(command), now_at, screen, length, now)
+}
+
+/// The same for a size of one's own, as None.
+pub fn WindowMemory.decide_for(m: core.WindowMemory, key: u64, command: Option<core.WindowCommand>, now_at: core.Rect, screen: u64, length: i64, now: f64) -> core.WindowDecision {
     let .Some(r) = m.record(key) else { return core.WindowDecision { step: 0, origin: screen, restore: now_at, can_restore: false, last_tile: .None } }
     // Against where it was seen, never where it was sent: terminals round to whole letters.
     if !frames_near(now_at, r.applied) { return core.WindowDecision { step: 0, origin: screen, restore: now_at, can_restore: true, last_tile: .None } }
@@ -70,6 +76,10 @@ pub fn WindowMemory.decide(m: core.WindowMemory, key: u64, command: core.WindowC
 
 /// Keeps what really happened. `applied` is read back from the window, not assumed.
 pub fn WindowMemory.commit(mut m: core.WindowMemory, key: u64, command: core.WindowCommand, tile: Option<core.WindowCommand>, d: core.WindowDecision, applied: core.Rect, screen: u64, now: f64) {
+    m.commit_for(key, .Some(command), tile, d, applied, screen, now)
+}
+
+pub fn WindowMemory.commit_for(mut m: core.WindowMemory, key: u64, command: Option<core.WindowCommand>, tile: Option<core.WindowCommand>, d: core.WindowDecision, applied: core.Rect, screen: u64, now: f64) {
     m.forget(key)
     m.records.push((key, core.WindowRecord { restore: d.restore, applied, command, tile, step: d.step, screen, origin: d.origin, at: now }))
     while m.records.len() > m.capacity { m.records = [m.records[i] for i in 1..m.records.len()] }

@@ -66,7 +66,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -251,6 +251,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             core.Row { setting: .WindowMoves, title: "Move and size the window in front", note: if s.window_moves_able { "Halves, thirds, centring and more, by name or by shortcut." } else { "This desktop does not let one app move the windows of others." }, control: .Switch { on: s.window_moves && s.window_moves_able } }
             core.Row { setting: .WindowGap, title: "Gap between windows", control: .Pick { options: ["${g}" for g in core.GAPS], at: gap_at(s.window_gap) } }
             core.Row { setting: .WindowCycle, title: "A half pressed again", note: "Steps through sizes, or moves on to the next display.", control: .Pick { options: [c.title() for c in core.WINDOW_CYCLES], at: match s.window_cycle { .Off => 0, .Sizes => 1, .Displays => 2 } } }
+            core.Row { setting: .WindowSizes, title: "Sizes of your own", note: if s.window_sizes.is_empty() { "“customSizes” in the settings file: a name, a width and a height." } else if s.window_sizes.len() == 1 { "One size, kept in “customSizes” in the settings file." } else { "${s.window_sizes.len()} sizes, kept in “customSizes” in the settings file." }, control: .Press { label: "Open", able: true } }
         ] }]
     }
 }
@@ -322,7 +323,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
         .Press { setting } => match setting {
             .Ranking => if sure { return .ResetRanking } else { p.sure = true }
             .ClearClips => if sure { return .ClearClips } else { p.sure = true }
-            .File | .FileFolders => return .OpenFile
+            .File | .FileFolders | .WindowSizes => return .OpenFile
             .Begin => { p.open = false; if p.keys_way == .Gnome && p.gnome_keys(p.gnome_at()) != p.keys_words { return .AskGnome } }
             .Shortcut => return .CopyCommand
             _ => {}
@@ -417,6 +418,7 @@ priv fn more_words(setting: core.Setting) -> str {
         .Files => "index find search"
         .HiddenFiles => "dot files"
         .FileFolders => "scopes ignore patterns exclude"
+        .WindowSizes => "custom sizes own size width height"
         _ => ""
     }
 }

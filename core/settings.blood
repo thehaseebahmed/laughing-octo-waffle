@@ -73,19 +73,21 @@ pub struct Settings {
     pub window_moves: bool = false
     pub window_gap: i64 = 0
     pub window_cycle: core.WindowCycle = .Off
+    /// Sizes of one's own, in the order of the file.
+    pub window_sizes: Vec<core.WindowSize> = []
     pub window_moves_able: bool = true
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 37] = [
+const KEYS: [(str, str); 38] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
-    ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle")
+    ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -126,6 +128,10 @@ pub fn Settings.read(s: core.Settings, text: str) -> core.Reading {
         let .Object { keys, values: members } = values[i] else { out.problems.push("“$section” must be an object"); continue }
         for j in 0..keys.len() {
             let key = "$section.${keys[j]}"
+            if key == "windowManagement.customSizes" {
+                if core.window_sizes_in(members[j], mut out.problems) is .Some(sizes) { out.settings.window_sizes = sizes } else { out.problems.push("“$key” must be a list") }
+                continue
+            }
             if key == "applications.apps" || key == "systemSettings.panes" || key == "commands.builtIn" {
                 seen_buckets.push(key.clone())
                 core.read_choices(members[j], key, s.choices, mut choices, mut out.problems)
@@ -315,6 +321,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "windowManagement.enabled" => "${s.window_moves}"
         "windowManagement.gap" => "${s.window_gap}"
         "windowManagement.cycle" => std.json.encode(s.window_cycle.word())
+        "windowManagement.customSizes" => core.window_sizes_word(s.window_sizes)
         "emoji.columns" => "${s.emoji_columns}"
         "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {
