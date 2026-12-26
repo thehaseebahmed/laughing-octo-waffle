@@ -1,0 +1,444 @@
+// Follows Tinycast's WindowPlacementEngine.swift.
+/// Where a window command puts a window: a screen, a window and a command in, a rectangle out. One space for all
+/// systems: the origin at the top left of the main display, and y going down.
+namespace core
+
+/// A rectangle in that space, in points.
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}
+
+pub fn Rect.right(r: core.Rect) -> f64 { r.x + r.w }
+pub fn Rect.bottom(r: core.Rect) -> f64 { r.y + r.h }
+pub fn Rect.mid_x(r: core.Rect) -> f64 { r.x + r.w / 2.0 }
+pub fn Rect.mid_y(r: core.Rect) -> f64 { r.y + r.h / 2.0 }
+pub fn Rect.is_empty(r: core.Rect) -> bool { r.w <= 0.0 || r.h <= 0.0 }
+
+/// The part two rectangles share, or none.
+pub fn Rect.overlap(a: core.Rect, b: core.Rect) -> Option<core.Rect> {
+    let x = std.num.max<f64>(a.x, b.x)
+    let y = std.num.max<f64>(a.y, b.y)
+    let r = std.num.min<f64>(a.right(), b.right())
+    let bottom = std.num.min<f64>(a.bottom(), b.bottom())
+    if r < x || bottom < y { return .None }
+    .Some(core.Rect { x, y, w: r - x, h: bottom - y })
+}
+
+/// Whether two rectangles share more than an edge.
+pub fn Rect.meets(a: core.Rect, b: core.Rect) -> bool { a.overlap(b) is .Some(o) && o.w > 0.0 && o.h > 0.0 }
+
+pub fn Rect.union(a: core.Rect, b: core.Rect) -> core.Rect {
+    let x = std.num.min<f64>(a.x, b.x)
+    let y = std.num.min<f64>(a.y, b.y)
+    core.Rect { x, y, w: std.num.max<f64>(a.right(), b.right()) - x, h: std.num.max<f64>(a.bottom(), b.bottom()) - y }
+}
+
+pub fn Rect.holds(a: core.Rect, b: core.Rect) -> bool { b.x >= a.x && b.y >= a.y && b.right() <= a.right() && b.bottom() <= a.bottom() }
+
+/// A display: all of it, and the part that windows may use.
+@derive(Copy, Eq, Show)
+pub struct TileScreen {
+    pub id: u64
+    pub frame: core.Rect
+    pub visible: core.Rect
+}
+
+/// Where a window that would not shrink sits in its slot: a left half stays on the left. Low is left or top.
+@derive(Copy, Eq, Show)
+pub enum Along { Low, Middle, High }
+
+@derive(Copy, Eq, Show)
+pub struct Anchor { pub across: core.Along, pub down: core.Along }
+
+pub const TOP_LEFT: core.Anchor = core.Anchor { across: .Low, down: .Low }
+pub const CENTRED: core.Anchor = core.Anchor { across: .Middle, down: .Middle }
+
+priv fn tile_along(a: core.Along, start: f64, room: f64, length: f64) -> f64 {
+    match a { .Low => start, .Middle => start + (room - length) / 2.0, .High => start + room - length }
+}
+
+/// Puts a window of this size in the slot, where an app made itself larger than the slot.
+pub fn Anchor.place(a: core.Anchor, w: f64, h: f64, slot: core.Rect) -> core.Rect {
+    core.Rect { x: tile_along(a.across, slot.x, slot.w, w), y: tile_along(a.down, slot.y, slot.h, h), w, h }
+}
+
+@derive(Eq, Show)
+pub struct TileAsk {
+    pub command: core.WindowCommand
+    pub window: core.Rect
+    pub screens: Vec<core.TileScreen>
+    pub gap: f64 = 0.0
+    /// The place in the cycle, which `WindowMemory` keeps, so that this stays without state.
+    pub step: i64 = 0
+    pub cycle: core.WindowCycle = .Off
+    /// The display the chain began on. None, or one since unplugged, means the one the window is on.
+    pub origin: Option<u64> = .None
+    /// Only Restore reads it.
+    pub restore: Option<core.Rect> = .None
+    /// The tile that last put this window where it is, so that a move to another display draws it again.
+    pub last_tile: Option<core.WindowCommand> = .None
+    pub wraps: bool = true
+    /// Off, a move to another display keeps the window's size in points.
+    pub keeps_proportions: bool = true
+}
+
+@derive(Copy, Eq, Show)
+pub struct Placement {
+    pub frame: core.Rect
+    pub screen: u64
+    pub anchor: core.Anchor
+    pub resizes: bool
+    /// The tile the window is now, which a later move to another display draws again instead of scaling.
+    pub tile: Option<core.WindowCommand> = .None
+}
+
+/// Make Larger, Make Smaller and the nudges step by this part of the screen.
+const STEP_PART: f64 = 0.05
+const ALMOST: f64 = 0.9
+const REASONABLE: f64 = 0.6
+/// 60% of a 5K display is not a reasonable size for a window.
+const REASONABLE_W: f64 = 1025.0
+const REASONABLE_H: f64 = 900.0
+pub const GAP_MOST: i64 = 64
+
+/// Where the command puts the window, or none when nothing is to be written.
+pub fn place_window(ask: core.TileAsk) -> Option<core.Placement> {
+    let p = tile_geometry(ask)?
+    .Some(core.Placement { tile: landed_tile(ask), ..p })
+}
+
+/// Off, keeping proportions moves the window in points, so it is no longer the tile it was.
+priv fn landed_tile(ask: core.TileAsk) -> Option<core.WindowCommand> {
+    if ask.command == .NextDisplay || ask.command == .PreviousDisplay {
+        let last = ask.last_tile ?? return .None
+        return if ask.keeps_proportions && core.is_tile(last) { .Some(last) } else { .None }
+    }
+    if core.is_tile(ask.command) { .Some(ask.command) } else { .None }
+}
+
+priv fn tile_geometry(ask: core.TileAsk) -> Option<core.Placement> {
+    if ask.screens.is_empty() { return .None }
+    if ask.command == .Restore { return restore_placement(ask) }
+    let host = core.screen_of(ask.window, ask.screens)?
+    if host.visible.w <= 0.0 || host.visible.h <= 0.0 { return .None }
+    if ask.command == .NextDisplay || ask.command == .PreviousDisplay { return display_placement(ask, host) }
+    let gap = core.safe_gap(ask.gap, host.visible)
+    // 1 for a command that does not cycle, so that an old step never leaks in.
+    let step = tile_wrapped(ask.step, core.cycle_length(ask.command, ask.screens, ask.cycle))
+    if half_of(ask.command) is .Some(half) { return .Some(half_placement(ask, half, host, step)) }
+    let base: Option<Parts> = if ask.command == .CenterHalf { .Some(centred_parts(SIZES[step.to_u64()])) } else { tile_parts(ask.command) }
+    if base is .Some(b) { return .Some(tile_placement(tile_turned(b, ask.command, host), host, gap)) }
+    let room = core.canvas(host.visible, gap)
+    if room.w <= 0.0 || room.h <= 0.0 { return .None }
+    let now = ask.window
+    let at = host.id
+    match ask.command {
+        .Maximize => .Some(core.Placement { frame: room, screen: at, anchor: core.TOP_LEFT, resizes: true })
+        .AlmostMaximize => .Some(core.Placement { frame: core.rounded(core.CENTRED.place(room.w * ALMOST, room.h * ALMOST, room)), screen: at, anchor: core.CENTRED, resizes: true })
+        // The cap makes it the same on every display; 0.6 stays inside the canvas.
+        .ReasonableSize => .Some(core.Placement { frame: core.rounded(core.CENTRED.place(std.num.min<f64>(room.w * REASONABLE, REASONABLE_W), std.num.min<f64>(room.h * REASONABLE, REASONABLE_H), room)), screen: at, anchor: core.CENTRED, resizes: true })
+        // Both keep the other side, but inside the canvas, so a window off the display comes back.
+        .MaximizeHeight => .Some(core.Placement { frame: core.rounded(core.clamped(core.Rect { x: now.x, y: room.y, w: now.w, h: room.h }, room)), screen: at, anchor: core.TOP_LEFT, resizes: true })
+        .MaximizeWidth => .Some(core.Placement { frame: core.rounded(core.clamped(core.Rect { x: room.x, y: now.y, w: room.w, h: now.h }, room)), screen: at, anchor: core.TOP_LEFT, resizes: true })
+        .Center => .Some(core.Placement { frame: core.rounded(core.CENTRED.place(std.num.min<f64>(now.w, room.w), std.num.min<f64>(now.h, room.h), room)), screen: at, anchor: core.CENTRED, resizes: true })
+        .MakeLarger | .MakeSmaller => .Some(core.Placement { frame: tile_resized(now, room, ask.command == .MakeLarger), screen: at, anchor: core.CENTRED, resizes: true })
+        .MoveLeft | .MoveRight | .MoveUp | .MoveDown | .MoveToLeftEdge | .MoveToRightEdge | .MoveToTopEdge | .MoveToBottomEdge => {
+            if now.is_empty() { return .None }
+            .Some(core.Placement { frame: tile_shifted(now, room, ask.command), screen: at, anchor: core.TOP_LEFT, resizes: false })
+        }
+        _ => .None
+    }
+}
+
+// ---- Screens ----
+
+/// The display a window is on: the one with most of it, else the one with its middle.
+pub fn screen_of(frame: core.Rect, screens: [core.TileScreen]) -> Option<core.TileScreen> {
+    if screens.is_empty() { return .None }
+    let best: Option<core.TileScreen> = .None
+    let most = 0.0
+    for s in screens {
+        let area = if s.frame.overlap(frame) is .Some(o) { o.w * o.h } else { 0.0 }
+        if area > most { most = area; best = .Some(s) }
+    }
+    if best is .Some(s) { return .Some(s) }
+    for s in screens { if s.frame.holds(core.Rect { x: frame.mid_x(), y: frame.mid_y(), w: 0.0, h: 0.0 }) { return .Some(s) } }
+    .Some(screens[0])
+}
+
+priv fn cmp_f64(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Left to right, then top to bottom, however the system listed them.
+pub fn ordered_screens(screens: [core.TileScreen]) -> Vec<core.TileScreen> {
+    let out = screens.to_vec()
+    out.sort_by({ a, b => if a.frame.x != b.frame.x { cmp_f64(a.frame.x, b.frame.x) } else { cmp_f64(a.frame.y, b.frame.y) } })
+    out
+}
+
+priv fn screen_index_of(screens: [core.TileScreen], id: u64) -> Option<u64> {
+    for i in 0..screens.len() { if screens[i].id == id { return .Some(i) } }
+    .None
+}
+
+priv fn display_placement(ask: core.TileAsk, host: core.TileScreen) -> Option<core.Placement> {
+    let strip = core.ordered_screens(ask.screens)
+    // With one display both are nothing at all.
+    if strip.len() < 2 { return .None }
+    let index = screen_index_of(strip, host.id)?
+    let next = index.to_i64() + if ask.command == .NextDisplay { 1 } else { -1 }
+    if !ask.wraps && (next < 0 || next >= strip.len().to_i64()) { return .None }
+    let to = strip[tile_wrapped(next, strip.len().to_i64()).to_u64()]
+    .Some(core.Placement { frame: moved_frame(ask, host, to), screen: to.id, anchor: core.CENTRED, resizes: true })
+}
+
+priv fn moved_frame(ask: core.TileAsk, from: core.TileScreen, to: core.TileScreen) -> core.Rect {
+    let f = ask.window
+    let to_gap = core.safe_gap(ask.gap, to.visible)
+    let source = core.canvas(from.visible, core.safe_gap(ask.gap, from.visible))
+    let target = core.canvas(to.visible, to_gap)
+    if !ask.keeps_proportions {
+        let kept = core.Rect { x: target.x + f.x - source.x, y: target.y + f.y - source.y, w: std.num.min<f64>(to.visible.w, f.w), h: std.num.min<f64>(to.visible.h, f.h) }
+        return core.rounded(core.clamped(kept, to.visible))
+    }
+    // Exact beats proportional: a tile nobody moved is drawn again rather than scaled.
+    if ask.last_tile is .Some(last) && tile_parts(last) is .Some(base) {
+        let p = tile_turned(base, last, to)
+        return core.tile(to.visible, p.x0, p.x1, p.y0, p.y1, to_gap)
+    }
+    if source.w <= 0.0 || source.h <= 0.0 { return f }
+    let rx = (f.x - source.x) / source.w
+    let ry = (f.y - source.y) / source.h
+    let scaled = core.Rect { x: target.x + rx * target.w, y: target.y + ry * target.h, w: std.num.min<f64>(to.visible.w, f.w / source.w * target.w), h: std.num.min<f64>(to.visible.h, f.h / source.h * target.h) }
+    core.rounded(core.clamped(scaled, to.visible))
+}
+
+// ---- Restore ----
+
+priv fn restore_placement(ask: core.TileAsk) -> Option<core.Placement> {
+    let r = ask.restore?
+    let host = core.screen_of(r, ask.screens)?
+    // A restore point that is off every display comes back in the middle, not out of reach.
+    let lost = match host.visible.overlap(r) { .Some(o) => o.w < 40.0 || o.h < 40.0, .None => true }
+    let frame = if lost { core.rounded(core.clamped(core.CENTRED.place(r.w, r.h, host.visible), host.visible)) } else { r }
+    .Some(core.Placement { frame, screen: host.id, anchor: core.CENTRED, resizes: true })
+}
+
+// ---- Tiles ----
+
+@derive(Copy, Eq, Show)
+priv struct Parts { x0: f64, x1: f64, y0: f64, y1: f64, anchor: core.Anchor }
+
+priv fn Parts.flipped(p: Parts) -> Parts { Parts { x0: p.y0, x1: p.y1, y0: p.x0, y1: p.x1, anchor: core.Anchor { across: p.anchor.down, down: p.anchor.across } } }
+
+const THIRD: f64 = 0.3333333333333333
+const TWO_THIRDS: f64 = 0.6666666666666666
+/// A half pressed again: a half, a third, two thirds.
+const SIZES: [f64; 3] = [0.5, THIRD, TWO_THIRDS]
+
+/// Named by their order, not by a side, so that a display taller than wide stacks them.
+priv fn follows_long_side(c: core.WindowCommand) -> bool {
+    c == .FirstThreeFourths || c == .LastThreeFourths || c == .FirstThird || c == .CenterThird || c == .LastThird || c == .FirstTwoThirds || c == .LastTwoThirds || c == .CenterHalf || c == .CenterTwoThirds
+}
+
+/// By the whole display, so that a Dock or panel on one side never turns it.
+priv fn tile_turned(p: Parts, c: core.WindowCommand, s: core.TileScreen) -> Parts {
+    if s.frame.h > s.frame.w && follows_long_side(c) { p.flipped() } else { p }
+}
+
+@derive(Copy, Eq, Show)
+priv struct Half { across: bool, leads: bool }
+
+priv fn half_of(c: core.WindowCommand) -> Option<Half> {
+    match c {
+        .LeftHalf => .Some(Half { across: true, leads: true })
+        .RightHalf => .Some(Half { across: true, leads: false })
+        .TopHalf => .Some(Half { across: false, leads: true })
+        .BottomHalf => .Some(Half { across: false, leads: false })
+        _ => .None
+    }
+}
+
+/// So much of the screen along its side, against its edge.
+priv fn Half.parts(h: Half, part: f64) -> Parts {
+    let a: f64 = if h.leads { 0.0 } else { 1.0 - part }
+    let b: f64 = if h.leads { part } else { 1.0 }
+    let side: core.Along = if h.leads { .Low } else { .High }
+    if h.across { Parts { x0: a, x1: b, y0: 0.0, y1: 1.0, anchor: core.Anchor { across: side, down: .Low } } } else { Parts { x0: 0.0, x1: 1.0, y0: a, y1: b, anchor: core.Anchor { across: .Low, down: side } } }
+}
+
+/// How many presses before the chain starts over. 1 when the command does not cycle.
+pub fn cycle_length(c: core.WindowCommand, screens: [core.TileScreen], cycle: core.WindowCycle) -> i64 {
+    if !c.cycles() { return 1 }
+    match cycle {
+        .Off => 1
+        .Sizes => 3
+        // Only a half against an edge has a slot on the strip, and with one display there is nowhere to go.
+        .Displays => if screens.len() > 1 && half_of(c) is .Some { (screens.len() * 2).to_i64() } else { 1 }
+    }
+}
+
+/// A half's slot on this press: its own edge, or one further along the strip of every display's halves.
+priv fn half_placement(ask: core.TileAsk, half: Half, host: core.TileScreen, step: i64) -> core.Placement {
+    if ask.cycle != .Displays { return tile_placement(half.parts(SIZES[step.to_u64()]), host, ask.gap) }
+    let strip = core.ordered_screens(ask.screens)
+    let from: Option<u64> = if ask.origin is .Some(o) && screen_index_of(strip, o) is .Some(i) { .Some(i) } else { screen_index_of(strip, host.id) }
+    let .Some(start) = from else { return tile_placement(half.parts(0.5), host, ask.gap) }
+    if strip.len() < 2 { return tile_placement(half.parts(0.5), host, ask.gap) }
+    // Left and Top walk backwards, so that one shortcut sweeps the desktop in one direction.
+    let slot = tile_wrapped(start.to_i64() * 2 + (if half.leads { 0 } else { 1 }) + (if half.leads { -step } else { step }), (strip.len() * 2).to_i64())
+    let on = Half { across: half.across, leads: slot % 2 == 0 }
+    tile_placement(on.parts(0.5), strip[(slot / 2).to_u64()], ask.gap)
+}
+
+priv fn tile_placement(p: Parts, s: core.TileScreen, gap: f64) -> core.Placement {
+    core.Placement { frame: core.tile(s.visible, p.x0, p.x1, p.y0, p.y1, core.safe_gap(gap, s.visible)), screen: s.id, anchor: p.anchor, resizes: true }
+}
+
+priv fn centred_parts(w: f64) -> Parts { Parts { x0: (1.0 - w) / 2.0, x1: (1.0 + w) / 2.0, y0: 0.0, y1: 1.0, anchor: core.Anchor { across: .Middle, down: .Low } } }
+
+priv fn tile_parts(c: core.WindowCommand) -> Option<Parts> {
+    if half_of(c) is .Some(h) { return .Some(h.parts(0.5)) }
+    let right_top = core.Anchor { across: .High, down: .Low }
+    match c {
+        .TopLeftQuarter => .Some(Parts { x0: 0.0, x1: 0.5, y0: 0.0, y1: 0.5, anchor: core.TOP_LEFT })
+        .TopRightQuarter => .Some(Parts { x0: 0.5, x1: 1.0, y0: 0.0, y1: 0.5, anchor: right_top })
+        .BottomLeftQuarter => .Some(Parts { x0: 0.0, x1: 0.5, y0: 0.5, y1: 1.0, anchor: core.Anchor { across: .Low, down: .High } })
+        .BottomRightQuarter => .Some(Parts { x0: 0.5, x1: 1.0, y0: 0.5, y1: 1.0, anchor: core.Anchor { across: .High, down: .High } })
+        .FirstThreeFourths => .Some(Parts { x0: 0.0, x1: 0.75, y0: 0.0, y1: 1.0, anchor: core.TOP_LEFT })
+        .LastThreeFourths => .Some(Parts { x0: 0.25, x1: 1.0, y0: 0.0, y1: 1.0, anchor: right_top })
+        .FirstThird => .Some(Parts { x0: 0.0, x1: THIRD, y0: 0.0, y1: 1.0, anchor: core.TOP_LEFT })
+        .CenterThird => .Some(Parts { x0: THIRD, x1: TWO_THIRDS, y0: 0.0, y1: 1.0, anchor: core.Anchor { across: .Middle, down: .Low } })
+        .LastThird => .Some(Parts { x0: TWO_THIRDS, x1: 1.0, y0: 0.0, y1: 1.0, anchor: right_top })
+        .FirstTwoThirds => .Some(Parts { x0: 0.0, x1: TWO_THIRDS, y0: 0.0, y1: 1.0, anchor: core.TOP_LEFT })
+        .LastTwoThirds => .Some(Parts { x0: THIRD, x1: 1.0, y0: 0.0, y1: 1.0, anchor: right_top })
+        // Half the screen's area, the sibling of Center Third.
+        .CenterHalf => .Some(centred_parts(0.5))
+        .CenterTwoThirds => .Some(Parts { x0: THIRD / 2.0, x1: 1.0 - THIRD / 2.0, y0: 0.0, y1: 1.0, anchor: core.Anchor { across: .Middle, down: .Low } })
+        _ => .None
+    }
+}
+
+/// Whether the command lands on the grid of parts, which a move to another display can draw again.
+pub fn is_tile(c: core.WindowCommand) -> bool { tile_parts(c) is .Some }
+
+/// A tile from parts of the free area. Edges on the screen's border take the whole gap, those between windows half.
+pub fn tile(visible: core.Rect, x0: f64, x1: f64, y0: f64, y1: f64, gap: f64) -> core.Rect {
+    let left = visible.x + x0 * visible.w + (if x0 == 0.0 { gap } else { gap / 2.0 })
+    let right = visible.x + x1 * visible.w - (if x1 == 1.0 { gap } else { gap / 2.0 })
+    let top = visible.y + y0 * visible.h + (if y0 == 0.0 { gap } else { gap / 2.0 })
+    let bottom = visible.y + y1 * visible.h - (if y1 == 1.0 { gap } else { gap / 2.0 })
+    core.rounded(core.Rect { x: left, y: top, w: std.num.max<f64>(1.0, right - left), h: std.num.max<f64>(1.0, bottom - top) })
+}
+
+/// The box that the commands which are no tile work in: the whole gap on every side.
+pub fn canvas(visible: core.Rect, gap: f64) -> core.Rect {
+    core.rounded(core.Rect { x: visible.x + gap, y: visible.y + gap, w: visible.w - 2.0 * gap, h: visible.h - 2.0 * gap })
+}
+
+// ---- Sizes ----
+
+/// However often it shrinks, a window never becomes nothing.
+priv fn tile_least(room: core.Rect) -> (f64, f64) {
+    (std.num.min<f64>(room.w, std.num.max<f64>(200.0, room.w * 0.15)), std.num.min<f64>(room.h, std.num.max<f64>(150.0, room.h * 0.15)))
+}
+
+/// Even, so that each edge moves a whole point and larger and smaller undo each other exactly.
+priv fn even_step(side: f64) -> f64 { std.num.max<f64>(2.0, std.f64.round(side * STEP_PART / 2.0) * 2.0) }
+
+/// About its middle, by a part of the screen.
+priv fn tile_resized(f: core.Rect, room: core.Rect, larger: bool) -> core.Rect {
+    let way = if larger { 1.0 } else { -1.0 }
+    let (lw, lh) = tile_least(room)
+    let w = std.num.min<f64>(room.w, std.num.max<f64>(lw, f.w + way * even_step(room.w)))
+    let h = std.num.min<f64>(room.h, std.num.max<f64>(lh, f.h + way * even_step(room.h)))
+    core.rounded(core.clamped(core.Rect { x: f.x - (w - f.w) / 2.0, y: f.y - (h - f.h) / 2.0, w, h }, room))
+}
+
+priv fn tile_shifted(f: core.Rect, room: core.Rect, c: core.WindowCommand) -> core.Rect {
+    let dx = std.f64.round(room.w * STEP_PART)
+    let dy = std.f64.round(room.h * STEP_PART)
+    let m = f
+    match c {
+        .MoveLeft => m.x -= dx
+        .MoveRight => m.x += dx
+        .MoveUp => m.y -= dy
+        .MoveDown => m.y += dy
+        .MoveToLeftEdge => m.x = room.x
+        .MoveToRightEdge => m.x = room.right() - f.w
+        .MoveToTopEdge => m.y = room.y
+        .MoveToBottomEdge => m.y = room.bottom() - f.h
+        _ => {}
+    }
+    core.rounded(core.clamped(m, room))
+}
+
+// ---- Parts of the above ----
+
+/// Rounds the four edges, not the corner and the size, so that two tiles that share an edge round it the same.
+pub fn rounded(r: core.Rect) -> core.Rect {
+    let x = std.f64.round(r.x)
+    let y = std.f64.round(r.y)
+    core.Rect { x, y, w: std.num.max<f64>(0.0, std.f64.round(r.right()) - x), h: std.num.max<f64>(0.0, std.f64.round(r.bottom()) - y) }
+}
+
+/// Inside the box, at the same size. One too large keeps its left or top edge in.
+pub fn clamped(f: core.Rect, box: core.Rect) -> core.Rect {
+    let x = std.num.min<f64>(std.num.max<f64>(f.x, box.x), std.num.max<f64>(box.x, box.right() - f.w))
+    let y = std.num.min<f64>(std.num.max<f64>(f.y, box.y), std.num.max<f64>(box.y, box.bottom() - f.h))
+    core.Rect { x, y, w: f.w, h: f.h }
+}
+
+/// A gap wider than the screen would make tiles of no width, so it is capped first.
+pub fn safe_gap(gap: f64, visible: core.Rect) -> f64 {
+    if !gap.is_finite() || gap <= 0.0 || visible.w <= 0.0 || visible.h <= 0.0 { return 0.0 }
+    std.num.min<f64>(gap, std.num.min<f64>(visible.w, visible.h) / 10.0)
+}
+
+/// Into 0 up to the length, so that neither a step below 0 nor one past the end gets out.
+priv fn tile_wrapped(value: i64, length: i64) -> i64 { ((value % length) + length) % length }
+
+// ---- What the system says of the window in front ----
+
+/// The window in front and the displays it may go to, as the platform tells them.
+@derive(Eq, Show)
+pub struct FrontWindow {
+    /// The system's own number for the window, which the memory keeps it by.
+    pub key: u64
+    pub frame: core.Rect
+    pub screens: Vec<core.TileScreen>
+}
+
+priv fn tile_number(word: str) -> Option<f64> {
+    if word.starts_with("-") { let n = std.num.parse_u64(word[1..word.len()]) ?? return .None; return .Some(-n.to_f64()) }
+    let n = std.num.parse_u64(word) ?? return .None
+    .Some(n.to_f64())
+}
+
+/// Reads the window line, then one line for each display with its whole place and its free part. A display with no
+/// area is left out, and with none left there is nothing to move.
+pub fn front_in(text: str) -> Option<core.FrontWindow> {
+    let lines = [l.clone() for l in text.split("\n") if !l.is_empty()]
+    if lines.is_empty() { return .None }
+    let head = lines[0].split("\t")
+    if head.len() != 5 { return .None }
+    let key = std.num.parse_u64(head[0]) ?? return .None
+    let n = [tile_number(head[i]) ?? return .None for i in 1..5]
+    let screens: Vec<core.TileScreen> = []
+    for i in 1..lines.len() {
+        let parts = lines[i].split("\t")
+        if parts.len() != 9 { continue }
+        let id = std.num.parse_u64(parts[0]) ?? continue
+        let v: Vec<f64> = []
+        for j in 1..9 { v.push(tile_number(parts[j]) ?? break) }
+        if v.len() != 8 { continue }
+        let s = core.TileScreen { id, frame: core.Rect { x: v[0], y: v[1], w: v[2], h: v[3] }, visible: core.Rect { x: v[4], y: v[5], w: v[6], h: v[7] } }
+        if s.frame.is_empty() { continue }
+        screens.push(if s.visible.is_empty() { core.TileScreen { visible: s.frame, ..s } } else { s })
+    }
+    if screens.is_empty() { return .None }
+    .Some(core.FrontWindow { key, frame: core.Rect { x: n[0], y: n[1], w: n[2], h: n[3] }, screens })
+}

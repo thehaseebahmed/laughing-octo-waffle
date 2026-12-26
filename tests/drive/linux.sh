@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 34 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 37 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -707,6 +707,31 @@ xdotool type --delay 30 beta; sleep 0.3; xdotool key Return
 until_true 30 front beta-list || fail "the minimised window did not come back"
 xdotool keydown ctrl shift; xdotool key y; until_true 30 on_screen; sleep 0.8; xdotool key y; sleep 0.3; xdotool keyup shift ctrl
 until_true 30 front alpha-notes || fail "letting go of the keys did not switch to the window behind"
+# Moving windows: Left Half puts the window in front on the left of what the panel leaves free, Right Half on the
+# right, and Restore back where it began. Each place is read from the window manager with xwininfo, frame and all.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s.setdefault("windowManagement", {})["enabled"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+xmessage -title move-me -geometry 420x260+150+120 "Orlok moves this" >/dev/null 2>&1 & kids="$kids $!"
+until_true 50 xdotool search --name '^move-me$' || fail "the window to move did not open"
+mover=$(xdotool search --name '^move-me$' | head -1)
+sleep 1; xdotool windowactivate --sync "$mover"; until_true 30 front move-me || fail "the window to move did not come to the front"
+# placed: its frame as x y w h, from where its inside is and the frame's sides that the window manager gives
+placed() {
+    e=$(xprop -id "$mover" _NET_FRAME_EXTENTS | sed 's/.*= //; s/,//g')
+    xwininfo -id "$mover" | awk -v e="$e" 'BEGIN {split(e, s, " ")} /Absolute upper-left X/ {x=$NF} /Absolute upper-left Y/ {y=$NF} /Width:/ {w=$NF} /Height:/ {h=$NF} END {print x - s[1], y - s[3], w + s[1] + s[2], h + s[3] + s[4]}'
+}
+began=$(placed)
+set -- $(xprop -root _NET_WORKAREA | sed 's/.*= //; s/,//g'); wx=$1; wy=$2; ww=$3; wh=$4
+mid=$(( wx + (ww + 1) / 2 ))
+move() { xdotool key ctrl+shift+k; until_true 30 on_screen || fail "the launcher did not open to move a window"; until_true 20 front Orlok; xdotool type --delay 30 "$1"; sleep 0.3; xdotool key Return; until_true 30 gone || fail "the launcher stayed after $1"; sleep 0.8; }
+move "left half"
+[ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "Left Half put the window at $(placed), not $wx $wy $((mid - wx)) $wh"
+shot 73-left-half
+move "right half"
+[ "$(placed)" = "$mid $wy $((wx + ww - mid)) $wh" ] || fail "Right Half put the window at $(placed), not $mid $wy $((wx + ww - mid)) $wh"
+shot 74-right-half
+move "restore"
+[ "$(placed)" = "$began" ] || fail "Restore put the window at $(placed), not back at $began"
+shot 75-restored
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

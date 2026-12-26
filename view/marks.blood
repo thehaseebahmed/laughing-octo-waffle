@@ -161,6 +161,7 @@ pub fn tone_sign<Msg>(mut v: ui.View<Msg>, key: str, tone: core.Tone, ink: ui.Co
 /// The sign on an entry that is not an app: a prompt, a pair of sliders or a power button.
 pub fn kind_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.Kind, ink: ui.Color) {
     if kind == .Quicklink { view.link_sign(mut v, key, 14.0, ink); return }
+    if kind == .Window { view.window_sign(mut v, key, .LeftHalf, ink); return }
     v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
         let line = ui.canvas.StrokeStyle { width: 1.5, ink }
         match kind {
@@ -178,6 +179,7 @@ pub fn kind_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.Kind, ink: ui.Co
                 ctx.line(ui.canvas.Pt.new(7.0, 1.0), ui.canvas.Pt.new(7.0, 6.5), line)
                 ctx.arc(ui.canvas.Pt.new(7.0, 7.5), 5.0, -0.9, 4.04, line)
             }
+            .Window => {}
         }
     }
 }
@@ -240,5 +242,32 @@ pub fn file_sign<Msg>(mut v: ui.View<Msg>, key: str, kind: core.FileKind, size: 
         for (ax, ay, bx, by) in lines { ctx.line(ui.canvas.Pt.new(ax * k, ay * k), ui.canvas.Pt.new(bx * k, by * k), line) }
         if kind == .Document { for y in [7.5f32, 10.0] { ctx.line(ui.canvas.Pt.new(4.5 * k, y * k), ui.canvas.Pt.new(9.5 * k, y * k), line) } }
         if kind == .Audio { ctx.arc(ui.canvas.Pt.new(3.4 * k, 11.0 * k), 1.6 * k, 0.0, 6.2832, line); ctx.arc(ui.canvas.Pt.new(10.4 * k, 9.5 * k), 1.6 * k, 0.0, 6.2832, line) }
+    }
+}
+
+/// Where a window command puts the window: a screen's outline with that part filled, and a sign over it where the
+/// place alone does not say what happens.
+pub fn window_sign<Msg>(mut v: ui.View<Msg>, key: str, c: core.WindowCommand, ink: ui.Color) {
+    let (x0, y0, x1, y1, mark) = c.picture()
+    let (w, h) = (16.0f32, 12.0f32)
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        v.canvas_static("drawing", ui.Size { w, h }) { mut ctx =>
+            let line = ui.canvas.StrokeStyle { width: 1.0, ink }
+            let (l, t, r, b) = (0.5f32, 0.5f32, w - 0.5, h - 0.5)
+            ctx.line(ui.canvas.Pt.new(l, t), ui.canvas.Pt.new(r, t), line)
+            ctx.line(ui.canvas.Pt.new(r, t), ui.canvas.Pt.new(r, b), line)
+            ctx.line(ui.canvas.Pt.new(r, b), ui.canvas.Pt.new(l, b), line)
+            ctx.line(ui.canvas.Pt.new(l, b), ui.canvas.Pt.new(l, t), line)
+            // The filled part keeps a point clear of the outline.
+            let (fl, ft) = (1.5 + x0 * (w - 3.0), 1.5 + y0 * (h - 3.0))
+            let (fr, fb) = (1.5 + x1 * (w - 3.0), 1.5 + y1 * (h - 3.0))
+            let soft = if mark.is_empty() { ink } else { ui.Color { a: ink.a * 0.45, ..ink } }
+            ctx.tri_solid(ui.canvas.Pt.new(fl, ft), ui.canvas.Pt.new(fr, ft), ui.canvas.Pt.new(fr, fb), soft, 0)
+            ctx.tri_solid(ui.canvas.Pt.new(fl, ft), ui.canvas.Pt.new(fr, fb), ui.canvas.Pt.new(fl, fb), soft, 0)
+        }
+        if !mark.is_empty() {
+            let style = v.style(ui.Style { font: ui.Font { face: 0, size_pt: 9.0 }, color: .Some(ink) })
+            v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("sign", mark, style) }
+        }
     }
 }

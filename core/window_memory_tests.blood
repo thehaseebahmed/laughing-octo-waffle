@@ -1,0 +1,137 @@
+// Follows Tinycast's WindowCommandTests+Memory.swift. Full screen comes in a later pull request.
+namespace core
+
+const MEMORY_CLOCK: f64 = 1000000.0
+
+priv fn half_frame() -> core.Rect { wr(0.0, 0.0, 720.0, 900.0) }
+priv fn whole_frame() -> core.Rect { wr(0.0, 0.0, 1440.0, 900.0) }
+
+priv fn remember(m: core.WindowMemory, c: core.WindowCommand, at: core.Rect) -> core.WindowDecision { m.decide(1, c, at, 1, 3, MEMORY_CLOCK) }
+
+priv fn seeded_memory(tile: Option<core.WindowCommand>) -> core.WindowMemory {
+    let m = core.WindowMemory {}
+    let d = remember(m, .LeftHalf, tile_window())
+    m.commit(1, .LeftHalf, tile, d, half_frame(), 1, MEMORY_CLOCK)
+    m
+}
+
+priv fn filled_memory() -> core.WindowMemory {
+    let m = core.WindowMemory {}
+    for key in 0..100u64 { let d = m.decide(key, .LeftHalf, tile_window(), 1, 3, MEMORY_CLOCK); m.commit(key, .LeftHalf, .None, d, half_frame(), 1, MEMORY_CLOCK) }
+    m
+}
+
+test "a first press starts a fresh chain on its own display" {
+    let d = remember(core.WindowMemory {}, .LeftHalf, tile_window())
+    assert d.step == 0 && !d.can_restore
+    assert d.restore == tile_window() && d.origin == 1
+}
+
+test "repeats go round the cycle and never move the restore point" {
+    let m = seeded_memory(.None)
+    for want in [1i64, 2, 0, 1] {
+        let .Some(r) = m.record(1) else { assert false; return }
+        let d = remember(m, .LeftHalf, r.applied)
+        assert d.step == want && d.restore == tile_window() && d.can_restore
+        m.commit(1, .LeftHalf, .None, d, tile_at(.LeftHalf), 1, MEMORY_CLOCK)
+    }
+}
+
+test "another command starts the cycle over but keeps the restore point" {
+    let d = remember(seeded_memory(.None), .RightHalf, half_frame())
+    assert d.step == 0 && d.restore == tile_window()
+}
+
+test "another display starts the chain over there" {
+    let d = seeded_memory(.None).decide(1, .LeftHalf, half_frame(), 2, 3, MEMORY_CLOCK)
+    assert d.step == 0 && d.origin == 2
+}
+
+test "another window has its own chain" {
+    let d = seeded_memory(.None).decide(99, .LeftHalf, tile_window(), 1, 3, MEMORY_CLOCK)
+    assert d.step == 0 && !d.can_restore
+}
+
+test "a chain goes on from the display it landed on" {
+    let m = core.WindowMemory {}
+    let seed = m.decide(1, .LeftHalf, tile_window(), 1, 4, MEMORY_CLOCK)
+    m.commit(1, .LeftHalf, .None, seed, half_frame(), 2, MEMORY_CLOCK)
+    let d = m.decide(1, .LeftHalf, half_frame(), 2, 4, MEMORY_CLOCK)
+    assert d.step == 1 && d.origin == 1
+}
+
+test "a window moved by hand starts the cycle over and takes a new restore point" {
+    let dragged = wr(400.0, 400.0, 500.0, 300.0)
+    let d = remember(seeded_memory(.Some(.LeftHalf)), .LeftHalf, dragged)
+    assert d.step == 0 && d.restore == dragged && d.last_tile is .None
+}
+
+test "a point that an app rounds off keeps the cycle going" {
+    let rounded = wr(1.0, 0.0, 719.0, 900.0)
+    let d = remember(seeded_memory(.Some(.LeftHalf)), .LeftHalf, rounded)
+    assert d.step == 1 && d.last_tile == .Some(.LeftHalf)
+}
+
+test "with cycling off every repeat stays at the first step" {
+    let m = core.WindowMemory {}
+    let d = m.decide(1, .LeftHalf, tile_window(), 1, 1, MEMORY_CLOCK)
+    for _ in 0..5 {
+        m.commit(1, .LeftHalf, .None, d, half_frame(), 1, MEMORY_CLOCK)
+        d = m.decide(1, .LeftHalf, half_frame(), 1, 1, MEMORY_CLOCK)
+        assert d.step == 0
+    }
+}
+
+test "a command that does not cycle never moves on with cycling on" {
+    let length = core.cycle_length(.Maximize, [main_tile_screen()], .Sizes)
+    let m = core.WindowMemory {}
+    let d = m.decide(1, .Maximize, tile_window(), 1, length, MEMORY_CLOCK)
+    for _ in 0..5 {
+        m.commit(1, .Maximize, .None, d, whole_frame(), 1, MEMORY_CLOCK)
+        d = m.decide(1, .Maximize, whole_frame(), 1, length, MEMORY_CLOCK)
+        assert d.step == 0
+    }
+}
+
+test "a cycle starts over only after its time is up" {
+    for (elapsed, step) in [(30.0f64, 1i64), (120.0f64, 0i64)] {
+        let m = core.WindowMemory { timeout: .Some(60.0) }
+        let seed = remember(m, .LeftHalf, tile_window())
+        m.commit(1, .LeftHalf, .None, seed, half_frame(), 1, MEMORY_CLOCK)
+        assert m.decide(1, .LeftHalf, half_frame(), 1, 3, MEMORY_CLOCK + elapsed).step == step
+    }
+}
+
+test "the restore point lasts through a run of commands, and Restore twice stays put" {
+    let m = seeded_memory(.None)
+    let applied = half_frame()
+    for c in [core.WindowCommand.Maximize, .TopRightQuarter, .CenterThird] {
+        let d = remember(m, c, applied)
+        applied = tile_at(c)
+        m.commit(1, c, .None, d, applied, 1, MEMORY_CLOCK)
+    }
+    let d = remember(m, .Restore, applied)
+    assert d.restore == tile_window() && d.can_restore
+    let restored = tile_landed(core.TileAsk { restore: .Some(d.restore), ..tile_ask(.Restore) }) ?? wr(0.0, 0.0, 0.0, 0.0)
+    assert restored == tile_window()
+    m.commit(1, .Restore, .None, d, restored, 1, MEMORY_CLOCK)
+    let again = remember(m, .Restore, restored)
+    assert tile_landed(core.TileAsk { restore: .Some(again.restore), ..tile_ask(.Restore) }) == .Some(tile_window())
+}
+
+test "Restore does nothing for a window Orlok never moved" {
+    assert tile_landed(tile_ask(.Restore)) is .None
+}
+
+test "the memory keeps only the windows used last" {
+    let m = filled_memory()
+    assert m.count() == 64
+    assert m.record(99) is .Some && m.record(36) is .Some
+    assert m.record(35) is .None && m.record(0) is .None
+}
+
+test "forgetting drops only the window named" {
+    let m = filled_memory()
+    m.forget(99)
+    assert m.record(99) is .None && m.record(98) is .Some && m.count() == 63
+}

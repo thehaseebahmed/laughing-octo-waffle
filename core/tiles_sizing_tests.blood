@@ -1,0 +1,185 @@
+// Follows Tinycast's WindowCommandTests+Sizing.swift.
+namespace core
+
+priv fn gapped(c: core.WindowCommand, gap: f64) -> core.Rect { tile_landed(core.TileAsk { gap, ..tile_ask(c) }) ?? wr(-1.0, -1.0, 0.0, 0.0) }
+priv fn from_window(c: core.WindowCommand, w: core.Rect) -> Option<core.Rect> { tile_landed(core.TileAsk { window: w, ..tile_ask(c) }) }
+priv fn from_window_gap(c: core.WindowCommand, w: core.Rect, gap: f64) -> Option<core.Rect> { tile_landed(core.TileAsk { window: w, gap, ..tile_ask(c) }) }
+priv fn middle_window() -> core.Rect { wr(300.0, 300.0, 600.0, 400.0) }
+priv fn same_size(a: core.Rect, b: core.Rect) -> bool { a.w == b.w && a.h == b.h }
+
+// ---- Gaps ----
+
+test "a tile with a gap lands on its exact frame" {
+    for (c, gap, want) in [(core.WindowCommand.LeftHalf, 10.0f64, wr(10.0, 10.0, 705.0, 880.0)), (.RightHalf, 10.0f64, wr(725.0, 10.0, 705.0, 880.0)), (.FirstThreeFourths, 10.0f64, wr(10.0, 10.0, 1065.0, 880.0)), (.LastThreeFourths, 10.0f64, wr(365.0, 10.0, 1065.0, 880.0)), (.Maximize, 12.0f64, wr(12.0, 12.0, 1416.0, 876.0))] {
+        assert gapped(c, gap) == want
+    }
+}
+
+test "the space between neighbours is exactly the gap" {
+    for (a, b, gap) in [(core.WindowCommand.LeftHalf, core.WindowCommand.RightHalf, 10.0f64), (.FirstThird, .CenterThird, 10.0f64), (.CenterThird, .LastThird, 10.0f64), (.LeftHalf, .RightHalf, 9.0f64)] {
+        assert gapped(a, gap).right() + gap == gapped(b, gap).x
+    }
+    assert gapped(.TopHalf, 10.0).bottom() + 10.0 == gapped(.BottomHalf, 10.0).y
+}
+
+test "quarters keep one gap between them and stay in from every edge" {
+    let q = [gapped(c, 10.0) for c in [core.WindowCommand.TopLeftQuarter, .TopRightQuarter, .BottomLeftQuarter, .BottomRightQuarter]]
+    assert q[0].right() + 10.0 == q[1].x && q[0].bottom() + 10.0 == q[2].y
+    for r in q { assert r.x >= 10.0 && r.y >= 10.0 && r.right() <= 1430.0 && r.bottom() <= 890.0 }
+}
+
+test "any gap still gives a tile on the screen" {
+    for gap in [-5.0f64, 0.0, 10000.0] {
+        let t = gapped(.LeftHalf, gap)
+        assert t.w > 0.0 && t.h > 0.0 && main_tile_screen().visible.holds(t)
+    }
+}
+
+test "a gap below zero or not finite reads as none" {
+    for gap in [-5.0f64, 0.0 / 0.0, 1.0 / 0.0] { assert gapped(.LeftHalf, gap) == tile_at(.LeftHalf) }
+}
+
+test "a gap too big is cut to a tenth of the shorter side" {
+    assert gapped(.LeftHalf, 10000.0) == gapped(.LeftHalf, 90.0)
+}
+
+// ---- Sizes ----
+
+test "maximize fills what the screen has free" {
+    assert tile_at(.Maximize) == main_tile_screen().visible
+}
+
+test "almost maximize is centred and stays put" {
+    let almost = tile_at(.AlmostMaximize)
+    assert almost == wr(72.0, 45.0, 1296.0, 810.0)
+    assert from_window(.AlmostMaximize, almost) == .Some(almost)
+}
+
+test "a reasonable size is sixty percent and stays put" {
+    let r = tile_at(.ReasonableSize)
+    assert r == wr(288.0, 180.0, 864.0, 540.0)
+    assert from_window(.ReasonableSize, r) == .Some(r)
+}
+
+test "a reasonable size has no cap on a small display" {
+    assert tile_landed(tile_on(.ReasonableSize, tile_screen(7, wr(0.0, 0.0, 1280.0, 800.0)))) == .Some(wr(256.0, 160.0, 768.0, 480.0))
+}
+
+test "a reasonable size is capped and centred on a large display" {
+    let large = tile_screen(8, wr(0.0, 0.0, 3840.0, 2160.0))
+    let .Some(c) = tile_landed(tile_on(.ReasonableSize, large)) else { assert false; return }
+    assert c.w == 1025.0 && c.h == 900.0 && large.visible.holds(c)
+    assert std.f64.abs(c.mid_x() - large.visible.mid_x()) <= 0.5 && std.f64.abs(c.mid_y() - large.visible.mid_y()) <= 0.5
+}
+
+test "maximize height and width keep the other side exactly" {
+    let w = wr(100.0, 200.0, 300.0, 400.0)
+    assert from_window(.MaximizeHeight, w) == .Some(wr(100.0, 0.0, 300.0, 900.0))
+    assert from_window(.MaximizeWidth, w) == .Some(wr(0.0, 200.0, 1440.0, 400.0))
+}
+
+test "maximize height and width bring a window that strayed back" {
+    let stray = wr(-900.0, -900.0, 200.0, 150.0)
+    let .Some(tall) = from_window(.MaximizeHeight, stray) else { assert false; return }
+    assert tall.x == 0.0 && tall.w == 200.0 && tall.meets(main_tile_screen().visible)
+    let .Some(wide) = from_window(.MaximizeWidth, stray) else { assert false; return }
+    assert wide.y == 0.0 && wide.h == 150.0 && wide.meets(main_tile_screen().visible)
+}
+
+test "centre keeps the size and stays put" {
+    let c = from_window(.Center, wr(100.0, 200.0, 300.0, 400.0)) ?? wr(0.0, 0.0, 0.0, 0.0)
+    assert c == wr(570.0, 250.0, 300.0, 400.0) && from_window(.Center, c) == .Some(c)
+}
+
+test "centre brings a window too big onto the screen" {
+    let .Some(c) = from_window(.Center, wr(-500.0, -500.0, 3000.0, 2000.0)) else { assert false; return }
+    assert main_tile_screen().visible.holds(c)
+}
+
+// ---- Larger and smaller ----
+
+test "larger and smaller keep the centre" {
+    let w = tile_window()
+    let .Some(big) = from_window(.MakeLarger, w) else { assert false; return }
+    assert big.w > w.w && big.h > w.h && big.mid_x() == w.mid_x() && big.mid_y() == w.mid_y()
+    let .Some(small) = from_window(.MakeSmaller, w) else { assert false; return }
+    assert small.mid_x() == w.mid_x() && small.mid_y() == w.mid_y()
+}
+
+test "larger then smaller, or smaller then larger, gives back the exact window" {
+    for (a, b) in [(core.WindowCommand.MakeLarger, core.WindowCommand.MakeSmaller), (.MakeSmaller, .MakeLarger)] {
+        let changed = from_window(a, tile_window()) ?? wr(0.0, 0.0, 0.0, 0.0)
+        assert from_window(b, changed) == .Some(tile_window())
+    }
+}
+
+test "smaller again and again stops instead of vanishing" {
+    let w = tile_window()
+    for _ in 0..40 { w = from_window(.MakeSmaller, w) ?? w }
+    assert w.w > 0.0 && w.h > 0.0 && from_window(.MakeSmaller, w) == .Some(w)
+}
+
+test "larger again and again ends at maximize, gap and all" {
+    for gap in [0.0f64, 12.0] {
+        let w = tile_window()
+        for _ in 0..40 { w = from_window_gap(.MakeLarger, w, gap) ?? w }
+        assert w == gapped(.Maximize, gap) && from_window_gap(.MakeLarger, w, gap) == .Some(w)
+    }
+}
+
+// ---- Nudges ----
+
+test "a nudge moves by a twentieth of the screen and keeps the size" {
+    for c in [core.WindowCommand.MoveLeft, .MoveRight, .MoveUp, .MoveDown] { assert same_size(from_window(c, middle_window()) ?? wr(0.0, 0.0, 0.0, 0.0), middle_window()) }
+    assert from_window(.MoveLeft, middle_window()) == .Some(wr(228.0, 300.0, 600.0, 400.0))
+    assert from_window(.MoveUp, middle_window()) == .Some(wr(300.0, 255.0, 600.0, 400.0))
+}
+
+test "opposite nudges give back the place" {
+    for (a, b) in [(core.WindowCommand.MoveLeft, core.WindowCommand.MoveRight), (.MoveUp, .MoveDown)] {
+        assert from_window(b, from_window(a, middle_window()) ?? wr(0.0, 0.0, 0.0, 0.0)) == .Some(middle_window())
+    }
+}
+
+test "nudging ends against the edge" {
+    let w = middle_window()
+    for _ in 0..30 { w = from_window(.MoveLeft, w) ?? w }
+    assert w.x == 0.0 && same_size(w, middle_window()) && from_window(.MoveLeft, w) == .Some(w)
+}
+
+test "a window too wide is held at the edge when nudged" {
+    let wide = wr(100.0, 100.0, 2000.0, 400.0)
+    let .Some(p) = from_window(.MoveLeft, wide) else { assert false; return }
+    assert p.x == 0.0 && same_size(p, wide)
+}
+
+// ---- Edges ----
+
+test "a move to an edge keeps the size and the other side" {
+    let moves = [
+        (core.WindowCommand.MoveToLeftEdge, 0.0f64, wr(0.0, 300.0, 600.0, 400.0)), (.MoveToRightEdge, 0.0f64, wr(840.0, 300.0, 600.0, 400.0))
+        (.MoveToTopEdge, 0.0f64, wr(300.0, 0.0, 600.0, 400.0)), (.MoveToBottomEdge, 0.0f64, wr(300.0, 500.0, 600.0, 400.0))
+        (.MoveToLeftEdge, 12.0f64, wr(12.0, 300.0, 600.0, 400.0)), (.MoveToRightEdge, 12.0f64, wr(828.0, 300.0, 600.0, 400.0))
+        (.MoveToTopEdge, 12.0f64, wr(300.0, 12.0, 600.0, 400.0)), (.MoveToBottomEdge, 12.0f64, wr(300.0, 488.0, 600.0, 400.0))
+    ]
+    for (c, gap, want) in moves { assert from_window_gap(c, middle_window(), gap) == .Some(want) }
+}
+
+test "a window above the display comes back onto it" {
+    assert from_window(.MoveToLeftEdge, wr(300.0, -500.0, 600.0, 400.0)) == .Some(wr(0.0, 0.0, 600.0, 400.0))
+}
+
+test "a window too wide keeps its first edge on the display" {
+    assert from_window(.MoveToRightEdge, wr(100.0, 100.0, 2000.0, 400.0)) == .Some(wr(0.0, 100.0, 2000.0, 400.0))
+}
+
+test "a window with no area stays put" {
+    assert from_window(.MoveToRightEdge, wr(0.0, 0.0, 0.0, 0.0)) is .None
+}
+
+test "an edge is the display's own, not the whole desktop's" {
+    let on_right = wr(2000.0, 300.0, 600.0, 400.0)
+    let both = [main_tile_screen(), tile_screen(2, wr(1440.0, 0.0, 2560.0, 1440.0))].to_vec()
+    assert core.place_window(core.TileAsk { command: .MoveToLeftEdge, window: on_right, screens: both.clone() }) is .Some(p) && p.screen == 2 && p.frame == wr(1440.0, 300.0, 600.0, 400.0)
+    assert tile_landed(core.TileAsk { command: .MoveToRightEdge, window: on_right, screens: both.clone() }) == .Some(wr(3400.0, 300.0, 600.0, 400.0))
+}

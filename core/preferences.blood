@@ -3,15 +3,15 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, SystemSettings, Commands, Clipboard, Files, Emoji, Fallbacks
+pub enum Tab { General, Applications, SystemSettings, Commands, Windows, Clipboard, Files, Emoji, Fallbacks
     /// Only at the very first start, and not among the others.
     Welcome
 }
 
-pub const TABS: [core.Tab; 8] = [.General, .Applications, .SystemSettings, .Commands, .Clipboard, .Files, .Emoji, .Fallbacks]
+pub const TABS: [core.Tab; 9] = [.General, .Applications, .SystemSettings, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks]
 
 /// Whether a list of rows from the launcher is under the settings.
-pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .SystemSettings || t == .Commands }
+pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .SystemSettings || t == .Commands || t == .Windows }
 
 pub fn Tab.title(t: core.Tab) -> str {
     match t {
@@ -22,6 +22,7 @@ pub fn Tab.title(t: core.Tab) -> str {
         .Clipboard => "Clipboard"
         .Files => "Files"
         .Fallbacks => "Fallbacks"
+        .Windows => "Windows"
         .Emoji => "Emoji"
         .Welcome => "Welcome to ${core.NAME}"
     }
@@ -34,6 +35,7 @@ pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
         .Applications => e.kind == .Application
         .SystemSettings => e.kind == .SystemSetting
         .Commands => e.kind == .Command || e.kind == .SystemAction
+        .Windows => e.kind == .Window
     }
 }
 
@@ -64,7 +66,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -245,6 +247,11 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
         ]
         // Their list is the launcher's, under no group of settings.
         .Fallbacks => []
+        .Windows => [core.Group { title: "Window management", rows: [
+            core.Row { setting: .WindowMoves, title: "Move and size the window in front", note: if s.window_moves_able { "Halves, thirds, centring and more, by name or by shortcut." } else { "This desktop does not let one app move the windows of others." }, control: .Switch { on: s.window_moves && s.window_moves_able } }
+            core.Row { setting: .WindowGap, title: "Gap between windows", control: .Pick { options: ["${g}" for g in core.GAPS], at: gap_at(s.window_gap) } }
+            core.Row { setting: .WindowCycle, title: "A half pressed again", note: "Steps through sizes, or moves on to the next display.", control: .Pick { options: [c.title() for c in core.WINDOW_CYCLES], at: match s.window_cycle { .Off => 0, .Sizes => 1, .Displays => 2 } } }
+        ] }]
     }
 }
 
@@ -278,6 +285,14 @@ pub fn Preferences.gnome_wish(p: core.Preferences) -> str { p.gnome_keys(p.gnome
 
 priv fn keep_at(days: i64) -> u64 {
     for i in 0..core.KEEPS.len() { if core.KEEPS[i] == days { return i } }
+    0
+}
+
+/// The gaps on offer, in points. The file may have any from 0 to 64.
+pub const GAPS: [i64; 7] = [0, 4, 8, 12, 16, 24, 32]
+
+priv fn gap_at(gap: i64) -> u64 {
+    for i in 0..core.GAPS.len() { if core.GAPS[i] == gap { return i } }
     0
 }
 
@@ -357,6 +372,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .FilesInLauncher => s.files_in_launcher = !s.files_in_launcher
         .Emoji => s.emoji = !s.emoji
         .Windows => s.windows = !s.windows
+        .WindowMoves => s.window_moves = !s.window_moves
         _ => {}
     }
 }
@@ -372,6 +388,8 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .Keeps => if at < core.KEEPS.len() { s.clipboard_days = core.KEEPS[at] }
         .ClipReturn => s.clipboard_copies = at == 1
         .Columns => if at < core.COLUMNS.len() { s.emoji_columns = core.COLUMNS[at] }
+        .WindowGap => if at < core.GAPS.len() { s.window_gap = core.GAPS[at] }
+        .WindowCycle => if at < core.WINDOW_CYCLES.len() { s.window_cycle = core.WINDOW_CYCLES[at] }
         .SkinTone => if at < core.TONES.len() { s.emoji_tone = core.TONES[at] }
         .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
         _ => {}

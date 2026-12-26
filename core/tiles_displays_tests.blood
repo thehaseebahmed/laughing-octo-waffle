@@ -1,0 +1,169 @@
+// Follows Tinycast's WindowCommandTests+Displays.swift.
+namespace core
+
+priv fn large_right() -> core.TileScreen { tile_screen(2, wr(1440.0, 0.0, 2560.0, 1440.0)) }
+/// Out of order on purpose, to show that the order is worked out and not taken over.
+priv fn mixed() -> Vec<core.TileScreen> { [large_right(), main_tile_screen()].to_vec() }
+priv fn left_on_main() -> core.Rect { wr(0.0, 0.0, 720.0, 900.0) }
+priv fn left_on_large() -> core.Rect { wr(1440.0, 0.0, 1280.0, 1440.0) }
+
+priv fn across(c: core.WindowCommand, w: core.Rect, screens: [core.TileScreen]) -> core.TileAsk { core.TileAsk { command: c, window: w, screens: screens.to_vec() } }
+
+priv fn none_rect() -> core.Rect { wr(-1.0, -1.0, 0.0, 0.0) }
+
+// ---- Moving between displays ----
+
+test "with one display a move to another display does nothing" {
+    assert tile_landed(tile_ask(.NextDisplay)) is .None
+    assert tile_landed(tile_ask(.PreviousDisplay)) is .None
+}
+
+test "displays go left to right" {
+    assert [s.id for s in core.ordered_screens(mixed())] == [1u64, 2]
+}
+
+test "a left half maps onto a larger display in proportion, and back" {
+    let moved = tile_landed(across(.NextDisplay, left_on_main(), mixed())) ?? none_rect()
+    assert moved == left_on_large() && large_right().visible.holds(moved)
+    assert tile_landed(across(.PreviousDisplay, left_on_large(), mixed())) == .Some(left_on_main())
+}
+
+test "a move past the end goes round to the other end" {
+    assert core.place_window(across(.PreviousDisplay, left_on_main(), mixed())) is .Some(p) && p.screen == 2
+    assert core.place_window(across(.NextDisplay, left_on_large(), mixed())) is .Some(q) && q.screen == 1
+}
+
+test "a remembered tile is drawn again exactly on the other display" {
+    for (tile, gap) in [(core.WindowCommand.LeftHalf, 10.0f64), (.FirstThird, 0.0f64)] {
+        let w = tile_at(tile)
+        let want = tile_landed(core.TileAsk { gap, ..tile_on(tile, large_right()) })
+        assert tile_landed(core.TileAsk { gap, last_tile: .Some(tile), ..across(.NextDisplay, w, mixed()) }) == want
+    }
+}
+
+test "a move that kept the points leaves no tile for the next move to draw again" {
+    let trip = core.tile_trip([(core.WindowCommand.LeftHalf, true), (.NextDisplay, false), (.NextDisplay, true)], tile_window(), mixed())
+    assert trip[2] == wr(0.0, 0.0, 405.0, 563.0)
+}
+
+test "a maximized window fills the other display with the same gap, and comes back" {
+    let on_main = tile_landed(core.TileAsk { gap: 16.0, ..tile_ask(.Maximize) }) ?? none_rect()
+    let on_large = tile_landed(core.TileAsk { gap: 16.0, ..across(.NextDisplay, on_main, mixed()) }) ?? none_rect()
+    assert Option.Some(on_large) == tile_landed(core.TileAsk { gap: 16.0, ..tile_on(.Maximize, large_right()) })
+    assert tile_landed(core.TileAsk { gap: 16.0, ..across(.PreviousDisplay, on_large, mixed()) }) == .Some(on_main)
+}
+
+priv fn quarter_of_canvas() -> core.Rect { wr(368.0, 233.0, 704.0, 434.0) }
+priv fn quarter_on_large() -> core.Rect { wr(2088.0, 368.0, 1264.0, 704.0) }
+
+priv fn moved_by(c: core.WindowCommand, w: core.Rect, wraps: bool, keeps: bool, last: Option<core.WindowCommand>) -> Option<core.Rect> {
+    tile_landed(core.TileAsk { gap: 16.0, last_tile: last, wraps, keeps_proportions: keeps, ..across(c, w, mixed()) })
+}
+
+test "a window that is part of the screen keeps its proportions of the canvas, and comes back without growing" {
+    assert moved_by(.NextDisplay, quarter_of_canvas(), true, true, .None) == .Some(quarter_on_large())
+    assert moved_by(.PreviousDisplay, quarter_on_large(), true, true, .None) == .Some(quarter_of_canvas())
+}
+
+test "without going round, a move past the end does nothing" {
+    assert moved_by(.NextDisplay, quarter_on_large(), false, true, .None) is .None
+    assert moved_by(.PreviousDisplay, quarter_of_canvas(), false, true, .None) is .None
+}
+
+test "without going round, a move between displays still happens" {
+    assert moved_by(.NextDisplay, quarter_of_canvas(), false, true, .None) == .Some(quarter_on_large())
+}
+
+test "without proportions a window keeps its size and its place from the canvas's corner" {
+    assert moved_by(.NextDisplay, quarter_of_canvas(), true, false, .None) == .Some(wr(1808.0, 233.0, 704.0, 434.0))
+}
+
+test "without proportions a window too big for the other display is cut to it" {
+    assert moved_by(.PreviousDisplay, wr(1456.0, 16.0, 2000.0, 1200.0), true, false, .None) == .Some(wr(0.0, 0.0, 1440.0, 900.0))
+}
+
+test "without proportions a remembered tile keeps its size too" {
+    let half = tile_landed(core.TileAsk { gap: 16.0, ..tile_ask(.LeftHalf) }) ?? none_rect()
+    let moved = moved_by(.NextDisplay, half, true, false, .Some(.LeftHalf)) ?? none_rect()
+    assert moved.w == half.w && moved.h == half.h
+}
+
+test "a window across two displays is on the one that shows more of it" {
+    for (x, id) in [(1150.0f64, 1u64), (1300.0f64, 2u64)] { assert core.screen_of(wr(x, 0.0, 500.0, 100.0), mixed()) is .Some(s) && s.id == id }
+}
+
+test "a window off every display is still on one" {
+    assert core.screen_of(wr(-5000.0, -5000.0, 100.0, 100.0), mixed()) is .Some
+}
+
+// ---- The cycle of displays ----
+
+priv fn twin_right() -> core.TileScreen { tile_screen(2, wr(1440.0, 0.0, 1440.0, 900.0)) }
+priv fn twins() -> Vec<core.TileScreen> { [twin_right(), main_tile_screen()].to_vec() }
+priv fn on_twin_right() -> core.Rect { wr(1540.0, 100.0, 600.0, 400.0) }
+priv fn twin(id: u64) -> core.TileScreen { if id == 1 { main_tile_screen() } else { twin_right() } }
+priv fn display_step(c: core.WindowCommand, step: i64) -> Option<core.Rect> { tile_landed(core.TileAsk { step, cycle: .Displays, ..across(c, tile_window(), twins()) }) }
+
+test "a cycle has its length on two displays" {
+    for (c, cycle, n) in [(core.WindowCommand.LeftHalf, core.WindowCycle.Off, 1i64), (.LeftHalf, .Sizes, 3), (.LeftHalf, .Displays, 4), (.Maximize, .Displays, 1), (.CenterHalf, .Sizes, 3), (.CenterHalf, .Displays, 1)] {
+        assert core.cycle_length(c, twins(), cycle) == n
+    }
+}
+
+test "with one display the cycle of displays does nothing" {
+    assert core.cycle_length(.LeftHalf, [main_tile_screen()], .Displays) == 1
+}
+
+test "a half walks the strip of displays, and goes round" {
+    for (c, slots) in [(core.WindowCommand.LeftHalf, [(core.WindowCommand.LeftHalf, 1u64), (.RightHalf, 2), (.LeftHalf, 2), (.RightHalf, 1)]), (.RightHalf, [(.RightHalf, 1), (.LeftHalf, 2), (.RightHalf, 2), (.LeftHalf, 1)])] {
+        let want = [tile_landed(tile_on(tile, twin(id))) for (tile, id) in slots]
+        for i in 0..4u64 { assert display_step(c, i.to_i64()) == want[i] }
+        assert display_step(c, 4) == want[0]
+        assert display_step(c, -1) == want[3]
+    }
+}
+
+test "a half from the top or bottom walks the same strip on its own side" {
+    assert display_step(.TopHalf, 1) == tile_landed(tile_on(.BottomHalf, twin_right()))
+    assert display_step(.BottomHalf, 1) == tile_landed(tile_on(.TopHalf, twin_right()))
+}
+
+test "the cycle of sizes stays on its display" {
+    for step in 0..3i64 { assert tile_landed(core.TileAsk { step, cycle: .Sizes, ..across(.LeftHalf, tile_window(), twins()) }) == tile_landed(core.TileAsk { step, cycle: .Sizes, ..tile_ask(.LeftHalf) }) }
+}
+
+test "the centre half pays no heed to the cycle of displays" {
+    for step in 0..4i64 { assert display_step(.CenterHalf, step) == .Some(tile_at(.CenterHalf)) }
+}
+
+test "real presses walk the strip from where each landed" {
+    let walk = [tile_landed(tile_on(tile, s)) ?? none_rect() for (tile, s) in [(core.WindowCommand.LeftHalf, twin_right()), (.RightHalf, main_tile_screen()), (.LeftHalf, main_tile_screen()), (.RightHalf, twin_right()), (.LeftHalf, twin_right())]]
+    assert [p.frame for p in core.tile_presses(.LeftHalf, 5, on_twin_right(), twins())] == walk
+}
+
+test "an origin that was unplugged counts from the display the window is on" {
+    assert tile_landed(core.TileAsk { step: 1, cycle: .Displays, origin: .Some(99), ..across(.LeftHalf, tile_window(), twins()) }) == tile_landed(tile_on(.RightHalf, twin_right()))
+}
+
+test "one lap of presses visits every slot once" {
+    for start in [tile_window(), on_twin_right()] {
+        for c in [core.WindowCommand.LeftHalf, .RightHalf] {
+            let lap = core.tile_presses(c, core.cycle_length(c, twins(), .Displays).to_u64(), start, twins())
+            for i in 0..lap.len() { for j in 0..lap.len() { assert i == j || lap[i].frame != lap[j].frame } }
+            assert lap.any({ p => p.screen == 1 }) && lap.any({ p => p.screen == 2 })
+        }
+    }
+}
+
+test "the other display makes the gap safe for itself" {
+    let narrow = tile_screen(3, wr(1440.0, 0.0, 200.0, 900.0))
+    let want = tile_landed(core.TileAsk { gap: 100.0, ..tile_on(.LeftHalf, narrow) })
+    assert tile_landed(core.TileAsk { gap: 100.0, step: 2, cycle: .Displays, ..across(.LeftHalf, tile_window(), [main_tile_screen(), narrow]) }) == want
+}
+
+test "no setting gives a command that does not cycle a chain to walk" {
+    for c in core.WINDOW_COMMANDS {
+        if c.cycles() { continue }
+        for cycle in core.WINDOW_CYCLES { assert core.cycle_length(c, twins(), cycle) == 1 }
+    }
+}

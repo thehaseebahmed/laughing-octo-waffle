@@ -2,28 +2,29 @@ namespace core
 
 /// What a launcher row is. It decides the row's label, its section and what Return does.
 @derive(Copy, Eq, Show)
-pub enum Kind { Application, SystemSetting, SystemAction, Command, Quicklink }
+pub enum Kind { Application, SystemSetting, SystemAction, Window, Command, Quicklink }
 
 /// In the order their sections appear.
-pub const KINDS: [core.Kind; 5] = [.Application, .SystemSetting, .SystemAction, .Quicklink, .Command]
+pub const KINDS: [core.Kind; 6] = [.Application, .SystemSetting, .SystemAction, .Window, .Quicklink, .Command]
 
 pub fn Kind.label(k: core.Kind) -> str {
     match k {
         .Application => "Application"
         .SystemSetting => "System Setting"
         .SystemAction => "System Action"
+        .Window => "Window"
         .Command => "Command"
         .Quicklink => "Quicklink"
     }
 }
 
-pub fn Kind.section(k: core.Kind) -> str { "${k.label()}s" }
+pub fn Kind.section(k: core.Kind) -> str { if k == .Window { "Window Management" } else { "${k.label()}s" } }
 
 /// Which kind wins when nothing else decides. An app beats a command named after it.
 pub fn Kind.priority(k: core.Kind) -> i64 {
     match k {
         .Application => 4
-        .SystemAction | .Command | .Quicklink => 3
+        .SystemAction | .Window | .Command | .Quicklink => 3
         .SystemSetting => 1
     }
 }
@@ -34,6 +35,7 @@ pub fn Kind.verb(k: core.Kind) -> str {
         .Application => "Open Application"
         .SystemSetting => "Open System Setting"
         .SystemAction => "Run System Action"
+        .Window => "Move Window"
         .Command => "Run Command"
         .Quicklink => "Open Quicklink"
     }
