@@ -1,1 +1,2 @@
-orlok: ready, your desktop opens it with Meta+Space
+orlok: ready, make a shortcut in your desktop's settings that runs: /home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/package/bin/orlok toggle
+zwlr_layer_surface_v1@14: error 0: wrong configure serial: 170
