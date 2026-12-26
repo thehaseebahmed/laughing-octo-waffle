@@ -464,6 +464,8 @@ press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
 edit 's["windows"]["enabled"] = True'; sleep 1
 for t in alpha-notes beta-list; do : > "$out/$t.txt"; /usr/bin/open -a TextEdit "$out/$t.txt"; sleep 1; done
 sees "hidden TextEdit" "TextEdit did not open for the windows"
+# How fast windows move here, for tiling (#65). It only prints, and needs Accessibility of its own.
+[ -x ./out/moves.exe ] && ./out/moves.exe || echo "moves: not measured"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the windows"
 press 'keystroke "switch windows"'; press 'key code 36'; sleep 1.5; shot 72-windows
 if grep -q "switching windows needs Accessibility" "$out/log.txt"; then

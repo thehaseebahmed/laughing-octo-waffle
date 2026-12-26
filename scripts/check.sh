@@ -13,7 +13,7 @@ case "$(uname -s)" in
     Darwin) os=macos; export MACOSX_DEPLOYMENT_TARGET=13.0 ;;
     *) os=windows ;;
 esac
-ours="core calc view platform app pictures"
+ours="core calc view platform app pictures moves"
 step() { printf '\n== %s\n' "$*"; "$@"; }
 
 step blood pkg fetch # the packages in package.lock, checked against their hashes
@@ -27,6 +27,8 @@ mkdir -p out/drawn
 # The .exe ending does no harm elsewhere, and Windows needs it.
 step blood build app.main -o out/orlok.exe
 step blood build pictures.main -o out/pictures.exe
+# Measures how fast windows move here, for tiling (#65). The drives run it and print what it found.
+step blood build moves.main -o out/moves.exe
 mkdir -p out/fonts && cp assets/fonts/*.ttf out/fonts/
 
 # Symbols are drawn with the system's fonts. On Linux those differ per machine, so the pictures use the same two everywhere.
