@@ -43,8 +43,8 @@ test "every setting of the file is in the window, and changing it there changes 
     }
     // Three keys are in the lists of rows, and eight only in the file while the calendar is off: the notes folder,
     // and the calendar's minutes, address and hidden calendars among them. Four rows are buttons without a key, and
-    // the six rows of the widgets share the one key of their layout.
-    assert seen.len() + 11 == KEYS.len() + 4 + 5
+    // the seven rows of the widgets share the one key of their layout.
+    assert seen.len() + 11 == KEYS.len() + 4 + 6
 }
 
 test "the calendar's own settings come once it is on: the card's minutes, the address on Windows and a switch per calendar" {

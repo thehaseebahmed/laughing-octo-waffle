@@ -64,6 +64,10 @@ pub fn Palette.widget_face(p: core.Palette, w: core.Widget) -> core.WidgetFace {
             let next = p.agenda_next() ?? return status_face(w, core.no_events(), false)
             core.WidgetFace { title: w.title(), main: "${place.wall(next.start)} ${next.title}", detail: if next.all_day { "All day" } else { core.countdown(next.start, p.now) } }
         }
+        .NowPlaying => {
+            let playing = p.playing.clone() ?? return status_face(w, core.nothing_playing(p.settings.player_able), false)
+            core.WidgetFace { title: w.title(), main: playing.title.clone(), detail: if playing.status == "Paused" { "Paused" } else if playing.artist.is_empty() { "Playing" } else { playing.artist.clone() } }
+        }
         .RecentFiles => {
             if !p.settings.files { return status_face(w, core.widget_off("File search"), true) }
             let recent = p.files.recent(.All, p.now)
@@ -99,6 +103,7 @@ pub fn Palette.widget_verb(p: core.Palette, w: core.Widget) -> str {
         .Notes => if p.notes.is_empty() { "Create Note" } else { "Open Note" }
         .Agenda => "My Schedule"
         .RecentFiles => if p.files.recent(.All, p.now).is_empty() { "Search Files" } else { "Open" }
+        .NowPlaying => if p.playing.clone() is .Some(pl) && pl.status == "Playing" { "Pause" } else { "Play" }
     }
 }
 
@@ -116,6 +121,7 @@ pub fn Palette.run_widget(mut p: core.Palette, w: core.Widget) -> core.Outcome {
             if recent.is_empty() { p.push(.Files); return .None }
             .OpenFile { path: recent[0].path.clone() }
         }
+        .NowPlaying => if p.settings.player_able { .Act { act: .PlayPause } } else { .None }
     }
 }
 

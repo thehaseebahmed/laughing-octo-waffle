@@ -1,0 +1,52 @@
+/// What a media player plays, as the Now Playing card shows it. On Linux it comes from the player's MPRIS interface on
+/// the session bus, which `dbus-send` prints; these read what it printed.
+namespace core
+
+@derive(Eq, Show)
+pub struct Playing {
+    /// Playing, Paused or Stopped, as MPRIS says it.
+    pub status: str
+    pub title: str
+    pub artist: str = ""
+}
+
+/// The words between the first and the last quote of a line that dbus-send printed.
+priv fn quoted(line: str) -> Option<str> {
+    let first = line.find("\"") ?? return .None
+    let last = line.rfind("\"") ?? return .None
+    if last <= first { return .None }
+    .Some(line[first + 1..last].clone())
+}
+
+/// The PlaybackStatus that `org.freedesktop.DBus.Properties.Get` answered.
+pub fn mpris_status(printed: str) -> str {
+    for line in printed.split("\n") { if line.contains("string \"") { return quoted(line) ?? "" } }
+    ""
+}
+
+/// The title and the first artist in the Metadata that `org.freedesktop.DBus.Properties.Get` answered.
+pub fn mpris_track(printed: str) -> (str, str) {
+    let lines = [l.clone() for l in printed.split("\n")]
+    let title = ""
+    let artist = ""
+    for i in 0..lines.len() {
+        if lines[i].contains("string \"xesam:title\"") { title = after_key(lines, i) }
+        if lines[i].contains("string \"xesam:artist\"") { artist = after_key(lines, i) }
+    }
+    (title, artist)
+}
+
+/// The first string value after a dict entry's key, a line or a few further on.
+priv fn after_key(lines: [str], at: u64) -> str {
+    for j in at + 1..std.num.min<u64>(at + 5, lines.len()) {
+        if lines[j].contains("dict entry(") { return "" }
+        if lines[j].contains("string \"") { return quoted(lines[j]) ?? "" }
+    }
+    ""
+}
+
+/// What the card shows for what plays. Nothing at all, or a player that stopped, is idle.
+pub fn playing_of(status: str, title: str, artist: str) -> Option<core.Playing> {
+    if status != "Playing" && status != "Paused" || title.trim().is_empty() { return .None }
+    .Some(core.Playing { status: status.clone(), title: title.trim().clone(), artist: artist.trim().clone() })
+}

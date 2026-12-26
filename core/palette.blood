@@ -163,6 +163,8 @@ pub struct Palette {
     pub meeting: Option<core.Meeting> = .None
     /// The card lit in the row of cards, while it is there.
     pub widget: Option<core.Widget> = .None
+    /// What a media player plays, for the Now Playing card.
+    pub playing: Option<core.Playing> = .None
     pub schedule: Vec<core.Meeting> = []
     pub meetings_due: bool = true
     pub calendar_problem: str = ""

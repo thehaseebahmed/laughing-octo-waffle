@@ -64,6 +64,8 @@ struct State {
     calendar_names: Vec<str> = []
     /// When the cards above an empty search last looked at their sources; 0 while the launcher is hidden.
     widgets_at: f64 = 0.0
+    /// When the Now Playing card last asked the player.
+    player_at: f64 = 0.0
     ics_fetched_at: f64 = 0.0
     /// The `.ics` address last fetched. A new one is fetched at once.
     ics_fetched: str = ""
@@ -1217,12 +1219,19 @@ priv fn State.tend_notes(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { s
 }
 
 /// The row of cards: each time the launcher opens and every 30 seconds while it is open, the clock moves on and the
-/// notes are read again. Nothing happens while it is hidden.
-priv fn State.tend_widgets(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Clock, ui.WindowHost } {
+/// notes are read again; the player every three seconds. Nothing happens while it is hidden.
+priv fn State.tend_widgets(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.WindowHost } {
     if s.demo { return }
-    if !s.panel.shown { s.widgets_at = 0.0; return }
+    s.palette.settings.player_able = platform.player_able()
+    if !s.panel.shown { s.widgets_at = 0.0; s.player_at = 0.0; return }
     let kinds = s.palette.widget_kinds()
     let at = now()
+    // What plays changes often, so the player is asked every three seconds while its card shows.
+    if kinds.any({ k => k == .NowPlaying }) && at - s.player_at >= 3.0 {
+        s.player_at = at
+        let playing = platform.now_playing()
+        if playing != s.palette.playing { s.palette.playing = playing; r.invalidate(.Launcher) }
+    }
     if kinds.is_empty() || at - s.widgets_at < 30.0 { return }
     s.widgets_at = at
     s.palette.now = at
@@ -1493,7 +1502,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
         if s.panel.shown && s.card_change_at > 0.0 { shell.every("meeting", std.time.millis(1000), .Tick) }
-        if s.panel.shown && !s.palette.widget_kinds().is_empty() { shell.every("widgets", std.time.millis(30000), .Tick) }
+        if s.panel.shown && !s.palette.widget_kinds().is_empty() { shell.every("widgets", std.time.millis(if s.palette.widget_kinds().any({ k => k == .NowPlaying }) { 3000 } else { 30000 }), .Tick) }
         if s.ics_busy || s.palette.settings.calendar && !s.palette.settings.ics_address.is_empty() { shell.every("calendar", std.time.millis(if s.ics_busy { 200 } else { 60000 }), .Tick) }
         if s.armed != 0 || s.windows_again_at > 0.0 { shell.every("windows", std.time.millis(20), .Tick) }
         if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }

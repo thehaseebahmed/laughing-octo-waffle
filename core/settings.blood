@@ -91,6 +91,8 @@ pub struct Settings {
     /// Whether a calendar can be read here, and the names of the calendars last read. Not in the file.
     pub calendar_able: bool = true
     pub calendar_names: Vec<str> = []
+    /// Whether what a media player plays can be read here. Not in the file.
+    pub player_able: bool = true
     /// The row of cards above an empty search.
     pub widgets: core.WidgetLayout = core.WidgetLayout {}
     pub choices: Vec<core.Choice> = []

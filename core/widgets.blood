@@ -4,18 +4,18 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Widget { Agenda, Clocks, Notes, RecentFiles }
+pub enum Widget { Agenda, Clocks, Notes, RecentFiles, NowPlaying }
 
 /// Every card, in the order the settings offer them.
-pub const WIDGETS: [core.Widget; 4] = [.Agenda, .Clocks, .Notes, .RecentFiles]
+pub const WIDGETS: [core.Widget; 5] = [.Agenda, .Clocks, .Notes, .RecentFiles, .NowPlaying]
 
 /// Its name in the settings file, as Tinycast spells it.
 pub fn Widget.key(w: core.Widget) -> str {
-    match w { .Agenda => "agenda", .Clocks => "worldClocks", .Notes => "notes", .RecentFiles => "recentFiles" }
+    match w { .Agenda => "agenda", .Clocks => "worldClocks", .Notes => "notes", .RecentFiles => "recentFiles", .NowPlaying => "nowPlaying" }
 }
 
 pub fn Widget.title(w: core.Widget) -> str {
-    match w { .Agenda => "Agenda", .Clocks => "World Clocks", .Notes => "Notes", .RecentFiles => "Recent Files" }
+    match w { .Agenda => "Agenda", .Clocks => "World Clocks", .Notes => "Notes", .RecentFiles => "Recent Files", .NowPlaying => "Now Playing" }
 }
 
 pub fn widget_of(key: str) -> Option<core.Widget> {
@@ -241,6 +241,8 @@ pub struct WidgetStatus {
 pub fn widget_off(source: str) -> core.WidgetStatus { core.WidgetStatus { title: "$source is off", detail: "Turn it on in Settings" } }
 
 pub fn no_events() -> core.WidgetStatus { core.WidgetStatus { title: "Nothing on your calendar", detail: "Enjoy the free time" } }
+
+pub fn nothing_playing(able: bool) -> core.WidgetStatus { core.WidgetStatus { title: "Nothing playing", detail: if able { "Play something in any app" } else { "Not on this system yet" } } }
 
 pub fn no_files() -> core.WidgetStatus { core.WidgetStatus { title: "No recent files", detail: "Files you open show here" } }
 

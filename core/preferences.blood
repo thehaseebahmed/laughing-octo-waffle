@@ -207,7 +207,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             core.Group { title: "Calculator", rows: [
                 core.Row { setting: .Numbers, title: "Number format", note: "With a decimal comma, use ; between arguments.", control: .Pick { options: ["System", "1,234.5"], at: if s.english_numbers { 1 } else { 0 } } }
             ] }
-            widget_group(s)
+            widget_group(s, on)
             core.Group { title: "Search", rows: [
                 core.Row { setting: .Suggestions, title: "Show suggestions", note: "What you use most, when the search field is empty.", control: .Switch { on: s.suggestions } }
                 core.Row { setting: .Sensitivity, title: "Search sensitivity", note: "A lower one allows less exact matches.", control: .Pick { options: ["Low", "Medium", "High"], at: match s.sensitivity { .Low => 0, .Medium => 1, .High => 2 } } }
@@ -300,11 +300,11 @@ priv fn gap_at(gap: i64) -> u64 {
 
 /// The row of cards above an empty search: whether it shows, a switch for each card, the place of each card in the
 /// row, and whether the Notes card shows titles.
-priv fn widget_group(s: core.Settings) -> core.Group {
+priv fn widget_group(s: core.Settings, on: core.System) -> core.Group {
     let rows: Vec<core.Row> = [core.Row { setting: .Widgets, title: "Show widgets", note: "A row of cards above an empty search.", control: .Switch { on: !s.widgets.hidden } }]
     for i in 0..core.WIDGETS.len() {
         let w = core.WIDGETS[i]
-        rows.push(core.Row { setting: .WidgetCard { at: i }, title: w.title(), note: widget_note(w), control: .Switch { on: s.widgets.index_of(w) is .Some(_) } })
+        rows.push(core.Row { setting: .WidgetCard { at: i }, title: w.title(), note: if w == .NowPlaying && on != .Linux { "Not on this system yet." } else { widget_note(w) }, control: .Switch { on: s.widgets.index_of(w) is .Some(_) } })
     }
     let n = s.widgets.slots.len()
     if n > 1 {
@@ -320,6 +320,7 @@ priv fn widget_note(w: core.Widget) -> str {
         .Clocks => "The time in three places, and today's date."
         .Notes => "The newest note. Needs notes."
         .RecentFiles => "The file opened last. Needs file search."
+        .NowPlaying => "What a media player plays. Return plays or pauses it."
     }
 }
 

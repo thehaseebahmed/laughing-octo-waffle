@@ -62,3 +62,18 @@ test "a card never turns its source on, and no text of a note stands on it" {
     assert !p.settings.notes
     assert p.widget_face(.Agenda).off && p.widget_face(.RecentFiles).off
 }
+
+test "the Now Playing card shows what plays, and Return plays or pauses it" {
+    let p = widget_palette()
+    p.settings.widgets.add(.NowPlaying, .Some(.Clocks))
+    assert p.widget_face(.NowPlaying).main == "Nothing playing" && p.widget_face(.NowPlaying).detail == "Play something in any app"
+    p.playing = core.playing_of("Playing", "Clair de lune", "Claude Debussy")
+    assert p.widget_face(.NowPlaying).main == "Clair de lune" && p.widget_face(.NowPlaying).detail == "Claude Debussy"
+    let _ = p.on(.Move { down: false })
+    let _ = p.on(.Side { right: true })
+    assert p.chosen_widget() == .Some(.NowPlaying) && p.verb() == .Some("Pause")
+    assert p.on(.Activate) == .Act { act: .PlayPause }
+    p.settings.player_able = false
+    p.playing = .None
+    assert p.widget_face(.NowPlaying).detail == "Not on this system yet"
+}
