@@ -2,6 +2,17 @@
 /// Discovers the system's own settings pages on macOS, Windows and Linux.
 namespace platform
 
+/// The current desktop's own place for making shortcuts, when Orlok knows where it is and it is there.
+pub fn keyboard_settings() -> Option<core.Run> needs { std.sys.Env, std.sys.Fs } {
+    let home = env("HOME")
+    let set = env("XDG_CONFIG_HOME")
+    let config = if set.is_empty() { core.joined(home, ".config") } else { set }
+    let place = core.shortcut_settings(env("XDG_CURRENT_DESKTOP"), config) ?? return .None
+    // A file that is not there cannot be opened.
+    if place.clone() is .File { path } && platform.file_details(path) is .None { return .None }
+    .Some(place)
+}
+
 /// Settings pages for the current system.
 pub fn system_settings() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env, platform.Apps } {
     match std.os.target_os() {

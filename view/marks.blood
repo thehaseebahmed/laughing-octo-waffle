@@ -82,6 +82,18 @@ pub fn back_icon<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
     }
 }
 
+/// A keyboard: its frame, a row of keys and a space bar.
+pub fn keyboard_sign<Msg>(mut v: ui.View<Msg>, key: str, size: f32, ink: ui.Color) {
+    let k = size / 14.0
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut ctx =>
+        let line = ui.canvas.StrokeStyle { width: 1.5 * k, ink }
+        let corners = [(1.0f32, 3.0f32), (13.0, 3.0), (13.0, 11.0), (1.0, 11.0)]
+        for i in 0..4 { ctx.line(ui.canvas.Pt.new(corners[i].0 * k, corners[i].1 * k), ui.canvas.Pt.new(corners[(i + 1) % 4].0 * k, corners[(i + 1) % 4].1 * k), line) }
+        for x in [3.2f32, 5.7, 8.2, 10.7] { ctx.line(ui.canvas.Pt.new(x * k, 5.5 * k), ui.canvas.Pt.new((x + 0.9) * k, 5.5 * k), line) }
+        ctx.line(ui.canvas.Pt.new(4.5 * k, 8.5 * k), ui.canvas.Pt.new(9.5 * k, 8.5 * k), line)
+    }
+}
+
 pub fn equals_sign<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
         let line = ui.canvas.StrokeStyle { width: 1.5, ink }

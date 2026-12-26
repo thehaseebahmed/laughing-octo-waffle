@@ -130,6 +130,10 @@ pub struct Palette {
     pub settings_changes: u64 = 0
     /// What was wrong in the settings file.
     pub problems: Vec<str> = []
+    /// The ids of the apps that run, as the system said when the launcher last looked.
+    pub running: Vec<str> = []
+    /// For each app the system gives a file for: its id, and the file to show in the file manager.
+    pub places: Vec<(str, str)> = []
 }
 
 pub enum Event {
@@ -180,6 +184,9 @@ pub enum Event {
     OpenFavorite { slot: u64 }
     /// The answer becomes the query, so that the next step goes on from it.
     UseAnswer
+    /// Control, Shift and Q, with Option to force it: the selected app is asked to end.
+    QuitApp { force: bool }
+    RestartApp
     CopyCalculation
     PasteAnswer
     /// Asks for new exchange rates now, whatever the age of the ones there are.
@@ -230,6 +237,10 @@ pub enum Outcome {
     Forget { id: str }
     /// The person left a pairing.
     StopPairing
+    /// Ask this app to end, or with `force` end it without asking. The launcher hides.
+    EndApp { id: str, force: bool }
+    /// End this app, and open it again once it has ended, within five seconds.
+    RestartApp { id: str }
     Quit
 }
 
@@ -454,15 +465,18 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
             let items: Vec<core.MenuItem> = [
                 core.MenuItem { title: e.kind.verb(), action: .Run, chord: .Some(Chord.enter()) }
-                core.MenuItem { title: favorite, action: .ToggleFavorite, chord: .Some(core.Chord { key: "F", main: true, shift: true }), starts_section: true }
             ]
+            if p.show_item(e, std.os.target_os() == 1) is .Some(item) { items.push(item) }
+            items.push(core.MenuItem { title: favorite, action: .ToggleFavorite, chord: .Some(core.Chord { key: "F", main: true, shift: true }), starts_section: true })
             if e.kind == .Quicklink { items.push(core.MenuItem { title: "Edit Quicklink…", action: .EditLink, chord: .Some(Chord.main("E")) }) }
             let at = p.favorite_row()
             if at is .Some(i) && i > 0 { items.push(core.MenuItem { title: "Move Favorite Up", action: .FavoriteUp, chord: .Some(core.Chord { key: "↑", main: true, option: true }) }) }
             if at is .Some(i) && i + 1 < p.pinned() { items.push(core.MenuItem { title: "Move Favorite Down", action: .FavoriteDown, chord: .Some(core.Chord { key: "↓", main: true, option: true }) }) }
             for v in p.visits { if v.id == e.id { items.push(core.MenuItem { title: "Reset Ranking", action: .ResetRanking, starts_section: true }) } }
             // The way back is in the settings, so those cannot be hidden.
-            if !core.is_settings(e.id) { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items.len() == 2 }) }
+            let ranked = items.len()
+            if !core.is_settings(e.id) { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items[ranked - 1].action == .ToggleFavorite }) }
+            for item in p.ending_items(e, core.this_system()) { items.push(item.clone()) }
             .Some(core.Menu { header: e.title.clone(), items })
         }
         .Filter => .Some(p.filter_menu())
@@ -764,7 +778,8 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
             return if p.carry_out(.CopyAnswer) is .Copy { text } { .Paste { text, stay: false } } else { .None }
         }
         .PasteClip | .CopyClip | .PasteKeep => return if p.mode == .Emoji { p.use_chosen_emoji(action) } else { p.use_clip(action) }
-        .ShowFile => if p.chosen_file() is .Some(f) { return .ShowFile { path: f.path.clone() } }
+        .ShowFile => if p.chosen_file() is .Some(f) { return .ShowFile { path: f.path.clone() } } else { return p.app_outcome(action) }
+        .QuitApp | .ForceQuitApp | .RestartApp => return p.app_outcome(action)
         .PastePath => if p.chosen_file() is .Some(f) { return .Paste { text: f.path.clone(), stay: false } }
         .CopyFile => if p.chosen_file() is .Some(f) { return .CopyFile { path: f.path.clone() } }
         .CopyPath => if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
@@ -782,7 +797,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .Choose { at } => { let field = p.caret() ?? return .None; p.set_value(field, p.arguments()[field].options[at].clone()) }
         .ShowOnly { filter } => p.show_only(filter)
         .UseAnswer => {
-            if p.chosen_file() is .Some { return p.do_action(.ShowFile) }
+            if p.chosen_file() is .Some || p.chosen_app() is .Some { return p.do_action(.ShowFile) }
             if p.mode == .LinkForm { return p.run() }
             if p.mode == .Emoji { return p.use_chosen_emoji(.CopyClip) }
             // The main key with Return does whatever Return alone does not.
@@ -884,6 +899,8 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .DropAll => return p.do_action(.DropAll)
         .OpenSettings => return p.do_action(.OpenSettings)
         .UseAnswer => return p.do_action(.UseAnswer)
+        .QuitApp { force } => return p.do_action(if force { .ForceQuitApp } else { .QuitApp })
+        .RestartApp => return p.do_action(.RestartApp)
         .CopyCalculation => return p.do_action(.CopyCalculation)
         .PasteAnswer => return p.do_action(.PasteAnswer)
         .RefreshRates => if !p.asking { return .FetchRates }

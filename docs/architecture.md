@@ -177,6 +177,9 @@ through the folders in `fileSearch.scopes`, writes one file of names and ends, s
 - **The trash, never a delete.** `NSFileManager`, `IFileOperation` and `gio trash` do it, and only after a question.
 - **The file itself, or its path.** The main key with C puts the file on the clipboard as the system's file manager
   does, the same way a copied file in the clipboard history goes back. With Shift it is the path.
+- **A picture shows itself.** Another copy of this program (`orlok preview`) reads a picture file of up to 32 MB and
+  draws a small copy of at most 520 pixels into `previews/` in the cache folder, for only its owner to read. The
+  person's file is only read. The small copies go when the screen closes.
 - **In the launcher too,** with `fileSearch.showInLauncher`, off at first: the best five files under "Files", after what
   was ranked, once three letters or a whole path are typed. Their rows are `Line.File` and count in `Palette.found`,
   so no entry is taken for a file, and they have the actions of the screen.
@@ -193,6 +196,21 @@ that can be filled in is handed to it. What it cannot understand stays as it was
 - **Values are asked for beside the search,** only for the selected row, and drawing the fields reads neither the
   clipboard nor the clock.
 - Three searches are there until somebody changes one. Nothing is sent before Return.
+
+## Apps that run
+
+`core/app_actions.blood` gives an app's row Show in Folder (the main key and Return), and, only while the app runs,
+Restart (main key and R), Quit (Control, Shift and Q) and Force Quit (with Option or Alt too). On Linux Blood's window
+takes Control and Q with any other key as its own Quit, so there Quit and Force Quit are in the actions only. `core/running.blood` tells
+which apps run from the system's list of the person's programs, which `orlok_running_list` in `platform/native/apps_*`
+gives: on a Mac by the bundle, on Windows by the program that the Start menu's entry starts (a Store app has none, so it
+gets none of these), and on Linux by the desktop file's program, its file name or its 15-byte short name. A program that
+only starts another, as `env`, `sh`, `python3` or `flatpak` do, says nothing, so such apps get none of them either.
+
+- **Quit asks.** A Mac app gets `terminate`, a Windows app `WM_CLOSE` on each of its windows, and a Linux app
+  `_NET_CLOSE_WINDOW` on each of its X11 windows, or `SIGTERM` when it has none. Only Force Quit ends it at once.
+- **Restart waits at most five seconds** for every one of the app's processes to end, and opens it again only then.
+- The launcher looks at what runs when it opens and after it finds new apps, which takes a few milliseconds.
 
 ## The system's own actions
 
@@ -284,7 +302,7 @@ its Blood service.
 | Layout tests | everywhere, headless | every frame, inset and height in the visual spec |
 | Screenshots | each system's CI runner | the real renderer, compared with a stored picture within a tolerance |
 | End to end | Linux in CI | the real program under Xvfb, driven by real key events |
-| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.dev |
+| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.thehaseebahmed.com |
 
 ## Gates
 

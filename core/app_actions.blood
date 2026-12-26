@@ -1,0 +1,57 @@
+/// What can be done with an app beside opening it: show it in its folder, and end or restart it while it runs.
+/// Follows Tinycast's "Quitting and restarting apps" in docs/features/launcher.md.
+namespace core
+
+/// The app on the selected row of the launcher.
+pub fn Palette.chosen_app(p: core.Palette) -> Option<core.Entry> {
+    let e = p.entry_at(p.selected)?
+    if e.kind == .Application { .Some(e) } else { .None }
+}
+
+/// Whether the app runs now, as the system said when the launcher last looked.
+pub fn Palette.runs(p: core.Palette, id: str) -> bool { p.running.contains(id) }
+
+/// The file or folder that stands for the app, to show in the file manager. None when the system gives none.
+pub fn Palette.app_file(p: core.Palette, id: str) -> Option<str> {
+    for (at, path) in p.places { if at == id && !path.is_empty() { return .Some(path.clone()) } }
+    .None
+}
+
+/// The selected app while it runs: only then do Quit, Force Quit and Restart apply.
+pub fn Palette.running_app(p: core.Palette) -> Option<core.Entry> {
+    let e = p.chosen_app()?
+    if p.runs(e.id) { .Some(e) } else { .None }
+}
+
+/// The rows of an app's actions that are not about favorites and ranking.
+pub fn Palette.show_item(p: core.Palette, e: core.Entry, mac: bool) -> Option<core.MenuItem> {
+    let _ = p.app_file(e.id)?
+    .Some(core.MenuItem { title: if mac { "Show in Finder" } else { "Show in Folder" }, action: .ShowFile, chord: .Some(core.Chord.main("⏎")) })
+}
+
+/// Elsewhere the keys of Force Quit are words, so its title is shorter, to stay on one line. On Linux, Blood's
+/// window takes Control and Q with any other key as its own Quit, so Quit and Force Quit have no keys there.
+pub fn Palette.ending_items(p: core.Palette, e: core.Entry, on: core.System) -> Vec<core.MenuItem> {
+    if !p.runs(e.id) { return [] }
+    let keys = on != .Linux
+    [
+        core.MenuItem { title: "Restart Application", action: .RestartApp, chord: .Some(core.Chord.main("R")), starts_section: true }
+        core.MenuItem { title: "Quit Application", action: .QuitApp, chord: if keys { .Some(core.Chord { key: "Q", control: true, shift: true }) } else { .None } }
+        core.MenuItem { title: if on == .Mac { "Force Quit Application" } else { "Force Quit" }, action: .ForceQuitApp, chord: if keys { .Some(core.Chord { key: "Q", control: true, option: true, shift: true }) } else { .None }, danger: true }
+    ].to_vec()
+}
+
+/// The system this runs on.
+pub fn this_system() -> core.System { match std.os.target_os() { 1 => .Mac, 2 => .Windows, _ => .Linux } }
+
+/// What the app has to do for an app action. Nothing when it does not apply, so that its key does nothing.
+pub fn Palette.app_outcome(p: core.Palette, action: core.Action) -> core.Outcome {
+    match action {
+        .ShowFile => if p.chosen_app() is .Some(e) && p.app_file(e.id) is .Some(path) { return .ShowFile { path } }
+        .QuitApp => if p.running_app() is .Some(e) { return .EndApp { id: e.id.clone(), force: false } }
+        .ForceQuitApp => if p.running_app() is .Some(e) { return .EndApp { id: e.id.clone(), force: true } }
+        .RestartApp => if p.running_app() is .Some(e) { return .RestartApp { id: e.id.clone() } }
+        _ => {}
+    }
+    .None
+}

@@ -1,0 +1,42 @@
+namespace core
+
+priv fn linux_app(id: str, argv: [str]) -> core.App { core.App { entry: core.Entry { id: id.clone(), title: id.clone(), kind: .Application }, run: .Program { argv: argv.to_vec(), dir: "" } } }
+
+priv fn placed_app(id: str, place: str) -> core.App { core.App { entry: core.Entry { id: id.clone(), title: id.clone(), kind: .Application }, run: .System { id: id.clone() }, place: place.clone() } }
+
+test "the system's list of programs is read line by line, and a broken line is left out" {
+    let procs = core.processes_in("12\t/usr/lib/firefox/firefox\tfirefox\nbroken\n0\t/x\tx\n40\t/usr/bin/gedit (deleted)\tgedit\n\n")
+    assert procs == [core.Process { pid: 12, path: "/usr/lib/firefox/firefox", name: "firefox" }, core.Process { pid: 40, path: "/usr/bin/gedit", name: "gedit" }]
+}
+
+test "on Linux an app runs when a program has its program's path, file name or short name" {
+    let apps = [
+        linux_app("firefox.desktop", ["/usr/bin/firefox", "%u"]), linux_app("gedit.desktop", ["gedit"])
+        linux_app("long.desktop", ["/opt/x/gnome-system-monitor"]), linux_app("env.desktop", ["env", "GDK_BACKEND=x11", "-u", "X", "ghostty"])
+        linux_app("idle.desktop", ["thunar"])
+    ]
+    let procs = [
+        core.Process { pid: 1, path: "/usr/lib/firefox/firefox", name: "firefox" }, core.Process { pid: 2, path: "/usr/lib/firefox/firefox", name: "Web Content" }
+        core.Process { pid: 3, path: "/usr/bin/gedit", name: "gedit" }, core.Process { pid: 4, path: "", name: "gnome-system-mo" }
+        core.Process { pid: 5, path: "/usr/bin/ghostty", name: "ghostty" }
+    ]
+    assert core.running_apps(apps, procs, .Linux) == [("firefox.desktop", [1u64, 2].to_vec()), ("gedit.desktop", [3u64].to_vec()), ("long.desktop", [4u64].to_vec()), ("env.desktop", [5u64].to_vec())]
+}
+
+test "on Linux a program that only starts another says nothing about which app runs" {
+    let apps = [linux_app("tool.desktop", ["python3", "/usr/share/tool/main.py"]), linux_app("flat.desktop", ["/usr/bin/flatpak", "run", "org.x.App"]), linux_app("only-env.desktop", ["env", "A=b"])]
+    let procs = [core.Process { pid: 9, path: "/usr/bin/python3.12", name: "python3" }, core.Process { pid: 10, path: "/usr/bin/flatpak", name: "flatpak" }]
+    assert core.running_apps(apps, procs, .Linux).is_empty()
+}
+
+test "on a Mac an app runs when a program has its bundle, and on Windows its program in any case" {
+    let mac = [placed_app("/Applications/Safari.app", "/Applications/Safari.app"), placed_app("/Applications/Notes.app", "/Applications/Notes.app")]
+    assert core.running_apps(mac, [core.Process { pid: 7, path: "/Applications/Safari.app", name: "Safari" }], .Mac) == [("/Applications/Safari.app", [7u64].to_vec())]
+    let windows = [placed_app("MSEdge", "C:\\Program Files\\Edge\\msedge.exe"), placed_app("Store.App", "")]
+    let procs = [core.Process { pid: 8, path: "c:\\program files\\edge\\MSEDGE.exe", name: "msedge.exe" }, core.Process { pid: 9, path: "", name: "x" }]
+    assert core.running_apps(windows, procs, .Windows) == [("MSEdge", [8u64].to_vec())]
+}
+
+test "the last part of a path, by either slash" {
+    assert core.last_part("/usr/bin/gedit") == "gedit" && core.last_part("C:\\a\\b.exe") == "b.exe" && core.last_part("plain") == "plain" && core.last_part("/end/") == ""
+}

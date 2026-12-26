@@ -14,12 +14,13 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 
 | Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
 |---|---|---|---|---|---|
-| Palette and navigation | Yes | Yes | Yes | Yes | On GNOME the compositor places the window. On Wayland a click elsewhere does not close it |
+| Palette and navigation | Yes | Yes | Yes | Yes | On GNOME the compositor places the window. On Wayland a click elsewhere does not close it. Emacs's Control and N, J, P and K: all four on a Mac, elsewhere not where Control is already the main key's |
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
 | System settings panes | Native | Native | Partly | Partly | macOS: ExtensionKit panes; Windows: build-gated `ms-settings:` table; Linux: `NoDisplay=true` `Categories=Settings` `.desktop` files plus GNOME/KDE panels. Admin-only pages are omitted |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
+| Quit, Force Quit, Restart and Show in Folder for apps | Native | Native | Native | Partly | Windows: not for Store apps. Linux: not for apps started through `env`, a shell, Python or Flatpak. Linux: Quit and Force Quit have no keys, since Blood's window keeps Control and Q. Wayland: no window to close, so Quit sends `SIGTERM` |
 | Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present. In GNOME it writes the shortcut into GNOME's settings, once keys are picked. Else a desktop shortcut runs `orlok toggle` |
-| A shortcut for any app, command or system action | Yes | Yes | Native | No | X11 grabs each one. Wayland lets a program have one shortcut through the desktop, and that one opens the launcher. Quicklinks get theirs with their own form |
+| A shortcut for any app, command or system action | Yes | Yes | Native | No | X11 grabs each one. Wayland lets a program have one shortcut through the desktop, and that one opens the launcher. In GNOME a row's key button is a keyboard icon that opens GNOME's Keyboard settings, where shortcuts are made; on KDE Plasma it opens Shortcuts and on Hyprland, sway and niri their config file; elsewhere on Wayland a row has no key control. A desktop shortcut can run one row with `orlok run <id>`; Quicklinks get theirs with their own form |
 | Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |
 | Tray icon | Native | Native | Native | Partly | GNOME needs an extension, on X11 too |
 | Settings window, settings file | Yes | Yes | Yes | Yes | |
@@ -32,7 +33,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Calculator, units, dates, zones | Yes | Yes | Yes | Yes | Pure code. Time-zone data is read from the system, or bundled on Windows |
 | Currency rates | Yes | Yes | Yes | Yes | From Frankfurter, through the system's curl. It has 13 of Tinycast's 23 coins |
 | Emoji and symbols | Yes | Yes | Yes | Yes | Drawn with the system's own emoji font. Windows has no pictures of flags, only their letters, and Linux needs Pango and an emoji font, which desktops bring. English keywords only |
-| File search | Native | Native | Native | Native | Names only, never what is inside. Off until switched on. A new list each time the screen opens, and every quarter of an hour. The best five in the launcher too, with a setting. A file copies as itself or as its path |
+| File search | Native | Native | Native | Native | Names only, never what is inside. Off until switched on. A new list each time the screen opens, and every quarter of an hour. The best five in the launcher too, with a setting. A file copies as itself or as its path. A picture file is its own preview |
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
 | Clipboard history | Native | Native | Native | Partly | Text, pictures, files, and colours drawn as colours. Wayland outside GNOME keeps text only. In GNOME over XWayland |
 | Colours | Yes | Yes | Yes | Yes | A typed colour gets a card, and copies as hex, `rgba()`, `hsl()` or `oklch()` |

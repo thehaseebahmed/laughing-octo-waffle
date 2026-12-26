@@ -280,3 +280,38 @@ uint32_t orlok_draw_icon(const uint8_t *of, uint64_t of_len, uint64_t side, uint
 void orlok_begin_apps(void) { }
 uint32_t orlok_apps_ready(void) { return 1; }
 uint32_t orlok_icon_ready(const uint8_t *of, uint64_t of_len, uint64_t side, uint32_t wait) { (void)of; (void)of_len; (void)side; (void)wait; return 1; }
+
+// The apps that run: one line each, the process id, a tab, the path of its bundle (or program), a tab,
+// and the name of its program. Answers how many bytes that is, and writes them only when they all fit.
+uint64_t orlok_running_list(uint8_t *out, uint64_t room) {
+    @autoreleasepool {
+        NSMutableString *text = [NSMutableString string];
+        for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+            NSString *path = app.bundleURL.path ?: app.executableURL.path;
+            if (!path || app.processIdentifier <= 0) continue;
+            NSString *name = app.executableURL.lastPathComponent ?: @"";
+            [text appendFormat:@"%d\t%@\t%@\n", app.processIdentifier, clean(path), clean(name)];
+        }
+        NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+        if (data.length <= room) memcpy(out, data.bytes, data.length);
+        return data.length;
+    }
+}
+
+// Asks the app with this process id to quit, as its own Quit would, or with 'force' ends it at once.
+// Answers 1 when the app was there to ask.
+uint32_t orlok_running_end(uint64_t pid, uint32_t force) {
+    @autoreleasepool {
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
+        if (!app) return 0;
+        return force ? [app forceTerminate] : [app terminate];
+    }
+}
+
+// Whether a process with this id still runs.
+uint32_t orlok_running_alive(uint64_t pid) {
+    @autoreleasepool {
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
+        return app != nil && !app.terminated;
+    }
+}

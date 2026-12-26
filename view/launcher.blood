@@ -46,6 +46,9 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let main = ui.Mods { cmd: true }
     v.on_key(ui.KeyIn.Up, ui.Mods {}, .Move { down: false })
     v.on_key(ui.KeyIn.Down, ui.Mods {}, .Move { down: true })
+    // Emacs's chords move as the arrows do. Where Control is the main key, those it has already are left out.
+    let control = if look.mac { ui.Mods { ctrl: true } } else { main }
+    for (ch, down) in view.EMACS_MOVES { if look.mac || !view.main_has(p, ch) { v.on_key(ui.KeyIn.Char { ch }, control, .Move { down }) } }
     v.on_key(ui.KeyIn.Enter, ui.Mods {}, .Activate)
     v.on_key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
     v.on_key(ui.KeyIn.Escape, main, .Home)
@@ -72,6 +75,15 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     }
     // Files in the launcher go to the trash as they do in their own screen.
     if p.mode == .Launcher && p.chosen_file() is .Some { v.on_key(ui.KeyIn.Char { ch: 'x' }, if look.mac { ui.Mods { ctrl: true } } else { main }, .DropRow) }
+    // Only on a running app's row, so that the keys do nothing elsewhere. Blood's window on Linux keeps Control and Q
+    // for its own Quit, so there Quit and Force Quit are in the actions only.
+    if p.running_app() is .Some {
+        if look.mac || look.windows {
+            v.on_key(ui.KeyIn.Char { ch: 'q' }, ui.Mods { shift: true, ..control }, .QuitApp { force: false })
+            v.on_key(ui.KeyIn.Char { ch: 'q' }, ui.Mods { shift: true, opt: true, ..control }, .QuitApp { force: true })
+        }
+        v.on_key(ui.KeyIn.Char { ch: 'r' }, main, .RestartApp)
+    }
     if p.mode == .Files {
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
     }
@@ -80,7 +92,6 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
     }
     if p.mode != .Launcher && p.mode != .LinkForm {
-        let control = if look.mac { ui.Mods { ctrl: true } } else { main }
         v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropRow)
         v.on_key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { shift: true, ..control }, .DropAll)
         // Only in an empty field, where there is nothing to take away.
@@ -114,6 +125,23 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     // 1 to 9, then 0 for the tenth, as they are on the keyboard.
     let slot: u64 = 0
     for ch in "1234567890".chars() { v.on_key(ui.KeyIn.Char { ch }, main, .OpenFavorite { slot }); slot += 1 }
+}
+
+/// The dot on the row of an app that runs.
+pub const RUNNING_DOT: f32 = 5.0
+
+/// Control and a letter that moves down (true) or up, as in Emacs.
+pub const EMACS_MOVES: [(u32, bool); 4] = [('n', true), ('j', true), ('p', false), ('k', false)]
+
+/// Whether the main key and `ch` do something else here. Only the Emacs chords ask, since only they
+/// would clash, and only where Control is the main key.
+pub fn main_has(p: core.Palette, ch: u32) -> bool {
+    match ch {
+        'k' => true,
+        'n' => p.mode == .Quicklinks,
+        'p' => p.mode == .Files || p.mode == .Clipboard,
+        _ => false,
+    }
 }
 
 /// A search field is only its text and a red caret: no box, no fill and no ring in any state.
@@ -158,7 +186,7 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, pictures, glyphs, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
-            if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, pictures, look) }
+            if p.mode == .Files { view.file_pane(mut v, p, pictures, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, pictures, look) }
         }
         return
     }
@@ -228,13 +256,20 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
     // The row that opens the settings says what is wrong in them.
     let words = if e.id == core.SETTINGS_FILE { core.problem_line(p.problems) } else { e.subtitle.clone() }
     let note_w = if words.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(words, c.font(.Regular, 11.0))) + 2.0 * view.ROW_GAP }
-    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w - caps_w
+    // An app that runs has a dot after its name.
+    let runs = e.kind == .Application && p.runs(e.id)
+    let dot_w = if runs { view.RUNNING_DOT + view.ROW_GAP } else { 0.0 }
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w - caps_w - dot_w
     // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
         view.bar(mut v, selected && p.menu is .None, c)
         if icon.is_none() { tile(mut v, e, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
         // An open menu has the marker: Return acts on its row, not on this one.
         if selected && p.menu is .None { view.marker(mut v, "marker", e.title, 13.0, most, k) } else { title_text(mut v, e.title, most, title) }
+        if runs {
+            let dot = v.style(ui.Style { bg: .Some(view.solid(c.ink_dim)), radius: view.RUNNING_DOT / 2.0 })
+            v.row("running", ui.Box { w: .Fixed { pt: view.RUNNING_DOT }, h: .Fixed { pt: view.RUNNING_DOT }, style: dot }) { mut _v => }
+        }
         if !words.is_empty() { v.text("subtitle", words, note) }
         if !alias.is_empty() { v.row("alias", ui.Box { w: .Hug, h: .Hug, style: plate }) { mut v => v.text("name", alias, named) } }
         v.space()
