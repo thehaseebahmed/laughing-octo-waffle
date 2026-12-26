@@ -1,2 +1,0 @@
-orlok: another program has ctrl+f9, so pick another in the settings
-orlok: there is no tray here for its icon

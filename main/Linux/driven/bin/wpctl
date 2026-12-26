@@ -1,2 +1,0 @@
-#!/bin/sh
-echo "wpctl $*" >> "/home/runner/work/orlok/orlok/out/driven/acts.txt"
