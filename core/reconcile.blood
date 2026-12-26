@@ -1,0 +1,104 @@
+/// Tiling's plan against what the system says (#65): where the desk wants every window, where each one really is, and
+/// the shortest list of steps between them. Everything that goes wrong is decided here: a window that refuses its
+/// place keeps what it took after two tries, one that closed halfway is let go, one that shows up late is taken in.
+namespace core
+
+/// What the system says of one window now.
+@derive(Copy, Eq, Show)
+pub struct Seen {
+    pub window: u64
+    pub frame: core.Rect
+    /// Put aside: minimised, hidden or parked, as tiling put it there.
+    pub hidden: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Step {
+    Place { window: u64, frame: core.Rect }
+    Hide { window: u64 }
+    Show { window: u64 }
+}
+
+/// Moves asked for so far, and windows that would not take their place.
+@derive(Eq, Show)
+pub struct Reconcile {
+    /// A window, the place it was sent to, and how often.
+    pub asked: Vec<(u64, core.Rect, u64)> = []
+    /// A window that kept another place after two tries at this one, so it is not asked again until the place changes.
+    pub refused: Vec<(u64, core.Rect)> = []
+}
+
+/// Tries at one place before a window is left with what it took.
+pub const PLACE_TRIES: u64 = 2
+/// Points a window may be off its place and still be there: apps round to whole letters.
+pub const PLACE_TOLERANCE: f64 = 2.0
+
+priv fn rec_near(a: core.Rect, b: core.Rect) -> bool {
+    std.f64.abs(a.x - b.x) <= core.PLACE_TOLERANCE && std.f64.abs(a.y - b.y) <= core.PLACE_TOLERANCE && std.f64.abs(a.w - b.w) <= core.PLACE_TOLERANCE && std.f64.abs(a.h - b.h) <= core.PLACE_TOLERANCE
+}
+
+priv fn rec_tries(r: core.Reconcile, window: u64, frame: core.Rect) -> u64 {
+    for (w, f, n) in r.asked { if w == window && rec_near(f, frame) { return n } }
+    0
+}
+
+/// The steps that bring what is seen to what the desk wants, and what to remember for the next round. A window the
+/// desk knows but the system does not is left alone: it closed, or it is not there yet.
+pub fn plan_steps(desk: core.Desk, seen: [core.Seen], r: core.Reconcile) -> (Vec<core.Step>, core.Reconcile) {
+    let steps: Vec<core.Step> = []
+    let next = core.Reconcile {}
+    for seat in desk.arrange() {
+        let found: Option<core.Seen> = .None
+        for s in seen { if s.window == seat.window { found = .Some(s) } }
+        let .Some(now) = found else { continue }
+        if !seat.shown {
+            if !now.hidden { steps.push(.Hide { window: seat.window }) }
+            continue
+        }
+        if now.hidden { steps.push(.Show { window: seat.window }) }
+        if rec_near(now.frame, seat.frame) { continue }
+        // Never fight an app in a loop: after two tries it keeps what it took, until its place changes.
+        if r.refused.any({ f => f.0 == seat.window && rec_near(f.1, seat.frame) }) { next.refused.push((seat.window, seat.frame)); continue }
+        let tries = rec_tries(r, seat.window, seat.frame)
+        if tries >= core.PLACE_TRIES { next.refused.push((seat.window, seat.frame)); continue }
+        steps.push(.Place { window: seat.window, frame: seat.frame })
+        next.asked.push((seat.window, seat.frame, tries + 1))
+    }
+    (steps, next)
+}
+
+/// Windows the system shows that the desk does not know yet, in the order seen, so that they can be added.
+pub fn unknown_windows(desk: core.Desk, seen: [core.Seen]) -> Vec<u64> { [s.window for s in seen if desk.space_of(s.window) == 0] }
+
+/// Windows the desk knows that the system no longer shows: they closed.
+pub fn gone_windows(desk: core.Desk, seen: [core.Seen]) -> Vec<u64> { [w for w in desk.windows() if !seen.any({ s => s.window == w })] }
+
+/// What the person did wins. A floating window keeps where they put it. A tiled one dropped over another tiled window of
+/// the same workspace trades places with it; dropped anywhere else, it floats where they left it. Nothing is undone.
+pub fn Desk.person_moved(d: core.Desk, window: u64, frame: core.Rect) -> core.Desk {
+    let number = d.space_of(window)
+    if number == 0 { return d.clone() }
+    let s = d.space(number)
+    if s.floating.any({ f => f.0 == window }) {
+        return d.with_tree(number, s.tree).floated_at(number, window, frame)
+    }
+    let seats = d.arrange()
+    let (cx, cy) = (frame.mid_x(), frame.mid_y())
+    for seat in seats {
+        if seat.window == window || !seat.shown || seat.above || !s.tree.has(seat.window) { continue }
+        let f = seat.frame
+        if cx >= f.x && cx < f.right() && cy >= f.y && cy < f.bottom() { return d.with_tree(number, s.tree.swap(window, seat.window).focused(window)) }
+    }
+    // Where it is now is not the place of another window: it floats there.
+    let mine = seats.find({ t => t.window == window })
+    if mine is .Some(m) && rec_near(m.frame, frame) { return d.clone() }
+    d.toggle_float(window, frame)
+}
+
+priv fn Desk.floated_at(d: core.Desk, number: u64, window: u64, frame: core.Rect) -> core.Desk {
+    let s = d.space(number)
+    let floating = [(w, if w == window { frame } else { r }) for (w, r) in s.floating]
+    let out = d.clone()
+    out.spaces[number - 1] = core.Space { floating, ..s }
+    out
+}
