@@ -398,7 +398,8 @@ $bitmap.Save("$Out\copied.png", [System.Drawing.Imaging.ImageFormat]::Png)
 $png = [System.IO.File]::ReadAllBytes("$Out\copied.png")
 $data = New-Object System.Windows.Forms.DataObject
 $data.SetData("PNG", (New-Object System.IO.MemoryStream (, $png)))
-[System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
+# The watcher may have the clipboard open for a moment, so it is tried again.
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
 Until-True { Select-String -Quiet -Pattern '"picture":"[0-9a-f]' $clips -ErrorAction SilentlyContinue } "a copied picture was not kept"
 Until-True { (Get-ChildItem "$env:APPDATA\Orlok\clips\*-small.png" -ErrorAction SilentlyContinue).Count -gt 0 } "the picture has no small copy"
 Reopen; Press 0x09; Start-Sleep -Milliseconds 600; $null = Shot "47-clipboard-image"
