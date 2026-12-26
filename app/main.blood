@@ -71,6 +71,9 @@ struct State {
     tiling: core.Tiling = core.Tiling {}
     tiling_able: Option<bool> = .None
     windows_changed: bool = false
+    /// The way back as last written, and whether a start looked for one left behind.
+    ledger: core.Ledger = core.Ledger {}
+    ledger_checked: bool = false
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -1102,16 +1105,21 @@ priv fn State.read_windows(mut s: State) needs { platform.Apps, std.sys.Stdio } 
 }
 
 /// Tiling (#65). Switched on, the watch starts and each change of windows runs a round; switched off, the watch stops
-/// and every window goes back where it was. A desktop where the watch cannot run says so in the settings.
-priv fn State.tile(mut s: State) needs { platform.Apps } {
+/// and every window goes back where it was. A desktop where the watch cannot run says so in the settings. The way back
+/// is on disk before any window moves, and a start that finds one left by a run that ended badly uses it first.
+priv fn State.tile(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Stdio } {
     if s.demo { return }
+    if !s.ledger_checked {
+        s.ledger_checked = true
+        if platform.recall_ledger(s.folder) is .Some(l) {
+            if platform.tiling_report() is .Some(r) { for step in l.way_back(r) { tile_step(step) } }
+            platform.forget_ledger(s.folder)
+            say("${core.SLUG}: tiling did not end properly last time, so every window it moved went back first")
+        }
+    }
     let want = s.palette.settings.tiling
     if !want {
-        if s.tiling_able == .Some(true) {
-            if platform.tiling_report() is .Some(r) { for step in s.tiling.put_back(r) { tile_step(step) } }
-            let _ = platform.Apps.tiling_watch(0)
-            s.tiling = core.Tiling {}
-        }
+        s.stop_tiling()
         s.tiling_able = .None
         s.palette.settings.tiling_able = true
         return
@@ -1126,12 +1134,31 @@ priv fn State.tile(mut s: State) needs { platform.Apps } {
     let .Some(report) = platform.tiling_report() else { return }
     let (t, steps) = s.tiling.round(report)
     s.tiling = t
+    // Nothing moves before the way back is written. If it cannot be written, nothing moves.
+    let l = s.tiling.ledger()
+    if l != s.ledger {
+        if !platform.remember_ledger(s.folder, l) { say("${core.SLUG}: cannot write in ${s.folder}, so tiling moves nothing"); return }
+        s.ledger = l
+    }
     for step in steps { tile_step(step) }
 }
 
+/// Every window back where it was, the watch stopped and the way back thrown away: for switching off and for quitting.
+priv fn State.stop_tiling(mut s: State) needs { platform.Apps, std.sys.Fs } {
+    if s.tiling_able != .Some(true) { return }
+    if platform.tiling_report() is .Some(r) { for step in s.tiling.put_back(r) { tile_step(step) } }
+    let _ = platform.Apps.tiling_watch(0)
+    platform.forget_ledger(s.folder)
+    s.tiling = core.Tiling {}
+    s.ledger = core.Ledger {}
+    s.tiling_able = .None
+}
+
 priv fn tile_step(step: core.Step) needs { platform.Apps } {
-    if step is .Place { window, frame } {
-        let _ = platform.Apps.place_listed(window, 0, frame.x.round().to_i64(), frame.y.round().to_i64(), frame.w.round().to_i64(), frame.h.round().to_i64())
+    match step {
+        .Place { window, frame } => { let _ = platform.Apps.place_listed(window, 0, frame.x.round().to_i64(), frame.y.round().to_i64(), frame.w.round().to_i64(), frame.h.round().to_i64()) }
+        .Hide { window } => { let _ = platform.Apps.minimize_window(window) }
+        .Show { window } => { let _ = platform.Apps.raise_window(window, 0) }
     }
 }
 
@@ -1528,7 +1555,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 if s.row_due.take() is .Some(id) { let _ = s.palette.on(.Shortcut { id, shown: false }) }
             }
             .Hide { give_back } => s.hide(give_back, mut r)
-            .Quit => break
+            .Quit => { s.stop_tiling(); break }
         }
         if demo && turn is .Hide { break }
         if !(turn is .Stay) { r.invalidate(.Launcher); continue }

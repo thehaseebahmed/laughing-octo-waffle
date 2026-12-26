@@ -71,3 +71,16 @@ test "the clipboard's file grows line by line, and is written anew once most of 
         assert back.all == clips.all && back.lines == 3
     }
 }
+
+test "the way back for tiling is kept, read and thrown away" {
+    provide { std.sys.MemFs } {
+        assert platform.recall_ledger("/d") is .None
+        let l = core.Ledger { entries: [core.LedgerEntry { window: 7, x: 1.0, y: 2.0, w: 300.0, h: 200.0, hidden: true }] }
+        assert platform.remember_ledger("/d", l)
+        assert platform.recall_ledger("/d") == .Some(l)
+        platform.forget_ledger("/d")
+        assert platform.recall_ledger("/d") is .None
+        std.sys.Fs.write("/d/tiling.json", std.bytes.of_str("{"))?
+        assert platform.recall_ledger("/d") is .None
+    }
+}

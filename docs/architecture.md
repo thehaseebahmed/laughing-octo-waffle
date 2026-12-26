@@ -362,7 +362,12 @@ tiling took it in.
 - **Linux X11** is first: `PropertyChange` and `SubstructureNotify` on the root window. A window manager that tiles
   already (i3, bspwm, awesome, Sway, Hyprland and others, by its own name) is left alone.
 - **macOS and Windows** report nothing yet, so the setting says that this desktop does not let Orlok tile; they follow.
-- **Nothing is hidden yet.** Moving windows between workspaces waits for the way back that is written to disk first.
+- **The way back is on disk first.** Before any window moves or is put aside, `tiling.json` in the folder of what it
+  remembers holds where each window was and whether tiling hid it. If it cannot be written, nothing moves. Switching
+  off and quitting use it and throw it away. A start that finds one, after a crash or a forced quit, shows what tiling
+  hid and puts every window back before anything else, and says so.
+- **Put aside means minimised**, on X11 for now. A window the person minimised leaves the tiles; one that tiling put
+  aside, on a workspace out of view, stays on it.
 
 ## The system's own actions
 
