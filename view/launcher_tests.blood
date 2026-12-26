@@ -13,14 +13,15 @@ fn Desk.open(move palette: core.Palette) -> Desk {
     d
 }
 
-priv fn Desk.draw(mut d: Desk) {
+fn Desk.draw(mut d: Desk) {
     let sh = ui.FakeShell {}
-    let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], view.LOOK, mut v) }) })
+    let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], view.LOOK, mut v) }) })
 }
 
 fn Desk.send(mut d: Desk, input: ui.Input) {
+    let before = d.palette.selected
     let state = (d.palette.clone(), core.Outcome.None)
-    d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, [], [], view.LOOK, mut v) }) }, { mut s, move event, move cmds =>
+    d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, [], [], [], view.LOOK, mut v) }) }, { mut s, move event, move cmds =>
         let outcome = s.0.on(move event)
         if outcome != .None { s.1 = outcome }
         cmds
@@ -28,13 +29,15 @@ fn Desk.send(mut d: Desk, input: ui.Input) {
     d.palette = state.0.clone()
     d.last = state.1.clone()
     d.draw()
+    // A key that only the field takes changes nothing else, and the app says nothing about it to the field either.
+    if input is .Key { key: .Left | .Right, .. } && state.1 == .None && state.0.selected == before { return }
     d.focus()
 }
 
 /// What the app does after every event.
 priv fn Desk.focus(mut d: Desk) {
     let state = d.palette.clone()
-    d.scene.input_with(mut state, .Focus { id: view.focus_target(state) }, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], view.LOOK, mut v) }) }, { mut _s, move _event, move cmds => cmds })
+    d.scene.input_with(mut state, .Focus { id: view.focus_target(state) }, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], view.LOOK, mut v) }) }, { mut _s, move _event, move cmds => cmds })
     d.draw()
 }
 
@@ -314,10 +317,10 @@ test "a click beside a question is a no, and one on its button counts" {
 }
 
 test "a notice is as wide as its words, up to a limit" {
-    let (w, h) = view.notice_size(core.Notice.new("Copied", .Done, 0.0))
+    let (w, h) = view.notice_size(core.Notice.new("Copied", .Done, 0.0), view.Look {})
     assert h == view.NOTICE_H && w == 2.0 * view.NOTICE_PAD + view.NOTICE_SIGN + view.NOTICE_GAP + 47.0
     let long = core.Notice.new("a notice that says far more than anybody could ever read in two seconds or so", .Failed, 0.0)
-    assert view.notice_size(long).0 == view.NOTICE_MAX_W
+    assert view.notice_size(long, view.Look {}).0 == view.NOTICE_MAX_W
 }
 
 test "a typed colour shows its card, and a click on it copies the colour" {

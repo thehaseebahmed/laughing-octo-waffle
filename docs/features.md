@@ -16,7 +16,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 |---|---|---|---|---|---|
 | Palette and navigation | Yes | Yes | Yes | Yes | On GNOME the compositor places the window. On Wayland a click elsewhere does not close it |
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
-| System settings panes | Native | Native | Partly | Partly | Linux differs per desktop |
+| System settings panes | Native | Native | Partly | Partly | macOS: ExtensionKit panes; Windows: build-gated `ms-settings:` table; Linux: `NoDisplay=true` `Categories=Settings` `.desktop` files plus GNOME/KDE panels. Admin-only pages are omitted |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
 | Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present. In GNOME it writes the shortcut into GNOME's settings, once keys are picked. Else a desktop shortcut runs `orlok toggle` |
 | A shortcut for any app, command or system action | Yes | Yes | Native | No | X11 grabs each one. Wayland lets a program have one shortcut through the desktop, and that one opens the launcher. Quicklinks get theirs with their own form |
@@ -31,7 +31,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 |---|---|---|---|---|---|
 | Calculator, units, dates, zones | Yes | Yes | Yes | Yes | Pure code. Time-zone data is read from the system, or bundled on Windows |
 | Currency rates | Yes | Yes | Yes | Yes | From Frankfurter, through the system's curl. It has 13 of Tinycast's 23 coins |
-| Emoji and symbols | Yes | Yes | Yes | Yes | Colour emoji depend on the font; the spike checks the renderer |
+| Emoji and symbols | Yes | Yes | Yes | Yes | Drawn with the system's own emoji font. Windows has no pictures of flags, only their letters, and Linux needs Pango and an emoji font, which desktops bring. English keywords only |
 | File search | Native | Native | Native | Native | Names only, never what is inside. Off until switched on. A new list each time the screen opens, and every quarter of an hour. The best five in the launcher too, with a setting. A file copies as itself or as its path. A picture file is its own preview |
 | Calculator history | Yes | Yes | Yes | Yes | The last 200 answers that were copied |
 | Clipboard history | Native | Native | Native | Partly | Text, pictures, files, and colours drawn as colours. Wayland outside GNOME keeps text only. In GNOME over XWayland |

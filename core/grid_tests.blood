@@ -1,0 +1,96 @@
+// Follows Tinycast's EmojiTests+Grid.swift, and the cases about moving in EmojiTests.swift.
+namespace core
+
+/// Where a cell is: its row over all sections, and its column.
+priv fn spot(counts: [u64], columns: u64, at: u64) -> (u64, u64) {
+    let row: u64 = 0
+    let start: u64 = 0
+    for count in counts {
+        if at < start + count { return (row + (at - start) / columns, (at - start) % columns) }
+        row += rows_in(count, columns)
+        start += count
+    }
+    (row, 0)
+}
+
+priv fn rows_in(count: u64, columns: u64) -> u64 { (count + columns - 1) / columns }
+
+/// How many cells each row has.
+priv fn row_lengths(counts: [u64], columns: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for count in counts { for r in 0..rows_in(count, columns) { out.push(std.num.min<u64>(count - r * columns, columns)) } }
+    out
+}
+
+/// The shapes that every rule below is tried on: some real ones and every one of three small sections.
+priv fn shapes() -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = [[8, 20, 5], [33], [1]]
+    for a in 1..10u64 { for b in 1..10u64 { for c in 1..10u64 { out.push([a, b, c]) } } }
+    out
+}
+
+test "up and down cross sections by column" {
+    let counts = [8u64, 20, 5]
+    assert core.cell_below(counts, 8, 3) == 11 && core.cell_above(counts, 8, 11) == 3
+    assert core.cell_below(counts, 8, 27) == 31 && core.cell_above(counts, 8, 31) == 27
+}
+
+test "a step up or down is one row, in the same column or at the end of a shorter row" {
+    let wrong: Vec<str> = []
+    for counts in shapes() {
+        let lengths = row_lengths(counts, 8)
+        let all: u64 = 0
+        for n in counts { all += n }
+        for at in 0..all {
+            let (row, column) = spot(counts, 8, at)
+            let below = core.cell_below(counts, 8, at)
+            let above = core.cell_above(counts, 8, at)
+            let down_right = if row + 1 == lengths.len() { below == at } else { below > at && spot(counts, 8, below) == (row + 1, std.num.min<u64>(column, lengths[row + 1] - 1)) }
+            let up_right = if row == 0 { above == at } else { above < at && spot(counts, 8, above) == (row - 1, std.num.min<u64>(column, lengths[row - 1] - 1)) }
+            if !down_right { wrong.push("down from $at") }
+            if !up_right { wrong.push("up from $at") }
+        }
+    }
+    assert wrong == []
+}
+
+test "down and up stop at shorter rows" {
+    let counts = [16u64, 10, 3]
+    for (at, to) in [(0u64, 8u64), (8, 16), (15, 23), (20, 25), (16, 24), (25, 27), (28, 28)] { assert core.cell_below(counts, 8, at) == to }
+    for (at, to) in [(8u64, 0u64), (26, 24), (28, 25), (3, 3), (18, 10), (23, 15)] { assert core.cell_above(counts, 8, at) == to }
+}
+
+test "one row has nothing above or below" {
+    assert core.cell_above([5u64], 8, 2) == 2 && core.cell_below([5u64], 8, 2) == 2
+    let none: [u64; 0] = []
+    assert core.cell_below(none, 8, 0) == 0 && core.cell_above(none, 8, 0) == 0
+}
+
+test "an empty section is stepped over" {
+    for (counts, at, to) in [([3u64, 0, 2], 0u64, 3u64), ([3, 0, 2], 2, 4), ([0, 3, 0], 1, 1)] { assert core.cell_below(counts, 3, at) == to }
+    for (counts, at, to) in [([3u64, 0, 2], 3u64, 0u64), ([3, 0, 2], 4, 1), ([0, 3, 0], 2, 2)] { assert core.cell_above(counts, 3, at) == to }
+}
+
+test "other numbers of columns" {
+    assert core.cell_below([12u64, 8], 6, 2) == 8 && core.cell_below([20u64], 10, 7) == 17
+}
+
+test "the arrows to the side go one cell and leave a lone cell alone" {
+    for count in [0u64, 1] { assert core.cell_beside(count, 0, true) is .None && core.cell_beside(count, 0, false) is .None }
+    assert core.cell_beside(33, 7, true) == .Some(8) && core.cell_beside(33, 7, false) == .Some(6)
+    assert core.cell_beside(33, 32, true) == .Some(32) && core.cell_beside(33, 0, false) == .Some(0)
+}
+
+test "the highlight follows its emoji when the history changes" {
+    let old = ["a", "b", "x", "d"]
+    assert core.cell_after(3, 1, old, ["x", "a", "b", "d"]) == 1
+    assert core.cell_after(6, 1, old, ["n", "a", "b", "x", "d"]) == 7
+    assert core.cell_after(4, 1, old, ["a", "b"]) == 2
+    assert core.cell_after(0, 1, old, []) == 0
+}
+
+test "without its pin, the highlight goes to the neighbour" {
+    assert core.cell_after(1, 0, ["a", "b", "c", "d"], ["a", "c", "d"]) == 1
+    assert core.cell_after(2, 0, ["a", "b", "c"], ["a", "b"]) == 1
+    assert core.cell_after(0, 0, ["a"], []) == 0
+}

@@ -1,11 +1,13 @@
 // Follows Tinycast's MessageHUDView.swift.
 namespace view
 
-/// How large a notice's window is. Every letter of the font is equally wide, so counting them is enough.
-pub fn notice_size(n: core.Notice) -> (f32, f32) {
+/// How large a notice's window is. Every letter of Orlok's font is equally wide, so counting them is enough. In a system's font
+/// most are narrower, and the rest is room for the few that are not.
+pub fn notice_size(n: core.Notice, look: view.Look) -> (f32, f32) {
+    let skin = look.colors().skin
     let letters: u64 = 0
     for _ in n.text.chars() { letters += 1 }
-    let w = 2.0 * view.NOTICE_PAD + view.NOTICE_SIGN + view.NOTICE_GAP + std.f32.ceil(letters.to_f32() * 13.0 * view.LETTER_W)
+    let w = 2.0 * view.NOTICE_PAD + view.NOTICE_SIGN + view.NOTICE_GAP + std.f32.ceil(letters.to_f32() * skin.body * view.LETTER_W) + if skin.system_face { view.NOTICE_GAP } else { 0.0 }
     (std.num.min<f32>(w, view.NOTICE_MAX_W), view.NOTICE_H)
 }
 
@@ -16,7 +18,7 @@ const LETTER_W: f32 = 0.6
 pub fn notice<Msg>(n: core.Notice, look: view.Look, mut v: ui.View<Msg>) {
     let c = look.colors()
     let plate = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(c.slab_hover, view.GROUND_ALPHA)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: .Capsule })
-    let ink = v.style(ui.Style { font: Face.Medium.font(13.0), color: .Some(view.solid(c.ink)) })
+    let ink = v.style(ui.Style { font: c.font(.Medium, 13.0), color: .Some(view.solid(c.ink)) })
     v.row("notice", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.NOTICE_PAD, 0.0), gap: view.NOTICE_GAP, align: .Center, style: plate }) { mut v =>
         view.tone_sign(mut v, "sign", n.tone, view.solid(if n.tone == .Failed { c.blood_text } else { c.ink_dim }))
         v.row("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", n.text, ink) }
