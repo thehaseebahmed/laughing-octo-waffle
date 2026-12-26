@@ -15,6 +15,8 @@ pub struct Section {
 pub enum Line {
     Head { section: u64 }
     Row { row: u64, entry: u64 }
+    /// A row of cells: `count` of a section's entries from `first` on. The first of them is the row numbered `row`.
+    Cells { section: u64, first: u64, row: u64, count: u64 }
     /// The calculator's answer, or a colour. It counts as the first row.
     Card
 }
@@ -27,7 +29,11 @@ pub struct Placed {
 }
 
 @derive(Copy, Eq, Show)
-pub enum MenuKind { Actions, App, Filter, Choice }
+pub enum MenuKind { Actions, App, Filter, Choice, Tone }
+
+/// Where an arrow key leads.
+@derive(Copy, Eq, Show)
+pub enum Way { Up, Down, Left, Right }
 
 @derive(Eq, Show)
 pub struct OpenMenu {
@@ -80,6 +86,12 @@ pub struct Palette {
     values: Vec<(str, str, str)> = []
     missed: Vec<str> = []
     pub form: Option<core.LinkForm> = .None
+    /// Every emoji, once the picker was open. What was used, the last first, and what is pinned, in the person's order.
+    pub emoji: core.EmojiTable = core.EmojiTable {}
+    pub emoji_uses: Vec<core.EmojiUse> = []
+    pub emoji_pins: Vec<str> = []
+    /// Another number of cells in a row than the settings say, until the launcher closes.
+    pub emoji_columns: Option<u64> = .None
     /// The person's own folder.
     pub home: str = ""
     /// Nobody here can see what is copied.
@@ -118,6 +130,9 @@ pub enum Event {
     Query { text: str }
     MenuQuery { text: str }
     Move { down: bool }
+    /// To the cell beside it, in a grid.
+    Side { right: bool }
+    Zoom { zoom: core.Zoom }
     Activate
     Escape
     /// The Actions shortcut and the footer's Actions button.
@@ -214,6 +229,7 @@ pub fn Palette.apply(mut p: core.Palette, settings: core.Settings, problems: [st
     let selected = p.entry_at(p.selected)
     p.settings = settings.clone()
     p.problems = problems.to_vec()
+    if !settings.emoji { p.drop_emoji() }
     p.arrange()
     p.select(if selected is .Some(e) { e.id } else { "" })
 }
@@ -235,6 +251,7 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.clip_filter = .All
     p.file_filter = .All
     p.form = .None
+    p.emoji_columns = .None
     p.asked = .None
     p.values = []
     p.missed = []
@@ -295,6 +312,7 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.mode == .LinkForm { return .Some("Save") }
     if p.mode == .Quicklinks { return if p.chosen_link() is .Some { .Some("Open Quicklink") } else if p.quicklinks.locked { .None } else { .Some("New Quicklink") } }
     if p.chosen_file() is .Some { return .Some("Open") }
+    if p.chosen_emoji() is .Some { return .Some(p.paste_words()) }
     .Some(p.entry_at(p.selected)?.kind.verb())
 }
 
@@ -319,6 +337,7 @@ pub fn Palette.is_favorite(p: core.Palette, id: str) -> bool { p.favorites.conta
 
 /// Every line of the list with its place, counted from the top of the content.
 pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
+    if p.mode == .Emoji { return p.grid_lines() }
     let out: Vec<core.Placed> = []
     let top = core.LIST_TOP
     let row: u64 = 0
@@ -341,6 +360,10 @@ pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
 }
 
 pub fn Palette.content_height(p: core.Palette) -> f32 {
+    if p.mode == .Emoji {
+        let lines = p.grid_lines()
+        return if lines.is_empty() { 0.0 } else { lines[lines.len() - 1].top + lines[lines.len() - 1].height + core.CELL_GAP }
+    }
     let heads = p.sections.len().to_f32()
     let titles = if heads > 0.0 { core.FIRST_HEAD_H + (heads - 1.0) * core.HEAD_H } else { 0.0 }
     let cards = p.cards()
@@ -393,6 +416,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             }
             if p.chosen_clip() is .Some(c) { return .Some(p.clip_menu(c)) }
             if p.chosen_file() is .Some(f) { return .Some(p.file_menu(f, std.os.target_os() == 1)) }
+            if p.chosen_emoji() is .Some(e) { return .Some(p.emoji_menu(e)) }
             if p.mode == .Quicklinks || p.mode == .LinkForm { return p.link_menu() }
             let e = p.entry_at(p.selected) ?? return .None
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
@@ -411,6 +435,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
         }
         .Filter => .Some(p.filter_menu())
         .Choice => p.choices()
+        .Tone => p.tone_menu()
         .App => .Some(core.Menu { header: "${core.NAME} v${core.VERSION}", items: [
             core.MenuItem { title: if p.dark { "Use Light Theme" } else { "Use Dark Theme" }, action: .ToggleTheme }
             core.MenuItem { title: "Settings…", action: .OpenSettings, chord: .Some(Chord.main(",")) }
@@ -444,10 +469,11 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji { p.answer = .None; p.colour = .None }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.sections = p.file_sections(); return }
     if p.mode == .Quicklinks || p.mode == .LinkForm { p.sections = if p.mode == .Quicklinks { p.link_sections() } else { [] }; return }
+    if p.mode == .Emoji { p.sections = p.emoji_sections(); return }
     p.calculate()
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
     if p.colour is .Some { sections.push(core.Section { title: "Color", entries: [] }) }
@@ -551,7 +577,9 @@ fn Palette.follow(mut p: core.Palette) {
     p.hover = false
     if p.selected == 0 { p.scroll = 0.0; return }
     for placed in p.lines() {
-        if placed.line is .Row { row, .. } && row == p.selected {
+        let here = match placed.line { .Row { row, .. } => row == p.selected, .Cells { row, count, .. } => p.selected >= row && p.selected < row + count, _ => false }
+        // The first cells bring their title with them.
+        if here && placed.line is .Cells { row: 0, .. } { p.scroll = 0.0 } else if here {
             p.scroll = core.reveal(p.scroll, placed.top, placed.top + placed.height, core.BAND_H)
         }
     }
@@ -579,6 +607,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.chosen_colour() is .Some(c) { return p.do_action(.CopyColour { notation: c.primary() }) }
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
+    if p.mode == .Emoji { return p.use_chosen_emoji(.PasteClip) }
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
     if p.chosen_file() is .Some(f) { return .OpenFile { path: f.path.clone() } }
     if p.mode == .LinkForm { p.save_form(); return .None }
@@ -677,8 +706,11 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
     match action {
         .Run => return p.run()
         .ToggleFavorite => p.toggle_favorite()
-        .FavoriteUp => p.move_favorite(false)
-        .FavoriteDown => p.move_favorite(true)
+        .FavoriteUp => if p.mode == .Emoji { p.move_emoji_pin(false) } else { p.move_favorite(false) }
+        .FavoriteDown => if p.mode == .Emoji { p.move_emoji_pin(true) } else { p.move_favorite(true) }
+        .AskTone => p.open_menu(.Tone)
+        .PasteTone { .. } => return p.use_chosen_emoji(action)
+        .Zoom { zoom } => p.zoom(zoom)
         .ResetRanking => p.forget()
         .CopyAnswer => {
             if p.chosen_past() is .Some(e) { return .Copy { text: e.copied.clone() } }
@@ -686,15 +718,16 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         }
         .PasteAnswer => {
             if p.mode == .Clipboard { return p.use_clip(.PasteKeep) }
+            if p.mode == .Emoji { return p.use_chosen_emoji(.PasteKeep) }
             if p.mode == .Files { return p.do_action(.PastePath) }
             return if p.carry_out(.CopyAnswer) is .Copy { text } { .Paste { text, stay: false } } else { .None }
         }
-        .PasteClip | .CopyClip | .PasteKeep => return p.use_clip(action)
+        .PasteClip | .CopyClip | .PasteKeep => return if p.mode == .Emoji { p.use_chosen_emoji(action) } else { p.use_clip(action) }
         .ShowFile => if p.chosen_file() is .Some(f) { return .ShowFile { path: f.path.clone() } }
         .PastePath => if p.chosen_file() is .Some(f) { return .Paste { text: f.path.clone(), stay: false } }
         .CopyPath => if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
         .ShowKind { filter } => p.show_files(filter)
-        .TogglePin => if p.mode == .Quicklinks { p.pin_link() } else { p.toggle_pin() }
+        .TogglePin => if p.mode == .Quicklinks { p.pin_link() } else if p.mode == .Emoji { p.toggle_emoji_pin() } else { p.toggle_pin() }
         .EditLink => if p.form is .None { p.open_form(true) }
         .NewLink => if p.form is .None { p.open_form(false) }
         .Insert { at } => p.insert(at)
@@ -709,6 +742,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .UseAnswer => {
             if p.mode == .Files { return p.do_action(.ShowFile) }
             if p.mode == .LinkForm { return p.run() }
+            if p.mode == .Emoji { return p.use_chosen_emoji(.CopyClip) }
             // The main key with Return does whatever Return alone does not.
             if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .PasteClip } else { .CopyClip }) }
             if p.chosen_past() is .Some { return p.do_action(.CopyQuestion) }
@@ -754,12 +788,16 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
                 let count = (p.menu_content() ?? return .None).items.len()
                 let next = core.stepped(open.selected, count, down)
                 p.menu = .Some(core.OpenMenu { selected: next, ..open })
+            } else if p.mode == .Emoji {
+                p.step_cell(if down { .Down } else { .Up })
             } else {
                 p.asked = .None
                 p.selected = core.stepped(p.selected, p.row_count(), down)
                 p.follow()
             }
         }
+        .Side { right } => if p.mode == .Emoji && p.menu is .None { p.step_cell(if right { .Right } else { .Left }) }
+        .Zoom { zoom } => return p.do_action(.Zoom { zoom })
         .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else { p.run() }
         .Escape => {
             if p.menu is .None && p.caret() is .Some { p.asked = .None; return .None }
@@ -861,7 +899,7 @@ priv fn Palette.point(mut p: core.Palette, x: f32, y: f32) {
 }
 
 /// One step through `count` rows, stopping at both ends.
-priv fn stepped(at: u64, count: u64, down: bool) -> u64 {
+fn stepped(at: u64, count: u64, down: bool) -> u64 {
     if count == 0 { return 0 }
     if down { std.num.min<u64>(at + 1, count - 1) } else if at > 0 { at - 1 } else { 0 }
 }

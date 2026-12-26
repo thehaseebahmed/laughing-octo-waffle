@@ -1,0 +1,94 @@
+// Follows Tinycast's ScopesTests.swift and SettingsPaneScanner.swift.
+namespace platform
+
+priv fn put_text(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent_in(.Posix, path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn settings_desktop(name: str, more: str) -> str {
+    "[Desktop Entry]\nType=Application\nName=$name\nCategories=Settings;\nNoDisplay=true\nExec=run $name\n$more\n"
+}
+
+priv const LINUX_GNOME: [(str, str); 6] = [
+    ("HOME", "/home/sam"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+    ("PATH", "/bin:/usr/bin"), ("LANG", "nl_NL.UTF-8"), ("XDG_DATA_HOME", "")
+]
+
+priv const LINUX_KDE: [(str, str); 6] = [
+    ("HOME", "/home/sam"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CURRENT_DESKTOP", "KDE")
+    ("PATH", "/bin:/usr/bin"), ("LANG", "en_US.UTF-8"), ("XDG_DATA_HOME", "")
+]
+
+test "Linux settings pages read NoDisplay Settings entries without duplicating apps or admin tools" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_GNOME)?) } {
+        put_text("/usr/share/applications/sound.desktop", "[Desktop Entry]\nType=Application\nName=Sound\nCategories=Settings;\nExec=pavucontrol\n")?
+        put_text("/usr/share/applications/custom-sound.desktop", settings_desktop("Sound", "Name[nl]=Geluid\nIcon=audio-card"))?
+        put_text("/usr/share/applications/admin.desktop", "[Desktop Entry]\nType=Application\nName=Firewall\nCategories=Settings;\nNoDisplay=true\nExec=pkexec ufw\n")?
+        put_text("/usr/share/applications/root.desktop", settings_desktop("Root Tool", "X-KDE-RootOnly=true"))?
+        let apps = platform.linux_apps()
+        let pages = platform.linux_settings_pages()
+        assert [a.entry.title.clone() for a in apps] == ["Sound"]
+        assert [a.entry.title.clone() for a in pages] == ["Geluid"]
+        assert pages[0].entry.id == "setting:custom-sound.desktop"
+        assert pages[0].entry.kind == .SystemSetting
+        assert pages[0].icon == "audio-card"
+        assert pages[0].run == .Program { argv: ["run", "Sound"], dir: "" }
+    }
+}
+
+test "GNOME panels are added when running GNOME with gnome-control-center and deduplicated" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_GNOME)?) } {
+        put_text("/usr/bin/gnome-control-center", "")?
+        put_text("/usr/share/applications/gnome-display-panel.desktop", "[Desktop Entry]\nType=Application\nName=Displays\nCategories=Settings;\nNoDisplay=true\nExec=gnome-control-center display\n")?
+        let pages = platform.linux_settings_pages()
+        let ids = [p.entry.id.clone() for p in pages]
+        assert ids.contains("setting:gnome-display-panel.desktop")
+        assert !ids.contains("setting:gnome:display")
+        assert ids.contains("setting:gnome:sound")
+        assert ids.contains("setting:gnome:bluetooth")
+        assert ids.contains("setting:gnome:network")
+        assert ids.contains("setting:gnome:wifi")
+    }
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_GNOME)?) } {
+        assert platform.linux_settings_pages().is_empty()
+    }
+}
+
+test "KDE modules are added when running KDE with kcmshell6 and deduplicated" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_KDE)?) } {
+        put_text("/usr/bin/kcmshell6", "")?
+        put_text("/usr/share/applications/kcm_kscreen.desktop", "[Desktop Entry]\nType=Application\nName=Displays\nCategories=Settings;\nNoDisplay=true\nExec=kcmshell6 kcm_kscreen\n")?
+        let pages = platform.linux_settings_pages()
+        let ids = [p.entry.id.clone() for p in pages]
+        assert ids.contains("setting:kcm_kscreen.desktop")
+        assert !ids.contains("setting:kde:kcm_kscreen")
+        assert ids.contains("setting:kde:kcm_pulseaudio")
+        assert ids.contains("setting:kde:kcm_bluetooth")
+        assert !ids.contains("setting:kde:kcm_sddm")
+        assert !ids.contains("setting:kde:kcm_users")
+    }
+}
+
+test "same-name app and settings page both survive core.tidy without twin subtitles" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(LINUX_GNOME)?) } {
+        put_text("/usr/share/applications/sound-app.desktop", "[Desktop Entry]\nType=Application\nName=Sound\nExec=sound-app\n")?
+        put_text("/usr/share/applications/sound-page.desktop", settings_desktop("Sound", ""))?
+        let all = platform.linux_apps()
+        for p in platform.linux_settings_pages() { all.push(p.clone()) }
+        let tidied = core.tidy(move all)
+        assert tidied.len() == 2
+        assert tidied[0].entry.title == "Sound" && tidied[1].entry.title == "Sound"
+        assert tidied[0].entry.subtitle == "" && tidied[1].entry.subtitle == ""
+        assert tidied[0].entry.kind != tidied[1].entry.kind
+    }
+}
+
+test "icon_file resolves settings icons under categories and devices theme folders" {
+    provide { std.sys.MemFs } {
+        put_text("/usr/share/icons/Adwaita/scalable/categories/preferences-desktop-display.svg", "<svg/>")?
+        put_text("/usr/share/icons/hicolor/64x64/categories/preferences-system-network.png", "png")?
+        assert platform.icon_file("preferences-desktop-display", ["/usr/share"]) == .Some("/usr/share/icons/Adwaita/scalable/categories/preferences-desktop-display.svg")
+        assert platform.icon_file("preferences-system-network", ["/usr/share"]) == .Some("/usr/share/icons/hicolor/64x64/categories/preferences-system-network.png")
+    }
+}

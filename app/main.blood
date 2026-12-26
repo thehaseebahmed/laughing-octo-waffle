@@ -28,6 +28,7 @@ struct State {
     palette: core.Palette
     apps: Vec<core.App>
     icons: app.Icons
+    glyphs: app.Glyphs = app.Glyphs {}
     /// Made-up entries: picking one prints it, and hiding ends the program.
     demo: bool
     panel: core.Presence = core.Presence.new()
@@ -111,6 +112,10 @@ struct State {
     hidden_at: f64 = 0.0
     /// The settings file changed.
     edited: bool = false
+    /// The system blurs what is behind the launcher, for the style that asks for it.
+    glass: bool = false
+    /// The style and theme that was done for.
+    dressed: Option<(core.Style, bool)> = .None
     /// The settings window, and its own copies of the icons: a picture belongs to one window.
     window: core.Preferences = core.Preferences {}
     window_icons: app.Icons = Icons.for_entries(0)
@@ -147,7 +152,7 @@ priv fn system() -> core.System {
 }
 
 priv fn State.look(s: State) -> view.Look {
-    view.Look { theme: if s.palette.dark { .Dark } else { .Light }, mac: std.os.target_os() == TARGET_MAC }
+    view.Look { theme: if s.palette.dark { .Dark } else { .Light }, style: s.palette.settings.style, glass: s.glass, mac: std.os.target_os() == TARGET_MAC }
 }
 
 /// Carries out what the palette asked for, then keeps the keyboard in whichever search field is open.
@@ -295,7 +300,7 @@ priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runne
     if tone == .Failed { say("${core.SLUG}: $text") }
     if platform.Chrome.stage(0.0, core.NOTICE_INSET) == 0 { let _ = platform.say_through_desktop(text); return }
     let n = core.Notice.new(text, tone, now())
-    let (w, h) = view.notice_size(n)
+    let (w, h) = view.notice_size(n, s.look())
     let _ = r.with_window(.Launcher) { mut sh => s.notice_at = if sh.display_at_pointer() is .Some(d) { .Some(display_of(d).foot(w, h)) } else { .None } }
     s.notice = .Some(n)
     r.invalidate_all()
@@ -628,7 +633,7 @@ priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys
     s.before = platform.Paste.front()
     if s.before > 0 { s.behind = s.before }
     s.palette.in_front = if s.before > 0 { platform.app_name(s.before, s.apps) } else { "" }
-    let _ = platform.Chrome.prepare_panel()
+    s.dress(mut r)
     r.with_window(.Launcher) { mut sh => s.at = home(sh, s.palette.settings.follows_pointer) }
     s.panel.set(true)
     s.focus_tries = 100
@@ -636,7 +641,29 @@ priv fn State.show(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys
     s.scan_due = !s.demo
 }
 
-priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock } {
+/// Lays the system's own glass behind the launcher for the style that is made of it: Apple's for Glass on a Mac, and acrylic
+/// for Fluent on Windows. Elsewhere both styles are solid, as their makers do without it.
+priv fn State.dress(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Chrome } {
+    let style = s.palette.settings.style
+    let dark = s.palette.dark
+    s.dressed = .Some((style, dark))
+    let had = s.glass
+    s.glass = false
+    match system() {
+        .Mac => if style == .Glass || had {
+            let knobs = if style == .Glass { ui.GlassKnobs { appearance: if dark { .Dark } else { .Light }, ..ui.GlassKnobs.glass(.Regular, view.GLASS.panel) } } else { ui.GlassKnobs.off() }
+            let laid = false
+            let _ = r.with_window(.Launcher) { mut sh => laid = sh.set_glass(knobs) }
+            s.glass = laid && style == .Glass
+        }
+        _ => {}
+    }
+    let _ = platform.Chrome.prepare_panel()
+    if system() == .Windows { s.glass = platform.Chrome.frost_panel(if style == .Fluent { 1 } else { 0 }, if dark { 1 } else { 0 }) > 0 }
+    if s.glass != had { r.invalidate(.Launcher) }
+}
+
+priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, platform.Glyphs } {
     if give_back && std.os.target_os() == TARGET_MAC {
         let before = s.before
         r.with_window(.Launcher) { mut sh => let _ = sh.hide_to_app(before.to_i32()) }
@@ -645,6 +672,8 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
     s.hidden_at = now()
     // The list can be large, and it is quickly read again.
     if s.listed { s.listed = false; s.palette.files = core.FileIndex.none() }
+    // The pictures of the emoji go too, unless the panel comes right back.
+    if !s.staying { s.load_glyphs([], mut r) }
 }
 
 /// Puts words on the clipboard before the panel hides: Wayland takes them only from the window that has the keyboard.
@@ -843,6 +872,19 @@ priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { u
     }
 }
 
+/// Brings in the pictures of these emoji, and lets go of others.
+priv fn State.load_glyphs(mut s: State, seen: [core.Drawable], mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Glyphs } {
+    let ink = s.look().colors().ink
+    if !s.glyphs.is_due(seen, ink) { return }
+    let changed = false
+    r.with_window(.Launcher) { mut sh =>
+        changed = s.glyphs.serve(seen, ink, mut sh)
+        // No row with an icon is on the panel together with emoji, so theirs is the room to take.
+        if s.glyphs.full && s.icons.let_go(mut sh) { s.glyphs.retry() }
+    }
+    if changed { r.invalidate(.Launcher) }
+}
+
 /// Takes the shortcut. Answers whether it has it, and what to watch for presses on X11.
 priv fn take_shortcut(text: str, mut r: ui.app.Runner<Win, Msg>) -> (bool, i32) needs { ui.WindowHost, platform.Keys, std.sys.Stdio } {
     let keys = core.Shortcut.parse(text) ?? return (false, -1)
@@ -875,7 +917,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -913,7 +955,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             if s.window_due > 0 || s.window_wants() is .Some { shell.every("window", std.time.millis(10), .Tick) }
         }
         if s.notice.clone() is .Some(n) {
-            let (w, h) = view.notice_size(n)
+            let (w, h) = view.notice_size(n, s.look())
             shell.window_with(Win.Notice, "${core.NAME} Notice", ui.app.WindowSpec {
                 kind: .OverlayHud { size: ui.app.Size.new(w, h), origin: origin(s.notice_at), ignores_mouse: true }
                 theme: s.look().theme
@@ -927,7 +969,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if readying is .Some || !s.incoming.is_empty() { shell.every("pictures", std.time.millis(40), .Pictures) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
-        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some || s.wanted_picture() is .Some
+        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some || s.wanted_picture() is .Some || s.glyphs.is_due(s.palette.glyphs_in_view(), s.look().colors().ink)
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
         if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
     }, { id, s, mut v =>
@@ -940,7 +982,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             return
         }
         for call in core.CALLS { v.key(ui.KeyIn.Hotkey { id: call.number() }, ui.Mods {}, .Call { call }) }
-        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.pictures, s.look(), mut v) })
+        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.pictures, s.glyphs.images(), s.look(), mut v) })
     }, { mut s, move msg, mut cmds =>
         match move msg {
             .Tick => if s.field_due {
@@ -1035,8 +1077,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             let from = now()
             s.load_icons(mut r)
             s.load_pictures(mut r)
+            if s.panel.shown { s.load_glyphs(s.palette.glyphs_in_view(), mut r) }
             if now() - from >= SLOW { say("${core.SLUG}: the pictures of the apps took ${(now() - from).to_i64()} s") }
         }
+        if s.panel.shown && system() != .Linux && s.dressed != .Some((s.palette.settings.style, s.palette.dark)) { s.dress(mut r) }
         match turn {
             .Stay => {}
             .Show => s.show(mut r)
@@ -1081,7 +1125,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -1155,7 +1199,7 @@ priv fn unhook() -> u8 needs { platform.Login, std.sys.Fs, std.sys.Env, std.sys.
     1
 }
 
-priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -1187,5 +1231,5 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Host } { run(std.os.args()) }
 }
