@@ -211,7 +211,12 @@ uint64_t orlok_front_window(uint8_t *out, uint64_t room) {
         if (!w || !frame_of(w, &f)) { if (w) CFRelease(w); return 0; }
         if (front_ref) CFRelease(front_ref);
         front_ref = w;
-        front_key++;
+        // The same window answers the same number from one press to the next, so that Restore and the cycles find it:
+        // the process in the high half, Accessibility's hash of the window in the low.
+        pid_t owner_pid = 0;
+        AXUIElementGetPid(w, &owner_pid);
+        front_key = ((uint64_t)(uint32_t)owner_pid << 32) | (uint64_t)(uint32_t)CFHash(w);
+        if (front_key == 0) front_key = 1;
         NSMutableString *text = [NSMutableString stringWithFormat:@"%llu\t%.0f\t%.0f\t%.0f\t%.0f\n", front_key, f.origin.x, f.origin.y, f.size.width, f.size.height];
         NSArray<NSScreen *> *screens = NSScreen.screens;
         CGFloat top = screens.count ? NSMaxY(screens[0].frame) : 0;
