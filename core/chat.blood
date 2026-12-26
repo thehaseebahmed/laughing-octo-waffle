@@ -1,0 +1,236 @@
+// Follows Tinycast's AIChatState.swift in what a person sees; the answers come from Pi (core/pi.blood).
+/// One chat with a model: the questions, the answers as they arrive, and what went wrong.
+namespace core
+
+/// Where one question stands.
+@derive(Eq, Show)
+pub enum Asked {
+    /// Sent, and Pi has not started on it yet.
+    Asking
+    Answering
+    /// The person asked to stop, and Pi has not stopped yet.
+    Stopping
+    /// Stopped by the person. What arrived stays.
+    Stopped
+    Failed { why: core.ChatProblem }
+    Done
+}
+
+/// What went wrong with one question. Each one says what failed, and each can be tried again.
+@derive(Eq, Show)
+pub enum ChatProblem {
+    /// Pi did not take the question, and said why.
+    Refused { said: str }
+    /// The model's service failed, after Pi's own retries.
+    Service { said: str }
+    /// Pi ended while it was answering.
+    PiEnded
+    /// Pi could not be started.
+    PiMissing
+    /// The answer stopped because it was too long for the model.
+    TooLong
+}
+
+@derive(Eq, Show)
+pub struct ChatTurn {
+    pub question: str
+    pub answer: str = ""
+    pub asked: core.Asked = .Asking
+    /// Pi is trying again after a failure: attempt and of how many. 0 when it is not.
+    pub retry: i64 = 0
+    pub retries: i64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Chat {
+    pub turns: Vec<core.ChatTurn> = []
+    priv calls: core.PiCalls = core.PiCalls {}
+    /// The id of the prompt that asked the last question.
+    priv prompt: str = ""
+    /// Text of the answers already finished in this run, and the blocks of the one arriving.
+    priv earlier: str = ""
+    priv blocks: Vec<str> = []
+    priv stop: core.PiStop = .Finished
+    priv error: str = ""
+}
+
+pub fn Chat.new() -> core.Chat { core.Chat {} }
+
+pub fn ChatProblem.said(p: core.ChatProblem) -> str {
+    match p {
+        .Refused { said } => if said.is_empty() { "Pi did not take the question." } else { "Pi did not take the question: $said" }
+        .Service { said } => if said.is_empty() { "The model's service failed." } else { "The model's service failed: $said" }
+        .PiEnded => "Pi stopped while it was answering."
+        .PiMissing => "Pi could not be started."
+        .TooLong => "The answer was longer than the model allows."
+    }
+}
+
+pub fn Asked.is_busy(a: core.Asked) -> bool { a == .Asking || a == .Answering || a == .Stopping }
+
+pub fn Chat.is_busy(c: core.Chat) -> bool {
+    if c.turns.is_empty() { return false }
+    c.turns[c.turns.len() - 1].asked.is_busy()
+}
+
+/// The line that asks, or None while an answer is on its way or when nothing was typed. Nothing is sent before this.
+pub fn Chat.ask(mut c: core.Chat, move text: str) -> Option<str> {
+    if c.is_busy() || text.trim().is_empty() { return .None }
+    let line = c.calls.send(.Prompt { text: text.clone() })
+    c.prompt = c.calls.last_id()
+    c.earlier = ""
+    c.blocks = []
+    c.stop = .Finished
+    c.error = ""
+    c.turns.push(core.ChatTurn { question: text })
+    .Some(line)
+}
+
+/// Asks the last question again after it failed. None when the last one did not fail.
+pub fn Chat.retry(mut c: core.Chat) -> Option<str> {
+    let n = c.turns.len()
+    if n == 0 { return .None }
+    let .Failed { .. } = c.turns[n - 1].asked else { return .None }
+    let question = c.turns[n - 1].question.clone()
+    c.turns.truncate(n - 1)
+    c.ask(question)
+}
+
+/// The line that stops the answer. What arrived stays. None when nothing is on its way.
+pub fn Chat.stop(mut c: core.Chat) -> Option<str> {
+    let n = c.turns.len()
+    if n == 0 { return .None }
+    if c.turns[n - 1].asked != .Asking && c.turns[n - 1].asked != .Answering { return .None }
+    c.turns[n - 1].asked = .Stopping
+    .Some(c.calls.send(.Abort))
+}
+
+/// The line that starts a new chat. None while an answer is on its way: stop it first.
+pub fn Chat.fresh(mut c: core.Chat) -> Option<str> {
+    if c.is_busy() { return .None }
+    c.turns = []
+    .Some(c.calls.send(.NewChat))
+}
+
+/// Pi ended, or never started. A question on its way fails and keeps what arrived.
+pub fn Chat.pi_ended(mut c: core.Chat, started: bool) {
+    c.calls.forget()
+    let n = c.turns.len()
+    if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+    c.turns[n - 1].asked = .Failed { why: if started { .PiEnded } else { .PiMissing } }
+}
+
+/// One line that Pi wrote.
+pub fn Chat.heard(mut c: core.Chat, line: str) {
+    let n = c.turns.len()
+    match core.pi_record(line) {
+        .Answer { id, ok, error, said } => {
+            if id.is_empty() {
+                // Pi could not read a line. Only a prompt that waits for its answer can be the one.
+                if !ok && n > 0 && c.turns[n - 1].asked == .Asking { c.fail(.Refused { said: error }) }
+                return
+            }
+            let .Some(ask) = c.calls.answered(id.clone()) else { return }
+            let .Prompt { .. } = ask else { return }
+            if id != c.prompt || n == 0 { return }
+            if !ok { c.fail(.Refused { said: error }); return }
+            // Pi's own commands answer without a run, and then no answer arrives.
+            if said is .Disposition { what } && what == "handled" && c.turns[n - 1].asked.is_busy() { c.turns[n - 1].asked = .Done }
+        }
+        .Begun => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            if c.turns[n - 1].asked == .Asking { c.turns[n - 1].asked = .Answering }
+            c.blocks = []
+        }
+        .Text { index, delta } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() || index < 0 { return }
+            if c.turns[n - 1].asked == .Asking { c.turns[n - 1].asked = .Answering }
+            c.turns[n - 1].retry = 0
+            c.put(index, "${c.block(index)}$delta")
+        }
+        .TextDone { index, content } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() || index < 0 { return }
+            c.put(index, content)
+        }
+        .Ended { text, stop, error } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            c.stop = stop
+            c.error = error
+            // A failed answer has no text worth keeping, and a retry starts a new one.
+            if stop == .Failed { c.blocks = []; c.turns[n - 1].answer = c.earlier.clone(); return }
+            c.earlier = core.chat_join(c.earlier.clone(), if text.is_empty() { c.all_blocks() } else { text })
+            c.blocks = []
+            c.turns[n - 1].answer = c.earlier.clone()
+        }
+        .Retrying { attempt, of, .. } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            c.turns[n - 1].retry = attempt
+            c.turns[n - 1].retries = of
+        }
+        .Settled { aborted } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            c.turns[n - 1].retry = 0
+            if aborted || c.stop == .Aborted { c.turns[n - 1].asked = .Stopped; return }
+            match c.stop {
+                .Failed => c.fail(.Service { said: c.error.clone() })
+                .Length => c.fail(.TooLong)
+                _ => c.turns[n - 1].asked = .Done
+            }
+        }
+        .Other | .Unreadable => {}
+    }
+}
+
+/// Text that arrived for block `index`. Blocks before it that have not started are empty.
+priv fn Chat.block(c: core.Chat, index: i64) -> str {
+    let i = index.to_u64()
+    if i < c.blocks.len() { c.blocks[i].clone() } else { "" }
+}
+
+priv fn Chat.put(mut c: core.Chat, index: i64, move text: str) {
+    let i = index.to_u64()
+    if c.blocks.len() <= i {
+        c.blocks.reserve(i + 1 - c.blocks.len())
+        while c.blocks.len() <= i { c.blocks.push("") }
+    }
+    c.blocks[i] = text
+    let n = c.turns.len()
+    c.turns[n - 1].answer = core.chat_join(c.earlier.clone(), c.all_blocks())
+}
+
+priv fn Chat.all_blocks(c: core.Chat) -> str {
+    let out = ""
+    for b in c.blocks { out = "$out$b" }
+    out
+}
+
+priv fn Chat.fail(mut c: core.Chat, move why: core.ChatProblem) {
+    let n = c.turns.len()
+    if n > 0 { c.turns[n - 1].asked = .Failed { why } }
+}
+
+/// What a list of chats calls this one: its first question on one line.
+pub fn Chat.title(c: core.Chat) -> str {
+    if c.turns.is_empty() { return "" }
+    let out = ""
+    for w in c.turns[0].question.split_whitespace() { out = if out.is_empty() { "$w" } else { "$out $w" } }
+    out
+}
+
+/// The whole chat as text, for Copy: who said what, a blank line between them. A question that failed says why.
+pub fn Chat.transcript(c: core.Chat) -> str {
+    let out = ""
+    for t in c.turns {
+        out = core.chat_join(move out, "You\n\n${t.question}")
+        let said = match t.asked { .Failed { why } => core.chat_join(t.answer.clone(), why.said()), _ => t.answer.clone() }
+        if !said.is_empty() { out = core.chat_join(move out, "AI\n\n$said") }
+    }
+    out
+}
+
+/// Two answers of one run, a blank line between them.
+pub fn chat_join(move earlier: str, move more: str) -> str {
+    if earlier.is_empty() { return more }
+    if more.is_empty() { return earlier }
+    "$earlier\n\n$more"
+}
