@@ -1,0 +1,119 @@
+/// Tinycast's WidgetTests.swift, the cases about the row's layout, its selection and the Notes card's status, with
+/// Orlok's cards in place of the ones that need a web service. The player, graph, weather and usage cases are left
+/// out with those cards.
+namespace core
+
+priv fn layout_round_trip(l: core.WidgetLayout) -> Option<core.WidgetLayout> {
+    let .Ok(v) = try std.json.Value.parse(l.to_json()) else { return .None }
+    core.widget_layout_of(v)
+}
+
+test "hidden items show counts without reporting an empty list" {
+    assert core.notes_status(0, true) is .Some(s) && s.title == "No notes yet"
+    assert core.notes_status(2, true) is .Some(s) && s.title == "Notes" && s.detail == "2"
+    assert core.notes_status(2, false) is .None
+}
+
+test "a fresh up arrow requires an empty search and no compact shortcut" {
+    assert core.widgets_enter("", true, true, false, false)
+    assert !core.widgets_enter(" ", true, true, false, false)
+    assert !core.widgets_enter("music", true, true, false, false)
+    assert !core.widgets_enter("", false, true, false, false)
+    assert !core.widgets_enter("", true, false, false, false)
+    assert !core.widgets_enter("", true, true, true, false)
+    assert !core.widgets_enter("", true, true, false, true)
+    assert core.widgets_landing(true, 3) == 1
+    assert core.widgets_landing(true, 1) == 0
+    assert core.widgets_landing(false, 3) == 0
+}
+
+test "all eleven ordered widths round trip" {
+    let l = core.WidgetLayout {}
+    assert l.visible().is_empty()
+    let shapes: Vec<Vec<i64>> = []
+    for kind in core.WIDGETS {
+        l.add(kind, .None)
+        let shape = [s.span for s in l.slots]
+        if !shapes.contains(shape) { shapes.push(shape) }
+        for slot in l.slots.clone() {
+            for width in l.sizes() {
+                let changed = l.clone()
+                changed.resize(slot.kind, width)
+                assert changed.valid()
+                assert layout_round_trip(changed) is .Some(back) && back == changed
+                let shape = [s.span for s in changed.slots]
+                if !shapes.contains(shape) { shapes.push(shape) }
+            }
+        }
+    }
+    assert shapes.len() == 11
+}
+
+test "adding removing moving and replacing preserve a valid layout" {
+    let l = core.WidgetLayout {}
+    l.add(.Agenda, .None)
+    l.add(.Clocks, .None)
+    l.add(.Notes, .None)
+    l.resize(.Agenda, 6)
+    l.move_to(.Agenda, 1)
+    assert [s.span for s in l.slots] == [3, 6, 3]
+    l.hidden = true
+    assert l.visible().is_empty()
+    l.add(.RecentFiles, .Some(.Agenda))
+    assert l.kinds() == [core.Widget.Clocks, .RecentFiles, .Notes]
+    assert [s.span for s in l.visible()] == [3, 6, 3]
+    assert l.size_for(.RecentFiles, 1) is .None
+    assert l.size_for(.RecentFiles, -1) == .Some(4)
+    l.add(.Agenda, .None)
+    assert l.slots.len() == 4
+    l.add(.Notes, .Some(.Clocks))
+    assert [s.kind for s in l.slots] == [core.Widget.Clocks, .RecentFiles, .Notes, .Agenda]
+    l.remove(.Notes)
+    assert [s.span for s in l.visible()] == [4, 4, 4]
+    assert l.adjacent(.Clocks, -1) == .Some(.Clocks)
+    assert l.adjacent(.Clocks, 1) == .Some(.RecentFiles)
+    assert l.adjacent(.Agenda, 1) == .Some(.Agenda)
+}
+
+priv fn decoded(name: str, span: str, zones: str) -> Option<core.WidgetLayout> {
+    let text = "{\"cards\": [{\"id\": \"notes\", \"span\": 6}, {\"id\": \"$name\", \"span\": $span}], \"hidden\": false, \"hideTitles\": true, \"zones\": $zones}"
+    let .Ok(v) = try std.json.Value.parse(text) else { return .None }
+    core.widget_layout_of(v)
+}
+
+test "reject corrupt widths duplicate cards and unknown zones" {
+    assert decoded("agenda", "6", "[\"Asia/Dhaka\"]") is .Some(l) && l.hide_titles
+    assert decoded("notes", "6", "[\"Asia/Dhaka\"]") is .None
+    assert decoded("unknown", "6", "[\"Asia/Dhaka\"]") is .None
+    assert decoded("agenda", "3", "[\"Asia/Dhaka\"]") is .None
+    assert decoded("agenda", "6.1", "[\"Asia/Dhaka\"]") is .None
+    assert decoded("agenda", "1e308", "[\"Asia/Dhaka\"]") is .None
+    assert decoded("agenda", "6", "[]") is .None
+    assert decoded("agenda", "6", "[\"Asia/Dhaka\", \"Asia/Dhaka\"]") is .None
+    assert decoded("agenda", "6", "[\"not-a-zone\"]") is .None
+}
+
+test "a meeting due on reopen only takes selection after a reset" {
+    let kinds: Vec<core.Widget> = [core.Widget.Notes]
+    for reset in [true, false] {
+        let hidden = core.WidgetNav { kinds: kinds.clone(), popped: reset }
+        let shown = core.WidgetNav { kinds: kinds.clone(), meeting: true }
+        assert shown.selection(hidden, 1, 3) == if reset { 1 } else { 2 }
+    }
+}
+
+test "join window and widget changes preserve the selected favorite" {
+    let empty = core.WidgetNav {}
+    let row = core.WidgetNav { kinds: [core.Widget.Notes, .Agenda] }
+    let meeting = core.WidgetNav { kinds: [core.Widget.Notes, .Agenda], meeting: true }
+    assert row.selection(empty, 0, 4) == 1
+    assert meeting.selection(row, 1, 5) == 2
+    assert row.selection(meeting, 2, 4) == 1
+    assert row.selection(meeting, 1, 4) == 1
+    assert meeting.selection(row, 0, 5) == 0
+    assert empty.selection(meeting, 4, 3) == 2
+    assert empty.selection(row, 0, 0) == 0
+    let reduced = core.WidgetNav { kinds: [core.Widget.Notes] }
+    assert reduced.card(row, .Some(.Agenda)) == .Some(.Notes)
+    assert meeting.card(row, .Some(.Agenda)) == .Some(.Agenda)
+}
