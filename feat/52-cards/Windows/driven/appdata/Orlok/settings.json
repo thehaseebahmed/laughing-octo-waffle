@@ -44,14 +44,14 @@
     "disabledApps": []
   },
   "fileSearch": {
-    "enabled": true,
+    "enabled": false,
     "scopes": [
-      "D:\\a\\laughing-octo-waffle\\laughing-octo-waffle\\out\\driven\\docs"
+      "~"
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
     "includesHiddenFiles": false,
-    "showInLauncher": true
+    "showInLauncher": false
   },
   "emoji": {
     "enabled": true,
@@ -71,6 +71,12 @@
     "enabled": false,
     "folder": null
   },
+  "calendar": {
+    "enabled": false,
+    "joinWindowMinutes": 5,
+    "icsAddress": null,
+    "hiddenCalendars": []
+  },
   "widgets": {
     "layout": {
       "cards": [],
@@ -82,9 +88,5 @@
         "America/New_York"
       ]
     }
-  },
-  "calendar": {
-    "enabled": true,
-    "icsAddress": "http://127.0.0.1:8765/calendar.ics"
   }
 }
