@@ -130,6 +130,8 @@ pub struct Palette {
     pub problems: Vec<str> = []
     /// The ids of the apps that run, as the system said when the launcher last looked.
     pub running: Vec<str> = []
+    /// Apps that run only processes that an app before them in `running` runs too.
+    pub twins: Vec<str> = []
     /// For each app the system gives a file for: its id, and the file to show in the file manager.
     pub places: Vec<(str, str)> = []
     /// The fallbacks in the person's order, by their rows' ids, and those that are switched off.
@@ -669,7 +671,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
 /// Runs one entry of the launcher, from its row or from its own shortcut. Every way to run a row comes through here,
 /// so nothing is done that has to be asked.
 fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
-    if core.Act.of(e.id) is .Some(act) { return if act.question() is .Some(q) { let _ = p.ask(q); .None } else { p.carry_out(.Act { act }) } }
+    if core.Act.of(e.id) is .Some(act) { return if p.act_question(act) is .Some(q) { let _ = p.ask(q); .None } else { p.carry_out(.Act { act }) } }
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
     if Mode.of(e.id) is .Some(mode) {

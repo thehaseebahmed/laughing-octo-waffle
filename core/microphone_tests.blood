@@ -1,0 +1,79 @@
+// Follows Tinycast's MicrophoneMuteTests.swift. Its test of the volume's window has no counterpart: Orlok says it in a notice.
+namespace core
+
+/// A microphone that answers as hardware might, and remembers what it was asked.
+struct FakeMic {
+    device: u32 = 78
+    muted: u32 = 0
+    has_mute: bool = true
+    settable: bool = true
+    lookup_status: u32 = 0
+    read_status: u32 = 0
+    write_status: u32 = 0
+    applies_write: bool = true
+    /// So many reads after a write still say the old value.
+    delayed_reads: u64 = 0
+    /// The default input becomes this one while the change is made.
+    next_device: u32 = 0
+    pending: Option<u32> = .None
+    lookups: u64 = 0
+    devices: Vec<u32> = []
+    writes: Vec<u32> = []
+}
+
+priv fn FakeMic.answer(mut m: FakeMic, ask: core.MicAsk) -> (u32, u32) {
+    match ask {
+        .Device => { m.lookups += 1; (m.lookup_status, m.device) }
+        .Has { device } => { m.devices.push(device); (0u32, if m.has_mute { 1u32 } else { 0u32 }) }
+        .Settable { device } => { m.devices.push(device); (0u32, if m.settable { 1u32 } else { 0u32 }) }
+        .Read { device } => {
+            m.devices.push(device)
+            if m.read_status != 0 { return (m.read_status, 0u32) }
+            if m.pending is .Some(v) {
+                if m.delayed_reads > 0 { m.delayed_reads -= 1 } else if m.applies_write { m.muted = v; m.pending = .None }
+            }
+            (0u32, m.muted)
+        }
+        .Write { device, muted } => {
+            m.devices.push(device)
+            m.writes.push(muted)
+            if m.write_status == 0 { m.pending = .Some(muted) }
+            if m.next_device != 0 { m.device = m.next_device }
+            (m.write_status, 0u32)
+        }
+        .Wait => (0u32, 0u32)
+    }
+}
+
+priv fn toggled(mut m: FakeMic) -> std.Result<bool, str> { core.toggle_microphone({ ask => m.answer(ask) }) }
+
+test "a toggle is confirmed on the default input it began with" {
+    for (start, muted, device) in [
+        (FakeMic {}, true, 78u32), (FakeMic { muted: 1 }, false, 78), (FakeMic { delayed_reads: 2 }, true, 78)
+        (FakeMic { next_device: 99 }, true, 78), (FakeMic { device: 99, muted: 1 }, false, 99)
+    ] {
+        let m = start.clone()
+        assert toggled(mut m) == .Ok(muted)
+        assert m.muted == (if muted { 1u32 } else { 0u32 }) && m.writes == [if muted { 1u32 } else { 0u32 }] && m.lookups == 1
+        assert !m.devices.is_empty() && m.devices.all({ d => d == device })
+    }
+}
+
+test "a change that is not confirmed fails with its reason" {
+    for (start, words, writes) in [
+        (FakeMic { device: 0 }, "No audio input device", 0u64), (FakeMic { lookup_status: 1 }, "No audio input device", 0)
+        (FakeMic { has_mute: false }, "does not support software mute", 0), (FakeMic { settable: false }, "controlled externally", 0)
+        (FakeMic { read_status: 2 }, "could not read microphone mute", 0), (FakeMic { write_status: 3 }, "could not change microphone mute", 1)
+        (FakeMic { applies_write: false }, "did not confirm", 1)
+    ] {
+        let m = start.clone()
+        let .Err(why) = toggled(mut m) else { assert false; return }
+        assert why.contains(words) && m.writes.len() == writes
+    }
+}
+
+test "the systems' answers come back as what they mean" {
+    assert core.ActAnswer.of_code(0) == .Failed { why: "" } && core.ActAnswer.of_code(1) == .Done
+    assert core.ActAnswer.of_code(2) == .Toggled { on: true } && core.ActAnswer.of_code(3) == .Toggled { on: false }
+    assert core.ActAnswer.of_code(65536) == .Count { n: 0 } && core.ActAnswer.of_code(65539) == .Count { n: 3 }
+}

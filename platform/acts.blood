@@ -2,18 +2,84 @@
 namespace platform
 
 pub extern service Acts {
-    /// Does the action with this number. `value` is the volume in percent. Answers 1 when it is done, and 0 when it
-    /// could not be or belongs to a program.
+    /// Does the action with this number. `value` is the volume in percent. Answers 0 when it could not be done or
+    /// belongs to a program, 1 when it is done, 2 or 3 when a switch is on or off now, and 65536 more than how many it
+    /// did something to.
     fn act(number: u32, value: u32) -> u32 = "orlok_act"
+    /// One question for the microphone, as `core.MicAsk.number` says. The status is in the high half of the answer,
+    /// and the value in the low half.
+    fn mic(op: u32, device: u32, value: u32) -> u64 = "orlok_mic"
 }
 
-/// Whether it was done. `run` starts a program and answers whether it did what it was asked to.
-pub fn perform(act: core.Act, system: core.System, dark: bool) -> bool needs { platform.Acts, std.sys.Process } {
+/// What came of it. `run` starts a program and answers whether it did what it was asked to.
+pub fn perform(act: core.Act, system: core.System, dark: bool) -> core.ActAnswer needs { platform.Acts, std.sys.Process, std.sys.Clock } {
+    if act == .Microphone && system == .Mac { return mac_microphone() }
+    if act == .Microphone && system == .Linux { return linux_microphone() }
+    if act == .HiddenFiles && system == .Linux { return linux_hidden_files() }
+    if system == .Mac && (act == .HiddenFiles || act == .StageManager) {
+        let (domain, key) = if act == .HiddenFiles { ("com.apple.finder", "AppleShowAllFiles") } else { ("com.apple.WindowManager", "GloballyEnabled") }
+        let on = toggle_default(domain, key) ?? return .Failed { why: "" }
+        // The Finder reads it again only when it starts. killall says 1 when there was no Finder to end.
+        if act == .HiddenFiles && !ends_with(["/usr/bin/killall", "Finder"], [0u8, 1u8]) { return .Failed { why: "The Finder could not be started again" } }
+        return .Toggled { on }
+    }
     let ways = act.programs(system, dark)
-    for argv in ways { if runs(argv) { return true } }
+    for argv in ways { if runs(argv) { return .Done } }
     // Without playerctl the players themselves can still be asked.
-    if system == .Linux && (act == .PlayPause || act == .NextTrack || act == .PreviousTrack) { return ask_player(match act { .PlayPause => "PlayPause", .NextTrack => "Next", _ => "Previous" }) }
-    ways.is_empty() && platform.Acts.act(act.number(), if act is .Volume { percent } { percent } else { 0 }) > 0
+    if system == .Linux && (act == .PlayPause || act == .NextTrack || act == .PreviousTrack) { return if ask_player(match act { .PlayPause => "PlayPause", .NextTrack => "Next", _ => "Previous" }) { .Done } else { .Failed { why: "" } } }
+    if !ways.is_empty() { return .Failed { why: "" } }
+    core.ActAnswer.of_code(platform.Acts.act(act.number(), if act is .Volume { percent } { percent } else { 0 }))
+}
+
+/// Switches a Mac setting that `defaults` keeps, and answers whether it is on now. One that was never written is off.
+priv fn toggle_default(domain: str, key: str) -> Option<bool> needs { std.sys.Process } {
+    let now = (said_by(["/usr/bin/defaults", "read", domain.clone(), key.clone()]) ?? "0").trim() == "1"
+    if !runs(["/usr/bin/defaults", "write", domain.clone(), key.clone(), "-bool", if now { "false" } else { "true" }]) { return .None }
+    .Some(!now)
+}
+
+/// The microphone on a Mac: Core Audio, asked step by step as Tinycast asks it.
+priv fn mac_microphone() -> core.ActAnswer needs { platform.Acts, std.sys.Clock } {
+    let answer = core.toggle_microphone({ ask =>
+        if ask is .Wait { std.sys.Clock.sleep(std.time.millis(50)); return (0u32, 0u32) }
+        let (device, value) = match ask { .Write { device, muted } => (device, muted), .Has { device } | .Settable { device } | .Read { device } => (device, 0u32), _ => (0u32, 0u32) }
+        let got = platform.Acts.mic(ask.number(), device, value)
+        ((got >> 32).to_u32(), (got & 0xFFFFFFFF).to_u32())
+    })
+    match answer { .Ok(muted) => .Toggled { on: muted }, .Err(why) => .Failed { why } }
+}
+
+/// PipeWire's wpctl, else PulseAudio's pactl, and then what it says the microphone is now.
+priv fn linux_microphone() -> core.ActAnswer needs { std.sys.Process } {
+    if runs(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]) {
+        let said = said_by(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]) ?? return .Done
+        return .Toggled { on: said.contains("MUTED") }
+    }
+    if runs(["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle"]) {
+        let said = said_by(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"]) ?? return .Done
+        return .Toggled { on: said.contains("yes") }
+    }
+    .Failed { why: "Neither wpctl nor pactl could reach the microphone" }
+}
+
+/// GTK's file chooser setting, which GNOME's Files follows: GTK 4's, and GTK 3's beside it where it is there.
+priv fn linux_hidden_files() -> core.ActAnswer needs { std.sys.Process } {
+    let schemas = ["org.gtk.gtk4.Settings.FileChooser", "org.gtk.Settings.FileChooser"]
+    let now: Option<bool> = .None
+    for schema in schemas { if now is .None && said_by(["gsettings", "get", schema.clone(), "show-hidden"]) is .Some(said) { now = .Some(said.trim() == "true") } }
+    let shown = now ?? return .Failed { why: "" }
+    let done = false
+    for schema in schemas { if runs(["gsettings", "set", schema.clone(), "show-hidden", if shown { "false" } else { "true" }]) { done = true } }
+    if done { .Toggled { on: !shown } } else { .Failed { why: "" } }
+}
+
+/// Starts a program and answers whether it ended with one of these codes.
+priv fn ends_with(argv: [str], codes: [u8]) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    let out = std.sys.run_bytes(cmd, 4096) ?? return false
+    if out.status is .Code { code } { for c in codes { if c == code { return true } } }
+    false
 }
 
 /// Starts a program, waits for it, and answers whether it succeeded.

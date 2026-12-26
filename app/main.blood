@@ -966,6 +966,24 @@ priv fn State.look_running(mut s: State) needs { platform.Apps } {
     if s.demo { return }
     s.running = platform.running_apps(s.apps)
     s.palette.running = [id.clone() for (id, _) in s.running]
+    // Two apps can start the same program, as a terminal's own entries do. Quit All counts the processes once.
+    let seen: Vec<u64> = []
+    s.palette.twins = []
+    for (id, pids) in s.running {
+        if pids.all({ pid => seen.contains(pid) }) { s.palette.twins.push(id.clone()) }
+        for pid in pids { seen.push(pid) }
+    }
+}
+
+/// Asks every app that runs to quit, but Orlok and the file manager, as Quit on each would. Looks again first, since
+/// the question counted what ran when the launcher opened.
+priv fn State.quit_all(mut s: State) -> core.ActAnswer needs { platform.Apps } {
+    s.look_running()
+    let targets = s.palette.quit_all_targets()
+    let pids: Vec<u64> = []
+    for id in targets { for pid in s.pids_of(id) { pids.push(pid) } }
+    if targets.is_empty() { return .Count { n: 0 } }
+    if platform.end_processes(pids, false) { .Count { n: targets.len() } } else { .Failed { why: "" } }
 }
 
 priv fn State.pids_of(s: State, id: str) -> Vec<u64> {
@@ -1336,9 +1354,9 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         s.go_on_pasting(mut r)
         if s.acting.take() is .Some(act) {
-            let done = platform.perform(act, system(), s.system_dark)
-            let words = if done { act.done() } else { act.failed(system()) }
-            if !words.is_empty() { s.tell(words, if done { .Done } else { .Failed }, mut r) }
+            let answer = if act == .QuitAll { s.quit_all() } else { platform.perform(act, system(), s.system_dark) }
+            let (words, tone) = act.told(answer, system())
+            if !words.is_empty() { s.tell(words, tone, mut r) }
         }
         if s.opening.take() is .Some(run) && !platform.open_app(run) { s.tell("It could not be opened", .Failed, mut r) }
         if s.ending.take() is .Some((id, force)) && !platform.end_processes(s.pids_of(id), force) { s.tell("${s.title_of(id)} could not be asked to quit", .Failed, mut r) }

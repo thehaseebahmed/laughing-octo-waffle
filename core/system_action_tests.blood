@@ -9,10 +9,12 @@ test "every action has its own id and number, and a way to happen" {
             ids.push(e.id.clone())
             let act = core.Act.of(e.id) ?? return
             assert act.number() > 0 && !act.failed(system).is_empty()
-            if system == .Linux { assert !act.programs(system, true).is_empty() }
-            if system == .Mac && act != .Lock && act != .PlayPause && act != .NextTrack && act != .PreviousTrack { assert act.programs(system, true).len() > 0 }
+            // These are done by the code for each system, or by Orlok itself, and not by one program.
+            let own = [core.Act.Lock, .PlayPause, .NextTrack, .PreviousTrack, .Microphone, .EjectDisks, .HiddenFiles, .HideOthers, .UnhideAll, .QuitAll, .StageManager, .Bluetooth]
+            let by_program = for o in own { if o == act { break false } } else { true }
+            if system != .Windows && by_program { assert !act.programs(system, true).is_empty() }
         }
-        assert entries.len() == if system == .Linux { 20 } else { 22 }
+        assert entries.len() == match system { .Linux => 23, .Windows => 25, .Mac => 30 }
     }
     assert core.Act.of("orlok.quit") is .None
 }
@@ -59,4 +61,60 @@ test "the volume changes at once" {
     p.settings.actions = false
     p.arrange()
     assert p.row_count() == 0
+}
+
+// ---- Tinycast's SystemActionTests.swift ----
+
+priv fn all_acts() -> Vec<core.Act> { [core.Act.of(e.id) ?? .Lock for e in core.system_entries(.Mac)] }
+
+test "the catalog holds every agreed action once, with Tinycast's ids and names" {
+    let entries = core.system_entries(.Mac)
+    let names: Vec<str> = []
+    for e in entries { assert !names.contains(e.title.lower()) && !e.title.is_empty(); names.push(e.title.lower()) }
+    for e in entries { assert core.Act.of(e.id) is .Some }
+    assert core.Act.of("system-action:unknown") is .None
+    // Quit All Except Frontmost is not one of them.
+    assert core.Act.of("system-action:quit-all-apps-except-frontmost") is .None
+}
+
+test "only the agreed actions that end something ask first, each with its words" {
+    let p = with_actions()
+    let asking: Vec<core.Act> = []
+    for a in all_acts() { if a.question() is .Some(q) { assert !q.title.is_empty() && !q.text.is_empty(); asking.push(a) } }
+    assert asking == [core.Act.Restart, .ShutDown, .LogOut, .EmptyTrash]
+    // Quit All counts its apps when it is asked, so it asks nothing with none to quit.
+    assert core.Act.QuitAll.question() is .None && p.act_question(.QuitAll) is .None
+}
+
+test "microphone mute is its own row, apart from the sound's, and asks nothing" {
+    let e = [e.clone() for e in core.system_entries(.Linux) if e.id == "system-action:toggle-microphone-mute"]
+    assert e.len() == 1 && e[0].title == "Toggle Microphone Mute" && core.Act.of(e[0].id) == .Some(.Microphone) && core.Act.Microphone.question() is .None
+}
+
+test "Quit All counts the apps that run, but the launcher and the file manager" {
+    let entries = core.own_commands()
+    for e in core.system_entries(.Linux) { entries.push(e.clone()) }
+    for (id, title) in [("app.files", "Files"), ("app.orlok", core.NAME), ("app.mail", "Mail"), ("app.notes", "Notes")] { entries.push(core.Entry { id: id.clone(), title: title.clone(), kind: .Application }) }
+    let p = core.Palette.new(move entries, [])
+    p.running = ["app.files", "app.orlok", "app.mail", "app.notes", "app.gone"]
+    p.places = [("app.files", "/usr/share/applications/org.gnome.Nautilus.desktop"), ("app.mail", "/usr/share/applications/mail.desktop")]
+    assert p.quit_all_targets() == ["app.mail", "app.notes"]
+    // An app that runs nothing that another does not is counted once.
+    p.twins = ["app.notes"]
+    assert p.quit_all_targets() == ["app.mail"]
+    p.twins = []
+    let _ = p.on(.Query { text: "quit all" })
+    assert p.on(.Activate) == .None && (p.question.clone() ?? return).title == "Quit 2 apps?"
+    assert p.on(.Answer { yes: true }) == .Act { act: .QuitAll }
+    assert core.is_file_manager("/Applications/Finder.app") && core.is_file_manager("C:\\Windows\\explorer.exe") && !core.is_file_manager("/Applications/Mail.app")
+}
+
+test "what came of an action is said as it is" {
+    assert core.Act.EjectDisks.told(.Count { n: 0 }, .Mac) == ("No disks to eject", core.Tone.Neutral)
+    assert core.Act.EjectDisks.told(.Count { n: 2 }, .Mac) == ("2 disks ejected", core.Tone.Done)
+    assert core.Act.Microphone.told(.Toggled { on: true }, .Linux) == ("Microphone muted", core.Tone.Done)
+    assert core.Act.HiddenFiles.told(.Toggled { on: false }, .Windows) == ("Hidden files hidden", core.Tone.Done)
+    assert core.Act.Microphone.told(.Failed { why: "No audio input device is available." }, .Mac).0 == "No audio input device is available."
+    assert core.Act.QuitAll.told(.Count { n: 3 }, .Linux).0 == "3 apps were asked to quit"
+    assert core.Act.Volume { percent: 50 }.told(.Done, .Linux) == ("Volume at 50%", core.Tone.Done)
 }

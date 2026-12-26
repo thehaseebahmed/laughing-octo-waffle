@@ -3,24 +3,45 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Act { Lock, Sleep, DisplaysOff, ScreenSaver, Restart, ShutDown, LogOut, PlayPause, NextTrack, PreviousTrack, Mute, VolumeUp, VolumeDown, Volume { percent: u32 }, ShowDesktop, Look, OpenTrash, EmptyTrash }
+pub enum Act { Lock, Sleep, DisplaysOff, ScreenSaver, Restart, ShutDown, LogOut, PlayPause, NextTrack, PreviousTrack, Mute, Microphone, VolumeUp, VolumeDown, Volume { percent: u32 }, ShowDesktop, Look, StageManager, OpenTrash, EmptyTrash, EjectDisks, HiddenFiles, HideOthers, UnhideAll, QuitAll, Bluetooth }
+
+/// What came of an action, as the system said.
+@derive(Eq, Show)
+pub enum ActAnswer {
+    Done
+    /// With what is wrong, or empty when nothing more is known.
+    Failed { why: str }
+    /// A switch is on now, or off. For the microphone, on is muted.
+    Toggled { on: bool }
+    /// It did this to so many: disks, apps.
+    Count { n: u64 }
+}
 
 /// Tinycast's names, so that its ids and ours are the same.
-const ACTS: [(str, str, core.Act, str); 22] = [
+const ACTS: [(str, str, core.Act, str); 30] = [
     ("lock-screen", "Lock Screen", core.Act.Lock, "log out"), ("sleep", "Sleep", .Sleep, "suspend"), ("sleep-displays", "Sleep Displays", .DisplaysOff, "screen off monitor")
     ("show-screen-saver", "Show Screen Saver", .ScreenSaver, ""), ("restart", "Restart", .Restart, "reboot"), ("shut-down", "Shut Down", .ShutDown, "power off turn off"), ("log-out", "Log Out", .LogOut, "sign out")
     ("play-pause", "Play / Pause", .PlayPause, "music media"), ("next-track", "Next Track", .NextTrack, "music media skip"), ("previous-track", "Previous Track", .PreviousTrack, "music media back")
-    ("toggle-mute", "Toggle Mute", .Mute, "sound volume silence"), ("volume-up", "Turn Volume Up", .VolumeUp, "louder sound"), ("volume-down", "Turn Volume Down", .VolumeDown, "quieter sound")
+    ("toggle-mute", "Toggle Mute", .Mute, "sound volume silence"), ("toggle-microphone-mute", "Toggle Microphone Mute", .Microphone, "mic input silence"), ("volume-up", "Turn Volume Up", .VolumeUp, "louder sound"), ("volume-down", "Turn Volume Down", .VolumeDown, "quieter sound")
     ("volume-0", "Set Volume to 0%", .Volume { percent: 0 }, "sound"), ("volume-25", "Set Volume to 25%", .Volume { percent: 25 }, "sound"), ("volume-50", "Set Volume to 50%", .Volume { percent: 50 }, "sound")
     ("volume-75", "Set Volume to 75%", .Volume { percent: 75 }, "sound"), ("volume-100", "Set Volume to 100%", .Volume { percent: 100 }, "sound")
-    ("show-desktop", "Show Desktop", .ShowDesktop, "minimize windows"), ("toggle-system-appearance", "Toggle System Appearance", .Look, "dark mode light mode theme")
-    ("open-trash", "Open Trash", .OpenTrash, "recycle bin"), ("empty-trash", "Empty Trash", .EmptyTrash, "recycle bin delete")
+    ("show-desktop", "Show Desktop", .ShowDesktop, "minimize windows"), ("toggle-system-appearance", "Toggle System Appearance", .Look, "dark mode light mode theme"), ("toggle-stage-manager", "Toggle Stage Manager", .StageManager, "windows")
+    ("open-trash", "Open Trash", .OpenTrash, "recycle bin"), ("empty-trash", "Empty Trash", .EmptyTrash, "recycle bin delete"), ("eject-all-disks", "Eject All Disks", .EjectDisks, "unmount drives usb")
+    ("toggle-hidden-files", "Toggle Hidden Files", .HiddenFiles, "dotfiles show files"), ("hide-all-apps-except-frontmost", "Hide All Apps Except Frontmost", .HideOthers, "hide others"), ("unhide-all-hidden-apps", "Unhide All Hidden Apps", .UnhideAll, "show all")
+    ("quit-all-apps", "Quit All Applications", .QuitAll, "close everything"), ("toggle-bluetooth", "Toggle Bluetooth", .Bluetooth, "wireless")
 ]
 
 const ACT_ID: str = "system-action:"
 
 /// Whether a system can do it. Neither X11 nor the desktops on Linux agree on a screen saver or on showing the desktop.
-priv fn Act.is_on(a: core.Act, system: core.System) -> bool { system != .Linux || a != .ScreenSaver && a != .ShowDesktop }
+/// Hiding apps, Stage Manager and Bluetooth are a Mac's own, and only a Mac ejects every disk at once here.
+priv fn Act.is_on(a: core.Act, system: core.System) -> bool {
+    match a {
+        .HideOthers | .UnhideAll | .StageManager | .Bluetooth | .EjectDisks => system == .Mac
+        .ScreenSaver | .ShowDesktop => system != .Linux
+        _ => true
+    }
+}
 
 /// The launcher's rows for them.
 pub fn system_entries(system: core.System) -> Vec<core.Entry> {
@@ -28,6 +49,35 @@ pub fn system_entries(system: core.System) -> Vec<core.Entry> {
 }
 
 pub fn Act.of(entry: str) -> Option<core.Act> { for (id, _, act, _) in ACTS { if entry == "$ACT_ID$id" { return .Some(act) } }; .None }
+
+/// The apps that Quit All asks to quit: all that run, but the launcher itself and the file manager.
+pub fn Palette.quit_all_targets(p: core.Palette) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in p.running {
+        let at = p.place_of(id) ?? continue
+        if p.entries[at].title == core.NAME || p.twins.contains(id) { continue }
+        let place = ""
+        for (i, file) in p.places { if i == id { place = file.clone() } }
+        if !core.is_file_manager(place) { out.push(id.clone()) }
+    }
+    out
+}
+
+/// Whether the file that stands for an app is the file manager's: the Finder, Explorer, or the usual ones on Linux.
+pub fn is_file_manager(place: str) -> bool {
+    let name = core.last_part(place).lower()
+    for known in ["finder.app", "explorer.exe", "org.gnome.nautilus.desktop", "nautilus.desktop", "org.kde.dolphin.desktop", "thunar.desktop", "org.xfce.thunar.desktop", "nemo.desktop", "caja.desktop", "pcmanfm.desktop", "pcmanfm-qt.desktop"] { if name == known { return true } }
+    false
+}
+
+/// What is asked first, whichever way the action is started. Quit All counts the apps it would ask.
+pub fn Palette.act_question(p: core.Palette, a: core.Act) -> Option<core.Question> {
+    if a != .QuitAll { return a.question() }
+    let n = p.quit_all_targets().len()
+    if n == 0 { return .None }
+    let apps: str = if n == 1 { "1 app" } else { "$n apps" }
+    .Some(core.Question { title: "Quit $apps?", text: "Each is asked to quit, and may ask you to save first. ${core.NAME} and the file manager stay.", confirm: "Quit All", danger: true, then: .Act { act: a } })
+}
 
 /// What is asked before an action that ends something or throws something away.
 fn Act.question(a: core.Act) -> Option<core.Question> {
@@ -40,6 +90,30 @@ fn Act.question(a: core.Act) -> Option<core.Question> {
         _ => return .None
     }
     .Some(core.Question { title: title.clone(), text: text.clone(), confirm: confirm.clone(), danger: true, then: .Act { act: a } })
+}
+
+/// What to say about what came of it, and how it went. Empty words where a person sees it for themselves.
+pub fn Act.told(a: core.Act, answer: core.ActAnswer, system: core.System) -> (str, core.Tone) {
+    match answer {
+        .Done => (a.done(), .Done)
+        .Failed { why } => (if why.is_empty() { a.failed(system) } else { why.clone() }, .Failed)
+        .Toggled { on } => {
+            let words: str = match a {
+                .Microphone => if on { "Microphone muted" } else { "Microphone on" }
+                .HiddenFiles => if on { "Hidden files shown" } else { "Hidden files hidden" }
+                .StageManager => if on { "Stage Manager on" } else { "Stage Manager off" }
+                .Bluetooth => if on { "Bluetooth on" } else { "Bluetooth off" }
+                _ => a.done()
+            }
+            (words, .Done)
+        }
+        .Count { n } => match a {
+            .EjectDisks => if n == 0 { ("No disks to eject", .Neutral) } else if n == 1 { ("1 disk ejected", .Done) } else { ("$n disks ejected", .Done) }
+            .UnhideAll => if n == 0 { ("Nothing was hidden", .Neutral) } else { ("All apps unhidden", .Done) }
+            .QuitAll => if n == 0 { ("No apps to quit", .Neutral) } else if n == 1 { ("1 app was asked to quit", .Done) } else { ("$n apps were asked to quit", .Done) }
+            _ => (a.done(), .Done)
+        }
+    }
 }
 
 /// What to say once it is done. Empty where a person sees it for themselves.
@@ -61,13 +135,18 @@ pub fn Act.failed(a: core.Act, system: core.System) -> str {
         .Volume { .. } | .VolumeUp | .VolumeDown | .Mute => "The volume could not be changed"
         .EmptyTrash if system == .Mac => "Allow ${core.NAME} to control the Finder under Privacy & Security, Automation"
         .Restart | .ShutDown | .LogOut | .Look if system == .Mac => "Allow ${core.NAME} to control System Events under Privacy & Security, Automation"
+        .Microphone => "The microphone could not be muted or turned on"
+        .EjectDisks => "Allow ${core.NAME} to control the Finder under Privacy & Security, Automation"
+        .HiddenFiles if system == .Linux => "This desktop keeps no setting for hidden files that ${core.NAME} knows"
+        .Bluetooth => "Bluetooth did not change. Allow ${core.NAME} under Privacy & Security, Bluetooth"
+        .QuitAll => "The apps could not be asked to quit"
         _ => "This desktop does not let ${core.NAME} do that"
     }
 }
 
 /// The number that the code for one system knows it by.
 pub fn Act.number(a: core.Act) -> u32 {
-    match a { .Lock => 1, .Sleep => 2, .DisplaysOff => 3, .ScreenSaver => 4, .Restart => 5, .ShutDown => 6, .LogOut => 7, .PlayPause => 8, .NextTrack => 9, .PreviousTrack => 10, .Mute => 11, .VolumeUp => 12, .VolumeDown => 13, .Volume { .. } => 14, .ShowDesktop => 15, .Look => 16, .OpenTrash => 17, .EmptyTrash => 18 }
+    match a { .Lock => 1, .Sleep => 2, .DisplaysOff => 3, .ScreenSaver => 4, .Restart => 5, .ShutDown => 6, .LogOut => 7, .PlayPause => 8, .NextTrack => 9, .PreviousTrack => 10, .Mute => 11, .VolumeUp => 12, .VolumeDown => 13, .Volume { .. } => 14, .ShowDesktop => 15, .Look => 16, .OpenTrash => 17, .EmptyTrash => 18, .Microphone => 19, .EjectDisks => 20, .HiddenFiles => 21, .HideOthers => 22, .UnhideAll => 23, .QuitAll => 24, .StageManager => 25, .Bluetooth => 26 }
 }
 
 /// The programs that do it, to be tried one after the other until one succeeds. None when the system is asked directly.
@@ -109,7 +188,7 @@ pub fn Act.programs(a: core.Act, system: core.System, dark: bool) -> Vec<Vec<str
             .Look => [["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", if dark { "default" } else { "prefer-dark" }]]
             .OpenTrash => [["xdg-open", "trash:///"]]
             .EmptyTrash => [["gio", "trash", "--empty"]]
-            .ScreenSaver | .ShowDesktop => []
+            _ => []
         }
     }
 }
