@@ -769,6 +769,15 @@ while IFS= read -r line; do
   printf '%s\n' "$line" >> "$heard"
   id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
   case "$line" in
+    # Orlok's sign-in extension, as the stand-in plays it: the steps arrive as notifications, the question as a dialog.
+    *'"message":"/orlok-sign-ins"'*)
+      printf '%s\n' '{"type":"extension_ui_request","id":"n1","method":"notify","message":"{\"orlok\":{\"type\":\"list\",\"providers\":[]}}"}' ;;
+    *'"message":"/orlok-sign-in openai"'*)
+      printf '%s\n' '{"type":"extension_ui_request","id":"n2","method":"notify","message":"{\"orlok\":{\"type\":\"auth_url\",\"url\":\"https://auth.example.invalid/authorize?client=orlok\"}}"}'
+      printf '%s\n' '{"type":"extension_ui_request","id":"q1","method":"input","title":"Complete login in your browser, or paste the final redirect URL here:","placeholder":"http://127.0.0.1:1455/auth/callback"}' ;;
+    *'"type":"extension_ui_response","id":"q1"'*)
+      printf '%s\n' '{"type":"extension_ui_request","id":"n3","method":"notify","message":"{\"orlok\":{\"type\":\"done\",\"provider\":\"openai\"}}"}'
+      printf '%s\n' '{"type":"extension_ui_request","id":"n4","method":"notify","message":"{\"orlok\":{\"type\":\"list\",\"providers\":[\"openai\"]}}"}' ;;
     *'"type":"prompt"'*)
       printf '{"id":"%s","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}\n' "$id"
       printf '{"type":"message_start","message":{"role":"assistant","content":[]}}\n'
@@ -841,10 +850,27 @@ xdotool type --delay 20 "with a key"; xdotool key Return
 until_true 50 heard 'started, key given' || { cat "$out/pi-heard.txt"; fail "the next Pi did not get the key"; }
 xdotool key ctrl+shift+c
 until_true 10 copied "A stand-in answer." || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the answer"
+# Sign In in the actions lists the plans. Return on one opens the provider's page, here caught by a stand-in xdg-open,
+# and the address the browser ends on can be pasted when it cannot come back.
+printf '#!/bin/sh\necho "$@" >> "$(dirname "$0")/../opened.txt"\n' > "$out/bin/xdg-open"; chmod +x "$out/bin/xdg-open"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key Tab; sleep 0.3
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "sign in"; xdotool key Return
+until_true 50 heard '"message":"/orlok-sign-ins"' || { cat "$out/pi-heard.txt"; fail "the plans did not ask Pi which are signed in"; }
+sleep 0.5; shot 87-ai-sign-in
+xdotool key Return
+until_true 50 heard '"message":"/orlok-sign-in openai"' || { cat "$out/pi-heard.txt"; fail "Return did not start the sign-in"; }
+until_true 50 grep -q 'https://auth.example.invalid/authorize?client=orlok' "$out/opened.txt" || fail "the provider's page was not opened"
+on_screen || { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
+xdotool type --delay 10 "http://127.0.0.1:1455/auth/callback?code=made-up"; sleep 0.3
+shot 88-ai-sign-in-paste
+xdotool key Return
+until_true 50 heard '"type":"extension_ui_response","id":"q1","value":"http://127.0.0.1:1455/auth/callback?code=made-up"' || { cat "$out/pi-heard.txt"; fail "the pasted address did not reach Pi"; }
+sleep 0.5; shot 89-ai-signed-in
 "$bin" quit; ended 0 quit
 # Quitting ends Pi too.
 sleep 0.5; pgrep -f "$out/bin/pi --mode rpc" > /dev/null && fail "Pi still runs after quitting"
-rm "$out/bin/pi" "$out/pi-heard.txt" "$out/bin/secret-tool" "$out/keyring-anthropic"
+rm "$out/bin/pi" "$out/pi-heard.txt" "$out/bin/secret-tool" "$out/keyring-anthropic" "$out/bin/xdg-open" "$out/opened.txt"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
 "$bin" start --shortcut ctrl+f9 > "$out/log.txt" 2>&1 & app=$!

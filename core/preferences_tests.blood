@@ -271,9 +271,10 @@ test "the AI tab follows the set-up, and each press asks the app for its step" {
 test "once ready it says which Pi, and removing AI or its chats takes two presses" {
     let mine = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Own { copy: "runtime-24.24.0-1.12.0", version: "1.12.0" }, command: "'/ai/node' '/ai/cli.js'" })
     assert mine[1].title == "Pi 1.12.0, Orlok's own copy" && mine[1].note.contains("'/ai/node'") && mine[1].control == .Press { label: "Update", able: false }
-    assert mine[2].setting == .AiRemove && mine[3].setting == .AiModel && mine[4].setting == .AiKeys && mine[5].setting == .AiKeepsChats && mine[6].setting == .AiDeleteChats
+    assert mine[2].setting == .AiRemove && mine[3].setting == .AiModel && mine[4].setting == .AiKeys && mine[5].setting == .AiSignIn && mine[6].setting == .AiKeepsChats && mine[7].setting == .AiDeleteChats
     assert mine[4].note.starts_with("None yet.") && ai_rows(core.Settings { ai: true, ai_keys: ["anthropic", "openai", "groq"] }, core.AiView { stage: .Ready })[4].note == "Anthropic, OpenAI and Groq"
     assert mine[3].note == "Pi's own choice, until you pick one." && mine[3].control == .Press { label: "Choose…", able: true }
+    assert mine[5].control == .Press { label: "Sign In…", able: true } && core.ai_ask(.AiSignIn) == .SignIn
     let waiting = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Own { copy: "c", version: "1.10.0" }, update_waiting: true })
     assert waiting[1].control == .Press { label: "Update", able: true }
     let linked = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Linked { pi: core.PiLook { path: "/usr/bin/pi", version: "1.13.0" } } })

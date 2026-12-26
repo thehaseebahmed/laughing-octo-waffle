@@ -1,0 +1,339 @@
+// #60's "Account sign-in": Pi's own login flows, driven from Orlok through `ai/pi/orlok-sign-in.js`, a Pi extension
+// that a separate Pi in RPC mode loads with `-e`. Its steps arrive as extension UI notifications whose message is
+// {"orlok": {...}}, and its questions as Pi's `select` and `input` dialogs (docs/rpc-extension-ui.md of Pi 1.12).
+// The plans are from Pi 1.12's docs/subscriptions.md, "Sign in with your account".
+/// The screen of account sign-ins inside the launcher: a plan someone already pays for, signed in through Pi, which
+/// keeps the credential in its own auth.json.
+namespace core
+
+/// A plan that signs in with an account, by Pi's provider id.
+@derive(Eq, Show)
+pub struct SignInPlan {
+    pub id: str
+    pub name: str
+    pub note: str
+}
+
+pub const SIGN_IN_PLANS: [core.SignInPlan; 7] = [
+    core.SignInPlan { id: "openai", name: "ChatGPT", note: "Go, Plus, Pro or Business" }
+    core.SignInPlan { id: "openai-codex", name: "Codex", note: "Codex models on a ChatGPT plan" }
+    core.SignInPlan { id: "github-copilot", name: "GitHub Copilot", note: "" }
+    core.SignInPlan { id: "google-ai-ultra", name: "Google AI Ultra", note: "" }
+    core.SignInPlan { id: "xai", name: "SuperGrok or X Premium", note: "" }
+    core.SignInPlan { id: "kimi-coding", name: "Kimi Code", note: "" }
+    core.SignInPlan { id: "meta", name: "Meta Muse", note: "" }
+]
+
+pub fn sign_in_plan(id: str) -> Option<core.SignInPlan> {
+    for s in SIGN_IN_PLANS { if s.id == id { return .Some(s.clone()) } }
+    .None
+}
+
+/// What a plan is called in a sentence.
+pub fn plan_name(id: str) -> str { if core.sign_in_plan(id) is .Some(s) { s.name.clone() } else { core.provider_name(id) } }
+
+/// Where a sign-in stands.
+@derive(Eq, Show)
+pub enum SignStep {
+    Idle
+    Starting { provider: str }
+    /// The provider's page is open in the browser.
+    Browser { provider: str }
+    /// A code to enter on the provider's page.
+    Code { provider: str, code: str, page: str }
+    /// Pi asks for text: the field takes it. A secret is not drawn.
+    Asking { provider: str, id: str, message: str, hint: str, secret: bool }
+    /// Pi asks to pick one: the rows are its options.
+    Choosing { provider: str, id: str, message: str, options: Vec<str> }
+    Done { provider: str }
+    SignedOut { provider: str }
+    Failed { provider: str, said: str }
+}
+
+/// The sign-ins as Pi last said, the step under way, and what goes to the sign-in Pi.
+@derive(Eq, Show)
+pub struct SignIn {
+    /// The providers with an account sign-in.
+    pub signed: Vec<str> = []
+    pub known: bool = false
+    pub step: core.SignStep = .Idle
+    /// Lines for the sign-in Pi, which the app sends.
+    pub lines: Vec<str> = []
+    /// A page for the app to open, and text for it to copy. Empty when there is none.
+    pub opening: str = ""
+    pub copying: str = ""
+    /// A sign-in or a sign-out finished, so the chat's Pi starts again with it.
+    pub changed: bool = false
+    /// The next question is a secret.
+    priv secret: bool = false
+    priv calls: core.PiCalls = core.PiCalls {}
+}
+
+/// Whether a flow is under way, so the app keeps its Pi even when the screen is gone.
+pub fn SignIn.is_busy(s: core.SignIn) -> bool {
+    match s.step { .Starting { .. } | .Browser { .. } | .Code { .. } | .Asking { .. } | .Choosing { .. } => true, _ => false }
+}
+
+/// The provider of the flow under way, or of the last one.
+pub fn SignStep.provider(st: core.SignStep) -> str {
+    match st {
+        .Idle => ""
+        .Starting { provider } | .Browser { provider } | .Done { provider } | .SignedOut { provider } => provider.clone()
+        .Code { provider, .. } | .Asking { provider, .. } | .Choosing { provider, .. } | .Failed { provider, .. } => provider.clone()
+    }
+}
+
+/// Asks the sign-in Pi which providers are signed in.
+pub fn SignIn.ask_list(mut s: core.SignIn) { let line = s.calls.send(.Prompt { text: "/orlok-sign-ins" }); s.lines.push(line) }
+
+pub fn SignIn.start(mut s: core.SignIn, provider: str) {
+    s.step = .Starting { provider: provider.clone() }
+    s.secret = false
+    let line = s.calls.send(.Prompt { text: "/orlok-sign-in $provider" })
+    s.lines.push(line)
+}
+
+pub fn SignIn.sign_out(mut s: core.SignIn, provider: str) {
+    let line = s.calls.send(.Prompt { text: "/orlok-sign-out $provider" })
+    s.lines.push(line)
+}
+
+/// Answers the question that waits, with text or the option picked.
+pub fn SignIn.answer(mut s: core.SignIn, value: str) {
+    let (provider, id) = match s.step.clone() {
+        .Asking { provider, id, .. } | .Choosing { provider, id, .. } => (provider, id)
+        _ => return
+    }
+    s.lines.push("{\"type\":\"extension_ui_response\",\"id\":${std.json.encode(id)},\"value\":${std.json.encode(value)}}\n")
+    s.step = .Browser { provider }
+}
+
+/// Stops the flow under way: the question that waits is cancelled, and the flow ends with it.
+pub fn SignIn.cancel(mut s: core.SignIn) {
+    match s.step.clone() {
+        .Asking { id, .. } | .Choosing { id, .. } => s.lines.push("{\"type\":\"extension_ui_response\",\"id\":${std.json.encode(id)},\"cancelled\":true}\n")
+        _ => {}
+    }
+    if s.is_busy() { s.step = .Failed { provider: s.step.provider(), said: "cancelled" } }
+}
+
+/// The sign-in Pi ended. A flow that was under way ends with it.
+pub fn SignIn.pi_ended(mut s: core.SignIn) {
+    if s.is_busy() { s.step = .Failed { provider: s.step.provider(), said: "Pi ended." } }
+    s.known = false
+}
+
+/// One line the sign-in Pi wrote.
+pub fn SignIn.heard(mut s: core.SignIn, line: str) {
+    let v = std.json.Value.parse(line.trim()) ?? return
+    if sign_word(v, "type") != "extension_ui_request" { return }
+    let id = sign_word(v, "id")
+    match sign_word(v, "method") {
+        "notify" => s.step_said(sign_word(v, "message"))
+        "input" => {
+            let provider = s.step.provider()
+            s.step = .Asking { provider, id, message: sign_word(v, "title"), hint: sign_word(v, "placeholder"), secret: s.secret }
+            s.secret = false
+        }
+        "select" => {
+            let options: Vec<str> = []
+            if sign_field(v, "options") is .Some(.List { items }) { for i in 0..items.len() { options.push(items[i].as_str() ?? "") } }
+            s.step = .Choosing { provider: s.step.provider(), id, message: sign_word(v, "title"), options }
+        }
+        // Orlok's extension asks nothing else, so any other dialog is answered at once.
+        "confirm" | "editor" => s.lines.push("{\"type\":\"extension_ui_response\",\"id\":${std.json.encode(id)},\"cancelled\":true}\n")
+        _ => {}
+    }
+}
+
+/// A step that the extension told: {"orlok": {...}} in a notification. Other notifications say nothing to Orlok.
+priv fn SignIn.step_said(mut s: core.SignIn, message: str) {
+    let v = std.json.Value.parse(message.trim()) ?? return
+    let o = sign_field(v, "orlok") ?? return
+    let provider = if sign_word(o, "provider").is_empty() { s.step.provider() } else { sign_word(o, "provider") }
+    match sign_word(o, "type") {
+        "list" => {
+            s.signed = []
+            if sign_field(o, "providers") is .Some(.List { items }) { for i in 0..items.len() { s.signed.push(items[i].as_str() ?? "") } }
+            s.known = true
+        }
+        "auth_url" => {
+            // Only a page on the web is opened, never a file or a program.
+            let url = sign_word(o, "url")
+            if url.starts_with("https://") && s.is_busy() { s.opening = url; s.step = .Browser { provider } }
+        }
+        "device_code" => {
+            let page = if sign_word(o, "verificationUriComplete").starts_with("https://") { sign_word(o, "verificationUriComplete") } else { sign_word(o, "verificationUri") }
+            if s.is_busy() { s.step = .Code { provider, code: sign_word(o, "userCode"), page } }
+        }
+        "secret" => s.secret = true
+        "done" => { s.step = .Done { provider }; s.changed = true }
+        "signed_out" => { s.step = .SignedOut { provider }; s.changed = true }
+        "failed" => {
+            // A flow that was cancelled here already says so.
+            if s.step is .Failed { said, .. } && said == "cancelled" { return }
+            s.step = .Failed { provider, said: sign_word(o, "message") }
+        }
+        _ => {}
+    }
+}
+
+/// How Orlok starts the Pi that signs in: RPC as for a chat, with Orlok's extension and nothing else loaded, and no
+/// session kept. None when no Pi is set up, or the extension is missing.
+pub fn pi_sign_in_start(using: core.PiInUse, places: core.AiPlaces, extension: str) -> Option<core.PiStart> {
+    if extension.is_empty() { return .None }
+    let base = core.pi_start(using, places, [], false)?
+    let args: Vec<str> = []
+    if base.args.len() > 0 && !base.args[0].starts_with("--") { args.push(base.args[0].clone()) }
+    for a in ["--mode", "rpc", "--no-tools", "--no-mcp", "--no-extensions", "--extension", extension.clone(), "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve", "--no-session"] { args.push(a.clone()) }
+    .Some(core.PiStart { program: base.program.clone(), args, folder: base.folder.clone(), env: base.env.clone() })
+}
+
+/// Opens the plans, and asks which are signed in.
+pub fn Palette.open_sign_in(mut p: core.Palette) {
+    p.push(.SignIn)
+    if !p.sign_in.is_busy() { p.sign_in.step = .Idle }
+    p.sign_in.ask_list()
+}
+
+fn Palette.sign_in_sections(p: core.Palette) -> Vec<core.Section> {
+    if p.sign_in.step is .Asking || p.sign_in.step is .Code { return [] }
+    let needle = core.fold_letters(p.query.trim())
+    let found: Vec<u64> = []
+    if p.sign_in.step is .Choosing { options, .. } {
+        for i in 0..options.len() { if needle.is_empty() || core.Fuzzy.find(needle, core.fold_letters(options[i])) is .Some { found.push(i) } }
+        return if found.is_empty() { [] } else { [core.Section { title: "Choose", entries: found }] }
+    }
+    for i in 0..SIGN_IN_PLANS.len() { if needle.is_empty() || core.Fuzzy.find(needle, core.fold_letters("${SIGN_IN_PLANS[i].name} ${SIGN_IN_PLANS[i].note}")) is .Some { found.push(i) } }
+    if found.is_empty() { [] } else { [core.Section { title: "Sign In with an Account", entries: found }] }
+}
+
+/// The plan that is selected on its screen.
+pub fn Palette.chosen_plan(p: core.Palette) -> Option<core.SignInPlan> {
+    if p.mode != .SignIn || p.sign_in.step is .Choosing || p.sign_in.step is .Asking || p.sign_in.step is .Code { return .None }
+    .Some(SIGN_IN_PLANS[p.index_at(p.selected)?].clone())
+}
+
+pub fn Palette.is_signed_in(p: core.Palette, provider: str) -> bool { p.sign_in.signed.contains(provider) }
+
+/// Return: on a plan, its sign-in starts; with a question open, the answer goes; with a code shown, its page opens and
+/// the code is copied.
+fn Palette.sign_in_enter(mut p: core.Palette) -> core.Outcome {
+    match p.sign_in.step.clone() {
+        .Asking { .. } => {
+            let text = p.query.trim().clone()
+            if text.is_empty() { return .None }
+            p.sign_in.answer(text)
+            p.query = ""
+        }
+        .Choosing { options, .. } => {
+            let i = p.index_at(p.selected) ?? return .None
+            p.sign_in.answer(options[i])
+            p.query = ""
+        }
+        .Code { code, page, .. } => {
+            if page.starts_with("https://") { p.sign_in.opening = page.clone() }
+            p.sign_in.copying = code.clone()
+        }
+        _ => {
+            if p.sign_in.is_busy() { return .None }
+            let plan = p.chosen_plan() ?? return .None
+            p.sign_in.start(plan.id)
+            p.query = ""
+        }
+    }
+    p.arrange()
+    p.land()
+    .None
+}
+
+/// Escape or Back while a sign-in is under way stops it. True when one was.
+fn Palette.leave_sign_in(mut p: core.Palette) -> bool {
+    if p.mode != .SignIn || !p.sign_in.is_busy() { return false }
+    p.sign_in.cancel()
+    p.query = ""
+    p.arrange()
+    p.land()
+    true
+}
+
+/// What the sign-in Pi wrote. The screen follows what changes.
+pub fn Palette.hear_sign_in(mut p: core.Palette, line: str) {
+    let before = p.sign_in.clone()
+    p.sign_in.heard(line)
+    if p.mode == .SignIn && p.sign_in != before {
+        let rows_changed = p.sign_in.step != before.step
+        p.arrange()
+        if rows_changed { p.query = ""; p.land() }
+    }
+}
+
+fn Palette.sign_in_menu(p: core.Palette) -> Option<core.Menu> {
+    let plan = p.chosen_plan() ?? return .None
+    let items: Vec<core.MenuItem> = [core.MenuItem { title: if p.is_signed_in(plan.id) { "Sign In Again" } else { "Sign In" }, action: .Run, chord: .Some(Chord.enter()) }]
+    if p.is_signed_in(plan.id) { items.push(core.MenuItem { title: "Sign Out", action: .SignOut, starts_section: true, danger: true }) }
+    .Some(core.Menu { header: plan.name.clone(), items })
+}
+
+fn Palette.sign_out_chosen(mut p: core.Palette) {
+    let plan = p.chosen_plan() ?? return
+    if p.is_signed_in(plan.id) && !p.sign_in.is_busy() { p.sign_in.sign_out(plan.id) }
+}
+
+/// What Return does on the screen.
+fn Palette.sign_in_verb(p: core.Palette) -> Option<str> {
+    match p.sign_in.step.clone() {
+        .Asking { .. } => .Some("Send")
+        .Choosing { .. } => .Some("Choose")
+        .Code { .. } => .Some("Open Page")
+        _ => if p.sign_in.is_busy() { .None } else if p.chosen_plan() is .Some(plan) { .Some(if p.is_signed_in(plan.id) { "Sign In Again" } else { "Sign In" }) } else { .None }
+    }
+}
+
+/// What the screen says in place of rows.
+fn Palette.no_sign_in(p: core.Palette) -> str {
+    match p.sign_in.step.clone() {
+        .Asking { message, secret, .. } => {
+            let n = [c for c in p.query.trim().chars()].len()
+            if secret && n > 0 { "$n characters. Press Return to send them." } else { message }
+        }
+        .Code { code, page, .. } => "Enter $code on ${core.page_host(page)}. Return opens the page and copies the code."
+        _ => "No matching plans"
+    }
+}
+
+/// The prompt of the field, while it takes an answer.
+pub fn Palette.sign_in_prompt(p: core.Palette) -> str {
+    match p.sign_in.step.clone() {
+        .Asking { hint, .. } => if hint.is_empty() { "Type here…" } else { hint }
+        .Choosing { message, .. } => message
+        .Starting { provider } | .Browser { provider } | .Code { provider, .. } => "Signing in to ${core.plan_name(provider)}…"
+        _ => core.Mode.SignIn.prompt()
+    }
+}
+
+/// Whether the field's letters are hidden, as for a key.
+pub fn Palette.sign_in_secret(p: core.Palette) -> bool { p.mode == .SignIn && p.sign_in.step is .Asking { secret: true, .. } }
+
+/// A line for the footer of the screen. Empty when there is nothing to say.
+pub fn Palette.sign_in_line(p: core.Palette) -> str {
+    match p.sign_in.step.clone() {
+        .Idle | .Code { .. } => ""
+        .Starting { provider } => "Starting the sign-in to ${core.plan_name(provider)}…"
+        .Browser { provider } => "Finish signing in to ${core.plan_name(provider)} in your browser."
+        .Asking { provider, .. } | .Choosing { provider, .. } => "Signing in to ${core.plan_name(provider)}. Escape stops it."
+        .Done { provider } => "Signed in to ${core.plan_name(provider)}."
+        .SignedOut { provider } => "Signed out of ${core.plan_name(provider)}."
+        .Failed { provider, said } => if said == "cancelled" { "The sign-in to ${core.plan_name(provider)} was stopped." } else { "The sign-in to ${core.plan_name(provider)} failed: $said" }
+    }
+}
+
+/// The host of a page, for a sentence: "github.com/login/device" without https://.
+pub fn page_host(page: str) -> str { if page.starts_with("https://") { page[8..page.len()].clone() } else { page.clone() } }
+
+priv fn sign_field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == key { return .Some(values[i].clone()) } }
+    .None
+}
+priv fn sign_word(v: std.json.Value, key: str) -> str { if sign_field(v, key) is .Some(x) { x.as_str() ?? "" } else { "" } }

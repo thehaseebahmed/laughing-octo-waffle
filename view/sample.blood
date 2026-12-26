@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode }
 
-pub const SAMPLES: [view.Sample; 76] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped]
+pub const SAMPLES: [view.Sample; 78] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -86,6 +86,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Models => "ai-models"
         .Keys => "ai-keys"
         .KeyTyped => "ai-key-typed"
+        .SignIn => "ai-sign-in"
+        .SignInCode => "ai-sign-in-code"
     }
 }
 
@@ -359,6 +361,19 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             let _ = p.on(.Activate)
             let _ = p.on(.Query { text: "sk-ant-api03-made-up-for-the-picture" })
         }
+        .SignIn | .SignInCode => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.open_sign_in()
+            if s == .SignIn {
+                p.sign_in.step = .Starting { provider: "github-copilot" }
+                p.hear_sign_in(sign_in_told("{\"type\":\"done\",\"provider\":\"github-copilot\"}"))
+                p.hear_sign_in(sign_in_told("{\"type\":\"list\",\"providers\":[\"github-copilot\"]}"))
+                return p
+            }
+            p.sign_in.step = .Starting { provider: "github-copilot" }
+            p.hear_sign_in(sign_in_told("{\"type\":\"device_code\",\"userCode\":\"AB12-CD34\",\"verificationUri\":\"https://github.com/login/device\"}"))
+        }
         .Windows | .WindowsSearch | .WindowsPermission => {
             p.settings.windows = true
             let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
@@ -585,3 +600,6 @@ const SAMPLE_CLIPS: [(str, str, f64); 9] = [
     ("example.com/recipes/tomato-soup", "Firefox", 4000.0)
     ("The night train leaves at 19:34 from platform 15 and arrives in Berlin at 6:58.\n\nBring:\n  - passports\n  - the blue bag\n  - something to read\n\nMeet at the flower shop in the station hall, ten minutes before.", "Notes", 240.0)
 ]
+
+/// What Orlok's Pi extension writes for one step of a sign-in, as Pi wraps it.
+fn sign_in_told(o: str) -> str { "{\"type\":\"extension_ui_request\",\"id\":\"n\",\"method\":\"notify\",\"message\":${std.json.encode("{\"orlok\":$o}")}}" }
