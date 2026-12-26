@@ -1,0 +1,72 @@
+namespace core
+
+priv fn utc_place() -> calc.Place { calc.Place {} }
+
+priv fn day_of(y: i64, m: i64, d: i64) -> f64 { core.days_from_ymd(y, m, d).to_f64() * 86400.0 }
+
+priv fn calendar(events: str) -> str { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events}END:VCALENDAR\r\n" }
+
+test "dates and times as iCalendar writes them" {
+    assert core.days_from_ymd(1970, 1, 1) == 0 && core.days_from_ymd(2026, 12, 26) == 20813
+    assert core.weekday_of(core.days_from_ymd(2026, 12, 26)) == 5
+    assert core.ics_time("20261226") == .Some(core.IcsTime { day: 20813, date_only: true })
+    assert core.ics_time("20261226T093000Z") == .Some(core.IcsTime { day: 20813, seconds: 34200.0, utc: true })
+    assert core.ics_time("20261226T093000") == .Some(core.IcsTime { day: 20813, seconds: 34200.0 })
+    assert core.ics_time("2026-12-26") is .None && core.ics_time("20261326") is .None
+    assert core.ics_duration("PT1H30M") == .Some(5400.0) && core.ics_duration("P1D") == .Some(86400.0) && core.ics_duration("x") is .None
+}
+
+test "folded lines are joined and escapes undone" {
+    assert core.ics_lines("SUMMARY:Plan\r\n  the launch\r\nUID:1\r\n") == ["SUMMARY:Plan the launch", "UID:1"]
+    assert core.ics_text("a\\, b\\nc\\\\") == "a, b\nc\\"
+    let l = core.ics_line("DTSTART;TZID=\"Europe/Berlin\":20261226T090000")
+    assert l.name == "dtstart" && l.param("tzid") == "Europe/Berlin" && l.value == "20261226T090000"
+}
+
+test "a single event with a link in its notes, in UTC and in its own zone" {
+    let text = calendar("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Standup\r\nDTSTART:20261228T090000Z\r\nDTEND:20261228T091500Z\r\nDESCRIPTION:Join https://meet.google.com/abc-defg-hij\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nSUMMARY:Lunch\r\nDTSTART;TZID=Europe/Berlin:20261228T120000\r\nDURATION:PT1H\r\nEND:VEVENT\r\n")
+    let all = core.ics_meetings(text, day_of(2026, 12, 28), day_of(2026, 12, 29), utc_place(), [], "Work")
+    assert all.len() == 2
+    assert all[0].title == "Standup" && all[0].start == day_of(2026, 12, 28) + 32400.0 && all[0].end == all[0].start + 900.0
+    assert all[0].link is .Some(l) && l.provider == .GoogleMeet
+    // Noon in Berlin in winter is eleven in UTC.
+    assert all[1].start == day_of(2026, 12, 28) + 39600.0 && all[1].end == all[1].start + 3600.0 && all[1].link is .None
+}
+
+test "every day, every other week on two days, and the first Monday of each month" {
+    let daily = core.repeat_days(core.repeat_of("FREQ=DAILY;COUNT=3"), 100, 1000)
+    assert daily == [100, 101, 102]
+    let monday = core.days_from_ymd(2026, 12, 28)
+    let weekly = core.repeat_days(core.repeat_of("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"), monday, monday + 30)
+    assert weekly == [monday, monday + 2, monday + 14, monday + 16, monday + 28, monday + 30]
+    let first = core.days_from_ymd(2027, 1, 4)
+    let monthly = core.repeat_days(core.repeat_of("FREQ=MONTHLY;BYDAY=1MO;COUNT=3"), first, first + 400)
+    assert monthly == [first, core.days_from_ymd(2027, 2, 1), core.days_from_ymd(2027, 3, 1)]
+    let last_friday = core.repeat_days(core.repeat_of("FREQ=MONTHLY;BYDAY=-1FR;COUNT=2"), core.days_from_ymd(2027, 1, 29), first + 400)
+    assert last_friday == [core.days_from_ymd(2027, 1, 29), core.days_from_ymd(2027, 2, 26)]
+}
+
+test "a series ends at UNTIL, and the 31st skips short months" {
+    let start = core.days_from_ymd(2027, 1, 31)
+    let r = core.repeat_days(core.repeat_of("FREQ=MONTHLY;UNTIL=20270601T000000Z"), start, start + 400)
+    assert r == [start, core.days_from_ymd(2027, 3, 31), core.days_from_ymd(2027, 5, 31)]
+}
+
+test "a repeat it does not know shows only the first time" {
+    let r = core.repeat_of("FREQ=WEEKLY;BYSETPOS=-1")
+    assert r.unknown && core.repeat_days(r, 50, 500) == [50]
+}
+
+test "a skipped time, a moved time and a cancelled or declined event" {
+    let text = calendar("BEGIN:VEVENT\r\nUID:s\r\nSUMMARY:Sync\r\nDTSTART:20261228T100000Z\r\nDTEND:20261228T103000Z\r\nRRULE:FREQ=DAILY;COUNT=4\r\nEXDATE:20261229T100000Z\r\nURL:https://zoom.us/j/1\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:s\r\nRECURRENCE-ID:20261230T100000Z\r\nSUMMARY:Sync, later\r\nDTSTART:20261230T150000Z\r\nDTEND:20261230T153000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:c\r\nSTATUS:CANCELLED\r\nDTSTART:20261228T110000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:d\r\nSUMMARY:Party\r\nDTSTART:20261228T180000Z\r\nDTEND:20261228T200000Z\r\nATTENDEE;PARTSTAT=DECLINED:mailto:Sam@Example.com\r\nEND:VEVENT\r\n")
+    let all = core.ics_meetings(text, day_of(2026, 12, 28), day_of(2027, 1, 2), utc_place(), ["sam@example.com"], "Home")
+    let titles = [m.title.clone() for m in core.agenda(all, day_of(2026, 12, 28))]
+    assert titles == ["Sync", "Sync, later", "Sync"]
+    assert all.any({ m => m.title == "Party" && m.declined })
+}
+
+test "an event on whole days lasts those days, and one outside the range is left out" {
+    let text = calendar("BEGIN:VEVENT\r\nUID:h\r\nSUMMARY:Holiday\r\nDTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270102\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:o\r\nSUMMARY:Old\r\nDTSTART:20250101T100000Z\r\nEND:VEVENT\r\n")
+    let all = core.ics_meetings(text, day_of(2026, 12, 28), day_of(2027, 1, 5), utc_place(), [], "Home")
+    assert all.len() == 1 && all[0].all_day && all[0].end - all[0].start == 2.0 * 86400.0
+}
