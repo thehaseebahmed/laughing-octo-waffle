@@ -99,4 +99,16 @@ The compiler, standard library and `ui` package come from
 The Linux package brings `libwgpu_native.so` from [gfx-rs/wgpu-native](https://github.com/gfx-rs/wgpu-native),
 version 29.0.1.1, unchanged. Used under the Apache License 2.0, which is in `assets/licenses/Apache-2.0.txt`.
 
+## Pi and Node.js
+
+When somebody turns AI on and chooses Set Up, Orlok downloads two works and runs them unchanged, in its own folder:
+
+- [Pi](https://pi.dev/), the coding agent of [earendil-works/pi](https://github.com/earendil-works/pi), version
+  1.12.0, from the npm registry, with the packages that `ai/pi/package-lock.json` lists. Pi is under the MIT License,
+  and each of its packages under its own license, which npm puts beside it.
+- [Node.js](https://nodejs.org/), version 24.24.0, the official build for that computer from nodejs.org. Node.js is
+  under the MIT License, and the licenses of the works it carries are in the `LICENSE` file inside it.
+
+Orlok does not bring either of them in its own download, and is not affiliated with or endorsed by either project.
+
 The Orlok icon in `assets/icon/` was drawn for this project. It uses nothing of Tinycast's.
