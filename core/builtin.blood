@@ -12,6 +12,7 @@ pub const NEW_QUICKLINK: str = "orlok.new-quicklink"
 pub const IMPORT_QUICKLINKS: str = "orlok.import-quicklinks"
 pub const EXPORT_QUICKLINKS: str = "orlok.export-quicklinks"
 pub const CALCULATOR_HISTORY: str = "orlok.calculator-history"
+pub const EMOJI_SEARCH: str = "orlok.emoji"
 pub const QUIT: str = "orlok.quit"
 
 pub fn own_commands() -> Vec<core.Entry> {
@@ -26,6 +27,7 @@ pub fn own_commands() -> Vec<core.Entry> {
         core.Entry { id: core.IMPORT_QUICKLINKS.clone(), title: "Import Quicklinks", kind: .Command, keywords: ["file", "backup", "load"] }
         core.Entry { id: core.EXPORT_QUICKLINKS.clone(), title: "Export Quicklinks", kind: .Command, keywords: ["file", "backup", "save"] }
         core.Entry { id: core.CALCULATOR_HISTORY.clone(), title: "Calculator History", kind: .Command, keywords: ["calculations", "answers"] }
+        core.Entry { id: core.EMOJI_SEARCH.clone(), title: "Search Emoji & Symbols", kind: .Command, keywords: ["smileys", "arrows"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }

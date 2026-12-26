@@ -8,12 +8,14 @@ pub struct Saved {
     pub favorites: Vec<str> = []
     pub visits: Vec<core.Visit> = []
     pub history: Vec<core.Past> = []
+    pub emoji_uses: Vec<core.EmojiUse> = []
+    pub emoji_pins: Vec<str> = []
     /// The fallbacks' order and those switched off. They stay on this machine and are not for a backup.
     pub fallbacks: Vec<str> = []
     pub fallbacks_off: Vec<str> = []
 }
 
-pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now), history: p.history.clone(), fallbacks: p.fallback_order.clone(), fallbacks_off: p.fallbacks_off.clone() } }
+pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now), history: p.history.clone(), emoji_uses: p.emoji_uses.clone(), emoji_pins: p.emoji_pins.clone(), fallbacks: p.fallback_order.clone(), fallbacks_off: p.fallbacks_off.clone() } }
 
 /// Starts from what was remembered.
 pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
@@ -23,5 +25,7 @@ pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
     p.history = saved.history
     p.fallback_order = saved.fallbacks
     p.fallbacks_off = saved.fallbacks_off
+    p.emoji_uses = core.sound_uses(saved.emoji_uses)
+    p.emoji_pins = core.sound_pins(saved.emoji_pins)
     p.reset()
 }
