@@ -42,6 +42,8 @@ pub struct Settings {
     pub clipboard_copies: bool = false
     /// Apps whose copies are not kept, by the names the history shows.
     pub clipboard_ignores: Vec<str> = []
+    /// Whether what is copied goes to the paired devices over Tailscale, and theirs comes here.
+    pub sync: bool = false
     /// Whether there is a list of the person's files, of which folders, what else is left out of it, and whether
     /// hidden files are in it.
     pub files: bool = false
@@ -54,11 +56,11 @@ pub struct Settings {
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 27] = [
+const KEYS: [(str, str); 28] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
-    ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
+    ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps"), ("sync", "enabled")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles")
 ]
 
@@ -164,6 +166,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         }
         "clipboard.defaultAction" => s.clipboard_copies = match v.as_str() ?? "" { "paste" => false, "copy" => true, _ => return .Useless }
         "clipboard.disabledApps" => s.clipboard_ignores = words_of(v) ?? return .Useless
+        "sync.enabled" => s.sync = v.as_bool() ?? return .Useless
         "quicklinks.enabled" => s.quicklinks = v.as_bool() ?? return .Useless
         "systemActions.enabled" => s.actions = v.as_bool() ?? return .Useless
         "fileSearch.enabled" => s.files = v.as_bool() ?? return .Useless
@@ -239,6 +242,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "clipboard.retentionDays" => if s.clipboard_days == 0 { "\"forever\"" } else { "${s.clipboard_days}" }
         "clipboard.defaultAction" => if s.clipboard_copies { "\"copy\"" } else { "\"paste\"" }
         "clipboard.disabledApps" => std.json.encode(s.clipboard_ignores)
+        "sync.enabled" => "${s.sync}"
         "quicklinks.enabled" => "${s.quicklinks}"
         "systemActions.enabled" => "${s.actions}"
         "fileSearch.enabled" => "${s.files}"

@@ -22,6 +22,7 @@ pub fn own_commands() -> Vec<core.Entry> {
         core.Entry { id: core.QUICKLINKS.clone(), title: "Search Quicklinks", kind: .Command, keywords: ["bookmarks", "links"] }
         core.Entry { id: core.NEW_QUICKLINK.clone(), title: "New Quicklink", kind: .Command, keywords: ["create", "bookmark", "add"] }
         core.Entry { id: core.CALCULATOR_HISTORY.clone(), title: "Calculator History", kind: .Command, keywords: ["calculations", "answers"] }
+        core.Entry { id: core.PAIR_DEVICE.clone(), title: "Pair a Device", kind: .Command, keywords: ["sync", "phone", "android", "clipboard", "tailscale"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }

@@ -20,6 +20,8 @@ enum Msg {
     Fade
     /// Something is waiting to be read: calls from other copies, or X11's word on the shortcut.
     Arrived
+    /// A socket of the clipboard sync is ready, or it is time to ping and redial.
+    Sync
 }
 
 struct State {
@@ -118,6 +120,13 @@ struct State {
     asked: bool = false
     at: Option<core.Spot> = .None
     picked: Option<str> = .None
+    /// What waits for the clipboard sync, its sockets, and when it wants to run again.
+    sync_orders: Vec<app.SyncOrder> = []
+    sync_fds: Vec<(i32, bool)> = []
+    sync_due_ms: u64 = 0
+    /// Tailscale should be asked who is online, or is being asked.
+    tail_wanted: bool = false
+    tail_running: bool = false
 }
 
 const TARGET_MAC: u8 = 1
@@ -144,6 +153,10 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         .Hide => s.turn = .Hide { give_back: true }
         .Quit => s.turn = .Quit
         .FetchRates => s.asked = true
+        .Pair { address } => s.sync_orders.push(.Pair { address })
+        .SyncCode { code } => s.sync_orders.push(.Code { code })
+        .Forget { id } => s.sync_orders.push(.Forget { id })
+        .StopPairing => s.sync_orders.push(.StopPairing)
         .Copy { text } => if s.demo {
             s.picked = .Some(move text)
             s.turn = .Quit
@@ -603,7 +616,7 @@ priv fn State.write_down(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { u
     let text = if s.copying is .Some(t) { t.clone() } else if s.handing is .Some(t) { t.clone() } else { return }
     let copied = false
     r.with_window(if s.window.open { .Settings } else { .Launcher }) { mut sh => copied = sh.clipboard_write(text) }
-    if copied { s.own = move text }
+    if copied { s.sync_orders.push(.Copied { text: text.clone() }); s.own = move text }
     s.on_clipboard = .Some(copied)
 }
 
@@ -623,7 +636,11 @@ priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.W
         let .Some((app, text)) = platform.next_clip() else { s.heard = false; break }
         s.palette.now = now()
         // What this program put there itself is in the history already, unless it was an answer.
-        if text != s.own { s.palette.copied(text, platform.title_of(app, s.apps)) } else if !s.palette.clips.has(text) { s.palette.copied(text, core.NAME) }
+        if text != s.own {
+            let from = platform.title_of(app, s.apps)
+            if s.palette.settings.sync && !s.palette.settings.clipboard_ignores.contains(from) { s.sync_orders.push(.Copied { text: text.clone() }) }
+            s.palette.copied(text, from)
+        } else if !s.palette.clips.has(text) { s.palette.copied(text, core.NAME) }
         s.palette.prune_clips()
         r.invalidate(.Launcher)
     }
@@ -717,7 +734,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Hmac, link.Mac, std.sys.Net, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -734,6 +751,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     let making: Option<platform.Indexing> = .None
     defer if move making is .Some(m) { m.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
+    let node: Option<link.Node> = .None
+    defer if move node is .Some(n) { link.Node.close(move n) }
+    let tail: Option<platform.Tailnet> = .None
+    defer if move tail is .Some(t) { t.end() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
     let _ = platform.Chrome.stage(core.TOP_MARGIN, 0.0)
@@ -766,6 +787,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
+        // Windows' loop cannot wait on a socket, so there it looks a few times a second while sync is on.
+        let writing = false
+        for (fd, w) in s.sync_fds { if std.os.target_os() != TARGET_WINDOWS { shell.fd(fd, .Sync) }; writing = writing || w }
+        if s.palette.settings.sync && !s.demo { shell.every("sync", std.time.millis(if writing || std.os.target_os() == TARGET_WINDOWS { 250 } else { 5000 }), .Sync) }
+        if s.tail_running { shell.every("tailnet", std.time.millis(100), .Sync) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
         if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
@@ -788,7 +814,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
             .Rates => s.palette.now = now()
             // The loop looks at it after every message.
-            .Paste | .Files => {}
+            .Paste | .Files | .Sync => {}
             .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
@@ -848,6 +874,9 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         s.keep_links()
         if s.icons.done.len() != s.palette.entries.len() { s.icons = s.icons.sized(s.palette.entries.len()) }
         s.collect(mut r)
+        if s.palette.mode == .Devices && s.palette.devices.tailscale == .Unknown && !s.tail_running { s.tail_wanted = true }
+        tail = s.tend_tailnet(move tail, mut r)
+        node = s.tend_sync(move node, mut r)
         s.act_on_file(mut r)
         let (had, was) = (s.palette.files.count, s.palette.indexing)
         making = s.tend_files(move making)
@@ -909,7 +938,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Hmac, link.Mac, std.sys.Net, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -976,7 +1005,7 @@ priv fn unhook() -> u8 needs { platform.Login, std.sys.Fs, std.sys.Env, std.sys.
     1
 }
 
-priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Hmac, link.Mac, std.sys.Net, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -1007,5 +1036,5 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Hmac, link.Mac.System, std.sys.Host } { run(std.os.args()) }
 }

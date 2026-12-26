@@ -62,7 +62,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Sync, Files, HiddenFiles, FileFolders }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -205,6 +205,9 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
                 core.Row { setting: .Keeps, title: "Keep it for", note: "In days. What you pin stays.", control: .Pick { options: KEEP_NAMES.to_vec(), at: keep_at(s.clipboard_days) } }
                 core.Row { setting: .ClipReturn, title: "Return", note: "The main key with Return does the other one.", control: .Pick { options: ["Pastes", "Copies"], at: if s.clipboard_copies { 1 } else { 0 } } }
             ] }
+            core.Group { title: "Sync", rows: [
+                core.Row { setting: .Sync, title: "Sync with your devices", note: "Over Tailscale, with the devices you pair: Pair a Device in the launcher.", control: .Switch { on: s.sync } }
+            ] }
             core.Group { title: "Clear", rows: [
                 core.Row { setting: .ClearClips, title: "Clear the history", note: if copies == 0 { "There is nothing in it but what you pinned." } else if copies == 1 { "One entry. What you pinned stays." } else { "$copies entries. What you pinned stays." }, control: .Press { label: if p.sure { "Really clear?" } else { "Clear…" }, able: copies > 0 } }
             ] }
@@ -299,6 +302,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Quicklinks => s.quicklinks = !s.quicklinks
         .Actions => s.actions = !s.actions
         .Clipboard => s.clipboard = !s.clipboard
+        .Sync => s.sync = !s.sync
         .Files => s.files = !s.files
         .HiddenFiles => s.file_hidden = !s.file_hidden
         _ => {}

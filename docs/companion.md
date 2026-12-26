@@ -114,12 +114,22 @@ nothing is lost. After being apart, two devices send each other their current cl
 
 ## In the launcher
 
-- `orlok sync`, a child process like `orlok index`, does the network, so the window never waits on it.
-  It starts when Sync is on. It sends a clip that came to the window the way a second launch sends a command now, and the
-  window hands it what was copied here.
-- `core/` gets the decisions, pure as ever: which clip wins, what is a repeat, which peers to try.
-- `platform/` gets running `tailscale status --json`.
+- **Sync with your devices**, under Clipboard in the settings, is off until somebody turns it on. Its key in
+  `settings.json` is `sync.enabled`.
+- **Pair a Device** opens a screen in the launcher: the paired devices, each with whether it is connected, and the other
+  devices that `tailscale status --json` says are online. Return pairs, and what is typed next is the code. Return on a
+  paired device forgets it, after a question. When another device pairs with this one, the launcher opens on that screen
+  with the code above the rows.
+- The window loop drives `link.Node` itself. It never waits: the loop wakes it when one of its sockets is ready, and every
+  five seconds while sync is on, for pings and redials. That is the one thing besides watching the clipboard that runs
+  while the launcher is hidden, and only when sync is on. Windows' loop cannot wait on a socket, so there it looks four
+  times a second.
+- What this computer copies, and what Orlok copies itself, is sent. What a peer sends goes on the clipboard and into the
+  history with the device's name as its app. Wayland lets only the window that has the keyboard write the clipboard, so
+  there a synced copy goes into the history only.
 - What a person leaves out of the history (`clipboard.disabledApps`) is not sent either.
+- `core/devices.blood` has the screen's decisions, `app/sync.blood` the wiring, and `platform/sync.blood` the HMAC and
+  Tailscale's status.
 
 ## Where the code goes
 

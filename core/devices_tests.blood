@@ -1,0 +1,107 @@
+namespace core
+
+const STATUS: str = "{\"BackendState\":\"Running\",\"Self\":{\"HostName\":\"desk\",\"TailscaleIPs\":[\"100.70.0.1\"],\"Online\":true},\"Peer\":{\"a\":{\"HostName\":\"pixel\",\"TailscaleIPs\":[\"100.70.0.2\"],\"OS\":\"android\",\"Online\":true},\"b\":{\"HostName\":\"Mac\",\"TailscaleIPs\":[\"100.70.0.4\"],\"OS\":\"macOS\",\"Online\":true}}}"
+
+priv fn devices_open(sync_on: bool) -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.sync = sync_on
+    p.push(.Devices)
+    p
+}
+
+priv fn device_titles(p: core.Palette) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in 0..p.row_count() {
+        match p.device_at(row) {
+            .Some(.Paired { device }) => out.push("paired ${device.name}")
+            .Some(.Other { device }) => out.push("other ${device.name}")
+            .None => out.push("?")
+        }
+    }
+    out
+}
+
+test "Pair a Device opens the screen, which says why it is empty" {
+    let p = core.Palette.new(core.own_commands(), [])
+    let _ = p.on(.Query { text: "pair a dev" })
+    assert p.entry_at(p.selected) is .Some(e) && e.id == core.PAIR_DEVICE
+    let _ = p.on(.Activate)
+    assert p.mode == .Devices
+    assert p.nothing() == "Clipboard sync is off. Turn it on in the settings, under Clipboard"
+    let on = core.devices_open(true)
+    assert on.nothing() == "Asking Tailscale…"
+    on.tailnet(.None)
+    assert on.nothing() == "Tailscale is not installed. Pairing needs it on both devices"
+    on.tailnet(.Some("{\"BackendState\":\"Stopped\"}"))
+    assert on.nothing() == "Tailscale is not connected. Connect it, then open this again"
+}
+
+test "paired devices come first, and the others on the tailnet after them" {
+    let p = core.devices_open(true)
+    p.tailnet(.Some(STATUS))
+    p.heard(.Paired { devices: [core.Paired { id: "aa", name: "Pixel", online: true }] })
+    assert core.device_titles(p) == ["paired Pixel", "other Mac"]
+    assert p.sections.len() == 2
+    assert p.verb() == .Some("Forget Device")
+    let _ = p.on(.Move { down: true })
+    assert p.verb() == .Some("Pair")
+    let _ = p.on(.Query { text: "ma" })
+    assert core.device_titles(p) == ["other Mac"]
+}
+
+test "pairing: Return dials, then what is typed is the code" {
+    let p = core.devices_open(true)
+    p.tailnet(.Some(STATUS))
+    assert p.on(.Activate) == .Pair { address: "100.70.0.4" }
+    assert p.devices.pairing == .Dialing { name: "Mac" }
+    assert p.sections[0].title == "Reaching Mac…"
+    p.heard(.AskCode { device: "Mac" })
+    assert p.sections.len() == 1
+    assert p.sections[0].title == "Type the code that Mac shows, then press Return"
+    let _ = p.on(.Query { text: "123 45" })
+    assert p.verb() is .None
+    assert p.on(.Activate) == .None
+    let _ = p.on(.Query { text: "123 456" })
+    assert p.verb() == .Some("Send Code")
+    assert p.on(.Activate) == .SyncCode { code: "123456" }
+    assert p.query == ""
+    p.heard(.CodeWrong { left: 2 })
+    assert p.sections[0].title == "That code was wrong. Type it again: 2 more tries"
+    p.heard(.PairedWith { device: "Mac" })
+    assert p.devices.pairing == .None
+    assert p.sections[0].title == "Paired with Mac. What you copy now goes there too"
+}
+
+test "Escape leaves a pairing before it leaves the screen" {
+    let p = core.devices_open(true)
+    p.heard(.AskCode { device: "Mac" })
+    assert p.on(.Escape) == .StopPairing
+    assert p.mode == .Devices
+    assert p.devices.pairing == .None
+}
+
+test "a code that another device waits for is shown above the rows" {
+    let p = core.devices_open(true)
+    p.heard(.ShowCode { code: "012345", device: "Laptop" })
+    assert p.sections[0].title == "Type 012 345 on Laptop"
+    assert p.sections[0].takes_words
+    p.heard(.NotPaired { reason: "code" })
+    assert p.sections[0].title == "Not paired: the code was wrong three times"
+}
+
+test "forgetting a paired device asks first" {
+    let p = core.devices_open(true)
+    p.heard(.Paired { devices: [core.Paired { id: "aa", name: "Pixel" }] })
+    assert p.on(.Activate) == .None
+    assert p.question is .Some(q) && q.confirm == "Forget"
+    assert p.on(.Answer { yes: true }) == .Forget { id: "aa" }
+    assert p.devices.paired.is_empty()
+}
+
+test "sync is off until it is turned on, and the setting is kept in the file" {
+    let s = core.Settings {}
+    assert !s.sync
+    let on = core.Settings { sync: true }
+    let back = core.Settings {}.read(on.written()).settings
+    assert back.sync
+}

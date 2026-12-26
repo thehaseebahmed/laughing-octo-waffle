@@ -111,6 +111,19 @@ time they are drawn, so a better rule needs no new file.
 - macOS never says that something was copied, so there it looks twice a second. On Windows and X11 it sleeps until then.
 - To leave out an app, put its name under `clipboard.disabledApps` in `settings.json`, as the history shows it.
 
+## Clipboard sync
+
+Off until somebody turns it on. Then what is copied here goes to the devices this computer was paired with, and theirs comes
+here, over Tailscale. `docs/companion.md` has the whole design, the phone app included.
+
+- **Two packages under `core`.** `sync/` is the protocol, pure: frames, the talk between two devices, which copy wins,
+  repeats. `link/` runs it over TCP and never waits, so the window loop drives it.
+- **Who is who.** Tailscale's WireGuard encrypts every packet and knows which device sent it. Orlok adds which devices were
+  paired: a six-digit code typed once, then an HMAC-SHA256 proof with each connection, from the system's own cryptography
+  (OpenSSL, CommonCrypto, CNG).
+- **What runs while hidden.** The loop wakes for the sync's sockets, and every five seconds for pings and redials.
+- `peers.json`, beside `memory.json`, holds this device's id and each paired device's key. Only its owner can read it.
+
 ## File search
 
 It is off until somebody switches it on. Then Orlok starts itself once more as `orlok index`, a program that goes
@@ -187,7 +200,7 @@ old one is given back to the system, so that its keys reach the window.
 
 ## Exchange rates
 
-The only thing it asks the network for. `core.Exchange` decides when: a question about money that stands for a fifth
+The only thing it asks the internet for. Clipboard sync talks only to the paired devices on the tailnet. `core.Exchange` decides when: a question about money that stands for a fifth
 of a second asks for a table when the last one is a day old. After trouble it waits half an hour, or a minute without a
 connection, and goes on with the old table, whose age is on the card. The table is in `rates.json` in the system's
 cache folder. `platform.Download` runs curl, which every Mac and Windows 10 bring along: Blood's own TLS says not

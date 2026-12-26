@@ -72,6 +72,8 @@ pub struct Palette {
     pub indexing: bool = false
     pub details: Option<core.FileDetails> = .None
     pub quicklinks: core.Quicklinks = core.Quicklinks {}
+    /// The devices that the clipboard is synced with, and a pairing.
+    pub devices: core.Devices = core.Devices {}
     /// The quicklink whose field has the keyboard, and which field that is.
     asked: Option<(str, u64)> = .None
     /// What is typed for quicklinks so far: whose, the value's name and the value. And the ones left empty.
@@ -187,6 +189,14 @@ pub enum Outcome {
     /// With `stay` the launcher comes back afterwards, as it was.
     Paste { text: str, stay: bool }
     FetchRates
+    /// Pair with the device at this tailnet address.
+    Pair { address: str }
+    /// The code that the person typed for a pairing.
+    SyncCode { code: str }
+    /// Stop syncing with this device.
+    Forget { id: str }
+    /// The person left a pairing.
+    StopPairing
     Quit
 }
 
@@ -225,6 +235,7 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.clip_filter = .All
     p.file_filter = .All
     p.form = .None
+    p.devices.said = ""
     p.asked = .None
     p.values = []
     p.missed = []
@@ -279,6 +290,7 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     if p.files_are_off() { return .Some("Turn On File Search") }
     if p.mode == .LinkForm { return .Some("Save") }
+    if p.mode == .Devices { return p.device_verb() }
     if p.mode == .Quicklinks { return if p.chosen_link() is .Some { .Some("Open Quicklink") } else if p.quicklinks.locked { .None } else { .Some("New Quicklink") } }
     if p.chosen_file() is .Some { return .Some("Open") }
     .Some(p.entry_at(p.selected)?.kind.verb())
@@ -422,6 +434,7 @@ fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
     if p.mode == .Clipboard { p.answer = .None; p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.answer = .None; p.sections = p.file_sections(); return }
+    if p.mode == .Devices { p.answer = .None; p.sections = p.device_sections(); return }
     if p.mode == .Quicklinks || p.mode == .LinkForm { p.answer = .None; p.sections = if p.mode == .Quicklinks { p.link_sections() } else { [] }; return }
     p.calculate()
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
@@ -552,6 +565,7 @@ priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
+    if p.mode == .Devices { return p.use_device() }
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
     if p.chosen_file() is .Some(f) { return .OpenFile { path: f.path.clone() } }
     if p.mode == .LinkForm { p.save_form(); return .None }
@@ -638,7 +652,7 @@ priv fn Palette.hide_entry(mut p: core.Palette) {
     p.follow()
 }
 
-priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
+fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
     if p.doubt(action) is .Some(q) { let _ = p.ask(move q); return .None }
     p.carry_out(action)
 }
@@ -689,7 +703,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         }
         .CopyCalculation => if answer is .Some(a) { p.keep(a); return .Copy { text: "${a.question} = ${a.copied}" } }
         .CopyQuestion => if p.chosen_past() is .Some(e) { return .Copy { text: e.question.clone() } }
-        .DropRow => { if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; if p.mode == .Quicklinks { p.drop_link() } else { p.drop_row() } }
+        .DropRow => { if p.mode == .Devices { return p.forget_device() }; if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; if p.mode == .Quicklinks { p.drop_link() } else { p.drop_row() } }
         .DropAll => if p.mode == .Clipboard { p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
         .HideEntry => p.hide_entry()
         .ToggleTheme => p.switch_theme()
@@ -734,6 +748,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         }
         .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else { p.run() }
         .Escape => {
+            if p.menu is .None && p.stops_pairing() { return .StopPairing }
             if p.menu is .None && p.caret() is .Some { p.asked = .None; return .None }
             let menu_query: str = if p.menu.clone() is .Some(open) { open.query } else { "" }
             match Escape.resolve(p.menu is .Some, menu_query, p.query, !p.below.is_empty()) {

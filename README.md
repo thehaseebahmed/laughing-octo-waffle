@@ -47,6 +47,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Dates and places** | `days until christmas`, `9:15 to 17:45`, `time in tokyo`, `5pm london in sf` |
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
 | **Clipboard history** | Tab. Return pastes what you pick into the app you came from |
+| **Clipboard sync** | `Pair a Device`. What you copy goes to your phone and your other computers on your Tailscale network, and theirs comes here. Off until you turn it on |
 | **Find files** | `Search Files`. By name, and off until you switch it on |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
 | **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them |
@@ -79,6 +80,9 @@ What Orlok remembers stays on your computer: what you open, your answers, what y
 manager marks as one. It goes online by itself for one thing only. When you turn money into other money, it asks
 [Frankfurter](https://frankfurter.dev), an open project that gathers the rates of central banks, for all of today's rates. It does not
 send what you typed.
+
+Clipboard sync, when you turn it on, sends what you copy to the devices you paired, and only to them, over your Tailscale
+network. Nothing goes to a server of ours: there is none.
 
 ## On Linux
 
