@@ -475,8 +475,10 @@ else
     near "$(placed)" "$1 $2 $((mid - $1)) $4" || fail "Left Half put the window at $(placed), not $1 $2 $((mid - $1)) $4"
     move "right half"
     near "$(placed)" "$mid $2 $(($1 + $3 - mid)) $4" || fail "Right Half put the window at $(placed), not $mid $2 $(($1 + $3 - mid)) $4"
+    shot 74-right-half
     move "restore"
     near "$(placed)" "$began" || fail "Restore put the window at $(placed), not back at $began"
+    shot 75-restored
     echo "moved TextEdit's window to the left half, the right half and back"
 fi
 pkill -x TextEdit || true

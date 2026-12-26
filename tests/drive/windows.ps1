@@ -691,8 +691,10 @@ $null = Shot "73-left-half"
 Move-Front "right half"
 $want = "$mid $($free.Y) $($free.X + $free.Width - $mid) $($free.Height)"
 if ((Placed $mover) -ne $want) { $null = Shot "failed"; Fail "Right Half put the window at $(Placed $mover), not $want" }
+$null = Shot "74-right-half"
 Move-Front "restore"
 if ((Placed $mover) -ne $began) { $null = Shot "failed"; Fail "Restore put the window at $(Placed $mover), not back at $began" }
+$null = Shot "75-restored"
 $titled.Values | Stop-Process -ErrorAction SilentlyContinue
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }

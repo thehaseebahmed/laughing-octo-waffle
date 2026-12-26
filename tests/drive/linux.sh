@@ -728,8 +728,10 @@ move "left half"
 shot 73-left-half
 move "right half"
 [ "$(placed)" = "$mid $wy $((wx + ww - mid)) $wh" ] || fail "Right Half put the window at $(placed), not $mid $wy $((wx + ww - mid)) $wh"
+shot 74-right-half
 move "restore"
 [ "$(placed)" = "$began" ] || fail "Restore put the window at $(placed), not back at $began"
+shot 75-restored
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
