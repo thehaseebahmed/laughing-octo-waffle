@@ -291,3 +291,7 @@ uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int
     CFRelease(pv);
     return moved == kAXErrorSuccess;
 }
+
+// Tiling (#65) comes to this system in a later pull request: nothing is reported or watched yet.
+uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) { (void)out; (void)room; return 0; }
+uint32_t orlok_tiling_watch(uint32_t on) { (void)on; return 0; }

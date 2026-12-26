@@ -47,6 +47,11 @@ pub extern service Apps {
     fn window_full_able() -> u32 = "orlok_window_full_able"
     /// Moves a window of the last list of `windows`, for the measuring tool in `spikes/`.
     fn place_listed(handle: u64, pid: u64, x: i64, y: i64, w: i64, h: i64) -> u32 = "orlok_window_place_listed"
+    /// For tiling: the window manager's name, the window with the focus, every window of this desktop and the displays,
+    /// as `core.tiling_report_in` reads them. Answers as `windows` does, nothing where tiling cannot see windows yet.
+    fn tiling_report(mut out: [u8]) -> u64 = "orlok_tiling_report"
+    /// Starts or stops the watch that says `core.Call.Windows` when windows open, close, move or take the focus.
+    fn tiling_watch(on: u32) -> u32 = "orlok_tiling_watch"
 }
 
 const MACOS: u8 = 1
@@ -340,6 +345,18 @@ pub fn front_window() -> platform.FrontLook needs { platform.Apps } {
 
 pub fn place_window(key: u64, f: core.Rect) -> bool needs { platform.Apps } {
     platform.Apps.place_window(key, std.f64.round(f.x).to_i64(), std.f64.round(f.y).to_i64(), std.f64.round(f.w).to_i64(), std.f64.round(f.h).to_i64()) > 0
+}
+
+/// What tiling sees now, or None where it sees nothing.
+pub fn tiling_report() -> Option<core.TilingReport> needs { platform.Apps } {
+    let out: Vec<u8> = Vec.filled(1 << 16, 0)
+    for _ in 0..3 {
+        let used = platform.Apps.tiling_report(mut out)
+        if used == 0 { return .None }
+        if used <= out.len() { return core.tiling_report_in(std.text.from_utf8_lossy(out[0..used])) }
+        out = Vec.filled(used + 4096, 0)
+    }
+    .None
 }
 
 // ---- Open windows ----

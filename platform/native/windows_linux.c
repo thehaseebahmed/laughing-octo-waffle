@@ -2,6 +2,9 @@
 // keeps on the root window, as pagers and docks read it. On Wayland from wlr-foreign-toplevel-management, in
 // wayland.c, where the desktop offers it; GNOME and KDE without it offer nothing.
 #include "wayland.h"
+#include <poll.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -225,6 +228,34 @@ static box crossing(box a, box b) {
     return x1 > x0 && y1 > y0 ? (box){x0, y0, x1 - x0, y1 - y0} : a;
 }
 
+// Each display: a number for it, its place, and the part that panels leave free, with `lead` in front of each line.
+static int display_lines(xcb_connection_t *c, xcb_window_t root, char *text, int n, int room, const char *lead) {
+    // The free area is one box for the whole desktop, so each display gets what of it falls on that display.
+    box free_area = {0, 0, 0, 0};
+    xcb_get_property_reply_t *desk = property(c, root, atom_of(c, "_NET_CURRENT_DESKTOP"), XCB_ATOM_CARDINAL, 1);
+    uint32_t at = desk ? *(uint32_t *)xcb_get_property_value(desk) : 0;
+    free(desk);
+    xcb_get_property_reply_t *wa = property(c, root, atom_of(c, "_NET_WORKAREA"), XCB_ATOM_CARDINAL, 4 * (at + 1));
+    if (wa && (uint32_t)xcb_get_property_value_length(wa) >= 16 * (at + 1)) { uint32_t *v = (uint32_t *)xcb_get_property_value(wa) + 4 * at; free_area = (box){(int32_t)v[0], (int32_t)v[1], (int32_t)v[2], (int32_t)v[3]}; }
+    free(wa);
+    xcb_randr_get_monitors_reply_t *all = xcb_randr_get_monitors_reply(c, xcb_randr_get_monitors(c, root, 1), NULL);
+    int count = 0;
+    for (xcb_randr_monitor_info_iterator_t m = all ? xcb_randr_get_monitors_monitors_iterator(all) : (xcb_randr_monitor_info_iterator_t){0}; m.rem && n < room - 128; xcb_randr_monitor_info_next(&m)) {
+        box s = {m.data->x, m.data->y, m.data->width, m.data->height};
+        box v = free_area.w > 0 ? crossing(s, free_area) : s;
+        n += snprintf(text + n, (size_t)(room - n), "%s%u\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", lead, m.data->name ? m.data->name : (uint32_t)count + 1, s.x, s.y, s.w, s.h, v.x, v.y, v.w, v.h);
+        count++;
+    }
+    free(all);
+    if (count == 0) {
+        xcb_screen_t *scr = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
+        box s = {0, 0, scr->width_in_pixels, scr->height_in_pixels};
+        box v = free_area.w > 0 ? crossing(s, free_area) : s;
+        n += snprintf(text + n, (size_t)(room - n), "%s1\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", lead, s.x, s.y, s.w, s.h, v.x, v.y, v.w, v.h);
+    }
+    return n;
+}
+
 uint32_t orlok_window_moves_able(void) {
     if (orlok_on_wayland()) return 0;
     xcb_window_t root;
@@ -254,29 +285,7 @@ uint64_t orlok_front_window(uint8_t *out, uint64_t room) {
     int full = has_atom(st, atom_of(c, "_NET_WM_STATE_FULLSCREEN"));
     free(st);
     int n = snprintf(text, sizeof text, "%u\t%d\t%d\t%d\t%d\t%d\n", w, f.x, f.y, f.w, f.h, full);
-    // The free area is one box for the whole desktop, so each display gets what of it falls on that display.
-    box free_area = {0, 0, 0, 0};
-    xcb_get_property_reply_t *desk = property(c, root, atom_of(c, "_NET_CURRENT_DESKTOP"), XCB_ATOM_CARDINAL, 1);
-    uint32_t at = desk ? *(uint32_t *)xcb_get_property_value(desk) : 0;
-    free(desk);
-    xcb_get_property_reply_t *wa = property(c, root, atom_of(c, "_NET_WORKAREA"), XCB_ATOM_CARDINAL, 4 * (at + 1));
-    if (wa && (uint32_t)xcb_get_property_value_length(wa) >= 16 * (at + 1)) { uint32_t *v = (uint32_t *)xcb_get_property_value(wa) + 4 * at; free_area = (box){(int32_t)v[0], (int32_t)v[1], (int32_t)v[2], (int32_t)v[3]}; }
-    free(wa);
-    xcb_randr_get_monitors_reply_t *all = xcb_randr_get_monitors_reply(c, xcb_randr_get_monitors(c, root, 1), NULL);
-    int count = 0;
-    for (xcb_randr_monitor_info_iterator_t m = all ? xcb_randr_get_monitors_monitors_iterator(all) : (xcb_randr_monitor_info_iterator_t){0}; m.rem && n < (int)sizeof text - 128; xcb_randr_monitor_info_next(&m)) {
-        box s = {m.data->x, m.data->y, m.data->width, m.data->height};
-        box v = free_area.w > 0 ? crossing(s, free_area) : s;
-        n += snprintf(text + n, sizeof text - (size_t)n, "%u\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", m.data->name ? m.data->name : (uint32_t)count + 1, s.x, s.y, s.w, s.h, v.x, v.y, v.w, v.h);
-        count++;
-    }
-    free(all);
-    if (count == 0) {
-        xcb_screen_t *scr = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
-        box s = {0, 0, scr->width_in_pixels, scr->height_in_pixels};
-        box v = free_area.w > 0 ? crossing(s, free_area) : s;
-        n += snprintf(text + n, sizeof text - (size_t)n, "1\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", s.x, s.y, s.w, s.h, v.x, v.y, v.w, v.h);
-    }
+    n = display_lines(c, root, text, n, (int)sizeof text, "");
     xcb_disconnect(c);
     if ((uint64_t)n <= room) memcpy(out, text, (size_t)n);
     return (uint64_t)n;
@@ -352,3 +361,163 @@ uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) {
 
 // Any window of the last list, as the measuring tool in spikes/ moves them. The process number is not needed here.
 uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int64_t y, int64_t w, int64_t h) { (void)pid; return orlok_window_place(handle, x, y, w, h); }
+
+// ---- Tiling (#65) ----
+
+uint32_t orlok_tell(uint32_t number);
+enum { WINDOWS_CHANGED = 7, QUIET_MS = 30 };
+
+// The window manager's own name, as it says it in _NET_SUPPORTING_WM_CHECK.
+static void wm_name(xcb_connection_t *c, xcb_window_t root, char *out, size_t room) {
+    out[0] = 0;
+    xcb_get_property_reply_t *check = property(c, root, atom_of(c, "_NET_SUPPORTING_WM_CHECK"), XCB_ATOM_WINDOW, 1);
+    if (!check) return;
+    xcb_window_t w = *(xcb_window_t *)xcb_get_property_value(check);
+    free(check);
+    text_of(c, w, atom_of(c, "_NET_WM_NAME"), atom_of(c, "UTF8_STRING"), out, room);
+}
+
+// 0 normal, 1 dialog, 2 tool, 3 pop-up, 4 one whose size is fixed, 9 one to leave alone (a dock, the desktop).
+static int kind_of(xcb_connection_t *c, xcb_window_t w) {
+    xcb_get_property_reply_t *t = property(c, w, atom_of(c, "_NET_WM_WINDOW_TYPE"), XCB_ATOM_ATOM, 16);
+    int kind = 0;
+    if (t) {
+        if (has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_DOCK")) || has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_DESKTOP"))) kind = 9;
+        else if (has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_DIALOG"))) kind = 1;
+        else if (has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_UTILITY")) || has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_TOOLBAR"))) kind = 2;
+        else if (has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_SPLASH")) || has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_MENU")) || has_atom(t, atom_of(c, "_NET_WM_WINDOW_TYPE_POPUP_MENU"))) kind = 3;
+        free(t);
+    }
+    if (kind == 0) {
+        // WM_NORMAL_HINTS: a smallest size the same as the largest is a window that cannot be resized.
+        xcb_get_property_reply_t *h = property(c, w, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, 18);
+        if (h && xcb_get_property_value_length(h) >= 36) {
+            uint32_t *v = xcb_get_property_value(h);
+            if ((v[0] & 16) && (v[0] & 32) && v[5] == v[7] && v[6] == v[8]) kind = 4;
+        }
+        free(h);
+        // A window with someone it belongs to is a dialog of it.
+        xcb_get_property_reply_t *f = property(c, w, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 1);
+        if (kind == 0 && f) kind = 1;
+        free(f);
+    }
+    return kind;
+}
+
+// Everything tiling needs in one go: the window manager's name, the window with the focus, each window of the current
+// desktop that a taskbar would show, and the displays. Answers as orlok_window_list does.
+uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) {
+    if (orlok_on_wayland()) return 0;
+    xcb_window_t root;
+    xcb_connection_t *c = open_x(&root);
+    if (!c) return 0;
+    static char text[1 << 16];
+    char name[256];
+    wm_name(c, root, name, sizeof name);
+    int n = snprintf(text, sizeof text, "M\t%s\nA\t%u\n", name, active_of(c, root));
+    xcb_get_property_reply_t *desk = property(c, root, atom_of(c, "_NET_CURRENT_DESKTOP"), XCB_ATOM_CARDINAL, 1);
+    uint32_t current = desk ? *(uint32_t *)xcb_get_property_value(desk) : 0;
+    free(desk);
+    xcb_atom_t state = atom_of(c, "_NET_WM_STATE"), hidden = atom_of(c, "_NET_WM_STATE_HIDDEN"), skip = atom_of(c, "_NET_WM_STATE_SKIP_TASKBAR");
+    xcb_atom_t on_desk = atom_of(c, "_NET_WM_DESKTOP"), pid_atom = atom_of(c, "_NET_WM_PID");
+    xcb_get_property_reply_t *all = property(c, root, atom_of(c, "_NET_CLIENT_LIST"), XCB_ATOM_WINDOW, 4096);
+    long own = (long)getpid();
+    if (all) {
+        xcb_window_t *ws = xcb_get_property_value(all);
+        int count = xcb_get_property_value_length(all) / 4;
+        for (int i = 0; i < count && n < (int)sizeof text - 1024; i++) {
+            xcb_window_t w = ws[i];
+            xcb_get_property_reply_t *p = property(c, w, pid_atom, XCB_ATOM_CARDINAL, 1);
+            uint32_t pid = p ? *(uint32_t *)xcb_get_property_value(p) : 0;
+            free(p);
+            if ((long)pid == own) continue;
+            xcb_get_property_reply_t *d = property(c, w, on_desk, XCB_ATOM_CARDINAL, 1);
+            uint32_t where = d ? *(uint32_t *)xcb_get_property_value(d) : current;
+            free(d);
+            if (where != current && where != 0xFFFFFFFF) continue;
+            xcb_get_property_reply_t *st = property(c, w, state, XCB_ATOM_ATOM, 32);
+            int is_hidden = has_atom(st, hidden), skips = has_atom(st, skip);
+            free(st);
+            int kind = kind_of(c, w);
+            if (skips || kind == 9) continue;
+            char app[128];
+            text_of(c, w, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, app, sizeof app);
+            // WM_CLASS is the instance and the class, apart by a zero; the class is the app's name.
+            const char *cls = app + strlen(app) + 1;
+            if (cls >= app + sizeof app || !*cls) cls = app;
+            uint32_t ext[4];
+            box f = outer_of(c, root, w, ext);
+            n += snprintf(text + n, sizeof text - (size_t)n, "W\t%u\t%u\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", w, pid, kind, is_hidden, f.x, f.y, f.w, f.h, cls);
+        }
+        free(all);
+    }
+    n = display_lines(c, root, text, n, (int)sizeof text, "S\t");
+    xcb_disconnect(c);
+    if ((uint64_t)n <= room) memcpy(out, text, (size_t)n);
+    return (uint64_t)n;
+}
+
+static atomic_int watching;
+static pthread_t watcher;
+static int wake[2] = {-1, -1};
+
+// Sleeps on the X connection until the list of windows, the focus, or a window's place changes, waits until it has been
+// quiet for a moment, and then says so once. No timer runs while nothing happens.
+static void *watch_windows(void *unused) {
+    (void)unused;
+    xcb_window_t root;
+    xcb_connection_t *c = open_x(&root);
+    if (!c) return NULL;
+    uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
+    xcb_change_window_attributes(c, root, XCB_CW_EVENT_MASK, &mask);
+    xcb_flush(c);
+    xcb_atom_t list = atom_of(c, "_NET_CLIENT_LIST"), active = atom_of(c, "_NET_ACTIVE_WINDOW"), desk = atom_of(c, "_NET_CURRENT_DESKTOP"), area = atom_of(c, "_NET_WORKAREA");
+    struct pollfd fds[2] = {{.fd = xcb_get_file_descriptor(c), .events = POLLIN}, {.fd = wake[0], .events = POLLIN}};
+    while (atomic_load(&watching)) {
+        if (poll(fds, 2, -1) < 0) break;
+        if (fds[1].revents) break;
+        int changed = 0;
+        for (;;) {
+            xcb_generic_event_t *e;
+            while ((e = xcb_poll_for_event(c))) {
+                uint8_t type = e->response_type & 0x7f;
+                if (type == XCB_PROPERTY_NOTIFY) {
+                    xcb_atom_t a = ((xcb_property_notify_event_t *)e)->atom;
+                    changed |= a == list || a == active || a == desk || a == area;
+                } else if (type == XCB_CONFIGURE_NOTIFY || type == XCB_MAP_NOTIFY || type == XCB_UNMAP_NOTIFY || type == XCB_DESTROY_NOTIFY) changed = 1;
+                free(e);
+            }
+            if (xcb_connection_has_error(c)) { atomic_store(&watching, 0); break; }
+            // A burst of events is one change.
+            struct pollfd more = fds[0];
+            if (poll(&more, 1, QUIET_MS) <= 0) break;
+        }
+        // While a button is held the person is still dragging: what counts is where they let go.
+        for (int held = 1; changed && held && atomic_load(&watching);) {
+            xcb_query_pointer_reply_t *p = xcb_query_pointer_reply(c, xcb_query_pointer(c, root), NULL);
+            held = p && (p->mask & (XCB_BUTTON_MASK_1 | XCB_BUTTON_MASK_2 | XCB_BUTTON_MASK_3));
+            free(p);
+            if (held) poll(&fds[1], 1, 50);
+            if (fds[1].revents) break;
+        }
+        if (changed) orlok_tell(WINDOWS_CHANGED);
+    }
+    xcb_disconnect(c);
+    return NULL;
+}
+
+// Starts or stops the watch. Answers 1 while it runs.
+uint32_t orlok_tiling_watch(uint32_t on) {
+    if (orlok_on_wayland()) return 0;
+    if (on && !atomic_load(&watching)) {
+        if (wake[0] < 0 && pipe(wake) != 0) return 0;
+        atomic_store(&watching, 1);
+        if (pthread_create(&watcher, NULL, watch_windows, NULL) != 0) { atomic_store(&watching, 0); return 0; }
+    } else if (!on && atomic_load(&watching)) {
+        atomic_store(&watching, 0);
+        if (write(wake[1], "x", 1) == 1) pthread_join(watcher, NULL);
+        char drain[8];
+        while (read(wake[0], drain, sizeof drain) == (ssize_t)sizeof drain) {}
+    }
+    return (uint32_t)atomic_load(&watching);
+}

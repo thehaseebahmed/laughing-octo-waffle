@@ -1,0 +1,57 @@
+/// One round of tiling (#65): take in what the system reports, follow what the person did, and say which windows to
+/// move. The app runs a round each time the system says windows changed. Nothing is hidden yet: until there is a way
+/// back written to disk first, tiling only places windows on the workspaces in view.
+namespace core
+
+@derive(Eq, Show)
+pub struct Tiling {
+    pub desk: core.Desk = core.new_desk()
+    pub reconcile: core.Reconcile = core.Reconcile {}
+    /// What was seen last round, to tell a window the person moved from one that was sent.
+    pub last: Vec<core.Seen> = []
+    /// The window manager tiles already, so this stays out of its way.
+    pub stood_down: bool = false
+    /// Where each window was when tiling first took it in, to put it back when tiling is switched off.
+    pub before: Vec<(u64, core.Rect)> = []
+}
+
+/// The steps for this round, and the tiling to keep. Minimised windows count as gone and come back as new ones, so
+/// nothing is ever shown again that the person put away.
+pub fn Tiling.round(t: core.Tiling, r: core.TilingReport) -> (core.Tiling, Vec<core.Step>) {
+    if core.tiles_already(r.manager) { return (core.Tiling { stood_down: true, ..t.clone() }, []) }
+    let open = [w.clone() for w in r.windows if !w.hidden]
+    let seen = [core.Seen { window: w.window, frame: w.frame } for w in open]
+    let desk = t.desk.with_displays(r.screens)
+    let before = [(w, f) for (w, f) in t.before if seen.any({ s => s.window == w })]
+    for w in core.gone_windows(desk, seen) { desk = desk.remove(w) }
+    for w in open {
+        if desk.space_of(w.window) != 0 { continue }
+        desk = desk.add(w.window, w.app, w.kind, w.frame)
+        if !before.any({ b => b.0 == w.window }) { before.push((w.window, w.frame)) }
+    }
+    // A window whose frame changed although it was not sent anywhere was moved by the person.
+    for s in seen {
+        let before = t.last.find({ l => l.window == s.window }) ?? continue
+        if tiling_near(before.frame, s.frame) || t.reconcile.asked.any({ a => a.0 == s.window }) { continue }
+        desk = desk.person_moved(s.window, s.frame)
+    }
+    if r.active != 0 { desk = desk.focus_window(r.active) }
+    let (steps, reconcile) = core.plan_steps(desk, seen, t.reconcile)
+    let places = [s for s in steps if s is .Place]
+    (core.Tiling { desk, reconcile, last: seen, stood_down: false, before }, places)
+}
+
+priv fn tiling_near(a: core.Rect, b: core.Rect) -> bool {
+    std.f64.abs(a.x - b.x) <= core.PLACE_TOLERANCE && std.f64.abs(a.y - b.y) <= core.PLACE_TOLERANCE && std.f64.abs(a.w - b.w) <= core.PLACE_TOLERANCE && std.f64.abs(a.h - b.h) <= core.PLACE_TOLERANCE
+}
+
+/// Tiling was switched off: every window still open goes back where it was before tiling took it in.
+pub fn Tiling.put_back(t: core.Tiling, r: core.TilingReport) -> Vec<core.Step> {
+    let out: Vec<core.Step> = []
+    for w in r.windows {
+        if w.hidden { continue }
+        let (_, frame) = t.before.find({ b => b.0 == w.window }) ?? continue
+        if !tiling_near(frame, w.frame) { out.push(.Place { window: w.window, frame }) }
+    }
+    out
+}

@@ -77,19 +77,23 @@ pub struct Settings {
     pub window_sizes: Vec<core.WindowSize> = []
     /// Whether windows here have a full screen of the system's own, from the platform. Not in the file.
     pub window_full_able: bool = true
+    /// Tiling (#65): off at first. Off again puts every window back where it was.
+    pub tiling: bool = false
+    /// Whether this desktop lets Orlok see and place every window, for tiling.
+    pub tiling_able: bool = true
     pub window_moves_able: bool = true
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 38] = [
+const KEYS: [(str, str); 39] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
-    ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
+    ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes"), ("tiling", "enabled")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -228,6 +232,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
             s.window_gap = gap
         }
         "windowManagement.cycle" => s.window_cycle = core.WindowCycle.of(v.as_str() ?? "") ?? return .Useless
+        "tiling.enabled" => s.tiling = v.as_bool() ?? return .Useless
         "emoji.columns" => {
             let columns = v.as_i64() ?? return .Useless
             if !core.COLUMNS.any({ n => n == columns }) { return .Useless }
@@ -324,6 +329,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "windowManagement.gap" => "${s.window_gap}"
         "windowManagement.cycle" => std.json.encode(s.window_cycle.word())
         "windowManagement.customSizes" => core.window_sizes_word(s.window_sizes)
+        "tiling.enabled" => "${s.tiling}"
         "emoji.columns" => "${s.emoji_columns}"
         "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {
