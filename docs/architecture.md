@@ -306,6 +306,22 @@ which can push a round of six just past 50 ms.
 A move counts until the window is where it was sent, or on X11 until it has stood still for 5 ms, since a terminal keeps
 to whole letters and never lands exactly.
 
+## Tiling: the layouts
+
+`core/tree.blood` is the first piece of tiling (#65), and knows no real window. A `Tree` holds windows and splits as a
+list of nodes without holes, so that two trees of the same shape are equal and removing a window just put in gives back
+the tree before. `places` turns it into a place for each window on a display:
+
+- **Dwindle**, Hyprland's first layout: a new window splits the one with the focus. Whether a split is side by side or
+  one above the other is decided when the places are worked out, from the part of the display it has, so the same tree
+  is right on a wide and a tall display.
+- **Master**: the first window takes 55% along the long side, and the rest share the other part evenly.
+- **Places are parts of the display until the end**, and `core.tile` rounds the four edges, so neighbours share an
+  edge exactly and the gap is whole at the display's edges and the same between windows.
+- **Focus and moves go by places**, not by the tree: the window that way is the nearest whose place lies past the
+  edge and shares the most of it, which works across displays too. Resizing moves the edge that faces that way, of the
+  nearest split that has one, and leaves each side at least 10% of its split.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
