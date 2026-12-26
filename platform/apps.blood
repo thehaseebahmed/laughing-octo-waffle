@@ -5,6 +5,8 @@ pub extern service Apps {
     /// macOS: what is known about the app at `of`. Windows: every app there is. Linux: nothing.
     /// Answers how many bytes it has to say, and writes them only when they all fit.
     fn facts(of: [u8], mut out: [u8]) -> u64 = "orlok_app_facts"
+    /// macOS: System Settings extensions, one per line. Windows: OS build number. Linux: nothing.
+    fn settings(mut out: [u8]) -> u64 = "orlok_settings_facts"
     /// Starts to look for every app there is, beside the window. Windows can take seconds for that.
     fn begin() = "orlok_begin_apps"
     /// Whether that has ended, so that `facts` answers at once. Elsewhere looking is quick, and `facts` does it.
@@ -16,13 +18,15 @@ pub extern service Apps {
 const MACOS: u8 = 1
 const WINDOWS: u8 = 2
 
-/// Every app a person can open, sorted, with copies told apart.
+/// Every app a person can open, and every system settings page, sorted, with copies told apart.
 pub fn find_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env, platform.Apps } {
-    core.tidy(match std.os.target_os() {
+    let all = match std.os.target_os() {
         MACOS => mac_apps()
         WINDOWS => windows_apps(facts_about(""))
         _ => linux_apps()
-    })
+    }
+    for page in platform.system_settings() { all.push(page.clone()) }
+    core.tidy(move all)
 }
 
 pub fn open_app(run: core.Run) -> bool needs { platform.Apps } {

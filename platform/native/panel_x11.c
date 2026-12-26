@@ -99,6 +99,9 @@ static bool focus_settings(xcb_window_t w, xcb_window_t root) { return is_settin
 
 // Window managers drop these hints when a window hides, so they are written again before each show.
 uint32_t orlok_prepare_panel(void) { return on_our_windows(prepare); }
+
+// No desktop here offers a blur that every one of them has.
+uint32_t orlok_frost_panel(uint32_t on, uint32_t dark) { (void)on; (void)dark; return 0; }
 // On Wayland the desktop gives the keyboard to what opens, and nobody can ask for it.
 uint32_t orlok_focus_panel(void) { return orlok_on_wayland() ? 1 : on_our_windows(focus); }
 uint32_t orlok_focus_settings(void) { return orlok_on_wayland() ? 1 : on_our_windows(focus_settings); }

@@ -30,7 +30,7 @@ priv fn found(p: core.Palette, query: str) -> Vec<str> {
 
 test "what is written is read back the same" {
     let all = core.Settings {
-        shortcut: "ctrl+space", tray: false, keeps_search: 30, escape_forgets: true, theme: .Light, follows_pointer: false, english_numbers: true, suggestions: false, sensitivity: .High
+        shortcut: "ctrl+space", tray: false, keeps_search: 30, escape_forgets: true, theme: .Light, style: .Fluent, follows_pointer: false, english_numbers: true, suggestions: false, sensitivity: .High
         apps: false, commands: false, choices: [core.Choice { id: "Firefox.app", alias: "ff \"quoted\"" }, core.Choice { id: core.QUIT.clone(), shown: false }]
     }
     for s in [core.Settings {}, all] {
@@ -46,6 +46,10 @@ test "every setting is in the file, one to a line" {
     assert text.starts_with("{\n  \"general\": {\n    \"launcherShortcut\": \"option+space\",\n")
     assert text.ends_with("}\n")
     for (section, key) in KEYS { assert text.contains("\"$section\": {") && text.contains("\"$key\": ") }
+}
+
+test "each style is read back the same" {
+    for style in [core.Style.Orlok, .Glass, .Fluent, .Material] { assert read(core.Settings { style }.written()).settings.style == style }
 }
 
 test "a file says only what it wants to change" {
