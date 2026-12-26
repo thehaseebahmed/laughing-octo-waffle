@@ -54,7 +54,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | System actions | Native | Native | Native | Native | Lock, sleep, volume, the microphone, hidden files, Quit All, trash and so on, one by one. Ejecting every disk, hiding apps, Stage Manager and Bluetooth only on a Mac |
 | Deep links | Native | Native | Native | Native | Registers its own scheme |
 | Window switcher | Native | Native | Native | Partly | Off until switched on. Last used first, minimised ones last, 200 rows at most. A Mac needs Accessibility and orders windows by their app. Wayland: only compositors with wlr-foreign-toplevel-management, ordered by when each was last in front, and letting go of the keys does not switch there |
-| Window management | Native | Native | Native | No | Off until switched on. Halves, quarters, three fourths, thirds, sizes, nudges, edges and other displays, a gap and two kinds of repeat, as Tinycast places them. Restore goes back to before the first move. Sizes of one's own, in points or parts of the display, at one of nine places, from the settings file. A Mac needs Accessibility. Full screen and spaces are not there yet. Wayland apps cannot move other apps' windows |
+| Window management | Native | Native | Native | No | Off until switched on. Halves, quarters, three fourths, thirds, sizes, nudges, edges and other displays, a gap and two kinds of repeat, as Tinycast places them. Restore goes back to before the first move. Sizes of one's own, in points or parts of the display, at one of nine places, from the settings file. Toggle Fullscreen on a Mac and on X11, where a command on a window in full screen takes it out first. A Mac needs Accessibility. Switching spaces with a swipe is left out. Wayland apps cannot move other apps' windows |
 | Window layouts, rooms | Native | Native | Native | No | Same |
 | Automatic tiling | Native | Native | Native | Partly | Not in Tinycast, see #65. Wayland: only on Hyprland and Sway, through their own commands |
 | Menu bar search | Native | Partly | No | No | Windows: only apps with classic menus |
@@ -65,9 +65,9 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
 |---|---|---|---|---|---|
 | Notes | Yes | Yes | Yes | Yes | Plain Markdown files |
-| AI chat | Yes | Yes | Yes | Yes | Apple Intelligence as a route: macOS only |
+| AI chat | Yes | Yes | Yes | Yes | Through Pi, which Orlok finds or sets up in its own folder from Settings ▸ AI. Tab asks what is typed, and the answer arrives in the launcher. The model is chosen from a list in the launcher. API keys are kept in the keychain, the Credential Manager or the keyring (secret-tool on Linux). Ollama and LM Studio are found on their usual addresses when the models are opened, for Orlok's own Pi. A plan someone already pays for, such as ChatGPT or GitHub Copilot, signs in from Sign In… through Pi's own login. Chat History opens an earlier chat again, and Pi goes on in it. The tools of Pi's MCP servers, when turned on, each asked for before use; Pi's own file and shell tools stay off. MCP servers are added, signed in to and removed from Orlok through `pi mcp`, with a server's token in the system's store. No Apple Intelligence. Not on musl Linux, where Node.js has no official build, unless a Pi is already there |
 | Quick actions on selected text | Native | Native | Native | Partly | Apple's translator: macOS only |
-| MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |
+| MCP servers | Yes | Yes | Yes | Yes | Through Pi, which connects to the servers itself (#62) |
 | Widgets | Partly | Partly | Partly | Partly | Card by card; some need calendar or notes first |
 | Calendar and meeting join | Native | No | Partly | Partly | Linux: Evolution Data Server. Windows has no calendar a plain app can read |
 | Backup | Yes | Yes | Yes | Yes | |

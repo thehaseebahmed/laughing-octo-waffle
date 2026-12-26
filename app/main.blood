@@ -24,6 +24,8 @@ enum Msg {
     Arrived
     /// The shortcut of the row at this place in `rows_held` was pressed.
     Row { at: u64 }
+    /// Time to look at AI's set-up.
+    Ai
 }
 
 struct State {
@@ -66,6 +68,7 @@ struct State {
     sizing: Option<core.WindowSize> = .None
     window_memory: core.WindowMemory = core.WindowMemory {}
     window_moves_able: Option<bool> = .None
+    window_full_able: Option<bool> = .None
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -154,6 +157,7 @@ struct State {
     dressed: Option<(core.Style, bool)> = .None
     /// The settings window, and its own copies of the icons: a picture belongs to one window.
     window: core.Preferences = core.Preferences {}
+    ai: app.Ai = app.Ai {}
     window_icons: app.Icons = Icons.for_entries(0)
     /// What the settings window asks for next.
     wanted: Option<core.Settings> = .None
@@ -313,6 +317,8 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .ClearClips => s.palette.clear_clips()
         .CopyCommand => s.copying = .Some(s.window.keys_words.clone())
         .AskGnome => s.for_gnome = .Some(s.window.gnome_wish())
+        // Carried out by the loop, which may touch files.
+        .Ai { ask } => s.ai.asked = .Some(ask)
     }
     // The first thing after the welcome is the launcher itself.
     if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
@@ -466,6 +472,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
     let program = std.sys.Process.self_path() ?? ""
     if !program.is_empty() && settings.login != platform.starts_at_login(program) && !platform.start_at_login(program, settings.login) { all.push("${core.NAME} could not be set to start with the computer") }
     if settings.tray != s.in_tray { s.switch_tray(settings.tray) }
+    s.follow_ai(settings.ai)
     s.palette.settings.english_numbers = settings.english_numbers
     s.settle_in()
     s.palette.apply(settings, all, s.system_dark)
@@ -1031,17 +1038,44 @@ priv fn State.move_front(mut s: State, command: Option<core.WindowCommand>, size
     let gap = s.palette.settings.window_gap.to_f64()
     // A size of one's own never cycles.
     let length = if command is .Some(c) { core.cycle_length(c, front.screens, cycle) } else { 1 }
-    let d = s.window_memory.decide_for(front.key, command, front.frame, host.id, length, now())
+    let d = s.window_memory.decide_full(front.key, command, front.frame, host.id, length, now(), front.full)
+    if command == .Some(.ToggleFullscreen) {
+        if platform.Apps.window_fullscreen(front.key, if front.full { 0 } else { 1 }) == 0 { s.tell("That window has no full screen", .Failed, mut r); return }
+        // In or out through Orlok keeps the restore point, but starts the cycle over.
+        s.window_memory.commit_full(front.key, command, .None, d, front.frame, host.id, now(), !front.full)
+        s.window_memory.forget_cycle(front.key, !front.full)
+        return
+    }
     if command == .Some(.Restore) && !d.can_restore { s.tell("Orlok has not moved this window yet", .Failed, mut r); return }
-    let placed: Option<core.Placement> = if command is .Some(c) {
-        core.place_window(core.TileAsk { command: c, window: front.frame, screens: front.screens.clone(), gap, step: d.step, cycle, origin: .Some(d.origin), restore: if d.can_restore { .Some(d.restore) } else { .None }, last_tile: d.last_tile })
-    } else if size is .Some(own) { own.placement(front.frame, front.screens, gap) } else { .None }
-    // Nothing to do, as with one display and a move to the next.
-    let p = placed ?? return
-    if !platform.place_window(front.key, p.frame) { s.tell("That window could not be moved", .Failed, mut r); return }
+    if command == .Some(.Restore) && d.restores_full {
+        if !front.full && platform.Apps.window_fullscreen(front.key, 1) > 0 { s.window_memory.commit_full(front.key, command, .None, d, front.frame, host.id, now(), true) }
+        return
+    }
+    // Nothing to do, as with one display and a move to the next, leaves a window in full screen alone.
+    let first = aim(command, size, front, gap, cycle, d) ?? return
+    let at = front.clone()
+    let p = first
+    if front.full {
+        // Out of full screen first, then the same decision on where the window is once it is out.
+        if platform.Apps.window_fullscreen(front.key, 0) == 0 { s.tell("That window would not leave full screen", .Failed, mut r); return }
+        let .Found { front: out } = platform.front_window() else { return }
+        if out.key != front.key { return }
+        at = out
+        p = aim(command, size, at, gap, cycle, d) ?? return
+    }
+    if !platform.place_window(at.key, p.frame) { s.tell("That window could not be moved", .Failed, mut r); return }
     // Where it really went: an app may round to whole letters or keep a smallest size.
-    let seen = if platform.front_window() is .Found { front: again } && again.key == front.key { again.frame } else { p.frame }
-    s.window_memory.commit_for(front.key, command, p.tile, d, seen, p.screen, now())
+    let seen = if platform.front_window() is .Found { front: again } && again.key == at.key { again.frame } else { p.frame }
+    // A window in full screen that moves to another display goes back into full screen there.
+    let refull = front.full && (command == .Some(.NextDisplay) || command == .Some(.PreviousDisplay)) && platform.Apps.window_fullscreen(at.key, 1) > 0
+    s.window_memory.commit_full(at.key, command, p.tile, d, seen, p.screen, now(), refull)
+}
+
+/// Where a command or a size puts the window in front, with what the memory decided.
+priv fn aim(command: Option<core.WindowCommand>, size: Option<core.WindowSize>, front: core.FrontWindow, gap: f64, cycle: core.WindowCycle, d: core.WindowDecision) -> Option<core.Placement> {
+    if command is .Some(c) { return core.place_window(core.TileAsk { command: c, window: front.frame, screens: front.screens.clone(), gap, step: d.step, cycle, origin: .Some(d.origin), restore: if d.can_restore { .Some(d.restore) } else { .None }, last_tile: d.last_tile }) }
+    if size is .Some(own) { return own.placement(front.frame, front.screens, gap) }
+    .None
 }
 
 /// Lists the open windows for their screen, each with the launcher's entry for its app where one fits.
@@ -1075,8 +1109,9 @@ priv fn State.tend_windows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs {
     if s.demo { return }
     if s.windows_able is .None && s.palette.settings.windows { s.windows_able = .Some(platform.Apps.windows_able() > 0) }
     s.palette.settings.windows_able = s.windows_able ?? true
-    if s.window_moves_able is .None && s.palette.settings.window_moves { s.window_moves_able = .Some(platform.Apps.window_moves_able() > 0) }
+    if s.window_moves_able is .None && s.palette.settings.window_moves { s.window_moves_able = .Some(platform.Apps.window_moves_able() > 0); s.window_full_able = .Some(platform.Apps.window_full_able() > 0) }
     s.palette.settings.window_moves_able = s.window_moves_able ?? true
+    s.palette.settings.window_full_able = s.window_full_able ?? true
     if s.arm_due.take() is .Some(id) {
         let want: u32 = 0
         for (at, text) in s.rows_held { if at == id && core.Shortcut.parse(text) is .Some(k) { want = core.mod_bits(k) } }
@@ -1275,7 +1310,7 @@ enum Way {
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env , platform.Secrets} {
     let demo = way is .Demo
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
@@ -1296,6 +1331,18 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move readying is .Some(b) { b.stop() }
     let previewing: Option<platform.Previewing> = .None
     defer if move previewing is .Some(p) { p.stop() }
+    let ai_step: Option<platform.AiStep> = .None
+    defer if move ai_step is .Some(a) { a.stop() }
+    let pi: Option<platform.Pi> = .None
+    defer if move pi is .Some(p) { p.end() }
+    let key_check: Option<platform.KeyCheck> = .None
+    defer if move key_check is .Some(k) { k.stop() }
+    let local_look: Option<platform.LocalLook> = .None
+    defer if move local_look is .Some(l) { l.stop() }
+    let sign_pi: Option<platform.Pi> = .None
+    defer if move sign_pi is .Some(p) { p.end() }
+    let mcp_run: Option<platform.McpRun> = .None
+    defer if move mcp_run is .Some(m) { m.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
@@ -1329,6 +1376,13 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.armed != 0 || s.windows_again_at > 0.0 { shell.every("windows", std.time.millis(20), .Tick) }
         if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
+        if s.ai.running { shell.every("ai", std.time.millis(100), .Ai) }
+        if s.ai.checking { shell.every("key", std.time.millis(100), .Ai) }
+        if s.ai.looking { shell.every("local", std.time.millis(100), .Ai) }
+        if s.ai.signing { shell.every("sign-in", std.time.millis(100), .Ai) }
+        if s.ai.mcp_doing is .Some { shell.every("mcp", std.time.millis(150), .Ai) }
+        // Quick while an answer arrives; now and then while Pi waits, to see that it still runs and to end it after a while.
+        if s.ai.answering { shell.every("pi", std.time.millis(30), .Ai) } else if s.ai.talking { shell.every("pi", std.time.millis(5000), .Ai) }
         if readying is .Some || !s.incoming.is_empty() || previewing is .Some { shell.every("pictures", std.time.millis(40), .Pictures) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) } else if s.rows_watch >= 0 { shell.fd(s.rows_watch, .Arrived) }
@@ -1355,7 +1409,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
             .Rates => s.palette.now = now()
             // The loop looks at it after every message.
-            .Paste | .Files | .Pictures => {}
+            .Paste | .Files | .Pictures | .Ai => {}
             .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
@@ -1413,6 +1467,13 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
         }
         s.serve_window(mut r)
+        ai_step = s.tend_ai(move ai_step, mut r)
+        s.tend_history(mut r)
+        local_look = s.tend_local(move local_look, mut r)
+        sign_pi = s.tend_sign_in(move sign_pi, mut r)
+        pi = s.tend_pi(move pi, mut r)
+        key_check = s.tend_keys(move key_check, mut r)
+        mcp_run = s.tend_mcp(move mcp_run, mut r)
         // What was copied comes before writing down, because nothing may wake the loop again soon: a picture that is
         // ready ends its own timer.
         s.collect(mut r)
@@ -1506,7 +1567,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
 }
 
 /// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env , platform.Secrets} {
     if platform.Calls.claim() == 0 {
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
@@ -1580,7 +1641,7 @@ priv fn unhook() -> u8 needs { platform.Login, std.sys.Fs, std.sys.Env, std.sys.
     1
 }
 
-priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process , platform.Secrets} {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -1595,6 +1656,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Ask { call } => return ask(call)
         .Picture { from, folder, answer } => return make_picture(from, folder, answer)
         .Preview { from, to } => return if platform.make_preview(from, to) { 0 } else { 1 }
+        .AiSetup { folder } => return app.set_up_ai(folder)
         .Open | .Start | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
@@ -1613,5 +1675,5 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Secrets, std.sys.Host } { run(std.os.args()) }
 }

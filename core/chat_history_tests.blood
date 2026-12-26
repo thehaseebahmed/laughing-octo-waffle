@@ -1,0 +1,94 @@
+namespace core
+
+/// A chat file as Pi 1.12 writes it, shortened: a header, Pi's own entries, the system prompt, two questions with their
+/// answers, and a question that an older Orlok carried the earlier ones with.
+const SESSION: str = "{\"type\":\"session\",\"version\":3,\"id\":\"01a2\",\"timestamp\":\"2026-12-26T11:19:36.555Z\",\"cwd\":\"/ai\"}
+{\"type\":\"model_change\",\"id\":\"111e\",\"parentId\":null,\"timestamp\":\"2026-12-26T11:19:36.597Z\",\"provider\":\"ollama\",\"modelId\":\"tiny-local:1b\"}
+{\"type\":\"message\",\"id\":\"89c3\",\"parentId\":\"111e\",\"timestamp\":\"2026-12-26T11:19:42.943Z\",\"message\":{\"role\":\"system\",\"content\":\"\",\"sections\":{\"preamble\":\"You answer questions inside Orlok\"}}}
+{\"type\":\"message\",\"id\":\"a1\",\"parentId\":\"89c3\",\"timestamp\":\"2026-12-26T11:19:43.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"What is a   keyboard\\nlauncher?\"}]}}
+{\"type\":\"message\",\"id\":\"a2\",\"parentId\":\"a1\",\"timestamp\":\"2026-12-26T11:19:44.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"hm\"},{\"type\":\"text\",\"text\":\"A small window.\"}]}}
+{\"type\":\"message\",\"id\":\"a3\",\"parentId\":\"a2\",\"timestamp\":\"2026-12-26T11:19:45.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Name one.\"}}
+{\"type\":\"message\",\"id\":\"a4\",\"parentId\":\"a3\",\"timestamp\":\"2026-12-26T11:19:46.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Orlok.\"}]}}
+{\"type\":\"message\",\"id\":\"a5\",\"parentId\":\"a4\",\"timestamp\":\"2026-12-26T11:19:47.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Here is our chat so far:\\n\\nYou\\n\\nhi\\n\\nMy next message:\\n\\nAnd another?\"}]}}
+"
+
+test "a chat file gives its questions and answers, without Pi's own entries" {
+    let turns = core.past_turns(SESSION)
+    assert turns.len() == 3
+    assert turns[0].question == "What is a   keyboard\nlauncher?" && turns[0].answer == "A small window." && turns[0].asked == .Done
+    assert turns[1].question == "Name one." && turns[1].answer == "Orlok."
+    assert turns[2].question == "And another?" && turns[2].answer == ""
+    assert core.past_turns("not json\n{}\n") == []
+}
+
+test "a file is a row with its first question and its time, and a file with no question is none" {
+    let c = core.past_chat("/ai/sessions/a.jsonl", SESSION) ?? core.PastChat { path: "", when: "", title: "", questions: 0 }
+    assert c.title == "What is a keyboard launcher?" && c.when == "2026-12-26T11:19:36.555Z" && c.questions == 3
+    assert core.past_when(c.when) == "Dec 26, 11:19" && core.past_when("") == "" && core.past_when("2026-13-01T00:00:00Z") == ""
+    let empty = "{\"type\":\"session\",\"version\":3,\"id\":\"x\",\"timestamp\":\"2026-12-26T11:19:28.082Z\"}\n{\"type\":\"model_change\",\"id\":\"1\"}"
+    assert core.past_chat("/ai/sessions/b.jsonl", empty) == .None
+    let a = core.PastChat { path: "a", when: "2026-12-01T00:00:00Z", title: "a", questions: 1 }
+    let b = core.PastChat { path: "b", when: "2026-12-20T00:00:00Z", title: "b", questions: 1 }
+    assert [x.path.clone() for x in core.newest_first([a, b])] == ["b", "a"]
+}
+
+priv fn with_history() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p
+}
+
+test "Chat History lists the chats newest first, and Return opens one where Pi goes on in its file" {
+    let p = with_history()
+    p.open_chat()
+    let _ = p.on(.ToggleActions)
+    assert (p.menu_content() ?? core.Menu { header: "", items: [] }).items.any({ m => m.title == "Chat History…" })
+    let _ = p.on(.Chat { ask: .History })
+    assert p.mode == .ChatHistory && p.history_wish == .Some(.List) && p.nothing() == "Reading earlier chats…"
+    let older = core.PastChat { path: "/ai/sessions/1.jsonl", when: "2026-12-01T09:00:00Z", title: "Older one", questions: 1 }
+    let newer = core.PastChat { path: "/ai/sessions/2.jsonl", when: "2026-12-26T11:19:36Z", title: "Newer one", questions: 3 }
+    p.take_past([older, newer])
+    assert p.chosen_past_chat() is .Some(c) && c.title == "Newer one" && p.verb() == .Some("Open Chat")
+    let _ = p.on(.Activate)
+    assert p.opening_past == "/ai/sessions/2.jsonl"
+    p.to_pi = []
+    p.open_past_turns(p.opening_past, core.past_turns(SESSION))
+    assert p.mode == .Chat && p.chat.turns.len() == 3 && p.chat.session == "/ai/sessions/2.jsonl"
+    assert p.to_pi.len() == 1 && p.to_pi[0].contains("\"type\":\"switch_session\",\"sessionPath\":\"/ai/sessions/2.jsonl\"")
+}
+
+test "a chat is deleted from its actions, and with Keep chats off the list says why it is empty" {
+    let p = with_history()
+    p.open_history()
+    p.take_past([core.PastChat { path: "/ai/sessions/1.jsonl", when: "2026-12-01T09:00:00Z", title: "One", questions: 1 }])
+    let _ = p.on(.ToggleActions)
+    assert [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items] == ["Open Chat", "Delete Chat"]
+    let _ = p.on(.PickMenuItem { item: 1 })
+    assert p.history_wish == .Some(.Delete { path: "/ai/sessions/1.jsonl" }) && p.row_count() == 0
+    assert p.nothing() == "No earlier chats yet."
+    p.settings.ai_keeps_chats = false
+    assert p.nothing() == "Chats are not kept. Keep chats is off under Settings ▸ AI."
+    p.open_chat()
+    let _ = p.on(.ToggleActions)
+    assert !(p.menu_content() ?? core.Menu { header: "", items: [] }).items.any({ m => m.title == "Chat History…" })
+}
+
+test "a kept chat goes on in its own file when Pi starts again, and brings nothing along" {
+    let c = core.Chat {}
+    let _ = c.ask("hi")
+    assert c.ask_session() is .Some(line) && line.contains("\"type\":\"get_state\"") && c.ask_session() == .None
+    c.heard(r#"{"id":"orlok-2","type":"response","command":"get_state","success":true,"data":{"sessionFile":"/ai/sessions/s.jsonl","messageCount":2}}"#)
+    assert c.session == "/ai/sessions/s.jsonl"
+    c.heard(r#"{"type":"agent_settled","aborted":false}"#)
+    c.pi_ended(true)
+    // The question goes as it is, and the new Pi opens the file first.
+    assert (c.ask("and then?") ?? "").contains("\"message\":\"and then?\"")
+    assert c.resume() is .Some(open) && open.contains("\"type\":\"switch_session\",\"sessionPath\":\"/ai/sessions/s.jsonl\"") && c.resume() == .None
+    // A file that cannot be opened again leaves the next question to bring the earlier ones.
+    c.heard(r#"{"id":"orlok-4","type":"response","command":"switch_session","success":false,"error":"gone"}"#)
+    assert c.session == ""
+    // A new chat has no file until Pi says.
+    let _ = c.fresh()
+    assert c.session == "" && c.resume() == .None
+}

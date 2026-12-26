@@ -46,14 +46,15 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Calculate** | `20% off 1,249`, `72 f to c`, `5'10" in cm`, `average of 3, 9 and 12` |
 | **Dates and places** | `days until christmas`, `9:15 to 17:45`, `time in tokyo`, `5pm london in sf` |
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
-| **Clipboard history** | Tab. Return pastes what you pick into the app you came from, pictures and files included |
+| **Clipboard history** | Tab, or Tab twice with AI on. Return pastes what you pick into the app you came from, pictures and files included |
+| **Ask AI** | Turn it on under Settings ▸ AI, then type a question and press Tab. Return asks a follow-up, or stops the answer while it arrives. Answers come from a model through [Pi](https://pi.dev/). Chat History… (main key and Y) opens an earlier chat, where Pi goes on. With Let the model use tools on, the model can use the tools of the MCP servers Pi knows, and Orlok asks before each server's first use in a chat. MCP Servers… adds a server by its command or address, with a token kept in the same store as the keys, signs in to it, or removes it. Sign In… signs in to a plan you already pay for, such as ChatGPT or GitHub Copilot, in your browser. Change Model… in the actions lists what Pi offers, with the models of Ollama or LM Studio first when one runs on this computer, and API Keys… keeps a key for Anthropic, OpenAI, Gemini and others in your keychain, the Credential Manager or, through `secret-tool`, your keyring |
 | **Colours** | `#FF5733` or `rgb(255 87 51)`. The actions copy it as hex, `rgba()`, `hsl()` or `oklch()` |
 | **Emoji and symbols** | `Search Emoji & Symbols`, then `rocket` or `:+1:`. Return pastes it, and the main key with a period pins it |
 | **Find files** | `Search Files`. By name, and off until you switch it on. In the launcher too, if you like |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
 | **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them. `Export Quicklinks` and `Import Quicklinks` take them to and from a file. Under every search, `Use “…” with…` offers Search Files and each quicklink that takes words, in the order set under Settings ▸ Fallbacks |
 | **Switch windows** | `Switch Windows`, once switched on under Settings ▸ Commands. Every open window, last used first, found by title or app. Give it a shortcut, and pressing it again steps down the list as Alt and Tab do; letting go switches |
-| **Move windows** | `Left Half`, `Center Third`, `Maximize`, `Next Display`, `Restore` and 31 more for the window in front, once switched on under Settings ▸ Windows. Each can have its own shortcut, and so can sizes of your own, written in the settings file. A gap between windows, and a half pressed again can step through thirds or on to the next display. Not on Wayland |
+| **Move windows** | `Left Half`, `Center Third`, `Maximize`, `Next Display`, `Toggle Fullscreen`, `Restore` and 31 more for the window in front, once switched on under Settings ▸ Windows. Each can have its own shortcut, and so can sizes of your own, written in the settings file. A gap between windows, and a half pressed again can step through thirds or on to the next display. Not on Wayland |
 | **System actions** | `lock`, `sleep`, `restart`, `volume 25`, `mute`, `microphone`, `hidden files`, `quit all`, `dark`, `empty trash`, and on a Mac `eject`, `hide others`, `stage manager` and `bluetooth`. Whatever ends or deletes something asks first |
 
 Escape goes back or closes it. The main key (Command on a Mac, Control elsewhere) with K shows what else you can do with a row,
@@ -117,6 +118,9 @@ orlok unhook                   # end starting with the computer, and give GNOME 
 
 `orlok files report 2026` prints the best matching files, and `orlok rates` prints the exchange rates. `--rates URL` takes those from a
 server or a file of your own.
+
+`orlok ai-setup` downloads Node.js and [Pi](https://pi.dev/), about 60 to 90 MB, and sets up Orlok's own copy of Pi, as
+Settings ▸ AI does. Nothing downloads it unless you run this or press Set Up there.
 
 ## Work on it
 

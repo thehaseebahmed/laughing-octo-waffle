@@ -250,7 +250,10 @@ uint64_t orlok_front_window(uint8_t *out, uint64_t room) {
     uint32_t ext[4];
     box f = outer_of(c, root, w, ext);
     char text[4096];
-    int n = snprintf(text, sizeof text, "%u\t%d\t%d\t%d\t%d\n", w, f.x, f.y, f.w, f.h);
+    xcb_get_property_reply_t *st = property(c, w, atom_of(c, "_NET_WM_STATE"), XCB_ATOM_ATOM, 32);
+    int full = has_atom(st, atom_of(c, "_NET_WM_STATE_FULLSCREEN"));
+    free(st);
+    int n = snprintf(text, sizeof text, "%u\t%d\t%d\t%d\t%d\t%d\n", w, f.x, f.y, f.w, f.h, full);
     // The free area is one box for the whole desktop, so each display gets what of it falls on that display.
     box free_area = {0, 0, 0, 0};
     xcb_get_property_reply_t *desk = property(c, root, atom_of(c, "_NET_CURRENT_DESKTOP"), XCB_ATOM_CARDINAL, 1);
@@ -314,4 +317,31 @@ uint32_t orlok_window_place(uint64_t handle, int64_t x, int64_t y, int64_t w, in
     }
     xcb_disconnect(c);
     return 1;
+}
+
+uint32_t orlok_window_full_able(void) { return orlok_window_moves_able(); }
+
+static int is_full(xcb_connection_t *c, xcb_window_t w, xcb_atom_t state, xcb_atom_t full) {
+    xcb_get_property_reply_t *p = property(c, w, state, XCB_ATOM_ATOM, 32);
+    int yes = has_atom(p, full);
+    free(p);
+    return yes;
+}
+
+// Asks the window manager for full screen, or out of it, and waits up to two seconds for it to say so.
+uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) {
+    if (orlok_on_wayland()) return 0;
+    xcb_window_t root;
+    xcb_connection_t *c = open_x(&root);
+    if (!c) return 0;
+    xcb_window_t win = (xcb_window_t)handle;
+    xcb_atom_t state = atom_of(c, "_NET_WM_STATE"), full = atom_of(c, "_NET_WM_STATE_FULLSCREEN");
+    send_root(c, root, win, state, on ? 1 : 0, full, 0, 2, 0);
+    xcb_flush(c);
+    int done = 0;
+    for (int i = 0; i < 200 && !done; i++) { usleep(10000); done = is_full(c, win, state, full) == (on != 0); }
+    // The frame follows the state a moment later.
+    if (done) usleep(100000);
+    xcb_disconnect(c);
+    return (uint32_t)done;
 }

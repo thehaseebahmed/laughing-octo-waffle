@@ -1,0 +1,43 @@
+namespace platform
+
+fn take_until(mut p: platform.Pi, want: u64) -> Vec<str> needs { std.sys.Clock } {
+    let out: Vec<str> = []
+    for _ in 0..1000 {
+        for l in p.take() { out.push(l.clone()) }
+        if out.len() >= want { break }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    out
+}
+
+/// A shell script stands in for Pi: it answers each line with one record, and says what Orlok set in its environment.
+test "Pi gets Orlok's lines, its records come back whole, and closing its input ends it" {
+    if std.os.target_os() == WINDOWS { return }
+    provide { std.sys.Host } {
+        let root = "${or_else(env("TMPDIR"), "/tmp")}/orlok-pi-${std.sys.Process.pid()}"
+        std.sys.Fs.make_dir_all(root)?
+        defer { let _ = (try std.sys.Fs.remove_tree(root)).is_ok() }
+        std.sys.Fs.write("$root/pi", std.bytes.of_str("#!/bin/sh\necho \"{\\\"type\\\":\\\"response\\\",\\\"id\\\":\\\"$$PI_CODING_AGENT_DIR\\\",\\\"success\\\":true}\"\necho oops >&2\nwhile read line; do echo '{\"type\":\"agent_settled\",\"aborted\":false}'; done\n"))?
+        let start = core.PiStart { program: "/bin/sh", args: ["$root/pi"], folder: root.clone(), env: [("PI_CODING_AGENT_DIR", "$root/agent")] }
+        let .Some(p) = platform.start_pi(start) else { assert false; return }
+        assert !p.spoke()
+        let first = take_until(mut p, 1)
+        assert first.len() == 1 && core.pi_record(first[0]) == .Answer { id: "$root/agent", ok: true, error: "", said: .Nothing }
+        assert p.spoke()
+        assert p.send(core.PiAsk.Abort.line("orlok-1")) && p.send(core.PiAsk.NewChat.line("orlok-2"))
+        // What it wrote to its error output is never a line.
+        assert take_until(mut p, 2) == ["{\"type\":\"agent_settled\",\"aborted\":false}", "{\"type\":\"agent_settled\",\"aborted\":false}"]
+        assert !p.has_ended()
+        p.end()
+    }
+}
+
+test "a Pi that cannot be started is none" {
+    provide { std.sys.Host } {
+        let started = match platform.start_pi(core.PiStart { program: "/nowhere/pi", args: [], folder: "", env: [] }) {
+            .Some(p) => { p.end(); true }
+            .None => false
+        }
+        assert !started
+    }
+}

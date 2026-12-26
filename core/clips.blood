@@ -156,14 +156,22 @@ pub fn Palette.prune_clips(mut p: core.Palette) {
     if p.clips.all.len() != before && p.mode == .Clipboard { p.arrange() }
 }
 
-/// Tab goes between the launcher and the clipboard and takes along what was typed.
+/// Tab goes round the launcher, the chat when AI is on, and the clipboard. The launcher and the clipboard take along what was typed.
 fn Palette.switch_screen(mut p: core.Palette) {
-    if p.menu is .Some || !p.settings.clipboard { return }
+    if p.menu is .Some { return }
     let typed = p.query.clone()
-    if p.mode == .Clipboard {
-        if !p.pop() { p.summon(.Launcher) }
-    } else if p.mode == .Launcher {
+    if p.mode == .Launcher {
+        // The typed text is the question, so the chat opens on its answer.
+        if p.ai_on() { p.open_chat(); return }
+        if !p.settings.clipboard { return }
         p.push(.Clipboard)
+    } else if p.mode == .Chat && p.settings.clipboard {
+        // What is half written in the chat is nobody else's search.
+        p.push(.Clipboard)
+        return
+    } else if p.mode == .Clipboard || p.mode == .Chat {
+        // The ring closes on the launcher, as it was left when it is right underneath.
+        if !(p.below.len() == 1 && p.below[0].mode == .Launcher && p.pop()) { p.summon(.Launcher) }
     } else {
         return
     }

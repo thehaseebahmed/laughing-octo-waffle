@@ -1,0 +1,106 @@
+// Not a Tinycast file: issue #60's AI tab, around Pi.
+/// The AI tab of the settings window: the switch, the set-up as it goes, which Pi is used, and the credit.
+namespace core
+
+/// What the AI tab needs to know of the set-up, which the app keeps.
+@derive(Eq, Show)
+pub struct AiView {
+    pub stage: core.Stage = .Off
+    pub using: core.PiInUse = .None
+    pub megabytes: u64 = 0
+    pub update_waiting: bool = false
+    /// Orlok's own copy's folder, and the one command that runs it in a terminal.
+    pub folder: str = ""
+    pub command: str = ""
+}
+
+/// What a press in the AI tab asks the app to do.
+@derive(Copy, Eq, Show)
+pub enum AiAsk { UseFound, SetUp, Cancel, Update, Remove, DeleteChats, OpenSite, ChooseModel, ManageKeys, SignIn, ManageMcp }
+
+pub fn ai_ask(setting: core.Setting) -> core.AiAsk {
+    match setting {
+        .AiUse => .UseFound
+        .AiCancel => .Cancel
+        .AiPi => .Update
+        .AiRemove => .Remove
+        .AiDeleteChats => .DeleteChats
+        .AiCredit => .OpenSite
+        .AiModel => .ChooseModel
+        .AiKeys => .ManageKeys
+        .AiSignIn => .SignIn
+        .AiMcp => .ManageMcp
+        _ => .SetUp
+    }
+}
+
+pub fn Setup.view(s: core.Setup, places: core.AiPlaces) -> core.AiView {
+    let command = match s.using {
+        .Own { copy, .. } => {
+            let q = if places.system == .Windows { "\"" } else { "'" }
+            "$q${places.node(copy)}$q $q${places.pi_cli(copy)}$q"
+        }
+        _ => ""
+    }
+    core.AiView { stage: s.stage.clone(), using: s.using.clone(), megabytes: s.megabytes(), update_waiting: s.update_waiting, folder: places.ai.clone(), command }
+}
+
+/// The rows of the AI tab.
+pub fn Settings.ai_groups(s: core.Settings, p: core.Preferences) -> Vec<core.Group> {
+    let a = p.ai.clone()
+    let out: Vec<core.Group> = [core.Group { title: "AI", rows: [core.Row { setting: .Ai, title: "Ask a model from the launcher", note: "Through Pi, on this computer. Nothing is downloaded or started before you set it up.", control: .Switch { on: s.ai } }] }]
+    if s.ai {
+        let rows = core.ai_set_up_rows(a, p.sure)
+        if !rows.is_empty() { out.push(core.Group { title: if a.stage == .Ready { "Pi" } else { "Set-up" }, rows }) }
+        if a.stage == .Ready {
+            let model = if s.ai_model.is_empty() { "Pi's own choice, until you pick one." } else { s.ai_model.clone() }
+            let names = [core.provider_name(k) for k in s.ai_keys]
+            let keys = if names.is_empty() { "None yet. Each is kept in ${core.key_store_name()}, and given only to Pi." } else { core.key_names(names) }
+            out.push(core.Group { title: "Model", rows: [
+                core.Row { setting: .AiModel, title: "Model", note: model, control: .Press { label: "Choose…", able: true } }
+                core.Row { setting: .AiKeys, title: "API keys", note: keys, control: .Press { label: "Manage…", able: true } }
+                core.Row { setting: .AiSignIn, title: "Accounts", note: "A plan you already pay for, such as ChatGPT or GitHub Copilot.", control: .Press { label: "Sign In…", able: true } }
+            ] })
+            let tools: Vec<core.Row> = [
+                core.Row { setting: .AiTools, title: "Let the model use tools", note: "Tools of the MCP servers that Pi knows. Orlok asks before each server's first use.", control: .Switch { on: s.ai_tools } }
+                core.Row { setting: .AiMcp, title: "MCP servers", note: "Added, signed in to and removed through Pi.", control: .Press { label: "Manage…", able: true } }
+            ]
+            if !s.ai_tools_allowed.is_empty() { tools.push(core.Row { setting: .AiToolsAllowed, title: "Allowed without asking", note: core.key_names(s.ai_tools_allowed), control: .Press { label: "Ask Again", able: true } }) }
+            out.push(core.Group { title: "Tools", rows: tools })
+            out.push(core.Group { title: "Chats", rows: [
+                core.Row { setting: .AiKeepsChats, title: "Keep chats", note: "On this computer, so that earlier chats can be opened again.", control: .Switch { on: s.ai_keeps_chats } }
+                core.Row { setting: .AiDeleteChats, title: "Delete all chats", control: .Press { label: if p.sure { "Really delete?" } else { "Delete…" }, able: true } }
+            ] })
+        }
+    }
+    out.push(core.Group { title: "About", rows: [core.Row { setting: .AiCredit, title: "Powered by Pi", note: "The open agent that runs the models.", control: .Press { label: "pi.dev", able: true } }] })
+    out
+}
+
+priv fn ai_set_up_rows(a: core.AiView, sure: bool) -> Vec<core.Row> {
+    let setup = "Set Up"
+    match a.stage {
+        .Off | .Looking => [core.Row { setting: .AiSetUp, title: "Looking for Pi…", control: .Press { label: setup, able: false } }]
+        .Found { pi } => [
+            core.Row { setting: .AiUse, title: "Pi is already on this computer. Use it?", note: "Pi ${pi.version}, with its own sign-ins, models and servers.", control: .Press { label: "Use It", able: true } }
+            core.Row { setting: .AiSetUp, title: "Or set up Orlok's own copy", note: "This downloads about ${a.megabytes} MB.", control: .Press { label: setup, able: true } }
+        ]
+        .TooOld { pi } => [core.Row { setting: .AiSetUp, title: "The Pi on this computer is too old", note: "It is ${pi.version}, and ${core.NAME} needs ${core.PI_OLDEST} or newer. ${core.NAME} can set up its own copy, which downloads about ${a.megabytes} MB.", control: .Press { label: setup, able: true } }]
+        .Offer => [core.Row { setting: .AiSetUp, title: "${core.NAME} will set up what AI needs", note: "This downloads about ${a.megabytes} MB from nodejs.org and npm.", control: .Press { label: setup, able: true } }]
+        .Unsupported => [core.Row { setting: .AiSetUp, title: "Node.js has no build for this computer", note: "Install Pi yourself, and ${core.NAME} can use it.", control: .Press { label: setup, able: false } }]
+        .Fetching { got, of } => [core.Row { setting: .AiCancel, title: "Downloading Node.js", note: if of > 0 { "${got * 100 / of}% of ${(of + 999999) / 1000000} MB" } else { "" }, control: .Press { label: "Cancel", able: true } }]
+        .Checking => [core.Row { setting: .AiCancel, title: "Checking the download", control: .Press { label: "Cancel", able: true } }]
+        .Unpacking => [core.Row { setting: .AiCancel, title: "Unpacking Node.js", control: .Press { label: "Cancel", able: true } }]
+        .Installing => [core.Row { setting: .AiCancel, title: "Installing Pi", note: "This can take a minute.", control: .Press { label: "Cancel", able: true } }]
+        .Verifying => [core.Row { setting: .AiCancel, title: "Starting Pi", control: .Press { label: "Cancel", able: true } }]
+        .Failed { why } => [core.Row { setting: .AiSetUp, title: "The set-up failed", note: why.said(), control: .Press { label: "Retry", able: true } }]
+        .Ready => {
+            let pi = match a.using {
+                .Own { version, .. } => core.Row { setting: .AiPi, title: "Pi $version, ${core.NAME}'s own copy", note: if a.update_waiting { "An update is ready to download." } else if a.command.is_empty() { "" } else { "To use it yourself: ${a.command}" }, control: .Press { label: "Update", able: a.update_waiting } }
+                .Linked { pi } => core.Row { setting: .AiPi, title: "Pi ${pi.version}, already on this computer", note: pi.path.clone(), control: .Press { label: "Update", able: false } }
+                .None => core.Row { setting: .AiPi, title: "Pi", control: .Press { label: "Update", able: false } }
+            }
+            [pi, core.Row { setting: .AiRemove, title: "Remove AI", note: "Stops Pi and deletes ${core.NAME}'s copy, its chats and sign-ins. A Pi you installed yourself stays.", control: .Press { label: if sure { "Really remove?" } else { "Remove…" }, able: true } }]
+        }
+    }
+}

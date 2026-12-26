@@ -1,0 +1,138 @@
+namespace core
+
+priv fn signing() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p
+}
+
+/// What Orlok's extension writes for one step, as Pi wraps it in a notification.
+priv fn told(o: str) -> str { "{\"type\":\"extension_ui_request\",\"id\":\"n1\",\"method\":\"notify\",\"message\":${std.json.encode("{\"orlok\":$o}")},\"notifyType\":\"info\"}" }
+
+priv fn plans_shown(p: core.Palette) -> Vec<str> { [core.SIGN_IN_PLANS[p.index_at(row) ?? 99].name.clone() for row in 0..p.row_count()] }
+
+test "the Pi that signs in loads only Orlok's extension, and keeps no session" {
+    let places = core.AiPlaces { ai: "/ai", system: .Linux }
+    let own = core.pi_sign_in_start(.Own { copy: "c", version: "1.12.0" }, places, "/opt/orlok/pi/orlok-sign-in.js") ?? core.PiStart { program: "", args: [], folder: "", env: [] }
+    assert own.program == "/ai/c/node/bin/node" && own.args[0] == "/ai/c/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+    assert own.args.contains("--no-extensions") && own.args.contains("--no-session") && own.args.contains("--no-tools")
+    assert own.args.contains("/opt/orlok/pi/orlok-sign-in.js") && own.env.contains(("PI_CODING_AGENT_DIR", "/ai/agent"))
+    let linked = core.pi_sign_in_start(.Linked { pi: core.PiLook { path: "/usr/bin/pi", version: "1.12.3" } }, places, "/x.js") ?? own
+    assert linked.program == "/usr/bin/pi" && linked.args[0] == "--mode"
+    assert core.pi_sign_in_start(.None, places, "/x.js") == .None && core.pi_sign_in_start(.Own { copy: "c", version: "1.12.0" }, places, "") == .None
+}
+
+test "opening the plans asks Pi which are signed in, and says so on each" {
+    let p = signing()
+    p.open_sign_in()
+    assert p.mode == .SignIn && p.sign_in.lines == ["{\"id\":\"orlok-1\",\"type\":\"prompt\",\"message\":\"/orlok-sign-ins\"}\n"]
+    p.hear_sign_in(told("{\"type\":\"list\",\"providers\":[\"github-copilot\"]}"))
+    assert p.sign_in.known && p.is_signed_in("github-copilot") && !p.is_signed_in("openai")
+    assert plans_shown(p)[0] == "ChatGPT" && p.verb() == .Some("Sign In")
+    let _ = p.on(.Query { text: "copilot" })
+    assert plans_shown(p) == ["GitHub Copilot"] && p.verb() == .Some("Sign In Again")
+    let _ = p.on(.ToggleActions)
+    assert [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items] == ["Sign In Again", "Sign Out"]
+}
+
+test "a browser sign-in opens the provider's page, and takes a pasted address if the browser cannot come back" {
+    let p = signing()
+    p.open_sign_in()
+    p.sign_in.lines = []
+    let _ = p.on(.Activate)
+    assert p.sign_in.step == .Starting { provider: "openai" } && p.sign_in.lines[0].contains("/orlok-sign-in openai")
+    p.hear_sign_in(told("{\"type\":\"auth_url\",\"url\":\"https://auth.example.com/authorize?x=1\"}"))
+    assert p.sign_in.opening == "https://auth.example.com/authorize?x=1" && p.sign_in.step == .Browser { provider: "openai" }
+    assert p.sign_in_line() == "Finish signing in to ChatGPT in your browser."
+    p.hear_sign_in("{\"type\":\"extension_ui_request\",\"id\":\"q7\",\"method\":\"input\",\"title\":\"Complete login in your browser, or paste the final redirect URL here:\",\"placeholder\":\"http://127.0.0.1:1455/auth/callback\"}")
+    assert p.row_count() == 0 && p.sign_in_prompt() == "http://127.0.0.1:1455/auth/callback" && p.verb() == .Some("Send")
+    let _ = p.on(.Query { text: "http://127.0.0.1:1455/auth/callback?code=abc" })
+    p.sign_in.lines = []
+    let _ = p.on(.Activate)
+    assert p.sign_in.lines == ["{\"type\":\"extension_ui_response\",\"id\":\"q7\",\"value\":\"http://127.0.0.1:1455/auth/callback?code=abc\"}\n"]
+    p.hear_sign_in(told("{\"type\":\"done\",\"provider\":\"openai\"}"))
+    p.hear_sign_in(told("{\"type\":\"list\",\"providers\":[\"openai\"]}"))
+    assert p.sign_in.step == .Done { provider: "openai" } && p.sign_in.changed && p.is_signed_in("openai")
+    assert p.sign_in_line() == "Signed in to ChatGPT."
+}
+
+test "only a page on the web is opened" {
+    let p = signing()
+    p.open_sign_in()
+    let _ = p.on(.Activate)
+    p.hear_sign_in(told("{\"type\":\"auth_url\",\"url\":\"file:///etc/passwd\"}"))
+    assert p.sign_in.opening == "" && p.sign_in.step == .Starting { provider: "openai" }
+}
+
+test "a device code is shown, and Return opens its page and copies it" {
+    let p = signing()
+    p.open_sign_in()
+    let _ = p.on(.Query { text: "copilot" })
+    let _ = p.on(.Activate)
+    p.hear_sign_in(told("{\"type\":\"device_code\",\"userCode\":\"AB12-CD34\",\"verificationUri\":\"https://github.com/login/device\"}"))
+    assert p.sign_in.step == .Code { provider: "github-copilot", code: "AB12-CD34", page: "https://github.com/login/device" }
+    assert p.nothing() == "Enter AB12-CD34 on github.com/login/device. Return opens the page and copies the code." && p.verb() == .Some("Open Page")
+    let _ = p.on(.Activate)
+    assert p.sign_in.opening == "https://github.com/login/device" && p.sign_in.copying == "AB12-CD34"
+}
+
+test "Pi's own questions are asked on the screen: a pick as rows, a secret hidden" {
+    let p = signing()
+    p.open_sign_in()
+    let _ = p.on(.Activate)
+    p.hear_sign_in("{\"type\":\"extension_ui_request\",\"id\":\"s1\",\"method\":\"select\",\"title\":\"How do you want to sign in?\",\"options\":[\"In the browser\",\"With a code\"]}")
+    assert p.row_count() == 2 && p.sign_in_prompt() == "How do you want to sign in?" && p.verb() == .Some("Choose")
+    let _ = p.on(.Query { text: "code" })
+    p.sign_in.lines = []
+    let _ = p.on(.Activate)
+    assert p.sign_in.lines == ["{\"type\":\"extension_ui_response\",\"id\":\"s1\",\"value\":\"With a code\"}\n"]
+    p.hear_sign_in(told("{\"type\":\"secret\"}"))
+    p.hear_sign_in("{\"type\":\"extension_ui_request\",\"id\":\"s2\",\"method\":\"input\",\"title\":\"API key\"}")
+    assert p.sign_in_secret()
+    let _ = p.on(.Query { text: "sk-made-up" })
+    assert p.nothing() == "10 characters. Press Return to send them."
+    // A dialog that Orlok's extension never asks for is answered at once.
+    p.sign_in.lines = []
+    p.hear_sign_in("{\"type\":\"extension_ui_request\",\"id\":\"c1\",\"method\":\"confirm\",\"title\":\"Sure?\"}")
+    assert p.sign_in.lines == ["{\"type\":\"extension_ui_response\",\"id\":\"c1\",\"cancelled\":true}\n"]
+}
+
+test "Escape stops a sign-in, and a failure says why" {
+    let p = signing()
+    p.open_sign_in()
+    let _ = p.on(.Activate)
+    p.hear_sign_in("{\"type\":\"extension_ui_request\",\"id\":\"q1\",\"method\":\"input\",\"title\":\"Paste\"}")
+    p.sign_in.lines = []
+    let _ = p.on(.Back)
+    assert p.mode == .SignIn && p.sign_in.lines == ["{\"type\":\"extension_ui_response\",\"id\":\"q1\",\"cancelled\":true}\n"]
+    p.hear_sign_in(told("{\"type\":\"failed\",\"provider\":\"openai\",\"message\":\"cancelled\"}"))
+    assert p.sign_in_line() == "The sign-in to ChatGPT was stopped." && !p.sign_in.is_busy()
+    let _ = p.on(.Activate)
+    p.hear_sign_in(told("{\"type\":\"failed\",\"provider\":\"openai\",\"message\":\"The browser did not come back\"}"))
+    assert p.sign_in_line() == "The sign-in to ChatGPT failed: The browser did not come back"
+    let _ = p.on(.Activate)
+    p.sign_in.pi_ended()
+    assert p.sign_in.step == .Failed { provider: "openai", said: "Pi ended." }
+}
+
+test "Sign Out asks Pi, and the chat's Pi starts again without it" {
+    let p = signing()
+    p.open_sign_in()
+    p.hear_sign_in(told("{\"type\":\"list\",\"providers\":[\"openai\"]}"))
+    p.sign_in.lines = []
+    let _ = p.on(.ToggleActions)
+    let _ = p.on(.PickMenuItem { item: 1 })
+    assert p.sign_in.lines.len() == 1 && p.sign_in.lines[0].contains("/orlok-sign-out openai")
+    p.hear_sign_in(told("{\"type\":\"signed_out\",\"provider\":\"openai\"}"))
+    p.hear_sign_in(told("{\"type\":\"list\",\"providers\":[]}"))
+    assert !p.is_signed_in("openai") && p.sign_in.changed && p.sign_in_line() == "Signed out of ChatGPT."
+}
+
+test "the chat's actions open the plans" {
+    let p = signing()
+    p.open_chat()
+    assert p.chat_menu().items.any({ m => m.title == "Sign In…" })
+    let _ = p.chat_do(.SignIn)
+    assert p.mode == .SignIn
+}

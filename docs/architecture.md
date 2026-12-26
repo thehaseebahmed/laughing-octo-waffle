@@ -272,6 +272,12 @@ part that panels, the taskbar, the menu bar and the Dock leave free.
   (`"60%"`), one of nine places and an offset in points. A size stays on the display the window is on, inside the gap as
   Reasonable Size is, and is held on that display after its offset. The memory keeps it with no command, so it never
   cycles and is never a tile, and Restore undoes it.
+- **Full screen is the system's own**: `AXFullScreen` (or the green button) on a Mac, `_NET_WM_STATE_FULLSCREEN` on
+  X11; Windows has none, so Toggle Fullscreen is hidden there. A command on a window in full screen works out where it
+  would go first, and leaves full screen only if it goes somewhere; then it asks again where the window is and places
+  it. A window in full screen moved to another display goes back into full screen there. The memory knows whether a
+  chain began in full screen, so Restore goes back into it, and whether Orlok left the window so, so full screen
+  entered by hand starts over.
 - **The app asks after the launcher hides**: `orlok_front_window` in `platform/native/windows_*` gives the window in
   front and every display as lines that `core.front_in` reads, and `orlok_window_place` moves it.
 
@@ -357,6 +363,100 @@ of a second asks for a table when the last one is a day old. After trouble it wa
 connection, and goes on with the old table, whose age is on the card. The table is in `rates.json` in the system's
 cache folder. `platform.Download` runs curl, which every Mac and Windows 10 bring along: Blood's own TLS says not
 to rely on it yet. The question itself never leaves the machine.
+
+## AI, through Pi
+
+Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child process and speaks Pi's RPC protocol: one
+JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions, the system's
+part, the set-up in Settings ▸ AI and the chat in the launcher are there, and `orlok ai-setup` runs the set-up from a
+terminal, the model is chosen in the launcher, API keys are kept in the system's store, and Ollama and LM Studio are
+found, an account can be signed in, and earlier chats can be opened again:
+
+- `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
+  Only a line feed ends a line, since U+2028 is text inside a JSON string.
+- `core/chat.blood` is one chat: a question is asking, answering, stopping, stopped, failed or done, and a chat is busy
+  until Pi says `agent_settled`, not `agent_end`, since Pi may still retry. Stopping keeps what arrived.
+- `core/chat_screen.blood` is the chat inside the launcher, as Tinycast's Quick AI: Tab asks what is typed, the search
+  field is where the next question is typed, Return sends it or stops the answer on its way, and the actions copy and
+  start over. It never talks to Pi: it leaves each line in `Palette.to_pi`, and the app sends it. When Pi has ended,
+  say after ten minutes with nothing asked, the next question brings the earlier ones along, so the new Pi knows them.
+  `view/chat.blood` wraps each line to the panel itself, so that it knows how tall the chat is and keeps the newest
+  line at the bottom.
+- `core/model_screen.blood` lists the models Pi offers (`get_available_models`), by provider and searchable, and
+  Return keeps the one picked as `ai.model` (`provider/id`) and tells Pi with `set_model`. Each new Pi is told it before
+  anything else. With none chosen, Pi uses its own default.
+- `core/local_models.blood` and `platform/local_models.blood`: opening the models has one curl ask Ollama
+  (`127.0.0.1:11434/api/tags`) and LM Studio (`127.0.0.1:1234/v1/models`), two seconds at most each, and what they
+  list goes into the `models.json` of Orlok's own Pi, under the providers `ollama` and `lmstudio`. A server that does
+  not answer keeps the models it had. Pi reads that file only when it starts, so a Pi that runs is ended once it is
+  idle and the list is asked again. A linked Pi keeps its own file. Its models come first in the list.
+- `core/sign_in.blood` and `ai/pi/orlok-sign-in.js`: account sign-in uses Pi's own login flows. Pi's RPC has no login
+  command and `pi auth login` needs a terminal, so Orlok ships a small Pi extension that a separate Pi in RPC mode loads
+  with `--no-extensions --extension …` while the sign-in screen is open or a sign-in is under way. It adds
+  `/orlok-sign-ins`, `/orlok-sign-in <provider>` and `/orlok-sign-out <provider>`, which call `ModelRuntime.login` and
+  `logout`, so Pi keeps the credential in its own `auth.json`, as `pi auth login` would. Each step reaches Orlok as an
+  extension UI notification whose message is `{"orlok": …}`; Pi's questions come as its own `select` and `input`
+  dialogs. Orlok opens only `https://` pages, copies a device code on Return, and starts the chat's Pi again after a
+  sign-in or sign-out.
+- `core/chat_history.blood` and `platform/chat_history.blood`: with Keep chats on, Pi keeps each chat as a session file
+  in `ai/sessions` (`--session-dir`). Chat History reads the newest 200 files, takes each one's questions and answers
+  from its `message` entries, and lists them by their first question. Return shows the chat and sends `switch_session`,
+  so Pi goes on in that file. The chat asks `get_state` for its file after its first question, and a Pi that starts
+  again opens that file with `switch_session` before anything else, so a chat stays in one file. Without a file, as
+  with Keep chats off, the next question brings the earlier ones along as before.
+- `core/tool_ask.blood` and `ai/pi/orlok-ask.js`: with Let the model use tools on, Pi starts with
+  `--no-extensions -e builtin:mcp -e builtin:codemode -e builtin:tool-search -e orlok-ask.js` and
+  `--no-builtin-tools`, so it has the tools of the MCP servers it knows and never its own file or shell tools. The
+  extension stops every tool call, a call from a codemode script too, at Pi's `tool_call` event and asks with a
+  `select` dialog whose title is `{"orlok_tool": {name, input}}`. The chat shows the question with Allow This Chat,
+  Always Allow and Decline; only an `Allow` answer lets the call run, and anything else blocks it with a reason the
+  model reads. A server allowed for the chat is answered without asking until the chat ends; Always Allow keeps the
+  server's name in `ai.toolsAllowed`. Any other dialog, or a question while nothing is asked, is declined. Each call
+  shows as a line under the question from Pi's `tool_execution_start` and `tool_execution_end` events, which opens to
+  what the tool was given and what it answered.
+- `core/mcp_servers.blood` and `platform/mcp_servers.blood`: the MCP servers' screen, opened from Settings ▸ AI or
+  the chat's actions. It runs `pi mcp list --json`, `add`, `remove`, `login` and `logout` on the Pi in use, one at a
+  time, so Orlok never writes `mcp.json`. A server is added by a command, split as a shell would, or by an `https://`
+  address (plain `http://` only on this computer). A token typed for an address is never drawn, goes to the system's
+  store under `mcp-<name>`, and reaches Pi only in `ORLOK_MCP_TOKEN_<NAME>`, which the entry names with
+  `--bearer-token-env-var`. The settings file names the servers that have a token (`ai.mcpTokens`), never a token.
+  `pi mcp login` opens the sign-in page itself and waits for the browser. After a change the list is asked for again,
+  and an idle chat Pi starts again to see it.
+- `core/ai_keys.blood` is the screen of API keys. A key typed there is never drawn: the field's letters take the
+  panel's colour, and the list says only how many there are. Return hands it to the app, which runs
+  `pi auth check --provider … --json` with the key in that one variable, and keeps it only when Pi says ready. The
+  settings file names the providers (`ai.keys`), never a key.
+- `platform/secrets.blood` keeps keys under the provider's id: the login keychain on macOS
+  (`native/secrets_mac.m`, Security.framework), the Credential Manager on Windows (`native/secrets_win.c`), and the
+  desktop's keyring through `secret-tool` on Linux, which takes the key on its input. The app reads the kept keys
+  once, the first time Pi could need them, and gives them to Pi as its variables (`ANTHROPIC_API_KEY` and the like).
+  A copy of a key in the clipboard history is deleted once the key is kept.
+- `core/ai_setup.blood` is turning AI on, as a state machine that does nothing itself: look for a Pi, link it, or fetch,
+  check, unpack, install and verify Orlok's own copy of Node.js and Pi, each a step that the platform reports back on.
+  Node.js's archive is checked against a SHA-256 written in that file, and Pi's packages against `ai/pi/package-lock.json`.
+  An update of that copy is set up beside the old one, which keeps working until the new one answers.
+
+- `platform/ai_setup.blood` carries out each step. Every slow one is a child process that is looked at now and then:
+  `pi --version` for a Pi on `PATH` or in npm's global folder, curl for the download (no time limit, only a limit on
+  stalling, and retries that go on where they stopped), `shasum`, `certutil` or `sha256sum` for the hash, the system's
+  own `tar` for the archive, which on Windows reads zip files, and `npm ci --ignore-scripts` run by that Node.js itself,
+  so that nothing depends on a shell or on `PATH`. A copy is put together in `ai/.part-runtime-…` and renamed into
+  place only after its Pi answered, so a cancel, a failure or a crash leaves what was there.
+- `platform/pi.blood` starts Pi with `std.sys.spawn_io`, writes lines, takes the whole lines it wrote since the last
+  look, reads its error output only so that a full pipe never stops it, and ends it by closing its input, stopping it
+  after three seconds. `core.pi_start` says how: `--mode rpc` with no tools, no MCP, no extensions, skills, templates
+  or project files, a launcher's system prompt instead of Pi's coding one, and for Orlok's own copy
+  `PI_CODING_AGENT_DIR=ai/agent`, `PI_SKIP_VERSION_CHECK=1` and `PI_OFFLINE=1`. API keys go in its environment only.
+  `app/ai.blood` starts it for the first question, reads it every 30 ms while an answer comes, and ends it when AI
+  is turned off, when how it has to start changes, after ten minutes with nothing asked, and when Orlok quits.
+- Settings ▸ AI (`core/ai_settings.blood`) shows where the set-up stands, from a `core.AiView` that the app keeps up to
+  date, and asks the app for each step with `core.Then.Ai`. `app/ai.blood` holds the set-up while the window runs: the
+  switch turns it on or off, the loop starts each step and looks at it ten times a second while one runs, and Remove AI
+  stops it and deletes `ai/`. The settings file has `ai.enabled`, Tinycast's key, and `ai.keepsChats` and `ai.pi`.
+- `ai/` is `ai` in the memory folder on macOS and Linux, and `%LOCALAPPDATA%\Orlok\ai` on Windows, because it is large:
+  about 360 MB once set up. The package carries `ai/pi/package.json` and its lock file, which npm installs from.
+
+`tests/fixtures/pi-rpc.jsonl` is what a real Pi 1.12 wrote, and its README says how it was recorded.
 
 ## Native code
 

@@ -1,0 +1,55 @@
+namespace core
+
+test "Ollama's and LM Studio's lists are read, without the models that only make embeddings" {
+    let ollama = r#"{"models":[{"name":"qwen2.5:7b","model":"qwen2.5:7b","size":4683087332},{"name":"nomic-embed-text:latest"},{"name":"llama3.2:3b"}]}"#
+    assert core.local_model_ids(ollama) == .Some(["qwen2.5:7b", "llama3.2:3b"])
+    let lmstudio = r#"{"object":"list","data":[{"id":"google/gemma-3-12b","object":"model"},{"id":"text-embedding-nomic-embed-text-v1.5"}]}"#
+    assert core.local_model_ids(lmstudio) == .Some(["google/gemma-3-12b"])
+    assert core.local_model_ids("{\"models\":[]}") == .Some([])
+    assert core.local_model_ids("<html>Not here</html>") == .None && core.local_model_ids("{\"error\":\"x\"}") == .None
+}
+
+test "the models file names each server's address and models, and reads back as it was written" {
+    let all = [core.LocalModels { provider: "ollama", ids: ["qwen2.5:7b", "say \"hi\""] }, core.LocalModels { provider: "lmstudio", ids: ["google/gemma-3-12b"] }]
+    let file = core.local_models_file(all)
+    assert file.contains("\"ollama\": {\"name\":\"Ollama\",\"baseUrl\":\"http://127.0.0.1:11434/v1\",\"api\":\"openai-completions\",\"apiKey\":\"ollama\",\"models\":[{\"id\":\"qwen2.5:7b\"},{\"id\":\"say \\\"hi\\\"\"}]}")
+    assert file.contains("\"lmstudio\": {\"name\":\"LM Studio\",\"baseUrl\":\"http://127.0.0.1:1234/v1\"")
+    assert core.local_models_in(file) == all
+    assert core.local_models_file([]) == "{\"providers\":{}}\n" && core.local_models_in("not json") == []
+}
+
+test "a server that answers replaces its models, and one that does not keeps them" {
+    let before = core.local_models_file([core.LocalModels { provider: "ollama", ids: ["old:1b"] }, core.LocalModels { provider: "lmstudio", ids: ["kept"] }])
+    let after = core.local_file_after(before, [core.LocalModels { provider: "ollama", ids: ["new:7b"] }]) ?? ""
+    assert core.local_models_in(after) == [core.LocalModels { provider: "ollama", ids: ["new:7b"] }, core.LocalModels { provider: "lmstudio", ids: ["kept"] }]
+    // Nothing new, nothing written; and a server that now has no models is left out.
+    assert core.local_file_after(after, [core.LocalModels { provider: "lmstudio", ids: ["kept"] }]) == .None
+    assert core.local_models_in(core.local_file_after(after, [core.LocalModels { provider: "ollama", ids: [] }]) ?? "") == [core.LocalModels { provider: "lmstudio", ids: ["kept"] }]
+    // With nothing running and no file yet, no file is made.
+    assert core.local_file_after("", []) == .None
+    assert core.local_file_after("", [core.LocalModels { provider: "lmstudio", ids: [] }]) == .None
+}
+
+test "opening the models has the app look for local ones" {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    assert !p.look_local
+    p.open_models()
+    assert p.look_local && p.mode == .Models
+}
+
+test "the models on this computer are listed first" {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p.open_models()
+    let line = r#"{"id":"orlok-1","type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"a","name":"A","provider":"anthropic"},{"id":"tiny:1b","name":"tiny:1b","provider":"ollama"}]}}"#
+    p.hear(line)
+    assert p.chosen_model() is .Some(m) && m.provider == "ollama"
+    // The model in use is selected when the list arrives.
+    p.settings.ai_model = "anthropic/a"
+    p.open_models()
+    p.hear(line.replace("orlok-1", "orlok-2"))
+    assert p.chosen_model() is .Some(m) && m.key() == "anthropic/a"
+}

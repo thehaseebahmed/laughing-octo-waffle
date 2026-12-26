@@ -1,0 +1,60 @@
+// The addresses and what their answers mean are in core/local_models.blood.
+/// A look at the model servers on this computer: one curl asks each address in turn and writes each answer into a file
+/// of its own. A server that is not running refuses at once, and one that hangs costs two seconds at most.
+namespace platform
+
+pub struct LocalLook {
+    priv child: Option<std.sys.IoChild> = .None
+    /// Each server's provider, and the file its answer goes to.
+    priv files: Vec<(str, str)> = []
+}
+
+/// Starts it. None when curl cannot start.
+pub fn start_local_look(servers: [core.LocalServer]) -> Option<platform.LocalLook> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let cmd = std.sys.command(platform.curl_program())
+    // Only plain addresses on this computer are asked, and an answer that sends elsewhere is not followed. Tests ask
+    // files instead.
+    for a in ["-q", "--silent", "--fail", "--proto", "=http,file", "--max-redirs", "0", "--connect-timeout", "1", "--max-time", "2", "--user-agent", "${core.NAME}/${core.VERSION}"] { std.sys.arg(mut cmd, a) }
+    let files: Vec<(str, str)> = []
+    for s in servers {
+        let file = std.path.join_in(std.path.host_flavor(), or_else(env("TMPDIR"), or_else(env("TEMP"), "/tmp")), "${core.SLUG}-local-${s.provider}-${std.sys.Process.pid()}")
+        let _ = (try std.sys.Fs.remove(file)).is_ok()
+        for a in ["--output", file.clone(), "--url", s.list.clone()] { std.sys.arg(mut cmd, a) }
+        files.push((s.provider.clone(), file))
+    }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.LocalLook { child: .Some(move child), files }) } else { .None }
+}
+
+/// The servers that answered with a list of models, once curl has ended, and None while it runs.
+pub fn LocalLook.poll(mut l: platform.LocalLook) -> Option<Vec<core.LocalModels>> needs { std.sys.Process, std.sys.Fs } {
+    let .Some(child) = move l.child else { l.child = .None; return .Some([]) }
+    if (try child.try_wait()) is .Ok(.None) { l.child = .Some(move child); return .None }
+    l.child = .None
+    let _ = (try child.close_exit()).is_ok()
+    let out: Vec<core.LocalModels> = []
+    for (provider, file) in l.files {
+        let said = std.sys.Fs.read_text(file) ?? ""
+        let _ = (try std.sys.Fs.remove(file)).is_ok()
+        if core.local_model_ids(said) is .Some(ids) { out.push(core.LocalModels { provider: provider.clone(), ids }) }
+    }
+    .Some(out)
+}
+
+/// Stops it, if it still runs.
+pub fn LocalLook.stop(move l: platform.LocalLook) needs { std.sys.Process, std.sys.Fs } {
+    let platform.LocalLook { child, files } = move l
+    if move child is .Some(c) { c.abort() }
+    for (_, file) in files { let _ = (try std.sys.Fs.remove(file)).is_ok() }
+}
+
+/// Writes the models file of Orlok's own Pi, in its agent folder. False when it could not.
+pub fn write_local_models(places: core.AiPlaces, text: str) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.make_dir_all(places.join(["agent"]))).is_err() { return false }
+    (try std.sys.Fs.write(places.join(["agent", "models.json"]), std.bytes.of_str(text))).is_ok()
+}
+
+/// What the models file of Orlok's own Pi says now. Empty when there is none.
+pub fn read_local_models(places: core.AiPlaces) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(places.join(["agent", "models.json"])) ?? ""
+}

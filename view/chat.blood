@@ -1,0 +1,176 @@
+// Follows Tinycast's Quick AI screen (AIScreen.swift): each question over its answer, newest at the bottom.
+/// The chat inside the launcher. The search field above it is where the next question is typed.
+namespace view
+
+/// What one line of the chat is.
+@derive(Copy, Eq, Show)
+enum ChatLine { Question, Answer, Status, Failed, Gap, Tool, ToolDetail, Ask, AskNote, AskButtons }
+
+/// The chat's lines, wrapped to the panel, with the newest at the bottom once they fill it.
+fn chat(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    if p.chat.turns.is_empty() { chat_empty(mut v, c); return }
+    let regular = c.font(.Regular, 13.0)
+    let bold = c.font(.Bold, 13.0)
+    let width = core.PANEL_W - 2.0 * (view.LIST_INSET + core.CHAT_INSET)
+    // Each line with the turn and the tool call it belongs to, for a click on a tool call.
+    let lines: Vec<(view.ChatLine, str, u64, u64)> = []
+    for i in 0..p.chat.turns.len() {
+        let t = p.chat.turns[i].clone()
+        if i > 0 { lines.push((.Gap, "", i, 0)) }
+        let asked_lines = wrapped(mut v, t.question, bold, width)
+        for l in asked_lines { lines.push((.Question, l.clone(), i, 0)) }
+        for k in 0..t.tools.len() {
+            let u = t.tools[k].clone()
+            lines.push((.Tool, "${if u.open { "▾" } else { "▸" }} ${u.title()}  ·  ${u.status()}", i, k))
+            if u.open {
+                for l in wrapped(mut v, "Given: ${u.input}", regular, width - view.TOOL_INDENT) { lines.push((.ToolDetail, l.clone(), i, k)) }
+                if u.done { for l in wrapped(mut v, "Answered: ${u.result}", regular, width - view.TOOL_INDENT) { lines.push((.ToolDetail, l.clone(), i, k)) } }
+            }
+        }
+        if !t.answer.is_empty() {
+            let answer_lines = wrapped(mut v, t.answer, regular, width)
+            for l in answer_lines { lines.push((.Answer, l.clone(), i, 0)) }
+        }
+        let status = t.status()
+        let failed = t.asked is .Failed
+        if !status.is_empty() && !(p.chat.question is .Some && i + 1 == p.chat.turns.len()) {
+            let status_lines = wrapped(mut v, status, regular, if failed { width - view.RETRY_W } else { width })
+            for l in status_lines { lines.push((if failed { .Failed } else { .Status }, l.clone(), i, 0)) }
+        }
+    }
+    // A tool call that waits for the person ends the chat, with its three answers.
+    if p.chat.question.clone() is .Some(q) {
+        let n = p.chat.turns.len()
+        lines.push((.Gap, "", n, 0))
+        for l in wrapped(mut v, "Allow the model to use ${q.tool} from ${q.server}?", bold, width) { lines.push((.Ask, l.clone(), n, 0)) }
+        for l in wrapped(mut v, "It would be given: ${q.input}", regular, width) { lines.push((.AskNote, l.clone(), n, 0)) }
+        lines.push((.AskButtons, "", n, 0))
+    }
+    let top_room = core.HEADER_H + view.LIST_INSET
+    let room = core.PANEL_H - core.FOOTER_H - view.LIST_INSET - top_room
+    let total = lines.len().to_f32() * core.CHAT_LINE_H
+    let lift = std.num.min<f32>(p.chat_lift, std.num.max<f32>(0.0, total - room))
+    // Short chats start at the top; long ones keep their newest line just over the footer.
+    let top = if total <= room { top_room } else { top_room + room - total + lift }
+    let first: u64 = 0
+    while first < lines.len() && top + (first + 1).to_f32() * core.CHAT_LINE_H < core.HEADER_H { first += 1 }
+    let end = first
+    while end < lines.len() && top + end.to_f32() * core.CHAT_LINE_H < core.PANEL_H { end += 1 }
+    if first >= end { return }
+    let ink = v.style(ui.Style { font: regular, color: .Some(view.solid(c.ink)) })
+    let asked = v.style(ui.Style { font: bold, color: .Some(view.solid(c.ink)) })
+    let dim = v.style(ui.Style { font: regular, color: .Some(view.solid(c.ink_dim)) })
+    let wrong = v.style(ui.Style { font: regular, color: .Some(view.solid(c.blood_text)) })
+    let at = ui.ListAt { first, end, anchor: first, top: top + first.to_f32() * core.CHAT_LINE_H, sticky: .None, count: lines.len() }
+    v.list("chat", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.LIST_INSET + core.CHAT_INSET, 0.0) }, at) { mut v =>
+        for i in first..end {
+            let (kind, words, turn, tool) = lines[i].clone()
+            v.row_ix(i, ui.Box { h: .Fixed { pt: core.CHAT_LINE_H }, align: .Center }) { mut v =>
+                match kind {
+                    .Question | .Ask => v.text("words", words, asked)
+                    .Answer => v.text("words", words, ink)
+                    .Status | .AskNote => v.text("words", words, dim)
+                    .Tool => {
+                        v.on_click(.FlipTool { turn, tool })
+                        v.text("words", words, dim)
+                    }
+                    .ToolDetail => {
+                        v.spacer("indent", .Fixed { pt: view.TOOL_INDENT }, .Fixed { pt: 1.0 })
+                        v.text("words", words, dim)
+                    }
+                    .AskButtons => tool_buttons(mut v, look)
+                    .Failed => {
+                        v.text("words", words, wrong)
+                        // Only the last question can be asked again, and its button ends the chat.
+                        if i + 1 == lines.len() { v.space(); retry_button(mut v, look) }
+                    }
+                    .Gap => {}
+                }
+            }
+        }
+    }
+    // Lines that go on under the bars fade out, as the launcher's rows do.
+    // Only where something is hidden: the newest line stays clear while the chat is at its end.
+    if total > room { chat_fades(mut v, lift < total - room, lift > 0.0, look) }
+}
+
+priv fn chat_fades(mut v: ui.View<core.Event>, above: bool, below: bool, look: view.Look) {
+    let ground = look.colors().ground
+    let solid = v.style(ui.Style { bg: .Some(view.solid(ground)) })
+    let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(ground, 1.0), to: ui.Color.from_rgb(ground, 0.0), vertical: true }) })
+    let up = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(ground, 0.0), to: ui.Color.from_rgb(ground, 1.0), vertical: true }) })
+    v.col("chat-fades", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if above {
+            v.rect("top", ui.Box { w: .Fill, h: .Fixed { pt: core.HEADER_H }, style: solid })
+            v.rect("top-end", ui.Box { w: .Fill, h: .Fixed { pt: view.FADE_TOP - core.HEADER_H }, style: down })
+        }
+        v.space()
+        if below {
+            v.rect("bottom-end", ui.Box { w: .Fill, h: .Fixed { pt: view.FADE_BOTTOM - core.FOOTER_H }, style: up })
+            v.rect("bottom", ui.Box { w: .Fill, h: .Fixed { pt: core.FOOTER_H }, style: solid })
+        }
+    }
+}
+
+/// How far what a tool call was given and answered is indented under it.
+pub const TOOL_INDENT: f32 = 16.0
+
+/// The three answers to a tool call, as buttons. Return is Allow This Chat, and Escape is Decline.
+priv fn tool_buttons(mut v: ui.View<core.Event>, look: view.Look) {
+    let c = look.colors()
+    let box = v.style(ui.Style { hover_bg: .Some(view.solid(c.line)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: if c.skin.torn { .Capsule } else { c.skin.button }, radius: c.skin.button_radius, pad: ui.Insets.xy(8.0, 0.0) })
+    let ink = v.style(ui.Style { font: c.font(.Medium, 12.0), color: .Some(view.solid(c.ink)) })
+    v.row("answers", ui.Box { w: .Hug, h: .Fixed { pt: core.CHAT_LINE_H }, gap: 8.0, align: .Center }) { mut v =>
+        for (key, words, ask) in [("chat", "Allow This Chat", core.ChatAsk.AllowChat), ("always", "Always Allow", core.ChatAsk.AllowAlways), ("decline", "Decline", core.ChatAsk.Decline)] {
+            v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: core.CHAT_LINE_H }, align: .Center, style: box }) { mut v =>
+                v.on_click(.Chat { ask })
+                v.text("words", words, ink)
+            }
+        }
+    }
+}
+
+/// Room kept beside what went wrong for the button that asks again.
+pub const RETRY_W: f32 = 96.0
+
+priv fn retry_button(mut v: ui.View<core.Event>, look: view.Look) {
+    let c = look.colors()
+    let box = v.style(ui.Style { hover_bg: .Some(view.solid(c.line)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: if c.skin.torn { .Capsule } else { c.skin.button }, radius: c.skin.button_radius, pad: ui.Insets.xy(8.0, 0.0) })
+    let ink = v.style(ui.Style { font: c.font(.Medium, 12.0), color: .Some(view.solid(c.ink)) })
+    v.row("retry", ui.Box { w: .Hug, h: .Fixed { pt: core.CHAT_LINE_H }, align: .Center, style: box }) { mut v =>
+        v.on_click(.Chat { ask: .Retry })
+        v.text("words", "Try Again", ink)
+    }
+}
+
+/// Before the first question: what the field is for, and where the answers come from.
+priv fn chat_empty(mut v: ui.View<core.Event>, c: view.Colors) {
+    let ink = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink_dim)) })
+    let small = v.style(ui.Style { font: c.font(.Regular, 11.0), color: .Some(view.solid(c.ink_faint)) })
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+        v.text("words", "Type a question and press Return.", ink)
+        v.text("credit", "Powered by Pi", small)
+    }
+}
+
+/// `text` broken into lines no wider than `width`, at spaces where it can be. Each line of the text starts a new one.
+fn wrapped(mut v: ui.View<core.Event>, text: str, font: ui.Font, width: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let space = v.measure_text(" ", font)
+    for paragraph in text.split("\n") {
+        let line = ""
+        let used: f32 = 0.0
+        for word in paragraph.split(" ") {
+            let w = v.measure_text(word, font)
+            if !line.is_empty() && used + space + w > width {
+                out.push(move line)
+                line = ""
+                used = 0.0
+            }
+            if line.is_empty() { line = word.clone(); used = w } else { line = "$line $word"; used += space + w }
+        }
+        out.push(move line)
+    }
+    out
+}

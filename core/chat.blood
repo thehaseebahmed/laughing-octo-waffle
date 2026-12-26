@@ -1,0 +1,375 @@
+// Follows Tinycast's AIChatState.swift in what a person sees; the answers come from Pi (core/pi.blood).
+/// One chat with a model: the questions, the answers as they arrive, and what went wrong.
+namespace core
+
+/// Where one question stands.
+@derive(Eq, Show)
+pub enum Asked {
+    /// Sent, and Pi has not started on it yet.
+    Asking
+    Answering
+    /// The person asked to stop, and Pi has not stopped yet.
+    Stopping
+    /// Stopped by the person. What arrived stays.
+    Stopped
+    Failed { why: core.ChatProblem }
+    Done
+}
+
+/// What went wrong with one question. Each one says what failed, and each can be tried again.
+@derive(Eq, Show)
+pub enum ChatProblem {
+    /// Pi did not take the question, and said why.
+    Refused { said: str }
+    /// The model's service failed, after Pi's own retries.
+    Service { said: str }
+    /// Pi ended while it was answering.
+    PiEnded
+    /// Pi could not be started.
+    PiMissing
+    /// The answer stopped because it was too long for the model.
+    TooLong
+}
+
+@derive(Eq, Show)
+pub struct ChatTurn {
+    pub question: str
+    pub answer: str = ""
+    pub asked: core.Asked = .Asking
+    /// Pi is trying again after a failure: attempt and of how many. 0 when it is not.
+    pub retry: i64 = 0
+    pub retries: i64 = 0
+    /// The tool calls made for this question, in order.
+    pub tools: Vec<core.ToolUse> = []
+}
+
+@derive(Eq, Show)
+pub struct Chat {
+    pub turns: Vec<core.ChatTurn> = []
+    priv calls: core.PiCalls = core.PiCalls {}
+    /// The id of the prompt that asked the last question.
+    priv prompt: str = ""
+    /// Text of the answers already finished in this run, and the blocks of the one arriving.
+    priv earlier: str = ""
+    priv blocks: Vec<str> = []
+    priv stop: core.PiStop = .Finished
+    priv error: str = ""
+    /// Pi ended after earlier questions, so the next Pi does not know them. The next question brings them along.
+    priv lost: bool = false
+    /// The models Pi offers, as it last said, and whether it said yet.
+    pub models: Vec<core.PiModel> = []
+    pub models_state: core.ModelsState = .Unknown
+    /// What Pi said when it would not use the chosen model.
+    pub model_problem: str = ""
+    /// The file in which Pi keeps this chat, as Pi said. Empty when it keeps none, or has not said yet.
+    pub session: str = ""
+    /// Whether this Pi was asked for that file.
+    priv asked_session: bool = false
+    /// A tool call that waits for the person, the servers allowed in this chat, the servers allowed always as the
+    /// settings say, and lines for Pi that answer its dialogs.
+    pub question: Option<core.ToolQuestion> = .None
+    pub allowed: Vec<str> = []
+    pub always: Vec<str> = []
+    pub outgoing: Vec<str> = []
+}
+
+/// Where the list of models stands.
+@derive(Eq, Show)
+pub enum ModelsState {
+    Unknown
+    Asking
+    Known
+    Failed { said: str }
+}
+
+/// The line that asks Pi for its models.
+pub fn Chat.ask_models(mut c: core.Chat) -> str {
+    c.models_state = .Asking
+    c.calls.send(.Models)
+}
+
+/// The line that has Pi use a model, given as `provider/id`. None when it is not one.
+pub fn Chat.use_model(mut c: core.Chat, key: str) -> Option<str> {
+    let (provider, model) = core.model_parts(key)?
+    c.model_problem = ""
+    .Some(c.calls.send(.UseModel { provider, model }))
+}
+
+pub fn Chat.new() -> core.Chat { core.Chat {} }
+
+pub fn ChatProblem.said(p: core.ChatProblem) -> str {
+    match p {
+        .Refused { said } => if said.is_empty() { "Pi did not take the question." } else { "Pi did not take the question: $said" }
+        .Service { said } => if said.is_empty() { "The model's service failed." } else { "The model's service failed: $said" }
+        .PiEnded => "Pi stopped while it was answering."
+        .PiMissing => "Pi could not be started."
+        .TooLong => "The answer was longer than the model allows."
+    }
+}
+
+pub fn Asked.is_busy(a: core.Asked) -> bool { a == .Asking || a == .Answering || a == .Stopping }
+
+pub fn Chat.is_busy(c: core.Chat) -> bool {
+    if c.turns.is_empty() { return false }
+    c.turns[c.turns.len() - 1].asked.is_busy()
+}
+
+/// The line that asks, or None while an answer is on its way or when nothing was typed. Nothing is sent before this.
+pub fn Chat.ask(mut c: core.Chat, move text: str) -> Option<str> {
+    if c.is_busy() || text.trim().is_empty() { return .None }
+    // A chat that Pi keeps in a file is opened again by the next Pi instead (`resume`).
+    let sent = if c.lost && c.session.is_empty() { core.chat_join("Here is our chat so far:\n\n${c.transcript()}", "My next message:\n\n$text") } else { text.clone() }
+    if c.session.is_empty() { c.lost = false }
+    let line = c.calls.send(.Prompt { text: sent })
+    c.prompt = c.calls.last_id()
+    c.earlier = ""
+    c.blocks = []
+    c.stop = .Finished
+    c.error = ""
+    c.turns.push(core.ChatTurn { question: text })
+    .Some(line)
+}
+
+/// The line that asks Pi which file keeps the chat, once a question is on its way, or None when it was asked.
+pub fn Chat.ask_session(mut c: core.Chat) -> Option<str> {
+    if c.asked_session || c.turns.is_empty() { return .None }
+    c.asked_session = true
+    .Some(c.calls.send(.State))
+}
+
+/// For a new Pi: the line that opens the chat's file again, so that Pi knows the questions before. None when there is
+/// no file, and the next question brings them along instead.
+pub fn Chat.resume(mut c: core.Chat) -> Option<str> {
+    if !c.lost || c.session.is_empty() { return .None }
+    c.lost = false
+    .Some(c.calls.send(.OpenChat { path: c.session.clone() }))
+}
+
+/// Opens an earlier chat, with its questions and answers as its file has them. None while an answer is on its way.
+pub fn Chat.open_past(mut c: core.Chat, path: str, turns: [core.ChatTurn]) -> Option<str> {
+    if c.is_busy() { return .None }
+    c.turns = turns.to_vec()
+    c.session = path.clone()
+    c.lost = false
+    c.allowed = []
+    .Some(c.calls.send(.OpenChat { path: path.clone() }))
+}
+
+/// Asks the last question again after it failed. None when the last one did not fail.
+pub fn Chat.retry(mut c: core.Chat) -> Option<str> {
+    let n = c.turns.len()
+    if n == 0 { return .None }
+    let .Failed { .. } = c.turns[n - 1].asked else { return .None }
+    let question = c.turns[n - 1].question.clone()
+    c.turns.truncate(n - 1)
+    c.ask(question)
+}
+
+/// The line that stops the answer. What arrived stays. None when nothing is on its way.
+pub fn Chat.stop(mut c: core.Chat) -> Option<str> {
+    let n = c.turns.len()
+    if n == 0 { return .None }
+    if c.turns[n - 1].asked != .Asking && c.turns[n - 1].asked != .Answering { return .None }
+    c.turns[n - 1].asked = .Stopping
+    // A tool call that waits for the person is declined with it.
+    if c.question.take() is .Some(q) { c.outgoing.push(core.tool_answer(q.id, false)) }
+    .Some(c.calls.send(.Abort))
+}
+
+/// The line that starts a new chat. None while an answer is on its way: stop it first.
+pub fn Chat.fresh(mut c: core.Chat) -> Option<str> {
+    if c.is_busy() { return .None }
+    c.turns = []
+    c.lost = false
+    c.session = ""
+    c.asked_session = false
+    c.allowed = []
+    .Some(c.calls.send(.NewChat))
+}
+
+/// Pi ended, or never started. A question on its way fails and keeps what arrived.
+pub fn Chat.pi_ended(mut c: core.Chat, started: bool) {
+    c.calls.forget()
+    c.asked_session = false
+    c.question = .None
+    c.outgoing = []
+    let n = c.turns.len()
+    c.lost = n > 0
+    if c.models_state == .Asking { c.models_state = .Failed { said: if started { core.ChatProblem.PiEnded.said() } else { core.ChatProblem.PiMissing.said() } } }
+    if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+    c.turns[n - 1].asked = .Failed { why: if started { .PiEnded } else { .PiMissing } }
+}
+
+/// One line that Pi wrote.
+pub fn Chat.heard(mut c: core.Chat, line: str) {
+    let n = c.turns.len()
+    match core.pi_record(line) {
+        .Answer { id, ok, error, said } => {
+            if id.is_empty() {
+                // Pi could not read a line. Only a prompt that waits for its answer can be the one.
+                if !ok && n > 0 && c.turns[n - 1].asked == .Asking { c.fail(.Refused { said: error }) }
+                return
+            }
+            let .Some(ask) = c.calls.answered(id.clone()) else { return }
+            match ask {
+                .Models => {
+                    if !ok { c.models_state = .Failed { said: error }; return }
+                    if said is .Models { all } { c.models = all.clone(); c.models_state = .Known }
+                    return
+                }
+                .UseModel { .. } => { if !ok { c.model_problem = error.clone() }; return }
+                .State => { if said is .State { session } { c.session = session.clone() }; return }
+                // A chat that could not be opened again is told to the next Pi in the next question instead.
+                .OpenChat { .. } => { if !ok || said is .Switched { refused: true } { c.session = ""; c.lost = n > 0 }; return }
+                _ => {}
+            }
+            let .Prompt { .. } = ask else { return }
+            if id != c.prompt || n == 0 { return }
+            if !ok { c.fail(.Refused { said: error }); return }
+            // Pi's own commands answer without a run, and then no answer arrives.
+            if said is .Disposition { what } && what == "handled" && c.turns[n - 1].asked.is_busy() { c.turns[n - 1].asked = .Done }
+        }
+        .Begun => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            if c.turns[n - 1].asked == .Asking { c.turns[n - 1].asked = .Answering }
+            c.blocks = []
+        }
+        .Text { index, delta } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() || index < 0 { return }
+            if c.turns[n - 1].asked == .Asking { c.turns[n - 1].asked = .Answering }
+            c.turns[n - 1].retry = 0
+            c.put(index, "${c.block(index)}$delta")
+        }
+        .TextDone { index, content } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() || index < 0 { return }
+            c.put(index, content)
+        }
+        .Ended { text, stop, error } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            c.stop = stop
+            c.error = error
+            // A failed answer has no text worth keeping, and a retry starts a new one.
+            if stop == .Failed { c.blocks = []; c.turns[n - 1].answer = c.earlier.clone(); return }
+            c.earlier = core.chat_join(c.earlier.clone(), if text.is_empty() { c.all_blocks() } else { text })
+            c.blocks = []
+            c.turns[n - 1].answer = c.earlier.clone()
+        }
+        .Retrying { attempt, of, .. } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            c.turns[n - 1].retry = attempt
+            c.turns[n - 1].retries = of
+        }
+        .Settled { aborted } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            c.turns[n - 1].retry = 0
+            if aborted || c.stop == .Aborted { c.turns[n - 1].asked = .Stopped; return }
+            match c.stop {
+                .Failed => c.fail(.Service { said: c.error.clone() })
+                .Length => c.fail(.TooLong)
+                _ => c.turns[n - 1].asked = .Done
+            }
+        }
+        .ToolStart { call, name, input } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            if c.turns[n - 1].asked == .Asking { c.turns[n - 1].asked = .Answering }
+            c.turns[n - 1].tools.push(core.ToolUse { call, name, input })
+        }
+        .ToolEnd { call, result, failed } => {
+            if n == 0 { return }
+            for i in 0..c.turns[n - 1].tools.len() {
+                if c.turns[n - 1].tools[i].call == call {
+                    c.turns[n - 1].tools[i].result = result.clone()
+                    c.turns[n - 1].tools[i].done = true
+                    c.turns[n - 1].tools[i].failed = failed
+                }
+            }
+        }
+        .Dialog { id, method, title } => c.dialog(id, method, title)
+        .Other | .Unreadable => {}
+    }
+}
+
+/// A dialog that an extension opened. Orlok's tool question is answered at once when an allowance covers it, and
+/// waits for the person otherwise. Any other dialog that waits for an answer is turned down, which blocks what asked.
+priv fn Chat.dialog(mut c: core.Chat, id: str, method: str, title: str) {
+    if method != "select" && method != "input" && method != "confirm" && method != "editor" { return }
+    let q: Option<core.ToolQuestion> = if method == "select" { core.tool_question(id, title) } else { .None }
+    let .Some(question) = q else { c.outgoing.push(core.dialog_refusal(id)); return }
+    // Only a question asked while a question of the person's is being answered can wait for them.
+    if !c.is_busy() { c.outgoing.push(core.tool_answer(id, false)); return }
+    if core.tool_allowed(question, c.always, c.allowed) { c.outgoing.push(core.tool_answer(id, true)); return }
+    // A second question while one waits is declined: Pi asks one at a time.
+    if c.question is .Some { c.outgoing.push(core.tool_answer(id, false)); return }
+    c.question = .Some(question)
+}
+
+/// The person's answer to the tool question that waits: the line for Pi, and the server to allow always, if that was
+/// the choice. None when nothing waits.
+pub fn Chat.choose(mut c: core.Chat, choice: core.ToolChoice) -> Option<(str, str)> {
+    let q = c.question.take() ?? return .None
+    match choice {
+        .Always => .Some((core.tool_answer(q.id, true), q.server.clone()))
+        .ThisChat => { if !c.allowed.contains(q.server) { c.allowed.push(q.server.clone()) }; .Some((core.tool_answer(q.id, true), "")) }
+        .Decline => .Some((core.tool_answer(q.id, false), ""))
+    }
+}
+
+/// Opens or closes a tool call's line, to see what it was given and what it answered.
+pub fn Chat.flip_tool(mut c: core.Chat, turn: u64, tool: u64) {
+    if turn >= c.turns.len() || tool >= c.turns[turn].tools.len() { return }
+    c.turns[turn].tools[tool].open = !c.turns[turn].tools[tool].open
+}
+
+/// Text that arrived for block `index`. Blocks before it that have not started are empty.
+priv fn Chat.block(c: core.Chat, index: i64) -> str {
+    let i = index.to_u64()
+    if i < c.blocks.len() { c.blocks[i].clone() } else { "" }
+}
+
+priv fn Chat.put(mut c: core.Chat, index: i64, move text: str) {
+    let i = index.to_u64()
+    if c.blocks.len() <= i {
+        c.blocks.reserve(i + 1 - c.blocks.len())
+        while c.blocks.len() <= i { c.blocks.push("") }
+    }
+    c.blocks[i] = text
+    let n = c.turns.len()
+    c.turns[n - 1].answer = core.chat_join(c.earlier.clone(), c.all_blocks())
+}
+
+priv fn Chat.all_blocks(c: core.Chat) -> str {
+    let out = ""
+    for b in c.blocks { out = "$out$b" }
+    out
+}
+
+priv fn Chat.fail(mut c: core.Chat, move why: core.ChatProblem) {
+    let n = c.turns.len()
+    if n > 0 { c.turns[n - 1].asked = .Failed { why } }
+}
+
+/// What a list of chats calls this one: its first question on one line.
+pub fn Chat.title(c: core.Chat) -> str {
+    if c.turns.is_empty() { return "" }
+    let out = ""
+    for w in c.turns[0].question.split_whitespace() { out = if out.is_empty() { "$w" } else { "$out $w" } }
+    out
+}
+
+/// The whole chat as text, for Copy: who said what, a blank line between them. A question that failed says why.
+pub fn Chat.transcript(c: core.Chat) -> str {
+    let out = ""
+    for t in c.turns {
+        out = core.chat_join(move out, "You\n\n${t.question}")
+        let said = match t.asked { .Failed { why } => core.chat_join(t.answer.clone(), why.said()), _ => t.answer.clone() }
+        if !said.is_empty() { out = core.chat_join(move out, "AI\n\n$said") }
+    }
+    out
+}
+
+/// Two answers of one run, a blank line between them.
+pub fn chat_join(move earlier: str, move more: str) -> str {
+    if earlier.is_empty() { return more }
+    if more.is_empty() { return earlier }
+    "$earlier\n\n$more"
+}

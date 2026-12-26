@@ -148,6 +148,28 @@ pub struct Palette {
     pub early_steps: i64 = 0
     /// The shortcut stepped through the windows while the screen was open. The app takes it.
     pub window_step: bool = false
+    /// The chat with a model, the lines for Pi that the app has not sent yet, and whether Orlok has a Pi to use.
+    pub chat: core.Chat = core.Chat.new()
+    pub to_pi: Vec<str> = []
+    pub ai_ready: bool = false
+    /// How far the chat is scrolled up from its newest line.
+    pub chat_lift: f32 = 0.0
+    /// The provider whose key the field takes, a key or a forgetting for the app, and what came of the last one.
+    pub key_for: str = ""
+    pub key_wish: Option<core.KeyWish> = .None
+    pub key_note: core.KeyNote = .Idle
+    /// The models' screen opened, so the app looks for models served on this computer.
+    pub look_local: bool = false
+    /// Account sign-ins through Pi, and the flow under way.
+    pub sign_in: core.SignIn = core.SignIn {}
+    /// Earlier chats as their files have them, whether the app read them, what it is asked to do with them, and the
+    /// file of a chat to open, which the app reads.
+    pub past: Vec<core.PastChat> = []
+    pub past_known: bool = false
+    pub history_wish: Option<core.HistoryWish> = .None
+    pub opening_past: str = ""
+    /// The MCP servers Pi knows, and adding, signing in to and removing them.
+    pub mcp: core.McpPage = core.McpPage {}
 }
 
 pub enum Event {
@@ -187,7 +209,7 @@ pub enum Event {
     FieldBack
     /// The menu of kinds in the clipboard history and among files.
     ToggleFilter
-    /// Tab: between the launcher and the clipboard history.
+    /// Tab: round the launcher, the chat and the clipboard history.
     SwitchScreen
     /// Tab and the arrows, while a question is open: the other button.
     OtherAnswer
@@ -196,6 +218,10 @@ pub enum Event {
     OpenSettings
     /// The first ten favorites open with a digit.
     OpenFavorite { slot: u64 }
+    /// Something done with the chat, from its keys and buttons.
+    Chat { ask: core.ChatAsk }
+    /// Opens or closes a tool call's line in the chat.
+    FlipTool { turn: u64, tool: u64 }
     /// The answer becomes the query, so that the next step goes on from it.
     UseAnswer
     /// Control, Shift and Q, with Option to force it: the selected app is asked to end.
@@ -360,6 +386,12 @@ pub fn Palette.chosen_colour(p: core.Palette) -> Option<core.Colour> { if p.sele
 
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
+    if p.mode == .Chat { return .Some(if p.chat.question is .Some { "Allow" } else if p.chat.is_busy() { "Stop" } else { "Send" }) }
+    if p.mode == .Models { return if p.chosen_model() is .Some { .Some("Use Model") } else { .None } }
+    if p.mode == .SignIn { return p.sign_in_verb() }
+    if p.mode == .ChatHistory { return if p.chosen_past_chat() is .Some { .Some("Open Chat") } else { .None } }
+    if p.mode == .McpServers { return p.mcp_verb() }
+    if p.mode == .Keys { return if !p.key_for.is_empty() { .Some("Keep Key") } else if p.chosen_key() is .Some(k) { .Some(if p.has_key(k.id) { "Replace Key" } else { "Add Key" }) } else { .None } }
     if p.chosen_colour() is .Some { return .Some("Copy Color") }
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
@@ -470,6 +502,12 @@ pub fn Palette.menu_content(p: core.Palette) -> Option<core.Menu> {
 priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.Menu> {
     match kind {
         .Actions => {
+            if p.mode == .Chat { return .Some(p.chat_menu()) }
+            if p.mode == .Keys { return p.key_menu() }
+            if p.mode == .SignIn { return p.sign_in_menu() }
+            if p.mode == .ChatHistory { return p.history_menu() }
+            if p.mode == .McpServers { return p.mcp_menu() }
+            if p.mode == .Models { let m = p.chosen_model() ?? return .None; return .Some(core.Menu { header: m.name.clone(), items: [core.MenuItem { title: "Use Model", action: .Run, chord: .Some(Chord.enter()) }] }) }
             if p.chosen_colour() is .Some(c) {
                 let primary = c.primary()
                 return .Some(core.Menu { header: "Copy Color as…", items: [
@@ -552,7 +590,13 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Chat || p.mode == .Models || p.mode == .Keys || p.mode == .SignIn || p.mode == .ChatHistory || p.mode == .McpServers { p.answer = .None; p.colour = .None }
+    if p.mode == .Chat { p.sections = []; return }
+    if p.mode == .Models { p.sections = p.model_sections(); return }
+    if p.mode == .Keys { p.sections = p.key_sections(); return }
+    if p.mode == .SignIn { p.sections = p.sign_in_sections(); return }
+    if p.mode == .ChatHistory { p.sections = p.history_sections(); return }
+    if p.mode == .McpServers { p.sections = p.mcp_sections(); return }
     if p.mode == .Windows { p.sections = p.window_sections(); return }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.sections = p.file_sections(); return }
@@ -691,6 +735,12 @@ priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
 }
 
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
+    if p.mode == .Chat { return p.chat_enter() }
+    if p.mode == .Models { return p.use_chosen_model() }
+    if p.mode == .Keys { return p.keys_enter() }
+    if p.mode == .SignIn { return p.sign_in_enter() }
+    if p.mode == .ChatHistory { return p.open_past_chat() }
+    if p.mode == .McpServers { return p.mcp_enter() }
     if p.chosen_colour() is .Some(c) { return p.do_action(.CopyColour { notation: c.primary() }) }
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
@@ -857,6 +907,11 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .ToggleTheme => p.switch_theme()
         .OpenSettings => return .Launch { id: core.SETTINGS.clone() }
         .Quit => return .Quit
+        .Chat { ask } => return p.chat_do(ask)
+        .ForgetKey => p.forget_chosen_key()
+        .SignOut => p.sign_out_chosen()
+        .DeleteChat => p.delete_chosen_chat()
+        .Mcp { ask } => p.mcp_do(ask)
     }
     .None
 }
@@ -911,7 +966,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
                 .CloseMenu => p.menu = .None
                 // One press goes back to the compact bar, whether typing or the down arrow opened it.
                 .ClearQuery => { p.expanded = false; p.set_query("") }
-                .Back => { let _ = p.pop() }
+                .Back => { if !p.leave_key() && !p.leave_sign_in() && !p.leave_mcp_adding() && !p.decline_tool() { let _ = p.pop() } }
                 .Hide => {
                     if p.settings.compact && p.expanded && p.mode == .Launcher { p.expanded = false; return .None }
                     if p.settings.escape_forgets { p.reset() }
@@ -930,7 +985,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             return p.run()
         }
         .HideEntry => return p.do_action(.HideEntry)
-        .Back => if p.menu is .None && p.query.is_empty() && !p.pop() && p.mode != .Launcher { p.summon(.Launcher) }
+        .Back => if p.menu is .None && p.query.is_empty() && !p.leave_key() && !p.leave_sign_in() && !p.leave_mcp_adding() && !p.decline_tool() && !p.pop() && p.mode != .Launcher { p.summon(.Launcher) }
         .Home => p.reset()
         .DropRow => return p.do_action(.DropRow)
         .TogglePin => return p.do_action(.TogglePin)
@@ -972,8 +1027,11 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             if p.hover { p.menu = .Some(core.OpenMenu { selected: item, ..open }) }
         }
         .Pointer { x, y } => p.point(x, y)
+        .Chat { ask } => return p.chat_do(ask)
+        .FlipTool { turn, tool } => p.chat.flip_tool(turn, tool)
         .Scroll { by } => {
             if p.menu is .Some { return .None }
+            if p.mode == .Chat { p.lift_chat(by); return .None }
             p.hover = false
             p.scroll = std.num.min<f32>(p.scroll_limit(), std.num.max<f32>(0.0, p.scroll + by))
         }
