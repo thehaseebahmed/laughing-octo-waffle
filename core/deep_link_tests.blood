@@ -1,0 +1,182 @@
+// Ports Tinycast's DeepLinkTests.swift, for the targets and input that Orlok has.
+namespace core
+
+priv fn read_link(text: str) -> Option<core.Link> { if core.Link.read(text) is .Read { link } { .Some(link) } else { .None } }
+priv fn carried(query: str) -> Option<core.Link> { read_link("orlok://command/files?$query") }
+priv fn row_of_link(id: str) -> core.Link { core.Link { target: .Row { id: id.clone() } } }
+priv fn link_args_named(pairs: [(str, str)]) -> core.LinkArguments { .Named { pairs: [(p.0.clone(), p.1.clone()) for p in pairs] } }
+priv fn link_args_ordered(values: [str]) -> core.LinkArguments { .Ordered { values: [v.clone() for v in values] } }
+
+test "every command but Quit has a link, and each reads back as its row" {
+    for e in core.own_commands() {
+        if e.id == core.QUIT { assert core.row_link(e.id) is .None; continue }
+        let .Some(text) = core.row_link(e.id) else { assert false; return }
+        assert read_link(text) == .Some(row_of_link(e.id))
+    }
+}
+
+test "a command's link is its slug, and other rows keep their kind" {
+    assert core.row_link(core.CLIPBOARD) == .Some("orlok://command/clipboard-history")
+    assert core.row_link("window-command:left-half") == .Some("orlok://window-command/left-half")
+    assert core.row_link("system-action:sleep") == .Some("orlok://system-action/sleep")
+    assert core.row_link("quicklink:3") == .Some("orlok://quicklink/3")
+}
+
+test "the scheme and the kind are read in any case" {
+    assert read_link("ORLOK://Window-Command/left-half") == .Some(row_of_link("window-command:left-half"))
+}
+
+test "an app, a system setting, an unknown command or Quit has no link" {
+    for id in ["/usr/share/applications/firefox.desktop", "setting:gnome:sound", "orlok.nope", core.QUIT, "quicklink:"] { assert core.row_link(id) is .None }
+}
+
+test "a link that is not ours is refused, and one of ours that leads nowhere is unknown" {
+    assert core.Link.read("orlok-dev://command/clipboard-history") == .Refused
+    assert core.Link.read("https://example.com") == .Refused
+    assert core.Link.read("command/clipboard-history") == .Refused
+    for text in ["orlok://command", "orlok://command/", "orlok://command/nope", "orlok://command/quit"] { assert core.Link.read(text) == .Unknown }
+}
+
+test "a broken place is unknown" {
+    for text in ["orlok://search/more", "orlok://settings", "orlok://settings/general/more", "orlok://settings/nope", "orlok://note/a/b.md", "orlok://note/.", "orlok://note/..", "orlok://note/%2E%2E", "orlok://window-size", "orlok://elsewhere/x"] {
+        assert core.Link.read(text) == .Unknown
+    }
+}
+
+test "each place leads where it says" {
+    assert read_link("orlok://") == .Some(core.Link { target: .Search })
+    assert read_link("orlok://search?fallbackText=2%2B2") == .Some(core.Link { target: .Search, text: .Some("2+2") })
+    assert read_link("orlok://settings/System-Settings") == .Some(core.Link { target: .Settings { page: "system-settings" } })
+    assert read_link("orlok://command/clipboard-history") == .Some(row_of_link(core.CLIPBOARD))
+    assert read_link("orlok://system-action/volume-up?fallbackText=40") == .Some(core.Link { target: .Row { id: "system-action:volume-up" }, text: .Some("40") })
+    assert read_link("orlok://search#top") == .Some(core.Link { target: .Search })
+}
+
+test "a note's link reads back as its file name" {
+    let note = core.Link { target: .Note { name: "Groceries & plans?.md" } }
+    assert read_link(note.text() ?? "") == .Some(note)
+}
+
+test "only a link from outside may open a quicklink" {
+    let quicklink = core.LinkTarget.Row { id: "quicklink:1" }
+    assert core.LinkSource.Outside.may_run(quicklink) && !core.LinkSource.Own.may_run(quicklink)
+    assert core.LinkSource.Own.may_run(.Row { id: core.SEARCH_FILES.clone() })
+}
+
+test "the text is unescaped whatever the case of its name" {
+    assert (carried("fallbackText=caf%C3%A9%20%F0%9F%98%80") ?? return).text == .Some("café 😀")
+    assert (carried("FALLBACKTEXT=hi") ?? return).text == .Some("hi")
+}
+
+test "an empty or unknown parameter carries nothing" {
+    for query in ["fallbackText=", "launchType=background", "&&", "fallbackText"] { assert (carried(query) ?? return).input_empty() }
+}
+
+test "arguments become the text that a field would hold" {
+    assert (carried("arguments=%7B%22Query%22%3A%22rust%22%7D") ?? return).arguments == .Some(link_args_named([("Query", "rust")]))
+    assert (carried("arguments=%5B%22a%22%2C%22b%22%5D") ?? return).arguments == .Some(link_args_ordered(["a", "b"]))
+    assert (carried("arguments=%7B%22n%22%3A3%2C%22x%22%3A1.5%2C%22b%22%3Atrue%2C%22z%22%3Anull%7D") ?? return).arguments == .Some(link_args_named([("b", "true"), ("n", "3"), ("x", "1.5"), ("z", "")]))
+}
+
+test "context is one object or a list of them" {
+    assert (carried("context=%7B%22name%22%3A%22Docs%22%7D") ?? return).context == .Some(.Fields { pairs: [("name", "Docs")] })
+    assert (carried("context=%5B%7B%22name%22%3A%22A%22%7D%2C%7B%22name%22%3A%22B%22%7D%5D") ?? return).context == .Some(.List { items: [[("name", "A")].to_vec(), [("name", "B")].to_vec()] })
+}
+
+test "broken, nested or oversized input refuses the whole link" {
+    let big = ""
+    for _ in 0..core.LINK_LIMIT + 1 { big.push("a") }
+    for query in ["arguments=nope", "arguments=%7B%22a%22%3A%7B%7D%7D", "context=%5B%22a%22%5D", "context=%5B%7B%22a%22%3A%5B%5D%7D%5D", "arguments=%22text%22", "fallbackText=%zz", "fallbackText=%FF", "fallbackText=$big"] {
+        assert core.Link.read("orlok://command/files?$query") == .Refused
+    }
+}
+
+test "the limit counts bytes, so marks cannot hide in one letter" {
+    let marks = "a"
+    for _ in 0..core.LINK_LIMIT / 2 { marks.push("\u{301}") }
+    assert core.Link.read("orlok://search?fallbackText=${core.link_escaped(marks)}") == .Refused
+}
+
+test "values in order fill fields in order, and the extra ones are dropped" {
+    let l = core.Link { target: .Search, text: .Some("ignored"), arguments: .Some(link_args_ordered(["main", "fix", "x", "extra"])) }
+    assert l.field_values(["Branch", "Message", "Other"]) == [(0, "main"), (1, "fix"), (2, "x")]
+}
+
+test "a named value fills only the first field of that name" {
+    let l = core.Link { target: .Search, arguments: .Some(link_args_named([("Branch", "main"), ("Other", "y")])) }
+    assert l.field_values(["Branch", "Message", "Branch"]) == [(0, "main")]
+}
+
+test "with no arguments the text fills the first field, and nothing fills nothing" {
+    assert core.Link { target: .Search, text: .Some("rust") }.field_values(["Query", "Site"]) == [(0, "rust")]
+    assert core.Link { target: .Search }.field_values(["Query"]).is_empty()
+}
+
+test "every page of the settings has a name of its own, which opens it" {
+    let slugs: Vec<str> = []
+    for t in core.TABS { assert !slugs.contains(t.slug()) && core.Tab.of_slug(t.slug()) == .Some(t); slugs.push(t.slug()) }
+    assert core.Tab.of_slug("nope") is .None && core.Tab.of_slug("welcome") is .None
+}
+
+test "a link that is made reads back as what it carries" {
+    for l in [
+        core.Link { target: .Search, text: .Some("a & b = c + d # é 😀 %20") }
+        core.Link { target: .Search, arguments: .Some(link_args_named([("Query", "x/y?z"), ("Site", "")])) }
+        core.Link { target: .Search, arguments: .Some(link_args_ordered(["a", "", "c"])) }
+        core.Link { target: .Search, context: .Some(.Fields { pairs: [("link", "https://a.b/?q=1"), ("name", "Docs")] }) }
+        core.Link { target: .Search, text: .Some("t"), context: .Some(.List { items: [[("name", "A")].to_vec(), [("name", "B")].to_vec()] }) }
+    ] {
+        let made = core.Link { target: .Row { id: core.SEARCH_FILES.clone() }, ..l }
+        assert read_link(made.text() ?? "") == .Some(made)
+    }
+}
+
+test "a link that carries nothing has no query" {
+    assert row_of_link(core.SEARCH_FILES).text() == .Some("orlok://command/files")
+}
+
+test "a summary shows what was sent, and a long one is cut" {
+    assert core.Link { target: .Search, arguments: .Some(link_args_named([("q", "rust")])) }.summary() == "{\"q\":\"rust\"}"
+    let long = ""
+    for _ in 0..500 { long.push("x") }
+    let s = core.Link { target: .Search, text: .Some(long) }.summary()
+    assert std.text.char_count(s) == 161 && s.ends_with("…")
+}
+
+test "only what acts outside the launcher asks" {
+    assert !row_of_link(core.CLIPBOARD).must_ask() && !row_of_link(core.NEW_QUICKLINK).must_ask()
+    assert row_of_link(core.CREATE_NOTE).must_ask() && row_of_link(core.JOIN_MEETING).must_ask() && row_of_link("window-command:left-half").must_ask() && row_of_link("quicklink:1").must_ask()
+    assert !core.Link { target: .Settings { page: "general" } }.must_ask() && !core.Link { target: .Note { name: "a.md" } }.must_ask()
+}
+
+test "a screen with nothing carried never asks, and anything carried asks, since a page chose it" {
+    assert !row_of_link(core.SEARCH_FILES).must_ask()
+    assert core.Link { target: .Row { id: core.SEARCH_FILES.clone() }, text: .Some("~/Downloads/") }.must_ask()
+    assert core.Link { target: .Search, text: .Some("2+2") }.must_ask()
+}
+
+test "Always Allow covers exactly what was carried, and only from outside" {
+    let downloads = core.Link { target: .Row { id: core.SEARCH_FILES.clone() }, text: .Some("~/Downloads/") }
+    assert downloads.allow_key() != row_of_link(core.SEARCH_FILES).allow_key()
+    assert downloads.allow_key() != core.Link { text: .Some("~/"), ..downloads.clone() }.allow_key()
+    let allowed = [downloads.allow_key()]
+    assert !core.LinkSource.Outside.asks(downloads, allowed) && core.LinkSource.Outside.asks(core.Link { text: .Some("~/"), ..downloads.clone() }, allowed)
+    assert !core.LinkSource.Own.asks(row_of_link("quicklink:1"), [])
+}
+
+test "a question mark in a row cannot fake where the row ends" {
+    let tricky = core.Link { target: .Note { name: "a?fallbackText=x" } }
+    assert tricky.allow_key() != core.Link { target: .Note { name: "a" }, text: .Some("x") }.allow_key()
+}
+
+test "no text makes reading a link fail" (seed: u64, mut t: std.Tape) {
+    let parts = ["orlok://", "ORLOK:", "//", "command", "/", "search", "settings", "note", "quicklink", "?", "&", "=", "#", "%", "%2", "%41", "%FF", "fallbackText", "arguments", "context", "%7B", "%7D", "%5B", "%22", "%3A", "%2C", "é", " ", "+", ".."]
+    let text = ""
+    for _ in 0..t.pick(24) { text.push(parts[t.pick(parts.len())]) }
+    let fine = match core.Link.read(text) {
+        // What reads back is what was read.
+        .Read { link } => if link.text() is .Some(again) { read_link(again) == .Some(link) } else { true }
+        .Unknown | .Refused => true
+    }
+    assert fine
+}

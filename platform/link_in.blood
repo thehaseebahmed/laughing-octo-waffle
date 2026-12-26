@@ -1,0 +1,82 @@
+/// `orlok://` links from outside: how a second copy hands one to the running copy, and the file of what Always Allow
+/// let through.
+namespace platform
+
+/// Kept apart from the settings and from what the launcher remembers, so that it is never copied with them: each line lets
+/// any app or page run something without asking.
+const ALLOWED_FILE: str = "allowed-links.json"
+/// Where a link waits for the running copy, one file each.
+const WAITING: str = "links"
+/// More than this in one waiting file is no link of ours.
+const MOST: u64 = 262144
+
+pub fn recall_allowed(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(in_folder(folder, ALLOWED_FILE)) ?? ""
+    if (try std.json.decode<Vec<str>>(text)) is .Ok(all) { all } else { [] }
+}
+
+pub fn remember_allowed(folder: str, all: [str]) -> bool needs { std.sys.Fs } { (try put_in(folder, ALLOWED_FILE, std.json.encode(all.to_vec()))).is_ok() }
+
+/// Leaves a link for the running copy, in a file that only this person can read. False when it cannot be written.
+pub fn leave_link(folder: str, link: str, stamp: str) -> bool needs { std.sys.Fs } {
+    (try put_in(in_folder(folder, WAITING), "$stamp.link", link)).is_ok()
+}
+
+/// The links that wait, the oldest first. Each file is gone once it is read.
+pub fn take_links(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let dir = in_folder(folder, WAITING)
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] { if e.kind is .File && e.name.ends_with(".link") { names.push(e.name.clone()) } }
+    names.sort_by({ a, b => a.cmp(b) })
+    let out: Vec<str> = []
+    for name in names {
+        let path = in_folder(dir, name)
+        let stat: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+        let size = if stat is .Some(s) { s.len } else { 0 }
+        let text = if size <= MOST { std.sys.Fs.read_text(path) ?? "" } else { "" }
+        let gone: Option<()> = try std.sys.Fs.remove(path)
+        if gone is .Some && !text.trim().is_empty() { out.push(text.trim().clone()) }
+    }
+    out
+}
+
+/// Linux: the desktop file that names Orlok for `orlok://` links. It is hidden from menus, and written only when asked.
+priv fn scheme_file() -> str needs { std.sys.Env } { "${or_else(env("XDG_DATA_HOME"), "${env("HOME")}/.local/share")}/applications/${core.SLUG}-links.desktop" }
+
+/// What that file says, for the program at `path`.
+pub fn scheme_text(path: str) -> str {
+    // A desktop file has its own marks inside quotes, and a backslash counts twice there.
+    let safe = path.replace("\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("`", "\\\\`").replace("$$", "\\\\$$").replace("%", "%%")
+    "[Desktop Entry]\nType=Application\nName=${core.NAME}\nNoDisplay=true\nExec=\"$safe\" open %u\nIcon=${core.SLUG}\nMimeType=x-scheme-handler/${core.LINK_SCHEME};\n"
+}
+
+/// Windows: what the registry runs for a link.
+priv fn scheme_command(path: str) -> str { "\"$path\" open \"%1\"" }
+
+/// Whether the system hands `orlok://` links to the program at `path`. macOS does whenever the app is installed.
+pub fn opens_links(path: str) -> bool needs { std.sys.Fs, std.sys.Env, platform.Login } {
+    match std.os.target_os() {
+        MACOS => true
+        WINDOWS => platform.Login.has_scheme(std.bytes.of_str(scheme_command(path))) > 0
+        _ => (std.sys.Fs.read_text(scheme_file()) ?? "") == platform.scheme_text(path)
+    }
+}
+
+/// Makes it so, or takes it back. Answers whether that worked. macOS reads it from the app's Info.plist, and changes nothing.
+pub fn open_links(path: str, on: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, platform.Login } {
+    match std.os.target_os() {
+        MACOS => true
+        WINDOWS => platform.Login.set_scheme(std.bytes.of_str(if on { scheme_command(path) } else { "" })) > 0
+        _ => {
+            let file = scheme_file()
+            if !on { return !(std.sys.Fs.exists(file) ?? false) || (try std.sys.Fs.remove(file)).is_ok() }
+            if (try put_at(file, platform.scheme_text(path))).is_err() { return false }
+            // Desktops ask xdg-mime which program opens a scheme. Without it, the file alone is read by some of them.
+            let cmd = std.sys.command("xdg-mime")
+            for a in ["default", "${core.SLUG}-links.desktop", "x-scheme-handler/${core.LINK_SCHEME}"] { std.sys.arg(mut cmd, a) }
+            let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+            if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { let _ = try child.close_exit() }
+            true
+        }
+    }
+}

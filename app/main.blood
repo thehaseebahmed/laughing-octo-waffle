@@ -162,6 +162,9 @@ struct State {
     rows_watch: i32 = -1
     /// A row whose shortcut was pressed while the launcher was hidden, and that needs it on the screen.
     row_due: Option<str> = .None
+    /// A link from outside waits in its folder, and one waits for the launcher to be on the screen.
+    links_heard: bool = false
+    link_due: Option<(core.Link, core.LinkSource)> = .None
     /// The desktop said who takes the shortcut.
     keys_asked: bool = false
     /// Keys that GNOME should open the launcher with, or "" for none.
@@ -216,7 +219,13 @@ priv fn State.look(s: State) -> view.Look {
 
 /// Carries out what the palette asked for, then keeps the keyboard in whichever search field is open.
 priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>) {
-    match s.palette.on(move event) {
+    s.carry(s.palette.on(move event))
+    cmds.focus(view.focus_target(s.palette))
+}
+
+/// Does what the palette left to the app.
+priv fn State.carry(mut s: State, move outcome: core.Outcome) {
+    match outcome {
         .None => {}
         .Hide => s.turn = .Hide { give_back: true }
         .Quit => s.turn = .Quit
@@ -320,8 +329,8 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
                 s.turn = .Hide { give_back: false }
             }
         }
+        .SettingsAt { tab } => { s.window.tab = tab; s.window.open = true; s.window_due = 100; s.turn = .Hide { give_back: false } }
     }
-    cmds.focus(view.focus_target(s.palette))
 }
 
 /// Carries out what somebody did in the settings window.
@@ -388,6 +397,22 @@ priv fn display_of(d: ui.DisplayMetrics) -> core.Display {
 }
 
 /// Says something for a moment, in place of what it said before. What went wrong is also written where a terminal shows it.
+/// Follows an `orlok://` link: says what is wrong with it, or opens the launcher first where it needs that, or does it.
+priv fn State.take_link(mut s: State, text: str, source: core.LinkSource, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Process, platform.Chrome, std.sys.Clock, std.sys.Stdio, std.sys.Fs, ui.WindowHost } {
+    let link = match core.Link.read(text) {
+        .Read { link } => link
+        .Unknown => { s.tell("Unknown link", .Failed, mut r); return }
+        .Refused => { s.tell("That link cannot be read", .Failed, mut r); return }
+    }
+    if link.target.clone() is .Note { name } && !(std.sys.Fs.exists(s.palette.note_path(name)) ?? false) { s.tell("There is no note “${core.short(name, 40)}”", .Failed, mut r); return }
+    if !s.panel.shown && s.palette.link_needs_panel(link, source) { s.link_due = .Some((link, source)); s.turn = .Show; return }
+    let shown = s.panel.shown
+    s.carry(s.palette.follow_link(link, source, shown))
+    // Nothing is on the screen to hide, and the app in front stays in front.
+    if !shown && s.turn is .Hide { s.turn = .Stay }
+    r.invalidate(.Launcher)
+}
+
 priv fn State.tell(mut s: State, text: str, tone: core.Tone, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Process, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
     if tone == .Failed { say("${core.SLUG}: $text") }
     if platform.Chrome.stage(0.0, core.NOTICE_INSET) == 0 { let _ = platform.say_through_desktop(text); return }
@@ -491,6 +516,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
     }
     let program = std.sys.Process.self_path() ?? ""
     if !program.is_empty() && settings.login != platform.starts_at_login(program) && !platform.start_at_login(program, settings.login) { all.push("${core.NAME} could not be set to start with the computer") }
+    if !program.is_empty() && !s.demo && system() != .Mac && settings.links != platform.opens_links(program) && !platform.open_links(program, settings.links) { all.push("${core.NAME} could not be set to open orlok:// links") }
     if settings.tray != s.in_tray { s.switch_tray(settings.tray) }
     s.palette.settings.english_numbers = settings.english_numbers
     s.settle_in()
@@ -696,7 +722,8 @@ priv fn State.act_on_file(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { 
         match s.palette.leads_to(link, values, platform.uuids(core.uuids_in(link))) {
             .Err(why) => { s.tell(why, .Failed, mut r); return }
             .Ok((.Path, path)) => if platform.file_details(path) is .None { s.tell("${core.short(path, 60)} is not there", .Failed, mut r); return } else { s.opening = .Some(.File { path }) }
-            .Ok((_, to)) => s.opening = .Some(.Address { to })
+            // A quicklink to one of the launcher's own links runs here, and never through the system.
+            .Ok((_, to)) => if to.lower().starts_with("${core.LINK_SCHEME}:") { s.take_link(to, .Own, mut r); return } else { s.opening = .Some(.Address { to }) }
         }
         s.turn = .Hide { give_back: false }
         return
@@ -1205,7 +1232,9 @@ priv fn State.tend_notes(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { s
     s.palette.notes_folder = platform.notes_folder(s.palette.settings.notes_folder, s.folder, platform.home_folder())
     if s.note_wish {
         s.note_wish = false
-        match platform.create_note(s.palette.notes_folder) {
+        let text = s.palette.note_text.clone()
+        s.palette.note_text = ""
+        match platform.create_note(s.palette.notes_folder, text) {
             .Some(path) => { s.opening = .Some(.File { path }); s.turn = .Hide { give_back: false } }
             .None => s.tell("A note could not be made in ${core.short(s.palette.notes_folder, 60)}", .Failed, mut r)
         }
@@ -1549,6 +1578,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 if !(turn is .Stay) { s.turn = turn }
             }
             .Call { call } => {
+                if call == .Link { s.links_heard = true }
                 if call == .Reload { s.edited = true }
                 if call == .Copied { s.heard = true }
                     if call == .Shortcut { s.keys_asked = true }
@@ -1560,6 +1590,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 let rows = platform.Keys.row_presses()
                 for at in 0..64u64 { if (rows >> at) & 1 == 1 { s.press_row(at, mut cmds) } }
                 if core.Call.numbered(platform.Calls.next()) is .Some(call) {
+                    if call == .Link { s.links_heard = true }
                     if call == .Reload { s.edited = true }
                     if call == .Copied { s.heard = true }
                     if call == .Shortcut { s.keys_asked = true }
@@ -1588,6 +1619,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 if s.file.is_empty() { s.follow(core.Settings {}, [], mut r) }
                 s.save()
                 if !platform.watch_settings(s.home) { say("${core.SLUG}: changes in the settings file show when the launcher opens") }
+                // A link may have started this copy.
+                s.palette.allowed_links = platform.recall_allowed(platform.memory_folder())
+                let _ = platform.Calls.listen_links()
+                s.links_heard = true
             }
         }
         s.serve_window(mut r)
@@ -1611,6 +1646,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.palette.asking != asking { r.invalidate(.Launcher) }
         if s.edited { s.edited = false; s.reload(mut r) }
         if s.keys_asked { s.keys_asked = false; s.hear_desktop(mut r) }
+        if s.links_heard && ready && way is .Resident { s.links_heard = false; for text in platform.take_links(platform.cache_folder()) { s.take_link(text, .Outside, mut r) } }
+        if s.palette.allow_changes > 0 { s.palette.allow_changes = 0; if !platform.remember_allowed(platform.memory_folder(), s.palette.allowed_links) { say("${core.SLUG}: what Always Allow let through could not be written down") } }
         if s.for_gnome.take() is .Some(keys) { s.ask_gnome(keys, mut r) }
         if s.lost_at is .Some(at) && now() >= at + BLINK {
             s.lost_at = .None
@@ -1636,6 +1673,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             .Show => {
                 s.show(mut r)
                 if s.row_due.take() is .Some(id) { let _ = s.palette.on(.Shortcut { id, shown: false }) }
+                if s.link_due.take() is .Some((link, source)) { s.carry(s.palette.follow_link(link, source, false)) }
             }
             .Hide { give_back } => s.hide(give_back, mut r)
             .Quit => break
@@ -1754,6 +1792,7 @@ priv fn make_picture(from: str, folder: str, answer: str) -> u8 needs { std.sys.
 /// Takes back what was set up in the system. Where there is nothing of it, that is fine too.
 priv fn unhook() -> u8 needs { platform.Login, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let done = platform.start_at_login(std.sys.Process.self_path() ?? "", false)
+    done = platform.open_links(std.sys.Process.self_path() ?? "", false) && done
     let gnome = system() == .Linux && platform.gnome_keys(opening_command()) is .Some(keys) && !keys.is_empty()
     if gnome { done = platform.set_gnome_keys(opening_command(), .None) && done }
     if done { return 0 }
@@ -1776,7 +1815,13 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Ask { call } => return ask(call)
         .Picture { from, folder, answer } => return make_picture(from, folder, answer)
         .Preview { from, to } => return if platform.make_preview(from, to) { 0 } else { 1 }
-        .Open | .Start | .Demo | .Pictures => {}
+        .Open | .Start | .Demo | .Pictures | .Follow { .. } => {}
+    }
+    // A link is left in its folder first, so that a copy that is starting finds it, and so does this one if it starts.
+    if command is .Follow { link } {
+        let stamp = "${std.time.wall_ns()}-${std.sys.Process.pid()}"
+        if !platform.leave_link(platform.cache_folder(), link, stamp) { say("${core.SLUG}: cannot write to ${platform.cache_folder()}"); return 2 }
+        if platform.Calls.claim() == 0 { return ask(.Link) }
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
         say("${core.SLUG}: its fonts folder is missing, so the install is not complete")
@@ -1785,6 +1830,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
     let fonts = app.font_set(folder)
     if command is .Open { shortcut, rates } { return begin(move fonts, shortcut, rates, false) }
     if command is .Start { shortcut, rates } { return begin(move fonts, shortcut, rates, true) }
+    if command is .Follow { .. } { return open(move fonts, .Resident { shortcut: "", rates: core.RATES_URL.clone(), hidden: true }) }
     let .Pictures { dir } = command else { return open(move fonts, .Demo) }
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { say("${core.SLUG}: cannot write to $dir"); return 2 }
     match app.draw_pictures(dir, fonts) {

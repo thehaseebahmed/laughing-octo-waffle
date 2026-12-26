@@ -135,6 +135,7 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     v.on_key(ui.KeyIn.Char { ch: 'k' }, main, .ToggleActions)
     v.on_key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { shift: true, ..main }, .ToggleFavorite)
     v.on_key(ui.KeyIn.Char { ch: 'h' }, ui.Mods { shift: true, ..main }, .HideEntry)
+    if p.mode == .Launcher && p.entry_at(p.selected) is .Some(e) && core.links_to(e.id) { v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .CopyLink) }
     v.on_key(ui.KeyIn.Char { ch: ',' }, main, .OpenSettings)
     v.on_key(ui.KeyIn.Up, ui.Mods { opt: true, ..main }, .MoveFavorite { down: false })
     v.on_key(ui.KeyIn.Down, ui.Mods { opt: true, ..main }, .MoveFavorite { down: true })
@@ -608,7 +609,8 @@ priv fn question(mut v: ui.View<core.Event>, q: core.Question, look: view.Look) 
                 v.text("text", q.text, text)
             }
             v.row("buttons", ui.Box { w: .Fill, h: .Fixed { pt: view.QUESTION_BUTTON_H }, gap: 8.0 }) { mut v =>
-                answer_button(mut v, "cancel", "Cancel", !q.on_confirm, false, .Answer { yes: false }, c)
+                answer_button(mut v, "cancel", "Cancel", !q.on_confirm && !q.on_also, false, .Answer { yes: false }, c)
+                if !q.also.is_empty() { answer_button(mut v, "also", q.also, q.on_also, false, .AnswerAlso, c) }
                 answer_button(mut v, "confirm", q.confirm, q.on_confirm, q.danger, .Answer { yes: true }, c)
             }
         }

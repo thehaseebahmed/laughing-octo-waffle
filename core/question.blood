@@ -14,6 +14,21 @@ pub struct Question {
     pub then: core.Action
     /// Whether Return goes ahead.
     pub on_confirm: bool = true
+    /// A third button between the two, and what it does, such as Always Allow.
+    pub also: str = ""
+    pub also_then: Option<core.Action> = .None
+    /// Whether Return presses the third button.
+    pub on_also: bool = false
+    /// Nothing is lost, and still Cancel is the button that Return presses at first.
+    pub calm: bool = false
+}
+
+/// Tab and the arrows go from Cancel to the third button, if there is one, to the button that goes ahead, and round.
+pub fn Question.other(q: core.Question) -> core.Question {
+    if q.also.is_empty() { return core.Question { on_confirm: !q.on_confirm, ..q.clone() } }
+    if q.on_confirm { return core.Question { on_confirm: false, on_also: false, ..q.clone() } }
+    if q.on_also { return core.Question { on_confirm: true, on_also: false, ..q.clone() } }
+    core.Question { on_also: true, ..q.clone() }
 }
 
 /// Asks, and answers false when a question is open already: one never takes the place of another.
@@ -21,8 +36,8 @@ pub fn Palette.ask(mut p: core.Palette, move q: core.Question) -> bool {
     if p.question is .Some { return false }
     p.menu = .None
     p.hover = false
-    let first = !q.danger
-    p.question = .Some(core.Question { on_confirm: first, ..q })
+    let first = !q.danger && !q.calm
+    p.question = .Some(core.Question { on_confirm: first, on_also: false, ..q })
     true
 }
 

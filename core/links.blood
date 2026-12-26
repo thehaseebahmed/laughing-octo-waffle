@@ -218,7 +218,7 @@ fn Palette.save_form(mut p: core.Palette) {
     if p.mode == .Quicklinks || p.query.trim().is_empty() { p.arrange(); p.select_link(id) }
 }
 
-priv fn Palette.select_link(mut p: core.Palette, id: str) {
+fn Palette.select_link(mut p: core.Palette, id: str) {
     if p.mode == .Launcher { p.select(id); return }
     for row in 0..p.row_count() { if p.quicklinks.all[p.index_at(row) ?? continue].id == id { p.selected = row } }
     p.follow()

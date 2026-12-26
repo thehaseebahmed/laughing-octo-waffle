@@ -165,6 +165,12 @@ pub struct Palette {
     pub widget: Option<core.Widget> = .None
     /// What a media player plays, for the Now Playing card.
     pub playing: Option<core.Playing> = .None
+    /// What Always Allow let through: kept in a file of their own, never in the settings. `allow_changes` says when to write it.
+    pub allowed_links: Vec<str> = []
+    pub allow_changes: u64 = 0
+    /// The link that waits for the answer to its question, and the text of a note that a link makes.
+    pub link_due: Option<core.Link> = .None
+    pub note_text: str = ""
     pub schedule: Vec<core.Meeting> = []
     pub meetings_due: bool = true
     pub calendar_problem: str = ""
@@ -205,6 +211,8 @@ pub enum Event {
     FormText { at: u64, text: str }
     /// A row's own shortcut was pressed in another app. `shown` says whether the launcher was open already.
     Shortcut { id: str, shown: bool }
+    /// The main key, Shift and C: the selected row's `orlok://` link.
+    CopyLink
     /// Shift and Tab: one field back.
     FieldBack
     /// The menu of kinds in the clipboard history and among files.
@@ -215,6 +223,8 @@ pub enum Event {
     OtherAnswer
     /// A button of the question, or a click beside it.
     Answer { yes: bool }
+    /// The question's third button, such as Always Allow.
+    AnswerAlso
     OpenSettings
     /// The first ten favorites open with a digit.
     OpenFavorite { slot: u64 }
@@ -283,6 +293,8 @@ pub enum Outcome {
     JoinMeeting { app: Option<str>, web: str }
     /// Say something for a moment, and nothing else.
     Say { words: str, failed: bool }
+    /// Open the settings on this page.
+    SettingsAt { tab: core.Tab }
     Quit
 }
 
@@ -553,6 +565,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             // The way back is in the settings, so those cannot be hidden.
             let ranked = items.len()
             if !core.is_settings(e.id) { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items[ranked - 1].action == .ToggleFavorite }) }
+            if core.links_to(e.id) { items.push(core.MenuItem { title: "Copy Deeplink", action: .CopyLink, chord: .Some(core.Chord { key: "C", main: true, shift: true }), starts_section: true }) }
             for item in p.ending_items(e, core.this_system()) { items.push(item.clone()) }
             .Some(core.Menu { header: e.title.clone(), items })
         }
@@ -912,6 +925,8 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .ToggleTheme => p.switch_theme()
         .OpenSettings => return .Launch { id: core.SETTINGS.clone() }
         .Quit => return .Quit
+        .CopyLink => if p.entry_at(p.selected) is .Some(e) && core.row_link(e.id) is .Some(link) { return .Copy { text: link } }
+        .RunLink { always } => return p.answer_link(always)
     }
     .None
 }
@@ -996,6 +1011,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .NewLink => return p.do_action(.NewLink)
         .Value { at, text } => if p.menu is .None { p.type_value(at, text) }
         .Shortcut { id, shown } => return p.press(id, shown)
+        .CopyLink => return p.do_action(.CopyLink)
         .FormText { at, text } => if p.form.clone() is .Some(f) && at < 2 { f.texts[at] = text; f.at = at; p.form = .Some(f) }
         .FieldBack => { let _ = p.step_field(true) }
         .SwitchScreen => if !p.step_field(false) { p.switch_screen() }
@@ -1010,7 +1026,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .PasteAnswer => return p.do_action(.PasteAnswer)
         .RefreshRates => if !p.asking { return .FetchRates }
         // The question is gone already.
-        .OtherAnswer | .Answer { .. } => {}
+        .OtherAnswer | .Answer { .. } | .AnswerAlso => {}
         .CloseMenu => p.menu = .None
         .PickRow { row } => {
             if row >= p.row_count() { return .None }
@@ -1039,16 +1055,18 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
 
 /// While a question is open, only its answer counts.
 priv fn Palette.on_question(mut p: core.Palette, move q: core.Question, event: core.Event) -> core.Outcome {
+    let also = event is .AnswerAlso || (event is .Activate && q.on_also)
+    if also { p.question = .None; return if q.also_then is .Some(a) { p.carry_out(a) } else { .None } }
     let yes = match event {
         .Activate => q.on_confirm
         .Answer { yes } => yes
         .Escape | .Home => false
-        .OtherAnswer => { p.question = .Some(core.Question { on_confirm: !q.on_confirm, ..q }); return .None }
+        .OtherAnswer => { p.question = .Some(q.other()); return .None }
         .Pointer { x, y } => { p.point(x, y); return .None }
         _ => return .None
     }
     p.question = .None
-    if yes { p.carry_out(q.then) } else { .None }
+    if yes { p.carry_out(q.then) } else { p.link_due = .None; .None }
 }
 
 priv fn Palette.toggle_menu(mut p: core.Palette, kind: core.MenuKind) {

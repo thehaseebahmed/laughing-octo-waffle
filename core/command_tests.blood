@@ -69,3 +69,9 @@ test "the preview of a picture file is drawn by another copy, from two paths" {
     assert Command.parse(["preview", "/home/sam/a.png", "/cache/previews/preview-1.png"]) == .Preview { from: "/home/sam/a.png", to: "/cache/previews/preview-1.png" }
     assert Command.parse(["preview", "/home/sam/a.png"]) is .Refused
 }
+
+test "open hands one link to the running copy" {
+    assert core.Command.parse(["open", "orlok://command/clipboard-history"]) == .Follow { link: "orlok://command/clipboard-history" }
+    assert core.Command.parse(["open"]) is .Refused { .. } && core.Command.parse(["open", "a", "b"]) is .Refused { .. }
+    assert core.USAGE.contains("orlok open LINK")
+}

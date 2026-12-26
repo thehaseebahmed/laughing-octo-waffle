@@ -271,6 +271,14 @@ press 'key code 126'; press 'key code 124'; shot 83-widgets
 press 'key code 123'; press 'key code 124'; press 'key code 36'
 n=0; until pbpaste | grep -qE '^[0-9]{1,2}:[0-9]{2}( [AP]M)?$'; do n=$((n + 1)); [ $n -lt 50 ] || fail "Return on World Clocks did not copy the time, the clipboard has '$(pbpaste)'"; sleep 0.1; done
 edit 's["widgets"]["layout"]["hidden"] = True'; sleep 0.5
+# Links: `orlok open` with text asks first, with Cancel marked. Tab, Tab and Return press Run Once, which types it, and
+# Return copies the card's answer. Copy Deeplink copies a row's link.
+HOME="$home" "$bin" open 'orlok://search?fallbackText=2%2B2' || fail "orlok open did not hand the link over"
+sees "shown Orlok" "the link did not open the launcher"; sleep 0.5; shot 84-link-question
+press 'key code 48'; press 'key code 48'; press 'key code 36'; sleep 0.5; shot 85-link-search; press 'key code 36'
+n=0; until [ "$(pbpaste)" = 4 ]; do n=$((n + 1)); [ $n -lt 50 ] || fail "the link's 2+2 did not answer 4, the clipboard has '$(pbpaste)'"; sleep 0.1; done
+again "it did not open for Copy Deeplink"; press 'keystroke "clipboard history"'; press 'keystroke "c" using {command down, shift down}'
+n=0; until [ "$(pbpaste)" = orlok://command/clipboard-history ]; do n=$((n + 1)); [ $n -lt 50 ] || fail "Copy Deeplink copied '$(pbpaste)'"; sleep 0.1; done
 # A mistake is said, and costs nothing. An editor that writes in place is noticed as well.
 python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"light\"", "\"blue\"").replace("\"showInTray\": false", "\"showInTray\": true"); open(f, "w").write(t)' "$set"
 said "“appearance.theme” has a value" "it did not say what is wrong in the file"

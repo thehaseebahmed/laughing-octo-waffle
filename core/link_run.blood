@@ -1,0 +1,137 @@
+// Follows Tinycast's DeepLinkCoordinator.swift.
+/// What the launcher does with an `orlok://` link: says when it leads nowhere, asks first where it must, and then does
+/// what the row's own shortcut does, with what the link carries.
+namespace core
+
+/// What a link leads to, in words for its question.
+pub fn Palette.link_title(p: core.Palette, t: core.LinkTarget) -> str {
+    match t {
+        .Search => "Search"
+        .Settings { page } => if core.Tab.of_slug(page) is .Some(tab) { "Settings: ${tab.title()}" } else { "Settings" }
+        .Note { name } => core.note_title(name)
+        .Row { id } => {
+            for e in p.entries { if e.id == id { return e.title.clone() } }
+            id.clone()
+        }
+    }
+}
+
+/// Whether the launcher has to be on the screen for a link: for its question, a screen, a form or what is typed.
+pub fn Palette.link_needs_panel(p: core.Palette, link: core.Link, source: core.LinkSource) -> bool {
+    if source.asks(link, p.allowed_links) { return true }
+    match link.target.clone() {
+        .Search => true
+        .Settings { .. } | .Note { .. } => false
+        .Row { id } => !link.input_empty() || p.needs_panel(id)
+    }
+}
+
+/// Follows a link: what is wrong with it, or its question, or what it does. `shown` says whether the launcher was open.
+pub fn Palette.follow_link(mut p: core.Palette, move link: core.Link, source: core.LinkSource, shown: bool) -> core.Outcome {
+    if !source.may_run(link.target) { return .Say { words: "A quicklink cannot open another quicklink", failed: true } }
+    if link.target.clone() is .Row { id } && !p.entries.any({ e => e.id == id }) {
+        // A command that is switched off is there, only not now; anything else is nowhere.
+        let words = if core.Linked.of(id) is .Some { "${core.own_title(id)} is turned off in the settings" } else { "Unknown link" }
+        return .Say { words, failed: true }
+    }
+    if source.asks(link, p.allowed_links) {
+        let carried = link.summary()
+        let text = "An app or a web page asks for this with an orlok:// link.${if carried.is_empty() { "" } else { " It carries “$carried”." }}"
+        let q = core.Question { title: "Run “${core.short(p.link_title(link.target), 40)}”?", text, confirm: "Run Once", then: .RunLink { always: false }, also: "Always Allow", also_then: .Some(.RunLink { always: true }), calm: true }
+        p.link_due = .Some(link)
+        if !p.ask(q) { p.link_due = .None }
+        return .None
+    }
+    p.run_link(move link, shown)
+}
+
+/// The question was answered with Run Once, or with Always Allow, which is kept for exactly this link.
+fn Palette.answer_link(mut p: core.Palette, always: bool) -> core.Outcome {
+    let link = p.link_due.take() ?? return .None
+    if always && !p.allowed_links.any({ k => k == link.allow_key() }) { p.allowed_links.push(link.allow_key()); p.allow_changes += 1 }
+    p.run_link(move link, true)
+}
+
+/// Does what the link leads to, with what it carries where that has a place.
+fn Palette.run_link(mut p: core.Palette, move link: core.Link, shown: bool) -> core.Outcome {
+    match link.target.clone() {
+        .Search => {
+            let _ = p.on(.Home)
+            if link.text.clone() is .Some(t) { let _ = p.on(.Query { text: t }) }
+            .None
+        }
+        .Settings { page } => .SettingsAt { tab: core.Tab.of_slug(page) ?? .General }
+        .Note { name } => .OpenFile { path: p.note_path(name) }
+        .Row { id } => p.run_link_row(id, link, shown)
+    }
+}
+
+/// The text a link carries for one field: `fallbackText`, or the field of that name in `context`.
+priv fn context_value(link: core.Link, name: str) -> Option<str> {
+    if link.context.clone() is .Some(.Fields { pairs }) { for (key, value) in pairs { if key == name { return .Some(value.clone()) } } }
+    .None
+}
+
+priv fn Palette.run_link_row(mut p: core.Palette, id: str, link: core.Link, shown: bool) -> core.Outcome {
+    if link.input_empty() { return p.press(id, shown) }
+    if core.Mode.of(id) is .Some(mode) && link.text.clone() is .Some(t) {
+        // A screen opened with text never closes, as a second press of its shortcut would.
+        p.summon(mode)
+        if id == core.SWITCH_WINDOWS_BACK { p.early_steps = -1 }
+        let _ = p.on(.Query { text: t })
+        return .None
+    }
+    if id == core.NEW_QUICKLINK { return p.link_quicklinks(link) }
+    if id == core.CREATE_NOTE {
+        p.note_text = context_value(link, "text") ?? link.text.clone() ?? ""
+        return .CreateNote
+    }
+    if p.quicklinks.find(id) is .Some(q) {
+        let all = core.arguments_of(q.link)
+        p.summon(.Quicklinks)
+        p.select_link(q.id)
+        let names = [a.name.clone() for a in all]
+        let filled = link.field_values(names)
+        // Text alone goes to the first field that needs something.
+        if link.arguments is .None && link.text.clone() is .Some(t) {
+            for i in 0..all.len() { if all[i].preset is .None { filled = [(i, t.clone())].to_vec(); break } }
+        }
+        for (at, value) in filled { p.set_value(at, value) }
+        return p.open_link()
+    }
+    // Every other row takes nothing from a link.
+    p.press(id, shown)
+}
+
+/// New Quicklink with a link: one opens the form filled in, and saves nothing; a list adds each one that is not there
+/// yet, after the question that a link with anything in it always asks.
+priv fn Palette.link_quicklinks(mut p: core.Palette, link: core.Link) -> core.Outcome {
+    if link.context.clone() is .Some(.List { items }) {
+        if p.quicklinks.locked { return .Say { words: "The quicklinks file cannot be changed", failed: true } }
+        let added: u64 = 0
+        for pairs in items {
+            let one = core.Link { target: .Search, context: .Some(.Fields { pairs: pairs.clone() }) }
+            let address = context_value(one, "link") ?? ""
+            let name = context_value(one, "name") ?? ""
+            if address.trim().is_empty() || name.trim().is_empty() || p.quicklinks.all.any({ q => q.link == address }) { continue }
+            p.quicklinks.put(core.Quicklink { id: p.quicklinks.new_id(p.now + added.to_f64()), name: name.trim().clone(), link: address.trim().clone(), created: p.now })
+            added += 1
+        }
+        if added > 0 { p.relink() }
+        return .Say { words: if added == 1 { "Added 1 quicklink" } else { "Added $added quicklinks" }, failed: false }
+    }
+    p.summon(.Launcher)
+    p.open_form(false)
+    if p.form.clone() is .Some(f) {
+        f.texts[0] = context_value(link, "link") ?? link.text.clone() ?? ""
+        f.texts[1] = context_value(link, "name") ?? ""
+        p.form = .Some(f)
+    }
+    .None
+}
+
+/// A command's title, from the launcher's own list.
+pub fn own_title(id: str) -> str {
+    for e in core.own_commands() { if e.id == id { return e.title.clone() } }
+    id.clone()
+}

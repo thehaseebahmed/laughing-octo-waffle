@@ -1,0 +1,139 @@
+// What the launcher does with a link: the question, Always Allow, and what each place does with what a link carries.
+namespace core
+
+priv fn linked_palette() -> core.Palette {
+    let entries = core.own_commands()
+    entries.push(core.Entry { id: "system-action:restart", title: "Restart", kind: .SystemAction })
+    entries.push(core.Entry { id: "system-action:volume-up", title: "Turn Volume Up", kind: .SystemAction })
+    entries.push(core.Entry { id: "window-command:left-half", title: "Left Half", kind: .Window })
+    let p = core.Palette.new(move entries, [])
+    p.apply(core.Settings {}, [], true)
+    p
+}
+
+priv fn linked(text: str) -> core.Link { if core.Link.read(text) is .Read { link } { link } else { core.Link { target: .Row { id: "nowhere" } } } }
+
+test "a link to a screen with nothing carried opens it as its shortcut does" {
+    let p = linked_palette()
+    assert p.link_needs_panel(linked("orlok://command/clipboard-history"), .Outside)
+    assert p.follow_link(linked("orlok://command/clipboard-history"), .Outside, false) == .None && p.question is .None && p.mode == .Clipboard
+}
+
+test "a link that carries text asks first, with Cancel marked, and Return does not run it" {
+    let p = linked_palette()
+    let l = linked("orlok://search?fallbackText=2%2B2")
+    assert p.link_needs_panel(l, .Outside)
+    assert p.follow_link(l, .Outside, false) == .None
+    let .Some(q) = p.question.clone() else { assert false; return }
+    assert q.title == "Run “Search”?" && q.text.contains("“2+2”") && q.confirm == "Run Once" && q.also == "Always Allow" && !q.on_confirm && !q.on_also
+    assert p.on(.Activate) == .None && p.question is .None && p.query.is_empty() && p.link_due is .None
+}
+
+test "Run Once types the text and keeps nothing" {
+    let p = linked_palette()
+    let _ = p.follow_link(linked("orlok://search?fallbackText=2%2B2"), .Outside, false)
+    assert p.on(.Answer { yes: true }) == .None && p.query == "2+2" && p.allowed_links.is_empty() && p.answer is .Some
+}
+
+test "Always Allow keeps exactly that link, which then asks no more" {
+    let p = linked_palette()
+    let l = linked("orlok://search?fallbackText=2%2B2")
+    let _ = p.follow_link(l.clone(), .Outside, false)
+    let _ = p.on(.OtherAnswer)
+    assert (p.question.clone() ?? return).on_also
+    assert p.on(.Activate) == .None && p.query == "2+2" && p.allowed_links == [l.allow_key()] && p.allow_changes == 1
+    let _ = p.on(.Home)
+    assert p.follow_link(l, .Outside, false) == .None && p.question is .None && p.query == "2+2"
+    assert p.follow_link(linked("orlok://search?fallbackText=3%2B3"), .Outside, false) == .None && p.question is .Some
+}
+
+test "Tab goes from Cancel to Always Allow to Run Once, and round" {
+    let p = linked_palette()
+    let _ = p.follow_link(linked("orlok://window-command/left-half"), .Outside, false)
+    let marks: Vec<(bool, bool)> = []
+    for _ in 0..3 { let _ = p.on(.OtherAnswer); let q = p.question.clone() ?? return; marks.push((q.on_also, q.on_confirm)) }
+    assert marks == [(true, false), (false, true), (false, false)]
+}
+
+test "a link that acts outside the launcher asks even with nothing carried, and its own question still comes" {
+    let p = linked_palette()
+    assert p.follow_link(linked("orlok://window-command/left-half"), .Outside, false) == .None && p.question is .Some
+    assert p.on(.Answer { yes: true }) == .MoveWindow { command: .LeftHalf }
+    let _ = p.follow_link(linked("orlok://system-action/restart"), .Outside, false)
+    assert p.on(.Answer { yes: true }) == .None && (p.question.clone() ?? return).title == "Restart this computer?"
+}
+
+test "a link to nothing says so before it asks anything" {
+    let p = linked_palette()
+    assert p.follow_link(linked("orlok://quicklink/nope"), .Outside, false) == .Say { words: "Unknown link", failed: true } && p.question is .None
+    assert p.follow_link(linked("orlok://system-action/sleep"), .Outside, false) == .Say { words: "Unknown link", failed: true }
+}
+
+test "a command that is switched off says so" {
+    let p = core.Palette.new([e.clone() for e in core.own_commands() if e.id != core.CLIPBOARD], [])
+    assert p.follow_link(linked("orlok://command/clipboard-history"), .Outside, false) == .Say { words: "Clipboard History is turned off in the settings", failed: true }
+}
+
+test "a quicklink's own link never opens a quicklink, and asks for nothing else" {
+    let p = linked_palette()
+    p.quicklinks.put(core.Quicklink { id: "quicklink:a", name: "A", link: "https://a.example" })
+    p.relink()
+    assert p.follow_link(linked("orlok://quicklink/a"), .Own, false) == .Say { words: "A quicklink cannot open another quicklink", failed: true }
+    assert p.follow_link(linked("orlok://window-command/left-half"), .Own, false) == .MoveWindow { command: .LeftHalf } && p.question is .None
+}
+
+test "a screen opened with text searches, and stays open" {
+    let p = linked_palette()
+    p.allowed_links = [linked("orlok://command/clipboard-history?fallbackText=milk").allow_key()]
+    assert p.follow_link(linked("orlok://command/clipboard-history?fallbackText=milk"), .Outside, true) == .None && p.mode == .Clipboard && p.query == "milk"
+    assert p.follow_link(linked("orlok://command/clipboard-history?fallbackText=milk"), .Outside, true) == .None && p.mode == .Clipboard
+}
+
+test "a quicklink's link fills its fields by name, and opens once nothing is missing" {
+    let p = linked_palette()
+    p.quicklinks.put(core.Quicklink { id: "quicklink:repo", name: "Repo", link: "https://github.com/{argument name=Owner}/{argument name=Name}" })
+    p.relink()
+    let _ = p.follow_link(linked("orlok://quicklink/repo?arguments=%7B%22Owner%22%3A%22a%22%2C%22Name%22%3A%22b%22%7D"), .Outside, false)
+    assert p.on(.Answer { yes: true }) == .OpenLink { link: "https://github.com/{argument name=Owner}/{argument name=Name}", values: [("Owner", "a"), ("Name", "b")] }
+    // With text alone, the first field is filled and the second one is asked for.
+    let _ = p.follow_link(linked("orlok://quicklink/repo?fallbackText=a"), .Outside, false)
+    assert p.on(.Answer { yes: true }) == .None && p.mode == .Quicklinks && p.typed("Owner") == "a" && p.caret() == .Some(1)
+}
+
+test "New Quicklink with a link fills the form and saves nothing; a list adds the new ones" {
+    let p = linked_palette()
+    let _ = p.follow_link(linked("orlok://command/new-quicklink?context=%7B%22name%22%3A%22Docs%22%2C%22link%22%3A%22https%3A%2F%2Fdocs.example%22%7D"), .Outside, false)
+    assert p.on(.Answer { yes: true }) == .None && p.mode == .LinkForm && (p.form.clone() ?? return).texts == ["https://docs.example", "Docs"]
+    assert p.quicklinks.find("quicklink:Docs") is .None && !p.quicklinks.all.any({ q => q.name == "Docs" })
+    let before = p.quicklinks.all.len()
+    let _ = p.follow_link(linked("orlok://command/new-quicklink?context=%5B%7B%22name%22%3A%22A%22%2C%22link%22%3A%22https%3A%2F%2Fa.example%22%7D%2C%7B%22name%22%3A%22B%22%2C%22link%22%3A%22https%3A%2F%2Fa.example%22%7D%5D"), .Outside, false)
+    assert (p.question.clone() ?? return).text.contains("a.example")
+    assert p.on(.Answer { yes: true }) == .Say { words: "Added 1 quicklink", failed: false } && p.quicklinks.all.len() == before + 1
+}
+
+test "Create Note from a link asks, and takes the text it carries" {
+    let p = linked_palette()
+    assert p.follow_link(linked("orlok://command/create-note"), .Outside, false) == .None && p.question is .Some
+    let _ = p.on(.Escape)
+    let _ = p.follow_link(linked("orlok://command/create-note?context=%7B%22text%22%3A%22%23%20Plan%22%7D"), .Outside, false)
+    assert p.on(.Answer { yes: true }) == .CreateNote && p.note_text == "# Plan"
+}
+
+test "settings and notes open where the link says" {
+    let p = linked_palette()
+    p.notes_folder = "/notes"
+    assert p.follow_link(linked("orlok://settings/clipboard"), .Outside, false) == .SettingsAt { tab: .Clipboard }
+    assert p.follow_link(linked("orlok://note/Plan.md"), .Outside, false) == .OpenFile { path: p.note_path("Plan.md") }
+}
+
+test "Copy Deeplink copies the row's link, and only rows with one offer it" {
+    let p = linked_palette()
+    let _ = p.on(.Query { text: "clipboard history" })
+    assert p.on(.CopyLink) == .Copy { text: "orlok://command/clipboard-history" }
+    let _ = p.on(.Query { text: "clipboard history" })
+    let _ = p.on(.ToggleActions)
+    assert (p.menu_content() ?? return).items.any({ i => i.action == .CopyLink })
+    let _ = p.on(.Query { text: "quit orlok" })
+    let _ = p.on(.ToggleActions)
+    assert !(p.menu_content() ?? return).items.any({ i => i.action == .CopyLink })
+}

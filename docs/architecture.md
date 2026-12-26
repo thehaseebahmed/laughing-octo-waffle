@@ -279,6 +279,21 @@ the flat selection index still has one place for it. `core/widget_row.blood` say
 never turns its source on, and shows the note's name, never its text. The app looks at the sources only while the
 launcher is open: when it opens and every 30 seconds.
 
+## Links
+
+`core/deep_link.blood` reads an `orlok://` link into where it leads (`LinkTarget`: the search, a row by its id, a page of
+the settings or a note) and what it carries, and writes it back so that it reads the same. A command's link is its id
+without `orlok.`; other rows keep their kind, as in `window-command/left-half`. Over 64 KB, broken JSON or a nested
+value refuses the whole link. `core/consent.blood` says which links ask first: those that carry anything, and those
+whose target acts outside the launcher, decided by a `match` with no `_` over every command a link can run. Always Allow
+keeps the row with exactly what it carried, in `allowed-links.json` beside `memory.json`, never in the settings. A link
+runs through the same function as the row's own shortcut (`core/link_run.blood`); a quicklink whose address is one of
+ours runs it there too, never through the system, and may not open another quicklink.
+
+`orlok open LINK` leaves the link as a file in the cache folder's `links`, then tells the running copy (call 7), or
+becomes it. On macOS, the Apple event for a link does the same from `platform/native/links_mac.m`, so every way in ends
+in that folder.
+
 ## Meetings
 
 `core/meeting.blood` has the calendar's decisions, ported from Tinycast's `MeetingLink`, `UpcomingWindow` and

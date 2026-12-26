@@ -410,7 +410,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 45 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 46 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -802,6 +802,31 @@ xdotool key ctrl+shift+k; until_true 30 on_screen || fail "the launcher did not 
 xdotool key Up; sleep 0.2; xdotool key Right; sleep 0.2; shot 83-widgets
 xdotool key Left; sleep 0.2; xdotool key Return; until_true 30 gone || fail "Return on the Notes card did not hide the launcher"
 until_true 30 grep -qx "$notes/Other.md" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "Return on the Notes card did not open the newest note"; }
+# Links: one that carries text asks first, with Cancel marked. Run Once types it, and the card answers 4. A link to Create
+# Note asks too, and Return presses Cancel, so no note is made. Copy Deeplink copies a row's link.
+"$bin" open 'orlok://search?fallbackText=2%2B2' || fail "orlok open did not hand the link over"
+until_true 30 on_screen || fail "the link did not open the launcher"; until_true 20 front Orlok; sleep 0.5; shot 84-link-question
+xdotool key Tab Tab Return; sleep 0.5; shot 85-link-search
+xdotool key Return; until_true 30 gone || fail "Return on the answer did not hide the launcher"
+until_true 10 copied 4 || fail "the link's 2+2 did not answer 4: the clipboard has '$(timeout 2 xclip -o -selection clipboard)'"
+before=$(ls "$notes" | wc -l)
+"$bin" open orlok://command/create-note; until_true 30 on_screen || fail "the link to Create Note did not ask"; sleep 0.5; shot 86-link-asks
+xdotool key Return; sleep 0.8
+[ "$(ls "$notes" | wc -l)" = "$before" ] || fail "Return on the link's question made a note"
+on_screen || fail "Cancel hid the launcher"
+xdotool type --delay 30 'clipboard history'; sleep 0.3; xdotool key ctrl+shift+c; until_true 30 gone || fail "Copy Deeplink did not hide the launcher"
+until_true 10 copied orlok://command/clipboard-history || fail "Copy Deeplink copied '$(timeout 2 xclip -o -selection clipboard)'"
+"$bin" open orlok://command/nope; sleep 0.5; gone || fail "a link to nothing opened the launcher"
+# Asked to, it names itself for orlok:// links in a hidden desktop file, and what that file runs opens the link.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["general"]["opensLinks"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+handler="$XDG_DATA_HOME/applications/orlok-links.desktop"
+until_true 30 [ -e "$handler" ] || fail "it did not name itself for orlok:// links"
+grep -qx 'MimeType=x-scheme-handler/orlok;' "$handler" && grep -qx 'NoDisplay=true' "$handler" || { cat "$handler"; fail "the desktop file for links is wrong"; }
+eval "$(sed -n 's/^Exec=//p' "$handler" | sed "s|%u|'orlok://command/clipboard-history'|")"
+until_true 30 on_screen || fail "what the desktop file runs did not open the link"; sleep 0.5; shot 87-link-from-desktop-file
+for _ in 1 2 3 4; do gone && break; xdotool key Escape; sleep 0.4; done
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["general"]["opensLinks"] = False; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+until_true 30 [ ! -e "$handler" ] || fail "turned off, the desktop file for links stayed"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

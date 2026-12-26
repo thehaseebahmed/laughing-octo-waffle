@@ -10,6 +10,8 @@ pub extern service Calls {
     fn arrivals() -> i32 = "orlok_arrivals"
     /// The next waiting call, or 0.
     fn next() -> u32 = "orlok_next_call"
+    /// macOS: hears `orlok://` links from the system from now on. 0 elsewhere, where the system starts `orlok open` instead.
+    fn listen_links() -> u32 = "orlok_listen_links"
 }
 
 /// What a shortcut needs on Linux, which Blood's ui leaves out.
