@@ -1,0 +1,106 @@
+namespace app
+
+/// A glyph that somebody asked for, and its picture once it came.
+struct KeptGlyph {
+    of: core.Drawable
+    ticket: u32
+    /// None while it is being drawn.
+    image: Option<ui.ImageId> = .None
+}
+
+/// The pictures of the emoji on the panel, on the graphics card. A window has room for 256 pictures, and there are eight
+/// times as many emoji, so those that scrolled away make room.
+pub struct Glyphs {
+    kept: Vec<KeptGlyph> = []
+    last: u32 = 0
+    /// The colour that letters are drawn in.
+    ink: u32 = 0
+    /// The window had no room for a picture.
+    full: bool = false
+}
+
+/// How many are kept, with those that are not on the panel now. Up to 96 are on it.
+const GLYPHS_KEPT: u64 = 140
+/// How many may be waiting to be drawn. A few, so that somebody who types on does not wait for what is gone already.
+const GLYPHS_ASKED: u64 = 16
+
+pub fn Glyphs.images(g: app.Glyphs) -> Vec<view.Glyph> {
+    let out: Vec<view.Glyph> = []
+    for k in g.kept { if k.image is .Some(image) { out.push(view.Glyph { text: k.of.text.clone(), image }) } }
+    out
+}
+
+/// Whether some are still being drawn.
+pub fn Glyphs.waits(g: app.Glyphs) -> bool { g.kept.any({ k => k.image is .None }) }
+
+/// Whether there is anything to do for what is on the panel now.
+pub fn Glyphs.is_due(g: app.Glyphs, seen: [core.Drawable], ink: u32) -> bool { g.waits() || g.missing(seen).len() > 0 || (g.kept.len() > 0 && (seen.len() == 0 || g.ink != ink)) }
+
+fn Glyphs.missing(g: app.Glyphs, seen: [core.Drawable]) -> Vec<core.Drawable> { [s.clone() for s in seen if !g.kept.any({ k => k.of == s })] }
+
+/// Lets go of what is not needed: everything in another colour, and then what scrolled away, the oldest first. Answers the
+/// pictures that nobody needs any more.
+fn Glyphs.let_go(mut g: app.Glyphs, seen: [core.Drawable], ink: u32) -> Vec<ui.ImageId> {
+    let over = if g.ink != ink || seen.len() == 0 { g.kept.len() } else { (g.kept.len() + g.missing(seen).len()).saturating_sub(GLYPHS_KEPT) }
+    let gone: Vec<ui.ImageId> = []
+    let rest: Vec<KeptGlyph> = []
+    for k in g.kept {
+        if over > 0 && (g.ink != ink || !seen.any({ x => x == k.of })) {
+            over -= 1
+            if k.image is .Some(image) && !image.is_none() { gone.push(image) }
+        } else {
+            rest.push(k.clone())
+        }
+    }
+    g.kept = move rest
+    g.ink = ink
+    gone
+}
+
+/// Notes that this glyph was asked for. The number is what it comes back with.
+fn Glyphs.expect(mut g: app.Glyphs, of: core.Drawable) -> u32 {
+    // Half of what the number can be, because the platform doubles it.
+    g.last = if g.last >= 0x7FFFFFFF { 1 } else { g.last + 1 }
+    g.kept.push(KeptGlyph { of: of.clone(), ticket: g.last })
+    g.last
+}
+
+/// Where a picture belongs that came back, or none when nobody needs it any more.
+fn Glyphs.place(g: app.Glyphs, ticket: u32) -> Option<u64> {
+    for i in 0..g.kept.len() { if g.kept[i].ticket == ticket { return .Some(i) } }
+    .None
+}
+
+/// Forgets which glyphs have no picture, to ask for them once more.
+pub fn Glyphs.retry(mut g: app.Glyphs) {
+    g.full = false
+    g.kept.retain({ k => !(k.image is .Some(image) && image.is_none()) })
+}
+
+/// What to ask for now: the first few of those that are missing.
+fn Glyphs.next(g: app.Glyphs, seen: [core.Drawable]) -> Vec<core.Drawable> {
+    let asked = g.kept.count({ k => k.image is .None })
+    let missing = g.missing(seen)
+    missing[0..std.num.min<u64>(missing.len(), GLYPHS_ASKED.saturating_sub(asked))].to_vec()
+}
+
+/// Takes in what was drawn and asks for what is missing. Answers whether there is something new to show.
+pub fn Glyphs.serve(mut g: app.Glyphs, seen: [core.Drawable], ink: u32, mut sh: ui.Window) -> bool needs { ui.WindowHost, platform.Glyphs } {
+    let changed = false
+    for image in g.let_go(seen, ink) { let _ = sh.release_image(image); changed = true }
+    while platform.next_glyph(view.GLYPH_SIDE) is .Some(came) {
+        let at = g.place(came.ticket) ?? continue
+        let image = ui.ImageId.none()
+        if came.pixels is .Some(rgba) {
+            image = sh.upload_image(rgba, view.GLYPH_SIDE, view.GLYPH_SIDE)
+            if image.is_none() { g.full = true }
+        }
+        g.kept[at].image = .Some(image)
+        changed = true
+    }
+    for glyph in g.next(seen) {
+        let ticket = g.expect(glyph)
+        if !platform.ask_glyph(glyph, ink, view.GLYPH_SIDE, ticket) { g.kept.truncate(g.kept.len() - 1); break }
+    }
+    changed
+}
