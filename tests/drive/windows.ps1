@@ -408,7 +408,9 @@ $back = [System.Windows.Forms.Clipboard]::GetData("PNG")
 if (-not $back -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$back.ToArray(), [byte[]]$png)) { Fail "the clipboard does not have the picture that was copied" }
 # A file, as Explorer copies it: kept by its path, put back as a file, and when it is gone that is said.
 $report = "$Out\Quarterly Report.txt"; Set-Content $report "quarterly"; $report = (Resolve-Path $report).Path
-Set-Clipboard -Path $report
+$drop = New-Object System.Collections.Specialized.StringCollection; $null = $drop.Add($report)
+$data = New-Object System.Windows.Forms.DataObject; $data.SetFileDropList($drop)
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
 Kept "Quarterly Report.txt"
 if (Select-String -Quiet -SimpleMatch "quarterly" $clips) { Fail "what is in a copied file was kept" }
 Reopen; Press 0x09; Start-Sleep -Milliseconds 500; $null = Shot "48-clipboard-file"
