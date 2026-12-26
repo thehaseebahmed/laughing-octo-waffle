@@ -15,7 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
-    runs-on: ${{ matrix.os }}
+        include:
+          # GitHub's own Macs can keep a job waiting for an hour, so the Mac check runs on the owner's own Mac.
+          - os: macos-15
+            runner: self-hosted
+    runs-on: ${{ matrix.runner || matrix.os }}
     timeout-minutes: 20
     defaults:
       run:
