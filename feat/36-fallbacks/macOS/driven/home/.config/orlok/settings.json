@@ -8,6 +8,7 @@
   },
   "appearance": {
     "theme": "dark",
+    "style": "orlok",
     "followCursorAcrossDisplays": true,
     "compactMode": false
   },
@@ -27,6 +28,10 @@
         "showInLauncher": true
       }
     }
+  },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
   },
   "commands": {
     "builtInEnabled": true,
@@ -57,5 +62,10 @@
     "removedDefaultPatterns": [],
     "includesHiddenFiles": false,
     "showInLauncher": false
+  },
+  "emoji": {
+    "enabled": true,
+    "columns": 8,
+    "skinTone": "none"
   }
 }
