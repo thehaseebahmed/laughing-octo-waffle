@@ -1,0 +1,69 @@
+// Follows DictionaryEntryView.swift and DictionaryScreen.swift in Tinycast's Features/Dictionary/UI.
+/// The dictionary's page in place of the list. Sense numbers hang in a gutter, so every definition, bullet and note
+/// starts on one line. Blood's ui draws one style per text, so each block takes the colour of what it mostly is, and
+/// the copy keeps every part as the dictionary wrote it.
+namespace view
+
+pub fn meaning_page(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let m = p.chosen_meaning() ?? {
+        let note = p.meaning_note()
+        let ink = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink_dim)) })
+        v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => if !note.is_empty() { v.text("words", note, ink) } }
+        return
+    }
+    let pad = ui.Insets { left: view.PAGE_PAD_X, top: core.HEADER_H + view.PAGE_PAD_TOP, right: view.PAGE_PAD_X, bottom: core.FOOTER_H + view.PAGE_PAD_X, specified: true }
+    // A key for each word, so that a new one starts at its headword.
+    v.scroll("page-${m.term}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("blocks", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
+            for i in 0..m.blocks.len() {
+                let gap = if i == 0 { 0.0 } else if m.blocks[i] is .Example { view.PAGE_EXAMPLE_GAP } else if m.blocks[i] is .Headword { view.PAGE_ENTRY_GAP } else { view.PAGE_GAP }
+                v.col("block-$i", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: gap, right: 0.0, bottom: 0.0, specified: true } }) { mut v => meaning_block(mut v, m.blocks[i], c) }
+            }
+        }
+    }
+}
+
+priv fn meaning_block(mut v: ui.View<core.Event>, b: core.MeaningBlock, c: view.Colors) {
+    let body = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink)) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink_dim)) })
+    let small = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    let indent = ui.Insets { left: view.PAGE_GUTTER + view.PAGE_GUTTER_GAP, top: 0.0, right: 0.0, bottom: 0.0, specified: true }
+    match b {
+        .Headword { word, homograph, pronunciation } => {
+            let big = v.style(ui.Style { font: c.font(.Bold, view.CARD_TEXT), color: .Some(view.solid(c.ink)) })
+            v.row("head", ui.Box { w: .Fill, h: .Hug, align: .End, gap: view.PAGE_GAP }) { mut v =>
+                v.text("word", word, big)
+                if !homograph.is_empty() { v.text("homograph", homograph, small) }
+                if !pronunciation.is_empty() { v.text("spoken", "| $pronunciation |", dim) }
+            }
+        }
+        .PartOfSpeech { runs } => v.text_box("kind", core.runs_text(runs), .Fill, .Hug, small)
+        .Sense { number, runs } => {
+            let numeral = v.style(ui.Style { font: c.font(.Medium, 13.0), color: .Some(view.solid(c.ink_dim)) })
+            v.row("sense", ui.Box { w: .Fill, h: .Hug, gap: view.PAGE_GUTTER_GAP }) { mut v =>
+                v.row("number", ui.Box { w: .Fixed { pt: view.PAGE_GUTTER }, h: .Hug, justify: .End }) { mut v => v.text("n", number, numeral) }
+                v.text_box("words", core.runs_text(runs), .Fill, .Hug, body)
+            }
+        }
+        .Subsense { runs } => v.col("subsense", ui.Box { w: .Fill, h: .Hug, pad: indent }) { mut v => v.text_box("words", "• ${core.runs_text(runs)}", .Fill, .Hug, body) }
+        .Note { runs } => {
+            let card = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), radius: c.skin.card, pad: ui.Insets.xy(view.CARD_PAD, view.PAGE_GAP) })
+            v.col("note", ui.Box { w: .Fill, h: .Hug, pad: indent }) { mut v => v.col("card", ui.Box { w: .Fill, h: .Hug, style: card }) { mut v => v.text_box("words", core.runs_text(runs), .Fill, .Hug, small) } }
+        }
+        .Section { title } => {
+            let head = v.style(ui.Style { font: c.font(.Medium, 11.0), color: .Some(view.solid(c.ink_faint)) })
+            let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
+            v.col("section", ui.Box { w: .Fill, h: .Hug, gap: view.PAGE_EXAMPLE_GAP, pad: ui.Insets { left: 0.0, top: view.PAGE_SECTION_GAP, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.text("title", c.heading(title), head)
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: view.HAIRLINE }, style: rule })
+            }
+        }
+        .Phrase { runs } => {
+            let strong = v.style(ui.Style { font: c.font(.Medium, 13.0), color: .Some(view.solid(c.ink)) })
+            v.text_box("phrase", core.runs_text(runs), .Fill, .Hug, strong)
+        }
+        .Example { runs } => v.col("example", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: view.PAGE_GUTTER + view.PAGE_GUTTER_GAP + view.PAGE_GAP, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v => v.text_box("words", core.runs_text(runs), .Fill, .Hug, dim) }
+        .Paragraph { runs } => v.col("paragraph", ui.Box { w: .Fill, h: .Hug, pad: indent }) { mut v => v.text_box("words", core.runs_text(runs), .Fill, .Hug, body) }
+    }
+}

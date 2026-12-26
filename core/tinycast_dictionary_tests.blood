@@ -1,0 +1,214 @@
+// Follows Tinycast's DictionaryTests.swift. The records are trimmed from real ones, classes and whitespace intact.
+namespace core
+
+priv fn dict_run(text: str, style: core.MeaningStyle) -> core.MeaningRun { core.MeaningRun { text: text.clone(), style } }
+
+priv fn dict_plain(text: str) -> Vec<core.MeaningRun> { [dict_run(text, .Plain)] }
+
+/// From the New Oxford American record for `mango`.
+priv fn dict_mango() -> str {
+    std.text.join([
+        r#"<html xmlns:d="http://www.apple.com/DTDs/DictionaryService-1.0.rng"><head/><body>"#
+        r#"<d:entry id="m" d:title="mango" class="entry"><span class="hg x_xh0">"#
+        r#"<span role="text" class="hw">man<span class="hsb"/>go </span>"#
+        r#"<span d:syl="1" class="syl_txt">man·go<d:syl/></span><span dialect="AmE" class="prx"> | "#
+        r#"<span d:prn="US" class="ph t_respell">ˈmaNGɡō<d:prn/></span> | </span></span>"#
+        r#"<span class="sg"><span class="se1 x_xd0"><span role="text" class="posg x_xdh">"#
+        r#"<span d:pos="1" class="pos"><span class="gp tg_pos">noun </span><d:pos/></span>"#
+        r#"<span class="infg"><span class="gp tg_infg">(</span><span class="sy">plural </span>"#
+        r#"<span class="inf">mangoes</span><span class="gp tg_infg">) </span></span></span>"#
+        r#"<span class="se2 x_xd1 hasSn"><span class="gp x_xdh sn ty_label tg_se2">  1 </span>"#
+        r#"<span class="msDict x_xd1sub t_first"><span d:def="1" role="text" class="df">a tropical fruit"#
+        r#"<span class="gp tg_df">: </span><d:def/></span><span role="text" class="eg">"#
+        r#"<span class="ex"> a ripe mango</span><span class="gp tg_eg">. </span></span></span>"#
+        r#"<span class="msDict x_xd1sub hasSn t_subsense">"#
+        r#"<span role="text" class="gp sn tg_msDict">  • </span>"#
+        r#"<span role="text" class="lg"><span class="reg">informal </span></span>"#
+        r#"<span role="text" class="df">a mango tree</span></span></span>"#
+        r#"<span class="se2 x_xd1 hasSn"><span class="gp x_xdh sn ty_label tg_se2">  2 </span>"#
+        r#"<span class="msDict x_xd1sub t_first"><span d:def="1" role="text" class="df">a hummingbird. "#
+        r#"<d:def/></span><span role="text" class="note">Genus <span class="tx">Anthracothorax</span>"#
+        r#"</span></span></span></span></span>"#
+        r#"<span role="text" class="etym x_xo0"><span class="gp x_xoLblBlk ty_label tg_etym">ORIGIN </span>"#
+        r#"<span class="x_xo1"><span class="dg"><span class="date">late 16th century</span></span>: "#
+        r#"from <span class="la">Portuguese </span><span class="ff">manga</span>.</span></span>"#
+        r#"</d:entry></body></html>"#
+    ], "")
+}
+
+/// From the Oxford Chinese record for `good`: the schema every Oxford pair shares.
+priv fn dict_bilingual() -> str {
+    std.text.join([
+        r#"<d:entry xmlns:d="x" id="e_20131" d:title="good" class="entry"><span class="hwg">"#
+        r#"<span d:dhw="1" role="text" class="hw">good<span class="gp tg_hw"> </span></span>"#
+        r#"<span dialect="BrE" class="prx"><span class="gp tg_prx"> | </span><span class="gp tg_prx">BrE "#
+        r#"</span><span class="ph">ɡʊd</span><span class="gp tg_prx">, </span></span>"#
+        r#"<span dialect="AmE" class="prx"><span class="gp tg_prx">AmE </span><span class="ph">ɡʊd</span>"#
+        r#"<span class="gp tg_prx"> | </span></span><span class="gp tg_hwg"> </span></span>"#
+        r#"<span class="gramb hasSn"><span class="gp ty_label tg_gramb">A.</span>"#
+        r#"<span class="gp tg_gramb"> </span><span class="ps">adjective</span><span class="frmg">"#
+        r#"<span class="gp tg_frmg">(</span><span class="gr">comparative form </span>"#
+        r#"<span class="frm">better</span><span class="gp tg_frmg">) </span></span>"#
+        r#"<span class="semb hasSn"><span class="gp ty_label tg_semb">①</span><span class="gp tg_semb"> </span>"#
+        r#"<span class="ind"><span class="gp tg_ind">(</span>enjoyable<span class="gp tg_ind">)</span></span>"#
+        r#"<span class="trg"><span class="trans">好的 </span><span class="trans ty_pinyin">hǎo de </span>"#
+        r#"<span class="co"><span class="gp tg_co">‹</span>book<span class="gp tg_co">›</span></span></span>"#
+        r#"<span class="exg"><span class="ex">a good joke</span><span class="trg"><span class="trans">有趣的笑话 "#
+        r#"</span></span></span><span class="xrg"> <span class="gp tg_xrg">→ </span>"#
+        r#"<span class="xr">riddance</span> </span></span></span></d:entry>"#
+    ], "")
+}
+
+priv fn dict_mango_blocks() -> Vec<core.MeaningBlock> {
+    [
+        .Headword { word: "man·go", homograph: "", pronunciation: "ˈmaNGɡō" }
+        .PartOfSpeech { runs: [dict_run("noun ", .Label), dict_run("(", .Plain), dict_run("plural ", .Label), dict_run("mangoes", .Strong), dict_run(")", .Plain)] }
+        .Sense { number: "1", runs: [dict_run("a tropical fruit: ", .Plain), dict_run("a ripe mango.", .Example)] }
+        .Subsense { runs: [dict_run("informal ", .Label), dict_run("a mango tree", .Plain)] }
+        .Sense { number: "2", runs: dict_plain("a hummingbird.") }
+        .Note { runs: [dict_run("Genus ", .Plain), dict_run("Anthracothorax", .Italic)] }
+        .Section { title: "ORIGIN" }
+        .Paragraph { runs: [dict_run("late 16th century: from Portuguese ", .Plain), dict_run("manga", .Italic), dict_run(".", .Plain)] }
+    ]
+}
+
+test "every structural span becomes one block" {
+    assert core.meaning_blocks(dict_mango()) == dict_mango_blocks()
+}
+
+test "broken markup reads as nothing" {
+    assert core.meaning_blocks("<html><body").is_empty()
+    assert core.meaning_blocks("<html><body></html>").is_empty()
+}
+
+test "a homograph number and every pronunciation stay on the headword" {
+    let record = std.text.join([
+        r#"<d:entry xmlns:d="x" class="entry"><span class="hg"><span class="hw">light"#
+        r#"<span class="gp ty_hom tg_hw"> 1 </span></span><span class="pr"> | "#
+        r#"<span class="ph">līt</span>, <span class="ph">lite</span> | </span></span></d:entry>"#
+    ], "")
+    assert core.meaning_blocks(record) == [.Headword { word: "light", homograph: "1", pronunciation: "līt, lite" }]
+}
+
+test "a bilingual entry splits into one line per example" {
+    let want: Vec<core.MeaningBlock> = [
+        .Headword { word: "good", homograph: "", pronunciation: "BrE ɡʊd, AmE ɡʊd" }
+        .PartOfSpeech { runs: [dict_run("A. ", .Plain), dict_run("adjective", .Label), dict_run(" (", .Plain), dict_run("comparative form ", .Label), dict_run("better", .Strong), dict_run(")", .Plain)] }
+        .Sense { number: "①", runs: [dict_run("(enjoyable)", .Label), dict_run(" 好的 ", .Plain), dict_run("hǎo de ‹book›", .Label)] }
+        .Example { runs: [dict_run("a good joke", .Example), dict_run(" 有趣的笑话", .Plain)] }
+        .Paragraph { runs: dict_plain("→ riddance") }
+    ]
+    assert core.meaning_blocks(dict_bilingual()) == want
+}
+
+test "a nested sense shares its parent's number until its parent has text" {
+    let record = std.text.join([
+        r#"<d:entry xmlns:d="x" class="entry"><span class="gramb"><span class="ps"> f  </span>"#
+        r#"<span class="semb hasSn"><span class="gp ty_label tg_semb">1 </span>"#
+        r#"<span class="semb hasSn"><span class="gp ty_label tg_semb">a </span><span class="trg">"#
+        r#"<span class="ind"><span class="gp tg_ind">(</span>vivienda<span class="gp tg_ind">) </span></span>"#
+        r#"<span class="trans">house </span></span></span><span class="semb hasSn">"#
+        r#"<span class="gp ty_label tg_semb">b </span><span class="trg"><span class="trans">home</span>"#
+        r#"</span></span></span></span></d:entry>"#
+    ], "")
+    let want: Vec<core.MeaningBlock> = [
+        .PartOfSpeech { runs: [dict_run("f", .Label)] }
+        .Sense { number: "1 a", runs: [dict_run("(vivienda) ", .Label), dict_run("house", .Plain)] }
+        .Sense { number: "b", runs: dict_plain("home") }
+    ]
+    assert core.meaning_blocks(record) == want
+}
+
+test "abutting spans get a word break, never one ahead of punctuation" {
+    let record = std.text.join([
+        r#"<d:entry xmlns:d="x" class="entry"><span class="gramb"><span class="semb">"#
+        r#"<span class="trg"><span class="trans">love</span></span><span class="trg"><span class="gp">; </span>"#
+        r#"<span class="trans">affection</span></span><span class="exg"><span class="ex">사랑의 신</span>"#
+        r#"<span class="trg"><span class="trans">the god of love</span></span></span></span></span></d:entry>"#
+    ], "")
+    let want: Vec<core.MeaningBlock> = [
+        .Paragraph { runs: dict_plain("love; affection") }
+        .Example { runs: [dict_run("사랑의 신", .Example), dict_run(" the god of love", .Plain)] }
+    ]
+    assert core.meaning_blocks(record) == want
+}
+
+test "an example's bullet never reads as a sense number" {
+    let record = std.text.join([
+        r#"<d:entry xmlns:d="x" class="entry"><span class="gramb x_xd0"><span class="ps x_xdh">tính từ </span>"#
+        r#"<span class="semb x_xd1 hasSn"><span class="sn x_xdh">1 </span><span class="trg x_xd2">"#
+        r#"<span class="trans">tốt; hay </span></span><span class="exg x_xd2 hasSn"><span class="x_xdh">"#
+        r#"<span class="sn">▸ </span><span class="ex">It’s good to talk. </span></span>"#
+        r#"<span class="trg x_xd3"><span class="trans">Nên nói. </span></span></span></span></span></d:entry>"#
+    ], "")
+    let want: Vec<core.MeaningBlock> = [
+        .PartOfSpeech { runs: [dict_run("tính từ", .Label)] }
+        .Sense { number: "1", runs: dict_plain("tốt; hay") }
+        .Example { runs: [dict_run("It’s good to talk. ", .Example), dict_run("Nên nói.", .Plain)] }
+    ]
+    assert core.meaning_blocks(record) == want
+}
+
+test "a thesaurus sense takes its label as its number" {
+    let record = std.text.join([
+        r#"<d:entry xmlns:d="x" class="entry"><span class="sg"><span class="se1"><span class="gp tg_se1">▶</span>"#
+        r#"<span role="text" class="posg"><span class="pos"><span class="gp tg_pos">adjective</span></span></span>"#
+        r#"<span class="se2"> <span class="gp ty_label tg_se2">  1 </span><span class="msThes t_core">"#
+        r#"<span class="eg"><span class="ex">a good product</span><span class="gp tg_eg">: </span></span>"#
+        r#"<span class="synList"><span class="syn t_core">fine<span class="gp tg_syn">, </span></span>"#
+        r#"<span class="syn">superior</span></span></span></span></span></span></d:entry>"#
+    ], "")
+    let want: Vec<core.MeaningBlock> = [
+        .PartOfSpeech { runs: [dict_run("adjective", .Label)] }
+        .Sense { number: "1", runs: [dict_run("a good product: ", .Example), dict_run("fine, superior", .Plain)] }
+    ]
+    assert core.meaning_blocks(record) == want
+}
+
+test "examples after a definition with no colon start their own line" {
+    let record = std.text.join([
+        r#"<d:entry xmlns:d="x" class="entry"><span class="se2"><span class="msDict">"#
+        r#"<span role="text" class="df">Gebäude, das Menschen zum Wohnen dient </span>"#
+        r#"<span role="text" class="eg"><span class="ex">ein großes Haus</span><span class="lbl"> | </span>"#
+        r#"<span class="ex">das Haus seiner Eltern</span></span></span></span></d:entry>"#
+    ], "")
+    let want: Vec<core.MeaningBlock> = [
+        .Sense { number: "", runs: dict_plain("Gebäude, das Menschen zum Wohnen dient") }
+        .Example { runs: [dict_run("ein großes Haus | das Haus seiner Eltern", .Example)] }
+    ]
+    assert core.meaning_blocks(record) == want
+}
+
+test "the plain template reads its heading and paragraphs" {
+    let record = std.text.join([
+        r#"<html xmlns:d="x"><body><d:entry id="Siri"><h1>Siri</h1>"#
+        r#"<p>An intelligent personal assistant.</p><p>See also <a href="x"><b>Apple TV</b></a>.</p>"#
+        r#"</d:entry></body></html>"#
+    ], "")
+    let want: Vec<core.MeaningBlock> = [
+        .Headword { word: "Siri", homograph: "", pronunciation: "" }
+        .Paragraph { runs: dict_plain("An intelligent personal assistant.") }
+        .Paragraph { runs: dict_plain("See also Apple TV.") }
+    ]
+    assert core.meaning_blocks(record) == want
+}
+
+test "plain text splits into the pronunciation and one paragraph per bullet" {
+    let m = core.meaning_of_plain_text("hello", "hello hel·lo | həˈlō | used as a greeting. • used to attract attention.")
+    let want: Vec<core.MeaningBlock> = [
+        .Headword { word: "hello", homograph: "", pronunciation: "həˈlō" }
+        .Paragraph { runs: dict_plain("used as a greeting.") }
+        .Paragraph { runs: dict_plain("used to attract attention.") }
+    ]
+    assert m.blocks == want
+}
+
+test "plain text with no pipes is all body" {
+    let want: Vec<core.MeaningBlock> = [.Headword { word: "x", homograph: "", pronunciation: "" }, .Paragraph { runs: dict_plain("a letter") }]
+    assert core.meaning_of_plain_text("x", "a letter").blocks == want
+}
+
+test "the copy keeps one line per block" {
+    let m = core.Meaning { term: "mango", blocks: dict_mango_blocks() }
+    assert m.text() == "man·go | ˈmaNGɡō |\nnoun (plural mangoes)\n1 a tropical fruit: a ripe mango.\n• informal a mango tree\n2 a hummingbird.\nGenus Anthracothorax\n\nORIGIN\nlate 16th century: from Portuguese manga."
+}

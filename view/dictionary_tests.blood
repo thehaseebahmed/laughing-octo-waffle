@@ -1,0 +1,25 @@
+namespace view
+
+test "the page hangs its numbers in a gutter, and Return copies it while the main key with Return opens it elsewhere" {
+    let d = Desk.open(Sample.Dictionary.palette())
+    let blocks = ui.key(view.ROOT).child("panel").child("page-lantern").child("blocks")
+    let word = d.place(blocks.child("block-0").child("head").child("word"))
+    let number = d.place(blocks.child("block-2").child("sense").child("number"))
+    let words = d.place(blocks.child("block-2").child("sense").child("words"))
+    let paragraph = d.place(blocks.child("block-7").child("paragraph").child("words"))
+    assert word.y >= core.HEADER_H && word.x == view.PAGE_PAD_X
+    assert number.x == view.PAGE_PAD_X && number.w == view.PAGE_GUTTER
+    // A definition, a bullet and loose text all start on one line.
+    assert words.x == view.PAGE_PAD_X + view.PAGE_GUTTER + view.PAGE_GUTTER_GAP && paragraph.x == words.x
+    d.key(.Enter, ui.Mods {})
+    assert d.last is .Copy { text } && text.starts_with("lan·tern | ˈlan(t)ərn |\nnoun (plural lanterns)\n1 a lamp")
+    d.key(.Enter, ui.Mods { cmd: true })
+    assert d.last is .OpenLink { .. }
+}
+
+test "a word that no dictionary knows says so, and the page has no actions" {
+    let d = Desk.open(Sample.DictionaryNothing.palette())
+    assert d.palette.nothing() == "No definition found" && d.palette.verb() is .None
+    d.key(.Enter, ui.Mods {})
+    assert d.last == .None
+}

@@ -288,6 +288,25 @@ part that panels, the taskbar, the menu bar and the Dock leave free.
 | Linux, X11 | `_NET_ACTIVE_WINDOW`, its place with `_NET_FRAME_EXTENTS`, RandR monitors cut to `_NET_WORKAREA` | out of maximized, then `_NET_MOVERESIZE_WINDOW` from a pager, and up to 0.4 s for the window manager to answer |
 | Linux, Wayland | none: no app may move another's windows, so the commands are hidden | |
 
+## The dictionary
+
+`Define Word` opens a screen whose search field is the word and whose page fills the panel. On a Mac the page comes from
+the dictionaries turned on in Dictionary.app. Elsewhere the command is not offered yet, and nor is its fallback.
+
+- **The record's XHTML, not one line of text.** The public `DCSCopyTextDefinition` gives one unbroken line, so
+  `platform/native/dictionary_mac.m` asks for each record through `DCSGetActiveDictionaries`,
+  `DCSCopyRecordsForSearchString` and `DCSRecordCopyData`, what Dictionary.app itself reads. They are found with `dlsym`,
+  never linked: a macOS without one keeps the plain text and still starts.
+- **`core/dictionary.blood` is the only reader of the span classes,** with Blood's own `xml` package for the tags. Markup
+  that is not well formed reads as nothing, and unknown classes read as plain text in the nearest block. The first
+  dictionary whose records read into blocks answers, in Dictionary.app's order, then the plain text.
+- **Never on the window's thread.** Another copy of the program (`orlok define --into FILE WORD`) looks the word up once
+  typing has rested for 90 ms, and writes the answer into `word.txt` in the cache. An answer for a word that is no
+  longer typed is dropped, and the page before stays until the next one is there.
+- **The command gates the fallback.** Hiding Define Word, or every command, takes its fallback away too. The fallback's
+  own switch hides only the fallback.
+- Blood's ui draws one style per text, so each block of the page takes one colour. The copy keeps every part.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On

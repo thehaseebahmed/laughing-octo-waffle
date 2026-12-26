@@ -1,0 +1,76 @@
+// Follows DictionaryScreen.swift, DictionarySession.swift and DictionaryCoordinator.swift in Tinycast's Features/Dictionary.
+/// The dictionary's screen: the search field is the word, and its page fills the panel in place of a list. The page
+/// before stays up until the answer for the next word is there, and Return acts on the page that is shown.
+namespace core
+
+pub const DEFINE_WORD: str = "orlok.define-word"
+
+/// What the system's dictionaries said, while the screen is open.
+@derive(Eq, Show)
+pub struct WordLookup {
+    /// The page on the screen.
+    pub shown: Option<core.Meaning> = .None
+    /// The word the last answer was for, found or not.
+    pub answered: str = ""
+}
+
+/// What the app hands the look-up: groups of records, one group per dictionary in the system's own order, and then the
+/// public call's plain text. These bytes are between them.
+pub const RECORD_BREAK: str = "\u{1f}"
+pub const DICTIONARY_BREAK: str = "\u{1e}"
+pub const PLAIN_BREAK: str = "\u{1d}"
+
+/// The page for a word from what the system answered: the first dictionary whose records read into blocks, else the
+/// plain text, else none.
+pub fn meaning_of_answer(term: str, answer: str) -> Option<core.Meaning> {
+    let parts = answer.split(core.PLAIN_BREAK)
+    let records = if parts.is_empty() { "" } else { parts[0].clone() }
+    for group in records.split(core.DICTIONARY_BREAK) {
+        let blocks: Vec<core.MeaningBlock> = []
+        for record in group.split(core.RECORD_BREAK) { for b in core.meaning_blocks(record) { blocks.push(b.clone()) } }
+        if !blocks.is_empty() { return .Some(core.Meaning { term: term.clone(), blocks }) }
+    }
+    let plain = if parts.len() > 1 { parts[1].trim() } else { "" }
+    if plain.is_empty() { .None } else { .Some(core.meaning_of_plain_text(term, plain)) }
+}
+
+/// The word that is typed on the dictionary's screen.
+pub fn Palette.word(p: core.Palette) -> str { if p.mode == .Dictionary { p.query.trim() } else { "" } }
+
+/// The word that still has no answer, for the app to look up away from the window.
+pub fn Palette.wanted_word(p: core.Palette) -> Option<str> {
+    let word = p.word()
+    if word.is_empty() || word == p.lookup.answered { .None } else { .Some(word) }
+}
+
+/// Takes the answer for a word. One that arrives after the word changed is dropped, and so is one for a closed screen.
+pub fn Palette.take_meaning(mut p: core.Palette, term: str, move found: Option<core.Meaning>) -> bool {
+    if p.word() != term || term.is_empty() { return false }
+    p.lookup = core.WordLookup { shown: move found, answered: term.clone() }
+    true
+}
+
+/// The page that Return copies: the one shown, while a word is typed.
+pub fn Palette.chosen_meaning(p: core.Palette) -> Option<core.Meaning> { if p.word().is_empty() { .None } else { p.lookup.shown.clone() } }
+
+/// What the page's place says when it has no page: nothing typed, nothing found, or nothing yet.
+pub fn Palette.meaning_note(p: core.Palette) -> str {
+    let word = p.word()
+    if word.is_empty() { return "Type a word to define" }
+    if p.lookup.shown is .None && p.lookup.answered == word { return "No definition found" }
+    ""
+}
+
+/// The system's own dictionary on the word, with every dictionary that the person turned on there.
+fn Palette.open_meaning(p: core.Palette) -> core.Outcome {
+    let m = p.chosen_meaning() ?? return .None
+    .OpenLink { link: "dict://{argument name=word}", values: [("word", m.term.clone())] }
+}
+
+fn Palette.meaning_menu(p: core.Palette) -> Option<core.Menu> {
+    let m = p.chosen_meaning() ?? return .None
+    .Some(core.Menu { header: m.term.clone(), items: [
+        core.MenuItem { title: "Copy Definition", action: .Run, chord: .Some(core.Chord.enter()) }
+        core.MenuItem { title: "Open in Dictionary", action: .UseAnswer, chord: .Some(core.Chord.main("⏎")) }
+    ] })
+}

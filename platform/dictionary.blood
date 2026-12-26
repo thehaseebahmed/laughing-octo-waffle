@@ -1,0 +1,67 @@
+// Follows DictionaryService.swift in Tinycast's Features/Dictionary/Service.
+/// The system's own dictionaries, entirely on this machine. A Mac's: elsewhere there are none that Orlok reads yet.
+/// Looking a word up can take a while for a long entry, so another copy of this program does it, never the window's
+/// thread.
+namespace platform
+
+pub extern service Words {
+    /// What the dictionaries the person turned on say about a word, as `core.meaning_of_answer` reads it. Answers how
+    /// many bytes it has to say, and writes them only when they all fit.
+    fn define(term: [u8], mut out: [u8]) -> u64 = "orlok_define"
+    /// Whether this system has dictionaries that Orlok can read.
+    fn able() -> u32 = "orlok_dictionary_able"
+}
+
+/// The answer for one word, as the system gave it.
+pub fn define(term: str) -> str needs { platform.Words } {
+    let out: Vec<u8> = Vec.filled(1 << 16, 0)
+    for _ in 0..3 {
+        let used = platform.Words.define(std.bytes.of_str(term), mut out)
+        if used <= out.len() { return std.text.from_utf8_lossy(out[0..used]) }
+        out = Vec.filled(used + 1024, 0)
+    }
+    ""
+}
+
+/// Where the other copy writes its answer.
+pub fn word_answer_file(cache: str) -> str { std.path.join_in(std.path.host_flavor(), cache, "word.txt") }
+
+/// The other copy's work: looks the word up and writes the answer into `into`, beside it first and then in its place.
+pub fn write_definition(term: str, into: str) -> bool needs { platform.Words, std.sys.Fs } {
+    let _ = try std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(), into) ?? return false)
+    let beside = "$into.new"
+    if (try std.sys.Fs.write(beside, std.bytes.of_str(platform.define(term)))).is_err() { return false }
+    (try std.sys.Fs.rename(beside, into)).is_ok()
+}
+
+/// Another copy of this program that looks one word up.
+pub struct Defining {
+    priv child: std.sys.IoChild
+    pub term: str
+    priv into: str
+}
+
+pub fn start_define(term: str, into: str) -> Option<platform.Defining> needs { std.sys.Process, std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(into)
+    let cmd = std.sys.command(std.sys.Process.self_path() ?? return .None)
+    for a in ["define", "--into", into.clone(), term.clone()] { std.sys.arg(mut cmd, a) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.Defining { child: move child, term: term.clone(), into: into.clone() }) } else { .None }
+}
+
+/// Whether it has ended. It never waits.
+pub fn Defining.has_ended(mut d: platform.Defining) -> bool { !((try d.child.try_wait()) is .Ok(.None)) }
+
+/// The page it found, if it found one.
+pub fn Defining.end(move d: platform.Defining) -> Option<core.Meaning> needs { std.sys.Process, std.sys.Fs } {
+    let platform.Defining { child, term, into } = move d
+    let _ = try child.close_exit()
+    let text: Option<str> = try std.sys.Fs.read_text(into)
+    let _ = try std.sys.Fs.remove(into)
+    core.meaning_of_answer(term, text ?? return .None)
+}
+
+pub fn Defining.stop(move d: platform.Defining) needs { std.sys.Process } {
+    let platform.Defining { child, .. } = move d
+    child.abort()
+}
