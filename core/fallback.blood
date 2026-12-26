@@ -44,11 +44,15 @@ pub fn Quicklink.is_fallback(q: core.Quicklink) -> bool {
 
 /// Every fallback that can be had now, as entries, in the person's order, switched off or not.
 pub fn Palette.fallbacks(p: core.Palette) -> Vec<u64> {
+    // Quicklinks that need nothing but the words come first, so that Return on words that found nothing searches the web,
+    // as it did before there was a choice. Then those that ask for more, and then Search Files.
     let offered: Vec<str> = []
-    if p.settings.files && p.place_of(core.SEARCH_FILES) is .Some(at) && p.settings.shows(p.entries[at]) { offered.push(core.SEARCH_FILES.clone()) }
     if p.settings.quicklinks {
-        for e in p.entries { if e.kind == .Quicklink && p.settings.shows(e) && p.quicklinks.find(e.id) is .Some(q) && q.is_fallback() { offered.push(e.id.clone()) } }
+        for whole in [true, false] {
+            for e in p.entries { if e.kind == .Quicklink && p.settings.shows(e) && p.quicklinks.find(e.id) is .Some(q) && q.is_fallback() && q.takes_words() == whole { offered.push(e.id.clone()) } }
+        }
     }
+    if p.settings.files && p.place_of(core.SEARCH_FILES) is .Some(at) && p.settings.shows(p.entries[at]) { offered.push(core.SEARCH_FILES.clone()) }
     let out: Vec<u64> = []
     for id in core.ordered_fallbacks(offered, p.fallback_order) { if p.place_of(id) is .Some(at) { out.push(at) } }
     out
