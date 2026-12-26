@@ -11,6 +11,8 @@ pub enum Command {
     Start { shortcut: str, rates: str }
     /// Ask the running copy for something.
     Ask { call: core.Call }
+    /// Run one row, as its own shortcut does. `id` is the row's entry id.
+    Run { id: str }
     Version
     Help
     /// Open the launcher on made-up entries. Picking one prints it and ends.
@@ -42,7 +44,7 @@ pub enum Command {
     Refused { why: str }
 }
 
-pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok --help | --version | settings | unhook | apps | files WORDS | define WORD | rates [URL] | demo | pictures DIR"
+pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok run ID                      run one row, as its own shortcut does\n       orlok --help | --version | settings | unhook | apps | files WORDS | define WORD | rates [URL] | demo | pictures DIR"
 
 /// Rates that central banks publish, gathered by an open project that wants no key and keeps no log of who asks.
 pub const RATES_URL: str = "https://api.frankfurter.dev/v2/rates?base=USD"
@@ -84,6 +86,14 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "define" { return .Refused { why: "define needs a word" } }
     if args[0] == "preview" { return if args.len() == 3 { .Preview { from: args[1].clone(), to: args[2].clone() } } else { .Refused { why: "preview needs a picture and a file to write" } } }
     if args[0] == "picture" { return if args.len() == 4 { .Picture { from: args[1].clone(), folder: args[2].clone(), answer: args[3].clone() } } else { .Refused { why: "picture needs a file, a folder and a file to answer in" } } }
+    if args[0] == "run" {
+        if args.len() == 2 && !args[1].is_empty() {
+            if args[1] == core.QUIT { return .Refused { why: "orlok.quit is not a row to run; use orlok quit" } }
+            return .Run { id: args[1].clone() }
+        }
+        if args.len() < 2 || args[1].is_empty() { return .Refused { why: "run needs a row id" } }
+        return .Refused { why: "unexpected '${args[2]}'" }
+    }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
     if args.len() < want { return .Refused { why: "pictures needs a folder" } }
     if args.len() > want { return .Refused { why: "unexpected '${args[want]}'" } }

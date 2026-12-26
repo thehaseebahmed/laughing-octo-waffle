@@ -307,6 +307,21 @@ the dictionaries turned on in Dictionary.app. Elsewhere the command is not offer
   own switch hides only the fallback.
 - Blood's ui draws one style per text, so each block of the page takes one colour. The copy keeps every part.
 
+## Apps that run
+
+`core/app_actions.blood` gives an app's row Show in Folder (the main key and Return), and, only while the app runs,
+Restart (main key and R), Quit (Control, Shift and Q) and Force Quit (with Option or Alt too). On Linux Blood's window
+takes Control and Q with any other key as its own Quit, so there Quit and Force Quit are in the actions only. `core/running.blood` tells
+which apps run from the system's list of the person's programs, which `orlok_running_list` in `platform/native/apps_*`
+gives: on a Mac by the bundle, on Windows by the program that the Start menu's entry starts (a Store app has none, so it
+gets none of these), and on Linux by the desktop file's program, its file name or its 15-byte short name. A program that
+only starts another, as `env`, `sh`, `python3` or `flatpak` do, says nothing, so such apps get none of them either.
+
+- **Quit asks.** A Mac app gets `terminate`, a Windows app `WM_CLOSE` on each of its windows, and a Linux app
+  `_NET_CLOSE_WINDOW` on each of its X11 windows, or `SIGTERM` when it has none. Only Force Quit ends it at once.
+- **Restart waits at most five seconds** for every one of the app's processes to end, and opens it again only then.
+- The launcher looks at what runs when it opens and after it finds new apps, which takes a few milliseconds.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
@@ -411,7 +426,7 @@ its Blood service.
 | Layout tests | everywhere, headless | every frame, inset and height in the visual spec |
 | Screenshots | each system's CI runner | the real renderer, compared with a stored picture within a tolerance |
 | End to end | Linux in CI | the real program under Xvfb, driven by real key events |
-| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.dev |
+| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.thehaseebahmed.com |
 
 ## Gates
 

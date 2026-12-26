@@ -5,19 +5,19 @@ Paste one line, for yourself alone. The same line updates Orlok later, and keeps
 **macOS**, in Terminal:
 
 ```sh
-curl -fsSL https://orlok.dev/install.sh | sh
+curl -fsSL https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Linux**, in a terminal:
 
 ```sh
-wget -qO- https://orlok.dev/install.sh | sh
+wget -qO- https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-irm https://orlok.dev/install.ps1 | iex
+irm https://orlok.thehaseebahmed.com/install.ps1 | iex
 ```
 
 Without `wget`, the line for macOS works on Linux too.
@@ -60,8 +60,8 @@ Turn on **Start with the computer** too, or the shortcut has nothing to open aft
 
 ## Remove it
 
-- **macOS:** `curl -fsSL https://orlok.dev/install.sh | sh -s -- --uninstall`
-- **Linux:** `wget -qO- https://orlok.dev/install.sh | sh -s -- --uninstall`
+- **macOS:** `curl -fsSL https://orlok.thehaseebahmed.com/install.sh | sh -s -- --uninstall`
+- **Linux:** `wget -qO- https://orlok.thehaseebahmed.com/install.sh | sh -s -- --uninstall`
 - **Windows:** Settings, **Apps**, **Installed apps**, Orlok, **Uninstall**
 
 That also ends starting with the computer, and gives GNOME its keys back. Your settings and what Orlok remembered stay, and it says where.

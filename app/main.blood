@@ -321,6 +321,7 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .ClearClips => s.palette.clear_clips()
         .CopyCommand => s.copying = .Some(s.window.keys_words.clone())
         .AskGnome => s.for_gnome = .Some(s.window.gnome_wish())
+        .OpenKeyboard => if s.window.keys_place.clone() is .Some(run) { s.opening = .Some(run) }
     }
     // The first thing after the welcome is the launcher itself.
     if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
@@ -1282,15 +1283,33 @@ priv fn State.take_rows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui
 priv fn State.press_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
     if at >= s.rows_held.len() { return }
     let id = s.rows_held[at].0.clone()
+    s.press_id(id, mut cmds)
+}
+
+/// Runs a row by id as its shortcut does. A row that needs the launcher opens it first.
+priv fn State.press_id(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
     if s.panel.shown {
         s.take(.Shortcut { id: id.clone(), shown: true }, mut cmds)
-        if s.palette.window_step { s.palette.window_step = false; s.arm_due = .Some(id) }
+        if s.palette.window_step { s.palette.window_step = false; s.arm_due = .Some(id.clone()) }
         return
     }
-    if s.palette.needs_panel(id) { s.row_due = .Some(id); s.turn = .Show; return }
-    s.take(.Shortcut { id, shown: false }, mut cmds)
+    if s.palette.needs_panel(id) { s.row_due = .Some(id.clone()); s.turn = .Show; return }
+    s.take(.Shortcut { id: id.clone(), shown: false }, mut cmds)
     // Nothing is on the screen to hide, and the app in front stays in front.
     if s.turn is .Hide { s.turn = .Stay }
+}
+
+/// Takes a call from another copy, or from the desktop.
+priv fn State.hear_call(mut s: State, call: core.Call, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if call == .Reload { s.edited = true }
+    if call == .Copied { s.heard = true }
+    if call == .Shortcut { s.keys_asked = true }
+    if call == .Run {
+        let id = platform.take_row()
+        if !id.is_empty() { s.press_id(id, mut cmds) }
+        return
+    }
+    s.turn = s.panel.on_call(call)
 }
 
 /// Brings in the pictures of these emoji, and lets go of others.
@@ -1334,7 +1353,7 @@ enum Way {
     /// On made-up entries, once.
     Demo
     /// As the running copy, which stays until it is told to quit.
-    Resident { shortcut: str, rates: str, hidden: bool }
+    Resident { shortcut: str, rates: str, hidden: bool, row: str }
 }
 
 /// `orlok define`: prints what the system's dictionaries say a word means, or writes their answer for the running copy.
@@ -1348,6 +1367,7 @@ priv fn define(term: str, into: str) -> u8 needs { platform.Words, std.sys.Stdio
 /// Opens the window and runs until it is told to stop.
 priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
+    let first_row = if way is .Resident { row, .. } { row.clone() } else { "" }
     let apps = if demo { [] } else { platform.find_apps() }
     let entries = entries_of(apps)
     let r = ui.app.Runner.open<Win, Msg>()
@@ -1372,6 +1392,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
+    // Where this desktop keeps its shortcuts, when Orlok has somewhere to send a person.
+    s.window.keys_place = platform.keyboard_settings()
     let _ = platform.Chrome.stage(core.TOP_MARGIN, 0.0)
     while r.next(mut s, { s, mut shell =>
         shell.window_with(Win.Launcher, core.NAME, ui.app.WindowSpec {
@@ -1444,23 +1466,13 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 let turn = if has { core.Turn.Stay } else { s.panel.lost_keyboard(s.palette.menu is .Some) }
                 if !(turn is .Stay) { s.turn = turn }
             }
-            .Call { call } => {
-                if call == .Reload { s.edited = true }
-                if call == .Copied { s.heard = true }
-                    if call == .Shortcut { s.keys_asked = true }
-                s.turn = s.panel.on_call(call)
-            }
+            .Call { call } => s.hear_call(call, mut cmds)
             .Row { at } => s.press_row(at, mut cmds)
             .Arrived => {
                 if platform.Keys.presses() % 2 == 1 { s.turn = s.panel.on_call(.Toggle) }
                 let rows = platform.Keys.row_presses()
                 for at in 0..64u64 { if (rows >> at) & 1 == 1 { s.press_row(at, mut cmds) } }
-                if core.Call.numbered(platform.Calls.next()) is .Some(call) {
-                    if call == .Reload { s.edited = true }
-                    if call == .Copied { s.heard = true }
-                    if call == .Shortcut { s.keys_asked = true }
-                    s.turn = s.panel.on_call(call)
-                }
+                while core.Call.numbered(platform.Calls.next()) is .Some(call) { s.hear_call(call, mut cmds) }
             }
         }
     }) {
@@ -1484,6 +1496,11 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 if s.file.is_empty() { s.follow(core.Settings {}, [], mut r) }
                 s.save()
                 if !platform.watch_settings(s.home) { say("${core.SLUG}: changes in the settings file show when the launcher opens") }
+                // `orlok run` with no copy running: become the copy, then run the row through the same path as any call.
+                if !first_row.is_empty() && !platform.hand_row(core.Call.Run.number(), first_row) {
+                    say("${core.SLUG}: it could not run ${first_row}")
+                    return 1
+                }
             }
         }
         s.serve_window(mut r)
@@ -1580,13 +1597,18 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     if s.picked is .Some(id) { answer(id) } else { 0 }
 }
 
-/// Becomes the running copy, or asks the one there is to show itself.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+/// Becomes the running copy, or asks the one there is to show itself. With a row, it runs that row.
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool, row: str) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
+        if !row.is_empty() {
+            if platform.hand_row(core.Call.Run.number(), row) { return 0 }
+            say("${core.SLUG}: it could not be handed to the copy that is running")
+            return 1
+        }
         if hidden { say("${core.SLUG}: it is already running"); return 0 }
         return ask(.Show)
     }
-    open(move fonts, .Resident { shortcut: shortcut.clone(), rates: rates.clone(), hidden })
+    open(move fonts, .Resident { shortcut: shortcut.clone(), rates: rates.clone(), hidden, row: row.clone() })
 }
 
 priv fn ask(call: core.Call) -> u8 needs { platform.Calls, platform.Here, std.sys.Stdio } {
@@ -1668,6 +1690,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Index => return index()
         .Files { query } => return list_files(query)
         .Ask { call } => return ask(call)
+        .Run { .. } => {}
         .Picture { from, folder, answer } => return make_picture(from, folder, answer)
         .Preview { from, to } => return if platform.make_preview(from, to) { 0 } else { 1 }
         .Define { term, into } => return define(term, into)
@@ -1678,8 +1701,9 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         return 2
     }
     let fonts = app.font_set(folder)
-    if command is .Open { shortcut, rates } { return begin(move fonts, shortcut, rates, false) }
-    if command is .Start { shortcut, rates } { return begin(move fonts, shortcut, rates, true) }
+    if command is .Open { shortcut, rates } { return begin(move fonts, shortcut, rates, false, "") }
+    if command is .Start { shortcut, rates } { return begin(move fonts, shortcut, rates, true, "") }
+    if command is .Run { id } { return begin(move fonts, "", core.RATES_URL.clone(), true, id) }
     let .Pictures { dir } = command else { return open(move fonts, .Demo) }
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { say("${core.SLUG}: cannot write to $dir"); return 2 }
     match app.draw_pictures(dir, fonts) {

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs Orlok for the person who runs it, on macOS and Linux. Run it again to update.
 #
-#   curl -fsSL https://orlok.dev/install.sh | sh
-#   wget -qO- https://orlok.dev/install.sh | sh
+#   curl -fsSL https://orlok.thehaseebahmed.com/install.sh | sh
+#   wget -qO- https://orlok.thehaseebahmed.com/install.sh | sh
 #
 # With `sh -s -- --uninstall` at the end of that line, it removes Orlok again. Settings stay.
 #
