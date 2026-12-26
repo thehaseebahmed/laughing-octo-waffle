@@ -3,7 +3,7 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji }
+pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji, Windows }
 
 /// What the empty search field says.
 pub fn Mode.prompt(m: core.Mode) -> str {
@@ -15,6 +15,7 @@ pub fn Mode.prompt(m: core.Mode) -> str {
         .Quicklinks => "Search quicklinks…"
         .LinkForm => ""
         .Emoji => "Search emoji and symbols…"
+        .Windows => "Search windows…"
     }
 }
 
@@ -27,6 +28,7 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
         .Files => "No files found"
         .Quicklinks | .LinkForm => if searching { "No matching quicklinks" } else { "No quicklinks yet" }
         .Emoji => "No emoji found"
+        .Windows => if searching { "No matching windows" } else { "No open windows" }
     }
 }
 
@@ -34,6 +36,7 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
 pub fn Palette.nothing(p: core.Palette) -> str {
     let searching = !p.query.trim().is_empty()
     if p.mode == .Files { return p.no_files() }
+    if p.mode == .Windows { return p.no_windows() }
     if p.mode == .Quicklinks && p.quicklinks.locked { return "quicklinks.json cannot be read, so it is left as it is" }
     if p.mode == .Clipboard { if p.blind && p.clips.all.is_empty() { "Copies cannot be seen on this desktop" } else if searching { "No matching entries" } else { p.clip_filter.nothing() } } else { p.mode.nothing(searching) }
 }
@@ -43,7 +46,7 @@ pub fn Palette.has_pane(p: core.Palette) -> bool { p.mode == .Clipboard || p.mod
 
 /// The screen that a command opens inside the launcher, when it opens one.
 pub fn Mode.of(command: str) -> Option<core.Mode> {
-    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else if command == core.EMOJI_SEARCH { .Some(.Emoji) } else { .None }
+    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else if command == core.EMOJI_SEARCH { .Some(.Emoji) } else if command == core.SWITCH_WINDOWS || command == core.SWITCH_WINDOWS_BACK { .Some(.Windows) } else { .None }
 }
 
 /// A screen that waits under the one that is open.
@@ -90,6 +93,8 @@ fn Palette.enter(mut p: core.Palette, mode: core.Mode) {
     p.asked = .None
     p.menu = .None
     if mode == .Emoji { p.load_emoji() }
+    // Read afresh each time the screen opens.
+    if mode == .Windows { p.windows = []; p.windows_due = true; p.windows_locked = false; p.early_steps = 0 }
     p.arrange()
     p.land()
 }

@@ -1,0 +1,171 @@
+// Follows Tinycast's WindowSwitchEntry, WindowSwitchOrder, WindowSwitchPolicy and WindowSwitchQuery.
+/// The open windows of every app, for the screen that switches to one. Nothing here knows what a window is: the
+/// system lists them, and this orders, finds and steps through them.
+namespace core
+
+pub const SWITCH_WINDOWS: str = "orlok.switch-windows"
+pub const SWITCH_WINDOWS_BACK: str = "orlok.switch-windows-backwards"
+
+/// At most so many rows, also when every window matches.
+pub const WINDOWS_MOST: u64 = 200
+
+/// One open window, as the system listed it.
+@derive(Eq, Show)
+pub struct OpenWindow {
+    /// The system's own number for it, which only lasts until the next list.
+    pub handle: u64
+    pub pid: u64 = 0
+    /// The app's name, and the launcher's entry for the app when there is one.
+    pub app: str
+    pub app_id: str = ""
+    pub title: str
+    pub minimized: bool = false
+    /// How near the front: 0 is the front one. Without a place, the largest number.
+    pub rank: u64 = 18446744073709551615
+}
+
+/// A window with no title yet reads as its app.
+pub fn OpenWindow.shown_title(w: core.OpenWindow) -> str { if w.title.trim().is_empty() { w.app.clone() } else { w.title.trim() } }
+
+/// What a person can do with a window from the screen.
+@derive(Copy, Eq, Show)
+pub enum WindowAsk { Switch, Minimize, Hide, Close, Quit, Allow }
+
+/// Which windows the screen offers. Some apps call a minimised window a dialog, and its minimise button keeps
+/// sheets out.
+pub fn is_switchable(standard: bool, minimized: bool, can_minimize: bool) -> bool { standard || minimized && can_minimize }
+
+/// Last used first, minimised ones last. The order is total, so the order the system listed the apps in changes nothing.
+pub fn window_order(windows: [core.OpenWindow]) -> Vec<core.OpenWindow> {
+    let out = windows.to_vec()
+    out.sort_by({ a, b => window_before(a, b) })
+    out
+}
+
+priv fn window_before(a: core.OpenWindow, b: core.OpenWindow) -> std.Ordering {
+    if a.minimized != b.minimized { return if b.minimized { .Less } else { .Greater } }
+    if a.rank != b.rank { return a.rank.cmp(b.rank) }
+    let (x, y) = (core.fold(a.app), core.fold(b.app))
+    if x != y { return x.cmp(y) }
+    a.handle.cmp(b.handle)
+}
+
+/// The places in `windows` that a search finds, the best first. Equally good ones keep the order they came in.
+pub fn windows_found(windows: [core.OpenWindow], query: str, sensitivity: core.Sensitivity) -> Vec<u64> {
+    let text = SearchText.of(query.trim())
+    if text.is_empty() { return [i for i in 0..std.num.min<u64>(windows.len(), core.WINDOWS_MOST)] }
+    // The app's name is found too, but below a title that matches as well.
+    let names = [core.Entry { id: "", title: w.shown_title(), subtitle: w.app.clone(), kind: .Application }.names() for w in windows]
+    let found = core.rank(names, [core.Signals { priority: 0 } for _ in windows], text, sensitivity)
+    [found[i] for i in 0..std.num.min<u64>(found.len(), core.WINDOWS_MOST)]
+}
+
+/// The windows in what the system wrote: a line each, with its number, its process, 1 when minimised, its place
+/// from the front, the app's name and the title, apart by tabs. A line that is not that is left out.
+pub fn windows_in(text: str) -> Vec<core.OpenWindow> {
+    let out: Vec<core.OpenWindow> = []
+    for line in text.split("\n") {
+        let parts = line.split("\t")
+        if parts.len() < 6 { continue }
+        let handle = std.num.parse_u64(parts[0]) ?? continue
+        let pid = std.num.parse_u64(parts[1]) ?? continue
+        let rank = std.num.parse_u64(parts[3]) ?? continue
+        // A title may have tabs of its own.
+        let title = parts[5].clone()
+        for i in 6..parts.len() { title.push(" "); title.push(parts[i]) }
+        out.push(core.OpenWindow { handle, pid, minimized: parts[2] == "1", rank, app: parts[4].clone(), title })
+    }
+    out
+}
+
+/// The section of the screen: every window, or what the search finds.
+fn Palette.window_sections(p: core.Palette) -> Vec<core.Section> {
+    let found = core.windows_found(p.windows, p.query, p.settings.sensitivity)
+    if found.is_empty() { return [] }
+    [core.Section { title: if p.query.trim().is_empty() { "Windows" } else { "Results" }, entries: found }]
+}
+
+/// The window that is selected on its screen.
+pub fn Palette.chosen_window(p: core.Palette) -> Option<core.OpenWindow> {
+    if p.mode != .Windows { return .None }
+    .Some(p.windows[p.index_at(p.selected)?].clone())
+}
+
+/// Takes a fresh list, in the order of the screen. The selection goes back to the first row.
+pub fn Palette.set_windows(mut p: core.Palette, move windows: Vec<core.OpenWindow>) {
+    p.windows = core.window_order(windows)
+    p.windows_due = false
+    if p.mode != .Windows { return }
+    p.arrange()
+    p.selected = 0
+    p.follow()
+    let steps = p.early_steps
+    p.early_steps = 0
+    for _ in 0..(if steps < 0 { -steps } else { steps }).to_u64() { p.step_window(steps < 0) }
+}
+
+/// One row down, or up, wrapping round, as a second press of the shortcut does.
+pub fn Palette.step_window(mut p: core.Palette, up: bool) {
+    let count = p.row_count()
+    if count == 0 { return }
+    p.selected = if up { (p.selected + count - 1) % count } else { (p.selected + 1) % count }
+    p.follow()
+}
+
+/// A window was minimised from the screen: it joins the minimised ones at once, as the system may take a moment.
+pub fn Palette.was_minimized(mut p: core.Palette, handle: u64) {
+    for i in 0..p.windows.len() { if p.windows[i].handle == handle { p.windows[i].minimized = true } }
+    p.windows = core.window_order(p.windows)
+    p.arrange()
+    p.selected = std.num.min<u64>(p.selected, p.row_count().saturating_sub(1))
+    p.follow()
+}
+
+/// The windows of a process that has ended leave the list.
+pub fn Palette.process_ended(mut p: core.Palette, pid: u64) {
+    let before = p.windows.len()
+    p.windows = [w.clone() for w in p.windows if w.pid != pid]
+    if p.windows.len() == before { return }
+    p.arrange()
+    p.selected = std.num.min<u64>(p.selected, p.row_count().saturating_sub(1))
+    p.follow()
+}
+
+/// What Return or a menu row asks of the selected window.
+pub fn Palette.window_outcome(p: core.Palette, ask: core.WindowAsk) -> core.Outcome {
+    if p.mode == .Windows && p.windows_locked { return .Window { handle: 0, pid: 0, ask: .Allow } }
+    let w = p.chosen_window() ?? return .None
+    .Window { handle: w.handle, pid: w.pid, ask }
+}
+
+/// The actions of a window. Hiding an app is a Mac's; closing one window is for the others, where an app has no
+/// windows of its own to hide.
+fn Palette.window_menu(p: core.Palette) -> Option<core.Menu> {
+    let w = p.chosen_window() ?? return .None
+    let items = [core.MenuItem { title: "Switch to Window", action: .Run, chord: .Some(core.Chord.enter()) }].to_vec()
+    if !w.minimized { items.push(core.MenuItem { title: "Minimize Window", action: .WindowAsk { ask: .Minimize }, chord: .Some(core.Chord { key: "M", control: true, shift: true }), starts_section: true }) }
+    if std.os.target_os() == 1 {
+        items.push(core.MenuItem { title: "Hide Application", action: .WindowAsk { ask: .Hide }, chord: .Some(core.Chord { key: "H", control: true, shift: true }), starts_section: w.minimized })
+    } else {
+        items.push(core.MenuItem { title: "Close Window", action: .WindowAsk { ask: .Close }, chord: .Some(core.Chord { key: "W", control: true, shift: true }), starts_section: w.minimized })
+    }
+    items.push(core.MenuItem { title: "Quit Application", action: .WindowAsk { ask: .Quit }, chord: .Some(core.Chord { key: "Q", control: true, shift: true }), danger: true })
+    .Some(core.Menu { header: w.shown_title(), items })
+}
+
+/// What the screen says when it has no rows.
+pub fn Palette.no_windows(p: core.Palette) -> str {
+    if p.windows_locked { return "Switching windows needs Accessibility. Press Return to allow it" }
+    if !p.query.trim().is_empty() { "No matching windows" } else if p.windows_due { "Looking for windows…" } else { "No open windows" }
+}
+
+/// The word for an ask, as the made-up runs of the tests print it.
+pub fn ask_word(a: core.WindowAsk) -> str {
+    match a { .Switch => "switch", .Minimize => "minimize", .Hide => "hide", .Close => "close", .Quit => "quit", .Allow => "allow" }
+}
+
+/// The modifiers of a shortcut as the system's own count of held keys has them: 1 Shift, 2 Control, 4 Alt or Option,
+/// 8 Command, Windows or Super.
+pub fn mod_bits(k: core.Shortcut) -> u32 {
+    (if k.shift { 1u32 } else { 0 }) | (if k.ctrl { 2u32 } else { 0 }) | (if k.option { 4u32 } else { 0 }) | (if k.command { 8u32 } else { 0 })
+}

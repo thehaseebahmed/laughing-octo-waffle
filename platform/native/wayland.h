@@ -10,6 +10,9 @@ void orlok_wayland_bring(uint64_t target);
 uint32_t orlok_wayland_press_paste(uint64_t target);
 uint64_t orlok_wayland_app_name(uint64_t target, uint8_t *out, uint64_t room);
 uint32_t orlok_wayland_watch_copies(uint32_t start);
+uint32_t orlok_wayland_lists_windows(void);
+uint64_t orlok_wayland_windows(uint8_t *out, uint64_t room);
+uint32_t orlok_wayland_window_do(uint64_t number, uint32_t what);
 // Asks the desktop for a shortcut. Its answer comes later, see shortcut_portal.c.
 void orlok_ask_desktop(uint32_t keysym, uint32_t mods);
 

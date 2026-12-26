@@ -64,7 +64,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -221,7 +221,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
         .SystemSettings => [core.Group { title: "System Settings", rows: [core.Row { setting: .SystemSettings, title: "Find system settings", control: .Switch { on: s.system_settings } }] }]
-        .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }] }]
+        .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }, core.Row { setting: .Windows, title: "Switch windows", note: if s.windows_able { "Every open window of every app, last used first." } else { "This desktop does not let one app list the windows of others." }, control: .Switch { on: s.windows && s.windows_able } }] }]
         .Files => [core.Group { title: "File search", rows: [
             files
             core.Row { setting: .HiddenFiles, title: "Hidden files too", control: .Switch { on: s.file_hidden } }
@@ -356,6 +356,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .HiddenFiles => s.file_hidden = !s.file_hidden
         .FilesInLauncher => s.files_in_launcher = !s.files_in_launcher
         .Emoji => s.emoji = !s.emoji
+        .Windows => s.windows = !s.windows
         _ => {}
     }
 }

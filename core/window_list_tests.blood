@@ -1,0 +1,191 @@
+// Follows Tinycast's WindowSwitchTests.swift.
+namespace core
+
+priv fn window(handle: u64, app: str, title: str, minimized: bool, rank: u64) -> core.OpenWindow {
+    core.OpenWindow { handle, pid: handle + 100, app: app.clone(), title: title.clone(), minimized, rank }
+}
+
+priv fn safari(handle: u64) -> core.OpenWindow { window(handle, "Safari", "Window", false, 0) }
+
+priv fn searchable() -> Vec<core.OpenWindow> {
+    [window(0, "Mail", "Drafts", false, 0), window(1, "Safari", "Inbox", false, 0), window(2, "Safari", "Inbox archive", false, 0)].to_vec()
+}
+
+priv fn handles(ws: [core.OpenWindow]) -> Vec<u64> { [w.handle for w in ws] }
+
+test "a window is known by the number the system gave it" {
+    assert safari(7).handle == 7
+}
+
+test "a window without a title reads as its app" {
+    assert window(0, "Safari", "Notes.md", false, 0).shown_title() == "Notes.md"
+    assert window(0, "Preview", "", false, 0).shown_title() == "Preview"
+    assert window(0, "Preview", "   ", false, 0).shown_title() == "Preview"
+}
+
+test "a search finds the title, and the app's name too" {
+    let ws = [window(0, "Safari", "Inbox", false, 0)].to_vec()
+    assert core.windows_found(ws, "Inbox", .Medium) == [0u64]
+    assert core.windows_found(ws, "Safari", .Medium) == [0u64]
+}
+
+test "windows in front come first, and minimised ones last" {
+    let ws = [window(0, "Mail", "Window", false, 2), window(1, "Safari", "Window", true, 0), safari(2), safari(3), window(4, "Zed", "Window", false, 18446744073709551615)].to_vec()
+    assert handles(core.window_order(ws)) == [2u64, 3, 0, 4, 1]
+}
+
+test "the order does not depend on the order the system listed them in, and keeps every window" {
+    let apps = ["Mail", "Safari", "Zed"]
+    let ws: Vec<core.OpenWindow> = []
+    for i in 0..12u64 { ws.push(window(i, apps[i % 3], "Window", i % 4 == 0, i % 3)) }
+    let backwards: Vec<core.OpenWindow> = []
+    for i in 0..ws.len() { backwards.push(ws[ws.len() - 1 - i].clone()) }
+    let sorted = core.window_order(ws)
+    assert handles(sorted) == handles(core.window_order(backwards))
+    let all = handles(sorted)
+    all.sort()
+    assert all == handles(ws)
+    let first = sorted.len()
+    for i in 0..sorted.len() { if sorted[i].minimized && first == sorted.len() { first = i } }
+    for i in first..sorted.len() { assert sorted[i].minimized }
+}
+
+test "standard windows are offered, and minimised ones that could be minimised" {
+    assert core.is_switchable(true, false, true)
+    assert core.is_switchable(true, true, true)
+    assert core.is_switchable(false, true, true)
+    assert !core.is_switchable(false, false, true)
+    assert !core.is_switchable(false, true, false)
+}
+
+test "a search keeps the order of equally good matches" {
+    assert core.windows_found(searchable(), "", .Medium) == [0u64, 1, 2]
+    assert core.windows_found(searchable(), "Safari", .Medium) == [1u64, 2]
+    assert core.windows_found(searchable(), "zzz", .Medium).is_empty()
+}
+
+test "the exact title leads" {
+    assert core.windows_found(searchable(), "Inbox", .Medium)[0] == 1
+}
+
+test "at most two hundred rows, also when every window matches" {
+    let ws: Vec<core.OpenWindow> = []
+    for i in 0..(core.WINDOWS_MOST + 50) { ws.push(window(i, "Safari", "Tab $i", false, 0)) }
+    assert core.windows_found(ws, "", .Medium).len() == core.WINDOWS_MOST
+    assert core.windows_found(ws, "Tab", .Medium).len() == core.WINDOWS_MOST
+}
+
+// ---- Orlok's own ----
+
+test "the lines the system writes become windows, and others are left out" {
+    let ws = core.windows_in("12\t340\t0\t1\tFirefox\tNews\tand more\nbad line\n13\t341\t1\t0\tFiles\t\n")
+    assert ws.len() == 2
+    assert ws[0] == core.OpenWindow { handle: 12, pid: 340, app: "Firefox", title: "News and more", rank: 1 }
+    assert ws[1].minimized && ws[1].title.is_empty() && ws[1].shown_title() == "Files"
+}
+
+priv fn window_palette() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.windows = true
+    p
+}
+
+priv fn three() -> Vec<core.OpenWindow> { [window(1, "Mail", "Inbox", false, 0), window(2, "Notes", "List", false, 1), window(3, "Zed", "main.c", true, 2)].to_vec() }
+
+test "the commands are there only when switched on, and where the desktop lets them" {
+    let p = core.Palette.new(core.own_commands(), [])
+    let .Some(at) = p.place_of(core.SWITCH_WINDOWS) else { assert false; return }
+    assert !p.settings.shows(p.entries[at])
+    p.settings.windows = true
+    assert p.settings.shows(p.entries[at])
+    p.settings.windows_able = false
+    assert !p.settings.shows(p.entries[at])
+}
+
+test "the screen waits for the list, and Return switches to the selected window" {
+    let p = window_palette()
+    assert p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false }) == .None
+    assert p.mode == .Windows && p.windows_due
+    assert p.nothing() == "Looking for windows…"
+    p.set_windows(three())
+    assert !p.windows_due && p.row_count() == 3
+    assert p.chosen_window() is .Some(w) && w.handle == 1
+    assert p.verb() == .Some("Switch to Window")
+    assert p.on(.Activate) == .Window { handle: 1, pid: 101, ask: .Switch }
+}
+
+test "pressing the shortcut again steps down, and backwards starts on the last window" {
+    let p = window_palette()
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
+    p.set_windows(three())
+    assert p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: true }) == .None
+    assert p.window_step && p.selected == 1
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS_BACK.clone(), shown: true })
+    assert p.selected == 0
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS_BACK.clone(), shown: true })
+    assert p.selected == 2
+    let q = window_palette()
+    let _ = q.on(.Shortcut { id: core.SWITCH_WINDOWS_BACK.clone(), shown: false })
+    q.set_windows(three())
+    assert q.selected == 2
+}
+
+test "a press before the list arrives still counts" {
+    let p = window_palette()
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: true })
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: true })
+    p.set_windows(three())
+    assert p.selected == 2
+}
+
+test "typing finds windows by title and by app" {
+    let p = window_palette()
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
+    p.set_windows(three())
+    let _ = p.on(.Query { text: "note" })
+    assert p.row_count() == 1 && p.chosen_window() is .Some(w) && w.title == "List"
+    let _ = p.on(.Query { text: "zzz" })
+    assert p.row_count() == 0 && p.nothing() == "No matching windows"
+}
+
+test "a minimised window joins the minimised ones, and an ended app's windows go" {
+    let p = window_palette()
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
+    p.set_windows(three())
+    assert p.on(.WindowKey { ask: .Minimize }) == .Window { handle: 1, pid: 101, ask: .Minimize }
+    p.was_minimized(1)
+    assert handles(p.windows) == [2u64, 1, 3]
+    p.process_ended(102)
+    assert handles(p.windows) == [1u64, 3]
+    assert p.selected < p.row_count()
+}
+
+test "the actions of a window" {
+    let p = window_palette()
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
+    p.set_windows(three())
+    let _ = p.on(.ToggleActions)
+    let .Some(menu) = p.menu_content() else { assert false; return }
+    assert menu.header == "Inbox"
+    let titles = [i.title.clone() for i in menu.items]
+    assert titles[0] == "Switch to Window" && titles[1] == "Minimize Window" && titles[titles.len() - 1] == "Quit Application"
+    assert titles.contains(if std.os.target_os() == 1 { "Hide Application" } else { "Close Window" })
+}
+
+test "without permission the screen says how to get it, and Return asks for it" {
+    let p = window_palette()
+    let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
+    p.windows_locked = true
+    p.set_windows([])
+    assert p.nothing().contains("Accessibility")
+    assert p.verb() == .Some("Allow")
+    assert p.on(.Activate) == .Window { handle: 0, pid: 0, ask: .Allow }
+}
+
+test "the modifiers of a shortcut, as the system counts held keys" {
+    for (text, bits) in [("alt+tab", 4u32), ("ctrl+shift+tab", 3), ("cmd+tab", 8)] {
+        let .Some(k) = core.Shortcut.parse(text) else { assert false; return }
+        assert core.mod_bits(k) == bits
+    }
+}

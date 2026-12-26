@@ -90,6 +90,12 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         }
         v.on_key(ui.KeyIn.Char { ch: 'r' }, main, .RestartApp)
     }
+    if p.mode == .Windows && p.chosen_window() is .Some {
+        v.on_key(ui.KeyIn.Char { ch: 'm' }, ui.Mods { shift: true, ..control }, .WindowKey { ask: .Minimize })
+        if look.mac { v.on_key(ui.KeyIn.Char { ch: 'h' }, ui.Mods { shift: true, ..control }, .WindowKey { ask: .Hide }) } else { v.on_key(ui.KeyIn.Char { ch: 'w' }, ui.Mods { shift: true, ..control }, .WindowKey { ask: .Close }) }
+        // Blood's window on Linux keeps Control and Q for its own Quit, as for an app's row.
+        if look.mac || look.windows { v.on_key(ui.KeyIn.Char { ch: 'q' }, ui.Mods { shift: true, ..control }, .WindowKey { ask: .Quit }) }
+    }
     if p.mode == .Files {
         v.on_key(ui.KeyIn.Char { ch: 'p' }, main, .ToggleFilter)
     }
@@ -216,6 +222,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) }
                 .File { row, at } => view.found_row(mut v, i, p.found[at], row, p, c)
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
+                .Row { row, entry } if p.mode == .Windows => view.window_row(mut v, i, p.windows[entry], row, p, icons, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)

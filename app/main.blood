@@ -45,6 +45,16 @@ struct State {
     /// An app to restart once the panel is gone, and one that restarts: its id, the processes it waits for to end,
     /// and until when it waits.
     restart_wish: Option<str> = .None
+    /// A window to switch to, or to do something else with, from the screen of windows.
+    window_wish: Option<(u64, u64, core.WindowAsk)> = .None
+    /// The row whose shortcut stepped through the windows, until its modifiers are looked at.
+    arm_due: Option<str> = .None
+    /// The modifiers of that shortcut while they are held, as `platform.Apps.mods_held` counts them. Letting go switches.
+    armed: u32 = 0
+    /// When to read the windows again, after one was asked to close or its app to quit. 0 for not.
+    windows_again_at: f64 = 0.0
+    /// Whether this desktop lets the windows of other apps be listed, once it has been asked.
+    windows_able: Option<bool> = .None
     /// Quicklinks to import from a file of the person's choosing (true), or to export to one, once the panel is gone.
     link_file: Option<bool> = .None
     restarting: Option<(str, Vec<u64>, f64)> = .None
@@ -235,6 +245,12 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         }
         .OpenFile { path } => s.file_wish = .OpenFile { path }
         .ShowFile { path } => s.file_wish = .ShowFile { path }
+        .Window { handle, pid, ask } => if s.demo {
+            s.picked = .Some("window ${core.ask_word(ask)} $handle")
+            s.turn = .Quit
+        } else {
+            s.window_wish = .Some((handle, pid, ask))
+        }
         .EndApp { id, force } => if s.demo {
             s.picked = .Some(if force { "force quit $id" } else { "quit $id" })
             s.turn = .Quit
@@ -996,6 +1012,68 @@ priv fn State.title_of(s: State, id: str) -> str {
     "The app"
 }
 
+/// Lists the open windows for their screen, each with the launcher's entry for its app where one fits.
+priv fn State.read_windows(mut s: State) needs { platform.Apps, std.sys.Stdio } {
+    let .Some(listed) = platform.open_windows() else {
+        if !s.palette.windows_locked { say("${core.SLUG}: switching windows needs Accessibility") }
+        s.palette.windows_locked = true
+        s.palette.set_windows([])
+        return
+    }
+    s.palette.windows_locked = false
+    let running = platform.running_apps(s.apps)
+    let out: Vec<core.OpenWindow> = []
+    for w in listed {
+        let id = ""
+        if w.pid != 0 { for (at, pids) in running { if pids.contains(w.pid) { id = at.clone(); break } } }
+        // Wayland does not say whose process a window is, only its app's name.
+        if id.is_empty() && !w.app.is_empty() {
+            let name = core.fold(w.app)
+            for a in s.apps { if a.entry.kind == .Application && (core.fold(a.entry.title) == name || a.entry.id.ends_with(".${w.app}") || a.entry.id.ends_with(".${w.app}.desktop")) { id = a.entry.id.clone(); break } }
+        }
+        let app = if id.is_empty() { w.app.clone() } else { s.title_of(id) }
+        out.push(core.OpenWindow { app, app_id: id, ..w.clone() })
+    }
+    s.palette.set_windows(move out)
+}
+
+/// The screen of windows: reads them when it opens, switches when the shortcut's modifiers are let go, and does what
+/// was asked with a window. Switching happens before the launcher hides, while Orlok may still give the front away.
+priv fn State.tend_windows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Apps, std.sys.Clock, platform.Chrome, ui.WindowHost, std.sys.Stdio, std.sys.Process } {
+    if s.demo { return }
+    if s.windows_able is .None && s.palette.settings.windows { s.windows_able = .Some(platform.Apps.windows_able() > 0) }
+    s.palette.settings.windows_able = s.windows_able ?? true
+    if s.arm_due.take() is .Some(id) {
+        let want: u32 = 0
+        for (at, text) in s.rows_held { if at == id && core.Shortcut.parse(text) is .Some(k) { want = core.mod_bits(k) } }
+        if want != 0 && platform.Apps.mods_held() & want == want { s.armed = want }
+    }
+    if s.armed != 0 {
+        // Escape while stepping switches to nothing.
+        if !s.panel.shown || s.palette.mode != .Windows || s.turn is .Hide {
+            s.armed = 0
+        } else if platform.Apps.mods_held() & s.armed != s.armed {
+            s.armed = 0
+            if s.palette.window_outcome(.Switch) is .Window { handle, pid, ask } { s.window_wish = .Some((handle, pid, ask)) }
+        }
+    }
+    let again = s.windows_again_at > 0.0 && now() >= s.windows_again_at
+    if s.panel.shown && s.palette.mode == .Windows && (s.palette.windows_due || again) {
+        s.windows_again_at = 0.0
+        s.read_windows()
+        r.invalidate(.Launcher)
+    }
+    let .Some((handle, pid, ask)) = s.window_wish.take() else { return }
+    match ask {
+        .Switch => if platform.Apps.raise_window(handle, pid) > 0 { s.turn = .Hide { give_back: false } } else { s.tell("That window is not there any more", .Failed, mut r); s.windows_again_at = now() }
+        .Minimize => if platform.Apps.minimize_window(handle) > 0 { s.palette.was_minimized(handle); r.invalidate(.Launcher) } else { s.tell("That window is not there any more", .Failed, mut r) }
+        .Close => { if platform.Apps.close_window(handle) == 0 { s.tell("That window is not there any more", .Failed, mut r) }; s.windows_again_at = now() + 0.5 }
+        .Hide => if platform.Apps.hide_app(pid) > 0 { s.turn = .Hide { give_back: false } } else { s.tell("It could not be hidden", .Failed, mut r) }
+        .Quit => { if platform.Apps.end(pid, 0) == 0 { s.tell("It could not be asked to quit", .Failed, mut r) }; s.windows_again_at = now() + 1.0 }
+        .Allow => platform.Apps.allow_windows()
+    }
+}
+
 /// Reads quicklinks from a file the person picks and adds those that are new, or writes them all into one.
 priv fn State.transfer_links(mut s: State, import: bool, mut r: ui.app.Runner<Win, Msg>) needs { platform.FileActs, std.sys.Process, std.sys.Env, std.sys.Fs, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
     if s.palette.quicklinks.locked { s.tell("quicklinks.json cannot be read, so it is left as it is", .Failed, mut r); return }
@@ -1106,7 +1184,11 @@ priv fn State.take_rows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui
 priv fn State.press_row(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
     if at >= s.rows_held.len() { return }
     let id = s.rows_held[at].0.clone()
-    if s.panel.shown { s.take(.Shortcut { id, shown: true }, mut cmds); return }
+    if s.panel.shown {
+        s.take(.Shortcut { id: id.clone(), shown: true }, mut cmds)
+        if s.palette.window_step { s.palette.window_step = false; s.arm_due = .Some(id) }
+        return
+    }
     if s.palette.needs_panel(id) { s.row_due = .Some(id); s.turn = .Show; return }
     s.take(.Shortcut { id, shown: false }, mut cmds)
     // Nothing is on the screen to hide, and the app in front stays in front.
@@ -1209,6 +1291,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
+        if s.armed != 0 || s.windows_again_at > 0.0 { shell.every("windows", std.time.millis(20), .Tick) }
         if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
         if readying is .Some || !s.incoming.is_empty() || previewing is .Some { shell.every("pictures", std.time.millis(40), .Pictures) }
@@ -1321,6 +1404,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             if s.turn is .Stay { s.turn = s.panel.lost_keyboard(s.palette.menu is .Some) }
         }
         s.write_down(mut r)
+        s.tend_windows(mut r)
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show {
