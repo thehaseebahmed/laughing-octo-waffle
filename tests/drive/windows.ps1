@@ -400,7 +400,8 @@ if ((Get-Clipboard) -ne "hunter2") { Fail "nothing was copied as a password mana
 Start-Sleep -Milliseconds 800
 if (Select-String -Quiet "hunter2" $clips) { Fail "a password was kept" }
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("clipboard history"); Start-Sleep -Milliseconds 300; Press 0x0D; $null = Shot "33-clipboard"
-Press 0x28; Press 0x0D; Start-Sleep 1; $null = Shot "34-clipboard-pasted"
+# Control and N moves down as the down arrow does.
+Chord 0x11 0x4E; Press 0x0D; Start-Sleep 1; $null = Shot "34-clipboard-pasted"
 if ((Get-Content "$Out\paper.txt") -ne "48first from outside") { Fail "the app has '$(Get-Content "$Out\paper.txt")' and not the second newest copy too" }
 # Tab opens it too, with what is typed.
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("second"); Start-Sleep -Milliseconds 300; Press 0x09; Chord 0x11 0xBE; $null = Shot "35-clipboard-pin"
