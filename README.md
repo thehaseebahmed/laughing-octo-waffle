@@ -18,19 +18,19 @@ Paste one line. It installs Orlok for you alone and opens it. Run it again to up
 **macOS**, in Terminal:
 
 ```sh
-curl -fsSL https://orlok.dev/install.sh | sh
+curl -fsSL https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Linux**, in a terminal:
 
 ```sh
-wget -qO- https://orlok.dev/install.sh | sh
+wget -qO- https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-irm https://orlok.dev/install.ps1 | iex
+irm https://orlok.thehaseebahmed.com/install.ps1 | iex
 ```
 
 [More about installing](docs/install.md): what the line does, how to remove Orlok, and how to do it by hand.
