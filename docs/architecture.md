@@ -183,6 +183,13 @@ that can be filled in is handed to it. What it cannot understand stays as it was
   clipboard nor the clock.
 - Three searches are there until somebody changes one. Nothing is sent before Return.
 
+## Names in other scripts
+
+`core/romanize.blood` spells a name in Latin letters when it has Cyrillic (by the BGN/PCGN table) or Japanese kana in it
+(Hepburn, with kanji left out, since a Han reading would be Mandarin). `Entry.names` adds that spelling to the names that
+rank like the title, so `telegram` finds Телеграм and `memo` finds メモ帳, and typing in the name's own script still
+finds it as before. A name in Han alone has no spelling yet: that needs a reading for each of thousands of characters.
+
 ## The compact bar
 
 With `appearance.compactMode`, `Palette.compact` says when only the search field shows: nothing typed, nothing else open,
