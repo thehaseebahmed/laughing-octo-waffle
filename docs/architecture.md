@@ -366,6 +366,9 @@ tiling took it in.
   remembers holds where each window was and whether tiling hid it. If it cannot be written, nothing moves. Switching
   off and quitting use it and throw it away. A start that finds one, after a crash or a forced quit, shows what tiling
   hid and puts every window back before anything else, and says so.
+- **The border** around the window with the focus is Orlok's red, 3 pixels inside its frame. On X11 it is four thin
+  windows that no window manager frames and that clicks go through (an empty XFixes input shape); the watch leaves
+  their own events out, so moving the border never starts another round.
 - **Put aside means minimised**, on X11 for now. A window the person minimised leaves the tiles; one that tiling put
   aside, on a workspace out of view, stays on it.
 

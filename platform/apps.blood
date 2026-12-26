@@ -52,6 +52,8 @@ pub extern service Apps {
     fn tiling_report(mut out: [u8]) -> u64 = "orlok_tiling_report"
     /// Starts or stops the watch that says `core.Call.Windows` when windows open, close, move or take the focus.
     fn tiling_watch(on: u32) -> u32 = "orlok_tiling_watch"
+    /// Draws Orlok's red border inside this frame, `width` thick, over every window; a width of 0 takes it away.
+    fn tiling_border(x: i64, y: i64, w: i64, h: i64, width: u32, rgb: u32) -> u32 = "orlok_tiling_border"
 }
 
 const MACOS: u8 = 1

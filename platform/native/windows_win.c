@@ -197,3 +197,4 @@ uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int
 // Tiling (#65) comes to this system in a later pull request: nothing is reported or watched yet.
 uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) { (void)out; (void)room; return 0; }
 uint32_t orlok_tiling_watch(uint32_t on) { (void)on; return 0; }
+uint32_t orlok_tiling_border(int64_t x, int64_t y, int64_t w, int64_t h, uint32_t width, uint32_t rgb) { (void)x; (void)y; (void)w; (void)h; (void)width; (void)rgb; return 0; }

@@ -120,3 +120,15 @@ test "the way back leaves a window the person minimised, and one that is gone" {
     let mine = core.TilingReport { windows: [core.ReportedWindow { hidden: true, ..placed.windows[0].clone() }], ..placed.clone() }
     assert t.ledger().way_back(mine).is_empty()
 }
+
+test "the border follows the window with the focus, and goes where it is put aside" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 2)
+    let (t, steps) = core.Tiling {}.round(r)
+    let (t2, _) = t.round(tl_obey(r, steps))
+    assert t2.border() == .Some(wr(720.0, 0.0, 720.0, 900.0))
+    let (t3, _) = t2.command(.Focus { way: .Left })
+    assert t3.border() == .Some(wr(0.0, 0.0, 720.0, 900.0))
+    let (t4, _) = t2.command(.Go { space: 4 })
+    assert t4.border() is .None
+    assert core.Tiling { stood_down: true, ..t2.clone() }.border() is .None
+}

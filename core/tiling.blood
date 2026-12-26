@@ -96,3 +96,20 @@ pub fn Ledger.way_back(l: core.Ledger, r: core.TilingReport) -> Vec<core.Step> {
 pub fn ledger_in(text: str) -> Option<core.Ledger> { if (try std.json.decode<core.Ledger>(text)) is .Ok(l) { .Some(l) } else { .None } }
 
 pub fn Ledger.text(l: core.Ledger) -> str { std.json.encode(l) }
+
+// ---- The border ----
+
+/// The border around the window with the focus, in Orlok's red.
+pub const BORDER_WIDTH: u32 = 3
+pub const BORDER_RGB: u32 = 0xFF4258
+
+/// Where the border goes: around the window with the focus where it is shown. A window that would not take its place
+/// gets it where it is.
+pub fn Tiling.border(t: core.Tiling) -> Option<core.Rect> {
+    if t.stood_down || t.desk.focus == 0 { return .None }
+    let w = t.desk.focus
+    let seat = t.desk.arrange().find({ s => s.window == w }) ?? return .None
+    if !seat.shown { return .None }
+    if t.reconcile.refused.any({ r => r.0 == w }) { if t.last.find({ l => l.window == w }) is .Some(seen) { return .Some(seen.frame) } }
+    .Some(seat.frame)
+}

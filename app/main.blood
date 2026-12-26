@@ -78,6 +78,8 @@ struct State {
     tiling_asked: Option<core.TilingCommand> = .None
     /// Whether tiling's keys were wanted the last time the rows' keys were taken.
     tiling_keys_taken: bool = false
+    /// Where the border was last drawn.
+    border_at: Option<core.Rect> = .None
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -1146,6 +1148,16 @@ priv fn State.tile(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Stdi
         s.ledger = l
     }
     for step in steps { tile_step(step) }
+    s.draw_border()
+}
+
+/// Orlok's red around the window with the focus, moved only when its place changed.
+priv fn State.draw_border(mut s: State) needs { platform.Apps } {
+    let want: Option<core.Rect> = if s.tiling_able == .Some(true) { s.tiling.border() } else { .None }
+    if want == s.border_at { return }
+    s.border_at = want
+    let .Some(f) = want else { let _ = platform.Apps.tiling_border(0, 0, 0, 0, 0, 0); return }
+    let _ = platform.Apps.tiling_border(f.x.round().to_i64(), f.y.round().to_i64(), f.w.round().to_i64(), f.h.round().to_i64(), core.BORDER_WIDTH, core.BORDER_RGB)
 }
 
 /// A command from a row. The round that the launcher's going away starts has already taken in the window in front.
@@ -1160,6 +1172,7 @@ priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform
         s.ledger = l
     }
     for step in steps { tile_step(step) }
+    s.draw_border()
 }
 
 /// Every window back where it was, the watch stopped and the way back thrown away: for switching off and for quitting.
@@ -1167,6 +1180,8 @@ priv fn State.stop_tiling(mut s: State) needs { platform.Apps, std.sys.Fs } {
     if s.tiling_able != .Some(true) { return }
     if platform.tiling_report() is .Some(r) { for step in s.tiling.put_back(r) { tile_step(step) } }
     let _ = platform.Apps.tiling_watch(0)
+    let _ = platform.Apps.tiling_border(0, 0, 0, 0, 0, 0)
+    s.border_at = .None
     platform.forget_ledger(s.folder)
     s.tiling = core.Tiling {}
     s.ledger = core.Ledger {}
