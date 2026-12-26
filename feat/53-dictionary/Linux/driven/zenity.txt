@@ -1,0 +1,2 @@
+--file-selection --save --confirm-overwrite --title=Export Quicklinks --filename=/home/runner/Quicklinks.json --file-filter=*.json
+--file-selection --title=Import Quicklinks --file-filter=*.json --file-filter=*
