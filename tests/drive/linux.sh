@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 38 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 40 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -750,6 +750,31 @@ full && fail "Left Half left the window in full screen"
 [ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "Left Half from full screen put the window at $(placed), not $wx $wy $((mid - wx)) $wh"
 move "restore"
 [ "$(placed)" = "$began" ] || fail "Restore after full screen put the window at $(placed), not back at $began"
+# Notes: switched on, Create Note makes an empty Untitled.md and opens it. What is written in it names it in the list, a
+# search finds it by a word in it, Return opens it, and it goes to the trash only after a question.
+notes="$XDG_DATA_HOME/orlok/Notes"
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s.setdefault("notes", {})["enabled"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+sleep 1; rm -f "$out/xdg.txt"
+xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'create note'; sleep 0.3; xdotool key Return; until_true 30 gone || fail "Create Note did not hide the launcher"
+until_true 30 [ -e "$notes/Untitled.md" ] || fail "Create Note made no Untitled.md"
+[ -s "$notes/Untitled.md" ] && fail "a new note is not empty"
+until_true 30 grep -qx "$notes/Untitled.md" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "the new note was not opened"; }
+printf '# Plan\nbuy oat milk\ncall the plumber\n' > "$notes/Untitled.md"
+echo 'Nothing here' > "$notes/Other.md"; touch -d '1 hour ago' "$notes/Other.md"
+xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search notes'; sleep 0.3; xdotool key Return; sleep 0.8; shot 78-notes
+xdotool type --delay 30 plumber; sleep 0.5; shot 79-notes-search
+rm -f "$out/xdg.txt"; xdotool key Return; until_true 30 gone || fail "opening a note did not hide the launcher"
+until_true 30 grep -qx "$notes/Untitled.md" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "the note that was found was not opened"; }
+xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search notes'; sleep 0.3; xdotool key Return; sleep 0.8
+xdotool key ctrl+x; sleep 0.3; shot 80-notes-trash; xdotool key Return; sleep 0.3
+[ -e "$notes/Untitled.md" ] || fail "the note went to the trash without a yes"
+xdotool key ctrl+x; sleep 0.3; xdotool key Tab Return
+until_true 30 [ ! -e "$notes/Untitled.md" ] || fail "the note did not go to the trash"
+[ -e "$XDG_DATA_HOME/Trash/files/Untitled.md" ] || fail "the note is gone, and not in the trash"
+[ -e "$notes/Other.md" ] || fail "another note went too"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

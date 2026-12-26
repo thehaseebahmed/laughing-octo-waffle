@@ -47,6 +47,8 @@ struct State {
     restart_wish: Option<str> = .None
     /// A window to switch to, or to do something else with, from the screen of windows.
     window_wish: Option<(u64, u64, core.WindowAsk)> = .None
+    /// Create Note was asked for: a new note is made once the loop can write.
+    note_wish: bool = false
     /// The row whose shortcut stepped through the windows, until its modifiers are looked at.
     arm_due: Option<str> = .None
     /// The modifiers of that shortcut while they are held, as `platform.Apps.mods_held` counts them. Letting go switches.
@@ -272,6 +274,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
             s.turn = .Hide { give_back: false }
         }
         .Trash { path } => s.file_wish = .Trash { path }
+        .CreateNote => if s.demo { s.picked = .Some("create note"); s.turn = .Quit } else { s.note_wish = true }
         .OpenLink { link, values } => if s.demo { s.picked = .Some(link); s.turn = .Quit } else { s.file_wish = .OpenLink { link, values } }
         .Act { act } => if s.demo { s.picked = .Some(act.done()); s.turn = .Quit } else { s.acting = .Some(act); s.turn = .Hide { give_back: true } }
         .MoveWindow { command } => if s.demo { s.picked = .Some(command.name().clone()); s.turn = .Quit } else { s.moving = .Some(command); s.turn = .Hide { give_back: true } }
@@ -1097,6 +1100,26 @@ priv fn State.read_windows(mut s: State) needs { platform.Apps, std.sys.Stdio } 
     s.palette.set_windows(move out)
 }
 
+/// The screen of notes reads the folder each time it opens, and Create Note makes an empty note and opens it in the
+/// system's own app for Markdown: Blood's editor takes no typing on a desktop yet, so there is no note window.
+priv fn State.tend_notes(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+    if s.demo { return }
+    s.palette.notes_folder = platform.notes_folder(s.palette.settings.notes_folder, s.folder, platform.home_folder())
+    if s.note_wish {
+        s.note_wish = false
+        match platform.create_note(s.palette.notes_folder) {
+            .Some(path) => { s.opening = .Some(.File { path }); s.turn = .Hide { give_back: false } }
+            .None => s.tell("A note could not be made in ${core.short(s.palette.notes_folder, 60)}", .Failed, mut r)
+        }
+    }
+    if !(s.panel.shown && s.palette.mode == .Notes && s.palette.notes_due) { return }
+    match platform.read_notes(s.palette.notes_folder) {
+        .Some((notes, texts)) => s.palette.set_notes(move notes, move texts)
+        .None => { s.palette.notes_problem = "${core.short(s.palette.notes_folder, 60)} cannot be read"; s.palette.set_notes([], []) }
+    }
+    r.invalidate(.Launcher)
+}
+
 /// The screen of windows: reads them when it opens, switches when the shortcut's modifiers are let go, and does what
 /// was asked with a window. Switching happens before the launcher hides, while Orlok may still give the front away.
 priv fn State.tend_windows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Apps, std.sys.Clock, platform.Chrome, ui.WindowHost, std.sys.Stdio, std.sys.Process } {
@@ -1469,6 +1492,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         s.write_down(mut r)
         s.tend_windows(mut r)
+        s.tend_notes(mut r)
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show {

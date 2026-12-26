@@ -1,0 +1,256 @@
+// Follows Tinycast's notes.md, "Storage and identity" and "Derived titles", with NoteTitle.swift, NoteSearch.swift and NotesRepository.swift.
+/// The notes store's decisions: which files are notes, their titles, names that repeat, order and search.
+/// One `.md` file is one note and its name is its title. Nothing is put into the file.
+namespace core
+
+/// The name a new note gets, and the start of the names that show their first line instead.
+pub const UNTITLED: str = "Untitled"
+/// How many bytes of an unnamed note are read to find its first line.
+pub const NOTE_HEAD: u64 = 4096
+/// A search lists at most this many notes.
+pub const NOTE_RESULTS: u64 = 200
+
+const SCAN: u64 = 1024
+const TITLE_MOST: u64 = 120
+
+/// One note as the list shows it: its file name, when it was last written, and for a note nobody named, its first line.
+@derive(Eq, Show, std.Json)
+pub struct NoteSummary {
+    /// The file name with `.md`. It is also the note's identity.
+    pub file: str
+    /// Seconds since 1970.
+    pub modified: f64 = 0.0
+    /// The first line with visible text, for a note whose name `Untitled` gave. None for a named note.
+    pub first_line: Option<str> = .None
+}
+
+/// Whether a name in the folder is a note: a visible file ending in `.md`, in any case.
+pub fn is_note_file(name: str) -> bool {
+    !name.starts_with(".") && name.len() > 3 && core.fold(name).ends_with(".md") && !name.contains("/") && !name.contains("\\")
+}
+
+/// A note's title: its file name without `.md`.
+pub fn note_title(file: str) -> str {
+    if core.is_note_file(file) { file[0..file.len() - 3].clone() } else { file.clone() }
+}
+
+/// True only for the names a new note is given, `Untitled`, `Untitled 2` and so on, never for one that was typed.
+pub fn is_unnamed(title: str) -> bool {
+    if !title.starts_with(core.UNTITLED) { return false }
+    let rest = title[core.UNTITLED.len()..title.len()].clone()
+    if rest.is_empty() { return true }
+    if !rest.starts_with(" ") || rest.len() < 2 { return false }
+    for c in rest[1..rest.len()].chars() { if c < '0' || c > '9' { return false } }
+    true
+}
+
+/// The title the list, the window and search show: the name, or for a note nobody named its first line, or `Untitled` with its number.
+pub fn NoteSummary.shown(s: core.NoteSummary) -> str {
+    let title = core.note_title(s.file)
+    if !core.is_unnamed(title) { return title }
+    s.first_line.clone() ?? title
+}
+
+/// The file name a typed title becomes, or None when it is no title: empty, hidden, or a path.
+pub fn note_name(raw: str) -> Option<str> {
+    let t = raw.trim().clone()
+    if core.fold(t).ends_with(".md") { t = t[0..t.len() - 3].trim().clone() }
+    if t.is_empty() || t.starts_with(".") || t.contains("/") || t.contains("\\") || t.contains("\u{0}") { return .None }
+    for c in t.chars() { if c < 32 { return .None } }
+    .Some(t)
+}
+
+/// The first free file name for `base`: `base.md`, then `base 2.md` and so on. Another note takes a name whatever its case and accents,
+/// so `plán` beside `Plan` becomes `plán 2.md`. A note never takes its own name from itself: renaming `Plan` to `PLAN` keeps `PLAN.md`.
+pub fn claim_name(base: str, taken: [str], renaming: Option<str>) -> str {
+    let others: Vec<str> = []
+    for name in taken {
+        if renaming is .Some(own) && own == name { continue }
+        others.push(core.fold(name))
+    }
+    let n: u64 = 1
+    loop {
+        let file = if n == 1 { "$base.md" } else { "$base $n.md" }
+        if !others.contains(core.fold(file)) { return file }
+        n += 1
+    }
+}
+
+/// The name of a new note.
+pub fn new_note_name(taken: [str]) -> str { core.claim_name(core.UNTITLED, taken, .None) }
+
+/// The first line of a note that has visible text, without its Markdown marks and at most one row long. Blank lines, rules
+/// and the fences of a code block are skipped; the lines inside a code block count as they are.
+pub fn first_line(source: str) -> Option<str> {
+    let head = core.note_head(source, SCAN)
+    let fenced = false
+    for raw in head.lines() {
+        let line = raw.trim().clone()
+        if line.starts_with("```") || line.starts_with("~~~") { fenced = !fenced; continue }
+        if line.is_empty() { continue }
+        let words = if fenced { line } else {
+            if core.is_rule(line) { continue }
+            core.inline_text(core.block_text(line)).trim().clone()
+        }
+        if words.is_empty() { continue }
+        return .Some(core.head_chars(words, TITLE_MOST))
+    }
+    .None
+}
+
+/// At most `most` bytes from the start of `text`, never cutting a letter.
+pub fn note_head(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    text[0..text.floor_char_boundary(most)].clone()
+}
+
+priv fn head_chars(text: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n == most { break }
+        out.push_scalar(c)
+        n += 1
+    }
+    out
+}
+
+/// `---`, `***` or `___`, three or more, spaces allowed between.
+pub fn is_rule(line: str) -> bool {
+    let mark: u32 = 0
+    let count: u64 = 0
+    for c in line.chars() {
+        let k: u32 = c
+        if k == ' ' || k == '\t' { continue }
+        if k != '-' && k != '*' && k != '_' { return false }
+        if mark != 0 && k != mark { return false }
+        mark = k
+        count += 1
+    }
+    count >= 3
+}
+
+/// A line without its block mark: a heading's `#`s, a quote's `>`, a list's `-`, `*`, `+` or `1.`, and a task's box.
+priv fn block_text(line: str) -> str {
+    let t = line.clone()
+    // A heading is one to six `#` and then a space.
+    let hashes: u64 = 0
+    while hashes < t.len() && t.byte(hashes) == '#' { hashes += 1 }
+    if hashes >= 1 && hashes <= 6 && hashes < t.len() && (t.byte(hashes) == ' ' || t.byte(hashes) == '\t') { return t[hashes..t.len()].trim().clone() }
+    while t.starts_with(">") { t = t[1..t.len()].trim().clone() }
+    if t.len() >= 2 && (t.byte(0) == '-' || t.byte(0) == '*' || t.byte(0) == '+') && (t.byte(1) == ' ' || t.byte(1) == '\t') {
+        t = t[2..t.len()].trim().clone()
+    } else {
+        let digits: u64 = 0
+        while digits < t.len() && t.byte(digits) >= '0' && t.byte(digits) <= '9' { digits += 1 }
+        if digits > 0 && digits + 1 < t.len() && (t.byte(digits) == '.' || t.byte(digits) == ')') && (t.byte(digits + 1) == ' ' || t.byte(digits + 1) == '\t') {
+            t = t[digits + 2..t.len()].trim().clone()
+        }
+    }
+    if t.starts_with("[ ] ") || t.starts_with("[x] ") || t.starts_with("[X] ") { t = t[4..t.len()].trim().clone() }
+    t
+}
+
+/// A line without its inline marks: `**`, `*`, `_`, `~~` and backticks around words, and a link's `[words](address)` as its words.
+priv fn inline_text(line: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    let n = line.len()
+    while i < n {
+        let b = line.byte(i)
+        if b == '[' {
+            let close = line.find_from("](", i) ?? n
+            if close < n {
+                let end = line.find_from(")", close) ?? n
+                if end < n {
+                    out.push(line[i + 1..close])
+                    i = end + 1
+                    continue
+                }
+            }
+        }
+        if b == '*' || b == '~' || b == '`' { i += 1; continue }
+        if b == '_' && (i == 0 || i + 1 == n || line.byte(i - 1) == ' ' || line.byte(i + 1) == ' ' || line.byte(i - 1) == '_' || line.byte(i + 1) == '_') { i += 1; continue }
+        let next = core.next_char(line, i)
+        out.push(line[i..next])
+        i = next
+    }
+    out
+}
+
+priv fn next_char(text: str, at: u64) -> u64 {
+    let i = at + 1
+    while i < text.len() && !text.is_char_boundary(i) { i += 1 }
+    i
+}
+
+/// Newest first, then by the title shown, in any case.
+pub fn note_before(a: core.NoteSummary, b: core.NoteSummary) -> bool {
+    if a.modified != b.modified { return a.modified > b.modified }
+    core.fold(a.shown()) < core.fold(b.shown())
+}
+
+/// The notes in the order the list shows them.
+pub fn sorted_notes(all: [core.NoteSummary]) -> Vec<core.NoteSummary> {
+    let out = [s.clone() for s in all]
+    out.sort_by({ a, b => if core.note_before(a, b) { Ordering.Less } else if core.note_before(b, a) { Ordering.Greater } else { Ordering.Equal } })
+    out
+}
+
+/// One note that a search found, with what it scored.
+@derive(Eq, Show)
+pub struct NoteFound {
+    pub note: core.NoteSummary
+    pub score: i64
+}
+
+/// Whether a note matches: every word of the query is in its title by letters in order, or in its text, in any case and
+/// without accents. A note whose title has every word comes before one whose title has some, and that before one found only in its text.
+/// None for an empty query.
+pub fn note_match(query: str, s: core.NoteSummary, source: Option<str>) -> Option<core.NoteFound> {
+    let words = core.query_words(query)
+    if words.is_empty() { return .None }
+    let title = core.fold_letters(s.shown())
+    let body = match source { .Some(text) => core.fold(text), .None => "" }
+    let in_title: u64 = 0
+    let points: i64 = 0
+    for w in words {
+        if core.Fuzzy.find(core.fold_letters(w), title) is .Some(m) { in_title += 1; points += m.score(); continue }
+        if source is .None || !body.contains(core.fold(w)) { return .None }
+    }
+    let band: i64 = if in_title == words.len() { 2_000_000 } else if in_title > 0 { 1_000_000 } else { 0 }
+    .Some(core.NoteFound { note: s.clone(), score: band + points })
+}
+
+/// The words of a query, split at spaces.
+pub fn query_words(query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in query.replace("\t", " ").replace("\n", " ").split(" ") { if !part.is_empty() { out.push(part.clone()) } }
+    out
+}
+
+/// Best score first, then newest, then by title.
+pub fn found_before(a: core.NoteFound, b: core.NoteFound) -> bool {
+    if a.score != b.score { return a.score > b.score }
+    core.note_before(a.note, b.note)
+}
+
+/// The notes found for a query, best first and at most `most`. `sources` holds each note's text in the order of `all`.
+pub fn search_notes(query: str, all: [core.NoteSummary], sources: [str], most: u64) -> Vec<core.NoteSummary> {
+    let found: Vec<core.NoteFound> = []
+    for i in 0..all.len() {
+        let text: Option<str> = if i < sources.len() { .Some(sources[i].clone()) } else { .None }
+        let .Some(f) = core.note_match(query, all[i], text) else { continue }
+        found.push(f)
+    }
+    found.sort_by({ a, b => if core.found_before(a, b) { Ordering.Less } else if core.found_before(b, a) { Ordering.Greater } else { Ordering.Equal } })
+    let out: Vec<core.NoteSummary> = []
+    for f in found { if out.len() < most { out.push(f.note.clone()) } }
+    out
+}
+
+/// The note to show after one at `at` in the list goes: the one below it, or the one above when it was last. None when it was the only one.
+pub fn after_removing(all: [core.NoteSummary], at: u64) -> Option<str> {
+    if all.len() <= 1 || at >= all.len() { return .None }
+    if at + 1 < all.len() { .Some(all[at + 1].file.clone()) } else { .Some(all[at - 1].file.clone()) }
+}

@@ -1,0 +1,24 @@
+/// The screen of notes: a row each, the note's title, and when it was last written at the end.
+namespace view
+
+fn note_row(mut v: ui.View<core.Event>, i: u64, n: core.NoteSummary, row: u64, p: core.Palette, c: view.Colors) {
+    let selected = row == p.selected
+    let k = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    let when = if n.modified > 0.0 { p.when(n.modified) } else { "" }
+    let when_w = std.num.min<f32>(std.f32.ceil(v.measure_text(when, c.font(.Regular, 12.0))), 220.0) + view.ROW_GAP
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - when_w
+    let words = n.shown()
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        view.bar(mut v, selected && p.menu is .None, c)
+        view.tile(mut v, core.Entry { id: core.SEARCH_NOTES.clone(), title: "Notes", kind: .Command }, c)
+        if selected && p.menu is .None { view.marker(mut v, "marker", words, 13.0, most, k) } else { title_text(mut v, words, most, title) }
+        v.space()
+        title_text(mut v, when, 220.0, dim)
+    }
+    row_input(mut v, row)
+}

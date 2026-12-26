@@ -1,0 +1,88 @@
+// Follows Tinycast's NotesTests.swift: titles, names that repeat, path titles, search and unnamed notes.
+namespace core
+
+priv fn note(file: str, modified: f64) -> core.NoteSummary { core.NoteSummary { file: file.clone(), modified } }
+
+test "new notes claim the next free name" {
+    assert core.new_note_name([]) == "Untitled.md"
+    assert core.new_note_name(["Untitled.md"]) == "Untitled 2.md"
+    assert core.new_note_name(["Untitled.md", "Untitled 2.md", "Plan.md"]) == "Untitled 3.md"
+}
+
+test "names that repeat ignore case and accents when creating and renaming" {
+    let taken = ["Untitled.md", "Untitled 2.md", "Plan.md"]
+    assert core.claim_name("plán", taken, .None) == "plán 2.md"
+    let more = ["Untitled.md", "Untitled 2.md", "Plan.md", "plán 2.md"]
+    assert core.claim_name("Plan", more, .Some("Untitled 2.md")) == "Plan 3.md"
+}
+
+test "a rename that changes only case or accents keeps the name" {
+    assert core.claim_name("PLAN 3", ["Plan 3.md"], .Some("Plan 3.md")) == "PLAN 3.md"
+    assert core.claim_name("Plán 3", ["PLAN 3.md"], .Some("PLAN 3.md")) == "Plán 3.md"
+    assert core.claim_name("Plán 3", ["Plán 3.md"], .Some("Plán 3.md")) == "Plán 3.md"
+}
+
+test "a title that forms a path is refused" {
+    assert core.note_name("../escape") is .None
+    assert core.note_name("a/b") is .None && core.note_name(".hidden") is .None && core.note_name("  ") is .None && core.note_name("a\\b") is .None
+    assert core.note_name(" Plan.md ") == .Some("Plan") && core.note_name("Plan.MD") == .Some("Plan")
+}
+
+test "the number of an Untitled note stays in the name shown" {
+    assert core.NoteSummary { file: "Untitled 12.md" }.shown() == "Untitled 12"
+}
+
+test "a title somebody typed is shown as it is" {
+    assert core.NoteSummary { file: "Untitled notes.md", first_line: .Some("x") }.shown() == "Untitled notes"
+    assert core.NoteSummary { file: "Plan.md", first_line: .Some("x") }.shown() == "Plan"
+}
+
+test "only the names a new note gets are unnamed" {
+    assert core.is_unnamed("Untitled") && core.is_unnamed("Untitled 12")
+    assert !core.is_unnamed("Plan") && !core.is_unnamed("untitled") && !core.is_unnamed("Untitled notes") && !core.is_unnamed("Untitled 2b")
+}
+
+test "the title comes from the first line with visible text" {
+    assert core.first_line("#  Groceries \n\nmilk") == .Some("Groceries")
+    assert core.first_line("- [ ] Groceries\n- [x] milk") == .Some("Groceries")
+    assert core.first_line("\n \t \n  café snow\nmore") == .Some("café snow")
+    assert core.first_line("####### seven\n") == .Some("####### seven")
+    assert core.first_line("#tag") == .Some("#tag")
+    assert core.first_line("") is .None && core.first_line("\n  \n\t\n") is .None
+    assert core.first_line("- [ ] Buy milk") == .Some("Buy milk")
+    assert core.first_line("  * errands\n") == .Some("errands")
+    assert core.first_line("> quoted words") == .Some("quoted words")
+    assert core.first_line("Buy **milk** now") == .Some("Buy milk now")
+    assert core.first_line("[Plan](https://a.com) v2") == .Some("Plan v2")
+    assert core.first_line("---\n```swift\nlet x = 1\n```") == .Some("let x = 1")
+}
+
+test "a title from the first line fits one row" {
+    let long = ""
+    for _ in 0..400 { long.push("a") }
+    let .Some(t) = core.first_line(long) else { assert false; return }
+    assert t.len() == 120
+}
+
+test "body text is searched, and titles come first within the limit" {
+    let all = [
+        core.NoteSummary { file: "Untitled.md", modified: 5.0, first_line: .Some("Heading") }, note("Plan.md", 4.0), note("plán.md", 3.0),
+        note("Plán 3.md", 2.0), note("Other.md", 1.0),
+    ]
+    let texts = ["# Heading\n\nLiteral **Markdown** and café snow\n", "", "", "", "Plan"]
+    let body = core.search_notes("cafe snow", all, texts, 10)
+    assert body.len() == 1 && body[0].file == "Untitled.md"
+    let titles = core.search_notes("Plan", all, texts, 1)
+    assert titles.len() == 1 && titles[0].shown().starts_with("Plan")
+    let every = core.search_notes("Plan", all, texts, 10)
+    assert every.len() == 4 && every[3].file == "Other.md"
+}
+
+test "unnamed notes keep their file name and are searched by the title shown" {
+    let unnamed = core.NoteSummary { file: "Untitled.md", modified: 2.0, first_line: core.first_line("# Groceries\n\nmilk\n") }
+    let named = note("Plan.md", 1.0)
+    assert unnamed.shown() == "Groceries" && core.note_title(unnamed.file) == "Untitled"
+    assert named.first_line is .None && named.shown() == "Plan"
+    let fuzzy = core.search_notes("Grcrs", [unnamed, named], ["# Groceries\n\nmilk\n", "# Ignored heading\n"], 10)
+    assert fuzzy.len() == 1 && fuzzy[0].file == "Untitled.md"
+}

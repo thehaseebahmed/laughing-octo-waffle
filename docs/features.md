@@ -64,7 +64,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 
 | Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
 |---|---|---|---|---|---|
-| Notes | Yes | Yes | Yes | Yes | Plain Markdown files |
+| Notes | Partly | Partly | Partly | Partly | Off until switched on. Plain Markdown files in one folder, found by title or text; Create Note makes one and opens it in the system's own app. No note window yet: Blood 0.0.23's multi-line editor takes no typing on a desktop, so that waits for Blood |
 | AI chat | Yes | Yes | Yes | Yes | Apple Intelligence as a route: macOS only |
 | Quick actions on selected text | Native | Native | Native | Partly | Apple's translator: macOS only |
 | MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |

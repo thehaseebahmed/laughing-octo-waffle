@@ -97,6 +97,7 @@ priv fn Palette.files_changed(mut p: core.Palette) {
 /// It is in the trash now.
 pub fn Palette.was_thrown(mut p: core.Palette, path: str) {
     p.thrown.push(path.clone())
+    p.note_gone(path)
     p.files_changed()
 }
 

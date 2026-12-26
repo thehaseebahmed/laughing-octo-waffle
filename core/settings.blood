@@ -78,11 +78,14 @@ pub struct Settings {
     /// Whether windows here have a full screen of the system's own, from the platform. Not in the file.
     pub window_full_able: bool = true
     pub window_moves_able: bool = true
+    /// Whether notes can be found and made, and their folder: empty for the one beside the other files.
+    pub notes: bool = false
+    pub notes_folder: str = ""
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 38] = [
+const KEYS: [(str, str); 40] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -90,6 +93,7 @@ const KEYS: [(str, str); 38] = [
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
+    ("notes", "enabled"), ("notes", "folder")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -221,6 +225,8 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "fileSearch.showInLauncher" => s.files_in_launcher = v.as_bool() ?? return .Useless
         "emoji.enabled" => s.emoji = v.as_bool() ?? return .Useless
         "windows.enabled" => s.windows = v.as_bool() ?? return .Useless
+        "notes.enabled" => s.notes = v.as_bool() ?? return .Useless
+        "notes.folder" => s.notes_folder = if v is .Null { "" } else { (v.as_str() ?? return .Useless).trim().clone() }
         "windowManagement.enabled" => s.window_moves = v.as_bool() ?? return .Useless
         "windowManagement.gap" => {
             let gap = v.as_i64() ?? return .Useless
@@ -320,6 +326,8 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "fileSearch.showInLauncher" => "${s.files_in_launcher}"
         "emoji.enabled" => "${s.emoji}"
         "windows.enabled" => "${s.windows}"
+        "notes.enabled" => "${s.notes}"
+        "notes.folder" => if s.notes_folder.is_empty() { "null" } else { std.json.encode(s.notes_folder) }
         "windowManagement.enabled" => "${s.window_moves}"
         "windowManagement.gap" => "${s.window_gap}"
         "windowManagement.cycle" => std.json.encode(s.window_cycle.word())
@@ -350,7 +358,7 @@ pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool { s.allows(e) && 
 
 /// Whether its feature is on, hidden from the search or not. A row's own shortcut needs no more.
 pub fn Settings.allows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings, .Window => s.window_moves && s.window_moves_able && (s.window_full_able || e.id != core.WindowCommand.ToggleFullscreen.entry_id()) }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.windows && s.windows_able || e.id != core.SWITCH_WINDOWS && e.id != core.SWITCH_WINDOWS_BACK) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK && e.id != core.IMPORT_QUICKLINKS && e.id != core.EXPORT_QUICKLINKS)
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings, .Window => s.window_moves && s.window_moves_able && (s.window_full_able || e.id != core.WindowCommand.ToggleFullscreen.entry_id()) }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.windows && s.windows_able || e.id != core.SWITCH_WINDOWS && e.id != core.SWITCH_WINDOWS_BACK) && (s.notes || !core.is_note_command(e.id)) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK && e.id != core.IMPORT_QUICKLINKS && e.id != core.EXPORT_QUICKLINKS)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }

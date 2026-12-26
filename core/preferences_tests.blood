@@ -41,8 +41,8 @@ test "every setting of the file is in the window, and changing it there changes 
             }
         }
     }
-    // Three keys are in the lists of rows, and four only in the file. Four rows are buttons without a key.
-    assert seen.len() + 7 == KEYS.len() + 4
+    // Three keys are in the lists of rows, and five only in the file, the notes folder among them. Four rows are buttons without a key.
+    assert seen.len() + 8 == KEYS.len() + 4
 }
 
 test "a new shortcut is recorded, or not" {
