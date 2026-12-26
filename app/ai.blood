@@ -99,6 +99,8 @@ struct Ai {
     /// Whether the Pi that signs in runs, and when a sign-in started, in seconds since 1970.
     signing: bool = false
     sign_since: f64 = 0.0
+    /// What `pi mcp` is running for, and a token that waits for its server to be added.
+    mcp_doing: Option<core.McpWish> = .None
 }
 
 /// How long a sign-in may wait for the browser or a code before its Pi is ended.
@@ -143,6 +145,7 @@ fn State.ai_ask(mut s: State, ask: core.AiAsk) needs { std.sys.Fs, std.sys.Env, 
         .ChooseModel => { s.palette.open_models(); s.turn = .Show }
         .ManageKeys => { s.palette.open_keys(); s.turn = .Show }
         .SignIn => { s.palette.open_sign_in(); s.turn = .Show }
+        .ManageMcp => { s.palette.open_mcp(); s.turn = .Show }
     }
 }
 
@@ -216,6 +219,10 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>, mut r: ui.app.Runne
         for provider in s.palette.settings.ai_keys {
             let k = core.key_provider(provider) ?? continue
             if platform.kept_key(provider) is .Some(key) { s.ai.keys.push((k.env.clone(), key)) }
+        }
+        // A server's token reaches Pi in the variable its entry names, as a key does.
+        for name in s.palette.settings.ai_mcp_tokens {
+            if platform.kept_key(core.mcp_secret(name)) is .Some(token) { s.ai.keys.push((core.mcp_token_env(name), token)) }
         }
     }
     let wanted: Vec<str> = std.mem.take(mut s.palette.to_pi)
@@ -456,4 +463,87 @@ fn Ai.ask_file(a: Ai) -> str needs { std.sys.Fs } {
     if a.pi_files.is_empty() { return "" }
     let f = std.path.join_in(std.path.host_flavor(), a.pi_files, "orlok-ask.js")
     if std.sys.Fs.exists(f) ?? false { f } else { "" }
+}
+
+/// The servers' screen while the window runs: one `pi mcp` at a time, on the Pi in use and with the kept keys and
+/// tokens. A new token goes to the store before its server is added, and a removed server's token is forgotten. After a
+/// change, Pi is asked for its servers again, and an idle chat Pi starts again to see them.
+fn State.tend_mcp(mut s: State, move run: Option<platform.McpRun>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.McpRun> needs { std.sys.Process, std.sys.Env, std.sys.Fs, platform.Secrets } {
+    let running: Option<platform.McpRun> = match move run {
+        .Some(m) => {
+            if m.poll() is .Some((ok, out, err)) {
+                m.stop()
+                let did = s.ai.mcp_doing.take()
+                if did is .Some(w) { s.mcp_ended(w, ok, out, err) }
+                r.invalidate(.Launcher)
+                .None
+            } else { .Some(move m) }
+        }
+        .None => .None
+    }
+    if move running is .Some(m) { s.palette.mcp.busy = true; return .Some(move m) }
+    let wish = s.palette.mcp.wish.take() ?? { s.palette.mcp.busy = false; return .None }
+    s.know_ai()
+    if wish is .Remove { name } {
+        if s.palette.settings.ai_mcp_tokens.contains(name) { let _ = platform.forget_key(core.mcp_secret(name)) }
+        s.palette.mcp_token_kept(name, false)
+        let env = core.mcp_token_env(name)
+        s.ai.keys = [(e.clone(), v.clone()) for (e, v) in s.ai.keys if e != env]
+    }
+    if wish is .Add { name, token, .. } && !token.is_empty() {
+        match platform.keep_secret(core.mcp_secret(name), "${core.NAME}: $name MCP server token", token) {
+            .Yes => {
+                let env = core.mcp_token_env(name)
+                s.ai.keys = [(e.clone(), v.clone()) for (e, v) in s.ai.keys if e != env]
+                s.ai.keys.push((env, token.clone()))
+                s.palette.mcp_token_kept(name, true)
+                // A token that was copied to be pasted here is not left in the clipboard history.
+                for c in s.palette.clips.all.clone() { if c.text.trim() == token { s.palette.clips.remove(c.id) } }
+            }
+            .NoStore => { s.palette.mcp_said("$name was not added: secret-tool is not installed. It comes in a package often called libsecret-tools."); r.invalidate(.Launcher); return .None }
+            .Failed => { s.palette.mcp_said("$name was not added: ${core.key_store_name()} would not keep its token."); r.invalidate(.Launcher); return .None }
+        }
+    }
+    let args = wish.args() ?? { s.palette.mcp_said("That server cannot be added."); r.invalidate(.Launcher); return .None }
+    let how = core.pi_command(s.ai.setup.using, s.ai.places, s.ai.keys, args) ?? {
+        s.palette.mcp.known = true
+        s.palette.mcp_said("Set up AI first, under Settings ▸ AI.")
+        r.invalidate(.Launcher)
+        return .None
+    }
+    match move platform.start_mcp_run(how) {
+        .Some(m) => {
+            s.ai.mcp_doing = .Some(wish)
+            s.palette.mcp.busy = true
+            .Some(move m)
+        }
+        .None => { s.palette.mcp.known = true; s.palette.mcp_said("Pi could not be started."); r.invalidate(.Launcher); .None }
+    }
+}
+
+/// What came of one `pi mcp`: the list, or a line on the change and the list asked for again.
+fn State.mcp_ended(mut s: State, wish: core.McpWish, ok: bool, out: str, err: str) needs { platform.Secrets, std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if wish == .List {
+        s.palette.take_mcp(core.mcp_servers(out))
+        if s.palette.mcp.servers.is_empty() && !ok && !err.trim().is_empty() { s.palette.mcp_said(core.first_line(err)) }
+        return
+    }
+    let line = match wish.clone() {
+        .Add { name, .. } => if ok { "$name is added." } else { "$name was not added: ${core.mcp_why(err, out)}" }
+        .Remove { name } => if ok { "$name is removed." } else { "$name was not removed: ${core.mcp_why(err, out)}" }
+        .SignIn { name } => if ok { "Signed in to $name." } else { "Not signed in to $name: ${core.mcp_why(err, out)}" }
+        .SignOut { name } => if ok { "Signed out of $name." } else { "Not signed out of $name: ${core.mcp_why(err, out)}" }
+        .List => ""
+    }
+    s.palette.mcp_said(line)
+    // A server that was added with a token and could not be added leaves no token behind.
+    if wish is .Add { name, token, .. } && !ok && !token.is_empty() {
+        let _ = platform.forget_key(core.mcp_secret(name))
+        s.palette.mcp_token_kept(name, false)
+        let env = core.mcp_token_env(name)
+        s.ai.keys = [(e.clone(), v.clone()) for (e, v) in s.ai.keys if e != env]
+    }
+    // Pi reads its servers when it starts, so an idle chat Pi starts again.
+    s.ai.reload = true
+    if s.palette.mcp.wish is .None { s.palette.mcp.wish = .Some(.List) }
 }

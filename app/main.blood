@@ -1341,6 +1341,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move local_look is .Some(l) { l.stop() }
     let sign_pi: Option<platform.Pi> = .None
     defer if move sign_pi is .Some(p) { p.end() }
+    let mcp_run: Option<platform.McpRun> = .None
+    defer if move mcp_run is .Some(m) { m.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
@@ -1378,6 +1380,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.ai.checking { shell.every("key", std.time.millis(100), .Ai) }
         if s.ai.looking { shell.every("local", std.time.millis(100), .Ai) }
         if s.ai.signing { shell.every("sign-in", std.time.millis(100), .Ai) }
+        if s.ai.mcp_doing is .Some { shell.every("mcp", std.time.millis(150), .Ai) }
         // Quick while an answer arrives; now and then while Pi waits, to see that it still runs and to end it after a while.
         if s.ai.answering { shell.every("pi", std.time.millis(30), .Ai) } else if s.ai.talking { shell.every("pi", std.time.millis(5000), .Ai) }
         if readying is .Some || !s.incoming.is_empty() || previewing is .Some { shell.every("pictures", std.time.millis(40), .Pictures) }
@@ -1470,6 +1473,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         sign_pi = s.tend_sign_in(move sign_pi, mut r)
         pi = s.tend_pi(move pi, mut r)
         key_check = s.tend_keys(move key_check, mut r)
+        mcp_run = s.tend_mcp(move mcp_run, mut r)
         // What was copied comes before writing down, because nothing may wake the loop again soon: a picture that is
         // ready ends its own timer.
         s.collect(mut r)

@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 45 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 46 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -764,6 +764,15 @@ if [ "$1" = auth ]; then
   [ -n "$ANTHROPIC_API_KEY" ] && { echo '{"status":"ready","provider":"anthropic"}'; exit 0; }
   echo '{"status":"not_ready","reason":"credentials_not_configured"}'; exit 1
 fi
+# Pi's mcp commands, as the stand-in plays them: one server once it is added.
+if [ "$1" = mcp ]; then
+  echo "mcp: $*" >> "$heard"
+  case $2 in
+    list) if [ -f "$heard.added" ]; then echo '{"servers":[{"name":"adder","transport":"node adder.js","state":"connected","tools":["add"]}],"errors":[]}'; else echo '{"servers":[],"errors":[]}'; fi ;;
+    add) touch "$heard.added"; echo "Added global MCP server" ;;
+  esac
+  exit 0
+fi
 echo "started, key ${ANTHROPIC_API_KEY:+given}" >> "$heard"
 echo "args: $*" >> "$heard"
 while IFS= read -r line; do
@@ -874,7 +883,17 @@ sleep 0.5; shot 87-mcp-question
 xdotool key Return
 until_true 50 heard '"type":"extension_ui_response","id":"t1","value":"Allow"' || { cat "$out/pi-heard.txt"; fail "Return did not allow the tool call"; }
 sleep 0.5; shot 88-chat-tool
-xdotool key Escape Escape
+# With tools on, the chat's actions open the servers Pi knows, and a server is added by its name and command through
+# `pi mcp add`. Orlok never writes Pi's file of servers.
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "mcp servers"; xdotool key Return
+until_true 50 heard 'mcp: mcp list --json' || { cat "$out/pi-heard.txt"; fail "Pi was not asked for its servers"; }
+sleep 0.5; xdotool key Return; sleep 0.3
+xdotool type --delay 20 "adder"; xdotool key Return; sleep 0.3
+xdotool type --delay 10 "node adder.js"; xdotool key Return
+until_true 50 heard 'mcp: mcp add adder -- node adder.js' || { cat "$out/pi-heard.txt"; fail "the server was not added through Pi"; }
+until_true 50 sh -c "[ \$(grep -c 'mcp: mcp list' '$out/pi-heard.txt') -ge 2 ]" || fail "Pi was not asked for its servers again"
+sleep 0.5; shot 89-settings-mcp
+xdotool key Escape Escape Escape
 # Chat History lists the chats in the files Pi keeps, here one written as Pi would, and Return opens it in Pi.
 mkdir -p "$XDG_DATA_HOME/orlok/ai/sessions"
 past="$XDG_DATA_HOME/orlok/ai/sessions/2026-12-20T09-00-00-000Z_drive.jsonl"
@@ -884,10 +903,10 @@ printf '%s\n' '{"type":"session","version":3,"id":"drive","timestamp":"2026-12-2
 xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool key Tab; sleep 0.3
 xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "history"; xdotool key Return
-sleep 0.5; shot 89-chat-history
+sleep 0.5; shot 90-chat-history
 xdotool key Return
 until_true 50 heard "\"type\":\"switch_session\",\"sessionPath\":\"$past\"" || { cat "$out/pi-heard.txt"; fail "Return did not open the earlier chat in Pi"; }
-sleep 0.5; shot 90-chat-reopened
+sleep 0.5; shot 91-chat-reopened
 xdotool key Escape Escape
 # Sign In in the actions lists the plans. Return on one opens the provider's page, here caught by a stand-in xdg-open,
 # and the address the browser ends on can be pasted when it cannot come back.
@@ -896,20 +915,20 @@ xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep
 xdotool key Tab; sleep 0.3
 xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "sign in"; xdotool key Return
 until_true 50 heard '"message":"/orlok-sign-ins"' || { cat "$out/pi-heard.txt"; fail "the plans did not ask Pi which are signed in"; }
-sleep 0.5; shot 91-ai-sign-in
+sleep 0.5; shot 92-ai-sign-in
 xdotool key Return
 until_true 50 heard '"message":"/orlok-sign-in openai"' || { cat "$out/pi-heard.txt"; fail "Return did not start the sign-in"; }
 until_true 50 grep -q 'https://auth.example.invalid/authorize?client=orlok' "$out/opened.txt" || fail "the provider's page was not opened"
 on_screen || { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
 xdotool type --delay 10 "http://127.0.0.1:1455/auth/callback?code=made-up"; sleep 0.3
-shot 92-ai-sign-in-paste
+shot 93-ai-sign-in-paste
 xdotool key Return
 until_true 50 heard '"type":"extension_ui_response","id":"q1","value":"http://127.0.0.1:1455/auth/callback?code=made-up"' || { cat "$out/pi-heard.txt"; fail "the pasted address did not reach Pi"; }
-sleep 0.5; shot 93-ai-signed-in
+sleep 0.5; shot 94-ai-signed-in
 "$bin" quit; ended 0 quit
 # Quitting ends Pi too.
 sleep 0.5; pgrep -f "$out/bin/pi --mode rpc" > /dev/null && fail "Pi still runs after quitting"
-rm "$out/bin/pi" "$out/pi-heard.txt" "$out/bin/secret-tool" "$out/keyring-anthropic" "$out/bin/xdg-open" "$out/opened.txt"
+rm -f "$out/pi-heard.txt.added"; rm "$out/bin/pi" "$out/pi-heard.txt" "$out/bin/secret-tool" "$out/keyring-anthropic" "$out/bin/xdg-open" "$out/opened.txt"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
 "$bin" start --shortcut ctrl+f9 > "$out/log.txt" 2>&1 & app=$!

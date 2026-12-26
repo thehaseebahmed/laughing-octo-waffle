@@ -111,7 +111,7 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .Chat { ask: .CopyAnswer })
     }
     if p.mode != .Launcher && p.mode != .LinkForm {
-        if p.mode != .Chat && p.mode != .Models && p.mode != .Keys && p.mode != .SignIn && p.mode != .ChatHistory {
+        if p.mode != .Chat && p.mode != .Models && p.mode != .Keys && p.mode != .SignIn && p.mode != .ChatHistory && p.mode != .McpServers {
             v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropRow)
             v.on_key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { shift: true, ..control }, .DropAll)
         }
@@ -142,7 +142,7 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     v.on_key(ui.KeyIn.Enter, main, .UseAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { opt: true }, .PasteAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true, ..main }, .CopyCalculation)
-    if p.mode == .Emoji || p.mode == .Chat || p.mode == .Models || p.mode == .Keys || p.mode == .SignIn || p.mode == .ChatHistory { return }
+    if p.mode == .Emoji || p.mode == .Chat || p.mode == .Models || p.mode == .Keys || p.mode == .SignIn || p.mode == .ChatHistory || p.mode == .McpServers { return }
     // 1 to 9, then 0 for the tenth, as they are on the keyboard.
     let slot: u64 = 0
     for ch in "1234567890".chars() { v.on_key(ui.KeyIn.Char { ch }, main, .OpenFavorite { slot }); slot += 1 }
@@ -175,7 +175,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let c = look.colors()
     let pad = ui.Insets { left: 2.0 * view.LIST_INSET, top: view.HEADER_TOP, right: 2.0 * view.LIST_INSET, bottom: 0.0, specified: true }
     // A key that is typed is never drawn: its letters take the colour of the panel, and the list says only how long it is.
-    let typing_key = p.mode == .Keys && !p.key_for.is_empty() || p.sign_in_secret()
+    let typing_key = p.mode == .Keys && !p.key_for.is_empty() || p.sign_in_secret() || p.mcp_secret()
     let text = field_style(mut v, if typing_key && !p.query.is_empty() { c.ground } else if p.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(0.0, 0.0), c)
     v.row("header", ui.Box { h: .Fixed { pt: core.HEADER_H }, pad, gap: view.HEADER_GAP, align: .Center }) { mut v =>
         if p.mode == .Launcher {
@@ -192,7 +192,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         }
         let values = p.arguments()
         let w: ui.Sizing = if values.is_empty() { .Fill } else { .Fixed { pt: view.search_w(mut v, p, values, c) } }
-        v.field("search", if p.mode == .SignIn { p.sign_in_prompt() } else if typing_key { p.key_prompt() } else { p.mode.prompt() }, p.query, ui.FieldSpec { w, h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(c.font(.Regular, 20.0)), style: text }) { move text => .Query { text: move text } }
+        v.field("search", if p.mode == .SignIn { p.sign_in_prompt() } else if p.mode == .McpServers { p.mcp_prompt() } else if typing_key { p.key_prompt() } else { p.mode.prompt() }, p.query, ui.FieldSpec { w, h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(c.font(.Regular, 20.0)), style: text }) { move text => .Query { text: move text } }
         keys(mut v, p, look)
         view.value_fields(mut v, p, values, look)
         if p.mode == .Clipboard || p.mode == .Files && p.settings.files { view.filter_button(mut v, p, c) }
@@ -252,6 +252,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .Row { row, entry } if p.mode == .Keys => view.key_row(mut v, i, core.KEY_PROVIDERS[entry], row, p, c)
                 .Row { row, entry } if p.mode == .SignIn => view.sign_in_row(mut v, i, entry, row, p, c)
                 .Row { row, entry } if p.mode == .ChatHistory => view.past_chat_row(mut v, i, p.past[entry], row, p, c)
+                .Row { row, entry } if p.mode == .McpServers => view.mcp_row(mut v, i, p.mcp.servers[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
@@ -560,6 +561,7 @@ priv fn footer(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         if p.chosen_emoji() is .Some(e) { view.emoji_name(mut v, e, c) }
         if p.mode == .Keys && !p.key_line().is_empty() { view.key_line(mut v, p.key_line(), c) }
         if p.mode == .SignIn && !p.sign_in_line().is_empty() { view.key_line(mut v, p.sign_in_line(), c) }
+        if p.mode == .McpServers && !p.mcp.line.is_empty() { view.key_line(mut v, p.mcp.line, c) }
         v.space()
         if p.verb() is .Some(verb) {
             v.row("actions", ui.Box { w: .Hug, h: .Fixed { pt: view.MENU_BUTTON }, pad: ui.Insets.all(4.0), gap: 2.0, align: .Center, style: group }) { mut v =>

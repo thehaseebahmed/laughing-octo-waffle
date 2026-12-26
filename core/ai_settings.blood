@@ -16,7 +16,7 @@ pub struct AiView {
 
 /// What a press in the AI tab asks the app to do.
 @derive(Copy, Eq, Show)
-pub enum AiAsk { UseFound, SetUp, Cancel, Update, Remove, DeleteChats, OpenSite, ChooseModel, ManageKeys, SignIn }
+pub enum AiAsk { UseFound, SetUp, Cancel, Update, Remove, DeleteChats, OpenSite, ChooseModel, ManageKeys, SignIn, ManageMcp }
 
 pub fn ai_ask(setting: core.Setting) -> core.AiAsk {
     match setting {
@@ -29,6 +29,7 @@ pub fn ai_ask(setting: core.Setting) -> core.AiAsk {
         .AiModel => .ChooseModel
         .AiKeys => .ManageKeys
         .AiSignIn => .SignIn
+        .AiMcp => .ManageMcp
         _ => .SetUp
     }
 }
@@ -60,7 +61,10 @@ pub fn Settings.ai_groups(s: core.Settings, p: core.Preferences) -> Vec<core.Gro
                 core.Row { setting: .AiKeys, title: "API keys", note: keys, control: .Press { label: "Manage…", able: true } }
                 core.Row { setting: .AiSignIn, title: "Accounts", note: "A plan you already pay for, such as ChatGPT or GitHub Copilot.", control: .Press { label: "Sign In…", able: true } }
             ] })
-            let tools: Vec<core.Row> = [core.Row { setting: .AiTools, title: "Let the model use tools", note: "Tools of the MCP servers that Pi knows. Orlok asks before each server's first use.", control: .Switch { on: s.ai_tools } }]
+            let tools: Vec<core.Row> = [
+                core.Row { setting: .AiTools, title: "Let the model use tools", note: "Tools of the MCP servers that Pi knows. Orlok asks before each server's first use.", control: .Switch { on: s.ai_tools } }
+                core.Row { setting: .AiMcp, title: "MCP servers", note: "Added, signed in to and removed through Pi.", control: .Press { label: "Manage…", able: true } }
+            ]
             if !s.ai_tools_allowed.is_empty() { tools.push(core.Row { setting: .AiToolsAllowed, title: "Allowed without asking", note: core.key_names(s.ai_tools_allowed), control: .Press { label: "Ask Again", able: true } }) }
             out.push(core.Group { title: "Tools", rows: tools })
             out.push(core.Group { title: "Chats", rows: [

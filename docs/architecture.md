@@ -414,6 +414,14 @@ found, an account can be signed in, and earlier chats can be opened again:
   server's name in `ai.toolsAllowed`. Any other dialog, or a question while nothing is asked, is declined. Each call
   shows as a line under the question from Pi's `tool_execution_start` and `tool_execution_end` events, which opens to
   what the tool was given and what it answered.
+- `core/mcp_servers.blood` and `platform/mcp_servers.blood`: the MCP servers' screen, opened from Settings ▸ AI or
+  the chat's actions. It runs `pi mcp list --json`, `add`, `remove`, `login` and `logout` on the Pi in use, one at a
+  time, so Orlok never writes `mcp.json`. A server is added by a command, split as a shell would, or by an `https://`
+  address (plain `http://` only on this computer). A token typed for an address is never drawn, goes to the system's
+  store under `mcp-<name>`, and reaches Pi only in `ORLOK_MCP_TOKEN_<NAME>`, which the entry names with
+  `--bearer-token-env-var`. The settings file names the servers that have a token (`ai.mcpTokens`), never a token.
+  `pi mcp login` opens the sign-in page itself and waits for the browser. After a change the list is asked for again,
+  and an idle chat Pi starts again to see it.
 - `core/ai_keys.blood` is the screen of API keys. A key typed there is never drawn: the field's letters take the
   panel's colour, and the list says only how many there are. Return hands it to the app, which runs
   `pi auth check --provider … --json` with the key in that one variable, and keeps it only when Pi says ready. The
