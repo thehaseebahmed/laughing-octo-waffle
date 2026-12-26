@@ -15,7 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
-    runs-on: ${{ matrix.os }}
+        include:
+          # GitHub's own Macs could keep a job waiting for an hour, or never take it, so the Mac check runs on Avrea's.
+          - os: macos-15
+            runner: avrea-macos-26-8-vcpu
+    runs-on: ${{ matrix.runner || matrix.os }}
     timeout-minutes: 20
     defaults:
       run:
