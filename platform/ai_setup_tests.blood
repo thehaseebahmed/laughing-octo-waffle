@@ -19,6 +19,9 @@ fn finished(work: core.SetupWork, places: core.AiPlaces, choice: core.PiChoice) 
             let last = !(e is .Progress)
             out.push(e)
             if last { break }
+        } else if step.is_idle() {
+            // A step that reports nothing, as Settle and Clear do, is over at once.
+            break
         } else { std.sys.Clock.sleep(std.time.millis(5)) }
     }
     step.stop()
