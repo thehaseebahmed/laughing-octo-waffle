@@ -90,45 +90,56 @@ pub struct AiStep {
     priv child: Option<std.sys.IoChild> = .None
     priv places: core.AiPlaces
     priv told: u64 = 0
+    /// The file the child prints into. A file and not a pipe, as the rates' download does, which waits the same way
+    /// on every system.
+    priv said: str = ""
 }
 
 /// Starts the step that `work` asks for. `Choose` is not one: the settings keep it. Settle and Clear are done at once.
 pub fn begin_step(work: core.SetupWork, places: core.AiPlaces, machine: core.Machine, choice: core.PiChoice, pi_files: str) -> platform.AiStep needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let part = places.join([core.part_name()])
     let sep = places.sep()
+    let said = platform.said_file()
+    let _ = (try std.sys.Fs.remove(said)).is_ok()
     let (doing, child): (platform.Doing, Option<std.sys.IoChild>) = match work {
         .Nothing | .Choose { .. } => (.Done { event: .None }, .None)
-        .Look => platform.look(places, choice)
+        .Look => platform.look(places, choice, said)
         .Fetch { url, of } => {
             platform.clear_part(places)
             let file = platform.archive(places)
             if (try std.sys.Fs.make_dir_all(part)).is_err() { (.Done { event: .Some(.Trouble { why: .NoSpace }) }, .None) } else {
-                platform.started(.Fetching { file: file.clone(), of }, platform.run(platform.curl_command(url, file), ""), .Trouble { why: .Download })
+                platform.started(.Fetching { file: file.clone(), of }, platform.run(platform.curl_command(url, file), "", said), .Trouble { why: .Download })
             }
         }
-        .Check { sha256 } => platform.started(.Checking { want: sha256.clone() }, platform.run(platform.hash_command(platform.archive(places)), ""), .Checked { ok: false })
+        .Check { sha256 } => platform.started(.Checking { want: sha256.clone() }, platform.run(platform.hash_command(platform.archive(places)), "", said), .Checked { ok: false })
         .Unpack => {
             let b = core.node_build(machine) ?? core.NodeBuild { platform: "", zip: false, sha256: "", bytes: 0 }
-            platform.started(.Unpacking { folder: b.folder() }, platform.run(platform.tar_command(platform.archive(places), part), ""), .Unpacked { ok: false })
+            platform.started(.Unpacking { folder: b.folder() }, platform.run(platform.tar_command(platform.archive(places), part), "", said), .Unpacked { ok: false })
         }
         .Install => {
             let pi = "$part${sep}pi"
             if (try platform.put_pi_files(pi_files, pi)).is_err() { (.Done { event: .Some(.Installed { ok: false }) }, .None) } else {
                 let npm = std.sys.command(places.node(core.part_name()))
                 for a in [places.npm_cli(core.part_name()), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--omit=dev", "--registry=https://registry.npmjs.org/", "--cache", "$part${sep}npm-cache"] { std.sys.arg(mut npm, a) }
-                platform.started(.Installing, platform.run(npm, pi), .Installed { ok: false })
+                platform.started(.Installing, platform.run(npm, pi, said), .Installed { ok: false })
             }
         }
         .Verify => {
             let cmd = std.sys.command(places.node(core.part_name()))
             std.sys.arg(mut cmd, places.pi_cli(core.part_name()))
             std.sys.arg(mut cmd, "--version")
-            platform.started(.Verifying, platform.run(cmd, part), .Answered { version: .None })
+            platform.started(.Verifying, platform.run(cmd, part, said), .Answered { version: .None })
         }
         .Settle { copy } => { platform.settle(places, copy); (.Done { event: .None }, .None) }
         .Clear => { platform.clear_part(places); (.Done { event: .None }, .None) }
     }
-    platform.AiStep { doing, child: move child, places: places.clone() }
+    platform.AiStep { doing, child: move child, places: places.clone(), said }
+}
+
+/// Where a step's child prints, in the system's folder for passing files.
+fn said_file() -> str needs { std.sys.Env, std.sys.Process } {
+    let tmp = or_else(env("TMPDIR"), or_else(env("TEMP"), "/tmp"))
+    std.path.join_in(std.path.host_flavor(), tmp, "${core.SLUG}-ai-step-${std.sys.Process.pid()}")
 }
 
 /// A step whose child started, or one that ends at once with `failed` when it could not.
@@ -143,8 +154,7 @@ priv fn started(move doing: platform.Doing, move child: Option<std.sys.IoChild>,
 pub fn AiStep.poll(mut s: platform.AiStep) -> Option<core.SetupEvent> needs { std.sys.Process, std.sys.Fs } {
     if s.doing is .Done { event } { let e = event.clone(); s.doing = .Done { event: .None }; return e }
     let .Some(child) = move s.child else { s.child = .None; return .None }
-    // Waiting no time at all also reads what it printed, so that a full pipe never stops it.
-    if (try child.wait_within(0)) is .Ok(.None) {
+    if (try child.try_wait()) is .Ok(.None) {
         s.child = .Some(move child)
         if s.doing is .Fetching { file, .. } {
             let got = if (try std.sys.Fs.stat(file)) is .Ok(st) { st.len } else { 0 }
@@ -153,10 +163,12 @@ pub fn AiStep.poll(mut s: platform.AiStep) -> Option<core.SetupEvent> needs { st
         return .None
     }
     s.child = .None
-    let (code, said): (i64, str) = match try child.close() {
-        .Ok(out) => (match out.status { .Code { code } => code.to_i64(), _ => -1 }, out.stdout.clone())
-        _ => (-1, "")
+    let code: i64 = match try child.close_exit() {
+        .Ok(.Code { code }) => code.to_i64()
+        _ => -1
     }
+    let said = std.sys.Fs.read_text(s.said) ?? ""
+    let _ = (try std.sys.Fs.remove(s.said)).is_ok()
     s.finish(code, said)
 }
 
@@ -164,9 +176,10 @@ pub fn AiStep.poll(mut s: platform.AiStep) -> Option<core.SetupEvent> needs { st
 pub fn AiStep.is_idle(s: platform.AiStep) -> bool { s.child is .None && s.doing is .Done { event: .None } }
 
 /// Stops a step that is still going.
-pub fn AiStep.stop(move s: platform.AiStep) needs { std.sys.Process } {
-    let platform.AiStep { child, .. } = move s
+pub fn AiStep.stop(move s: platform.AiStep) needs { std.sys.Process, std.sys.Fs } {
+    let platform.AiStep { child, said, .. } = move s
     if move child is .Some(c) { c.abort() }
+    let _ = (try std.sys.Fs.remove(said)).is_ok()
 }
 
 priv fn AiStep.finish(mut s: platform.AiStep, code: i64, said: str) -> Option<core.SetupEvent> needs { std.sys.Fs } {
@@ -198,7 +211,7 @@ priv fn AiStep.finish(mut s: platform.AiStep, code: i64, said: str) -> Option<co
     }
 }
 
-priv fn look(places: core.AiPlaces, choice: core.PiChoice) -> (platform.Doing, Option<std.sys.IoChild>) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+priv fn look(places: core.AiPlaces, choice: core.PiChoice, said: str) -> (platform.Doing, Option<std.sys.IoChild>) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let none = platform.Doing.Done { event: .Some(.Looked { found: .None, copies: platform.ai_copies(places.ai), choice }) }
     let system = places.system
     let candidates = core.pi_candidates(system, env("PATH"), env("HOME"), env("APPDATA"), env("NPM_CONFIG_PREFIX"))
@@ -210,7 +223,7 @@ priv fn look(places: core.AiPlaces, choice: core.PiChoice) -> (platform.Doing, O
     let cmd = std.sys.command(if node.is_empty() { path.clone() } else { node.clone() })
     if !node.is_empty() { std.sys.arg(mut cmd, path) }
     std.sys.arg(mut cmd, "--version")
-    match platform.run(cmd, "") {
+    match platform.run(cmd, "", said) {
         .Some(child) => (.Looking { found: path, node, choice }, .Some(move child))
         .None => (none, .None)
     }
@@ -234,9 +247,9 @@ priv fn archive(p: core.AiPlaces) -> str {
 }
 
 /// Starts a child with its output captured and nothing on its input. None when it cannot be started.
-priv fn run(move cmd: std.sys.Command, folder: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+priv fn run(move cmd: std.sys.Command, folder: str, said: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
     if !folder.is_empty() { std.sys.in_dir(mut cmd, folder) }
-    let options = std.sys.SpawnOptions { stdin: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: said.clone() }, stderr: .Null, ..std.sys.SpawnOptions.piped() }
     if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(move child) } else { .None }
 }
 
