@@ -285,9 +285,14 @@ repeat it does not know shows its first time only, never a wrong one.
 
 `core/calendar_screen.blood` puts it in the launcher: the card is one more kind of card, which only an empty search
 shows, as the calculator's only a typed one, so the flat selection still has one card at most. Join Meeting and My
-Schedule, one section a day. `platform/calendar.blood` says where the events come from: on Windows an `.ics` address
-from the settings file, which the app fetches with curl every 15 minutes into the cache, and `ORLOK_CALENDAR` on any
-system. The app reads them at the start, when the launcher opens and a minute on, and while it is open one tick a
+Schedule, one section a day. `platform/calendar.blood` says where the events come from: on Linux Evolution Data Server,
+whose source registry lists the calendars that are switched on and whose calendar factory opens each one; on Windows
+an `.ics` address from the settings file, which the app fetches with curl every 15 minutes into the cache; and
+`ORLOK_CALENDAR` on any system. `platform/native/calendar_linux.c` asks Evolution Data Server over the session bus on a
+thread of its own, since a calendar's backend can take seconds to start, and hands back each calendar's events as
+iCalendar text after a line with its name and owner, which `core.system_meetings` reads. libdbus is loaded while
+running, as for the other parts that talk to the desktop, so a machine without Evolution Data Server only lacks the
+calendar. The app reads them at the start, when the launcher opens and a minute on, and while it is open one tick a
 second looks whether the card's time came, from `core.next_card_change`.
 
 ## Moving windows

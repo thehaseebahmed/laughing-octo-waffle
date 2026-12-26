@@ -1,5 +1,6 @@
-/// Where the events of the coming days come from. On Windows, which has no calendar an app can read, an `.ics` address
-/// from the settings file, fetched by the app every 15 minutes into the cache. `ORLOK_CALENDAR` names an `.ics` file to
+/// Where the events of the coming days come from. On Linux, the calendars that Evolution Data Server keeps for GNOME
+/// Calendar, Evolution and online accounts, read beside the window. On Windows, which has no calendar an app can read,
+/// an `.ics` address from the settings file, fetched by the app every 15 minutes into the cache. `ORLOK_CALENDAR` names an `.ics` file to
 /// read in its place, for the drives and for anybody who keeps one.
 namespace platform
 
@@ -9,7 +10,28 @@ const ICS_FILE: str = "calendar.ics"
 pub fn calendar_cache(cache: str) -> str { in_folder(cache, ICS_FILE) }
 
 /// Whether this system has a calendar that can be read here.
-pub fn calendar_able() -> bool needs { std.sys.Env } { !env("ORLOK_CALENDAR").is_empty() || std.os.target_os() == WINDOWS }
+pub fn calendar_able() -> bool needs { std.sys.Env, platform.Apps } { !env("ORLOK_CALENDAR").is_empty() || std.os.target_os() == WINDOWS || platform.Apps.calendar_able() == 1 }
+
+/// Whether the events come from the system's own calendars, which are read beside the window.
+pub fn system_calendar() -> bool needs { std.sys.Env, platform.Apps } { env("ORLOK_CALENDAR").is_empty() && std.os.target_os() != WINDOWS && platform.Apps.calendar_able() == 1 }
+
+/// Starts to read the system's calendars between two moments. Answers whether it reads.
+pub fn begin_calendar(from: f64, to: f64) -> bool needs { platform.Apps } {
+    platform.Apps.calendar_begin(std.bytes.of_str(core.ics_utc(from)), std.bytes.of_str(core.ics_utc(to))) == 1
+}
+
+/// What the system's calendars gave, as `core.system_calendars` reads it, or None while they are still being read.
+pub fn calendar_read() -> Option<str> needs { platform.Apps } {
+    let out: Vec<u8> = Vec.filled(1 << 16, 0)
+    let busy: u64 = 1 << 63
+    for _ in 0..4 {
+        let used = platform.Apps.calendar_read(mut out)
+        if used == busy { return .None }
+        if used <= out.len() { return .Some(std.text.from_utf8_lossy(out[0..used])) }
+        out = Vec.filled(used + 4096, 0)
+    }
+    .Some("")
+}
 
 /// The calendar data, or None when there is none to read yet.
 pub fn calendar_text(cache: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
