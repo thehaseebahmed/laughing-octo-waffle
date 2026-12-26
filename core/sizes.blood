@@ -20,6 +20,12 @@ pub const HEAD_H: f32 = 30.0
 pub const LIST_TOP: f32 = 4.0
 pub const LIST_BOTTOM: f32 = 8.0
 
+/// A cell of the emoji grid, which is as wide as its columns allow, and the room between two.
+pub const CELL_H: f32 = 56.0
+pub const CELL_GAP: f32 = 10.0
+pub const FIRST_GRID_HEAD_H: f32 = 28.0
+pub const GRID_HEAD_H: f32 = 38.0
+
 /// The part of the list that no bar covers.
 pub const BAND_H: f32 = core.PANEL_H - core.HEADER_H - core.FOOTER_H
 

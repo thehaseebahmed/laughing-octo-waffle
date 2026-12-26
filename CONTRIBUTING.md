@@ -82,7 +82,7 @@ If all of them are merged, start from `main`.
 - The app's name is written only in `core/name.blood`.
 - Never delete what a person wrote. A file that cannot be read is kept under another name first, as `platform.keep_broken` does.
 - Files are written beside the old one and then moved into its place (`put_at` in `platform/store.blood`).
-- Never edit `pkg/`, `core/fold_table.blood` or a reference picture by hand.
+- Never edit `pkg/`, `core/fold_table.blood`, `core/emoji_table.blood` or a reference picture by hand.
 - Do not add a dependency without asking the owner. Blood's own packages are fine, but its TLS and cryptography are unaudited, so use the system's.
 - Never skip, weaken or delete a test to make a check pass.
 

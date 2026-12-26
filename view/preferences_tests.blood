@@ -109,6 +109,20 @@ test "an app gets another name, and is taken out of the search" {
     assert !o.palette.settings.choice("app.Files").shown
 }
 
+test "system settings tab toggles, aliases and hides pages" {
+    let o = Office.open(SettingsSample.General.state())
+    o.click(ui.key(view.SETTINGS_ROOT).child("window").child("tabs").index(2))
+    assert o.state.tab == .SystemSettings
+    o.click(rows_id().child("group-0").child("card").child("row-0").child("switch"))
+    assert !o.palette.settings.system_settings && o.last == .Changed
+    o.click(listed_row("sample.Bluetooth").child("name-now"))
+    o.send(.Commit { text: "bt" })
+    o.key(.Enter, ui.Mods {})
+    assert o.palette.settings.choice("sample.Bluetooth").alias == "bt" && o.state.naming is .None
+    o.click(listed_row("sample.Bluetooth").child("tick"))
+    assert !o.palette.settings.choice("sample.Bluetooth").shown
+}
+
 test "Escape in the search field empties it, and then closes the window" {
     let o = Office.open(core.Preferences { open: true, tab: .Applications })
     o.click(rows_id().child("list").child("filter").child("search"))
