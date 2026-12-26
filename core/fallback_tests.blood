@@ -18,7 +18,7 @@ test "a built-in fallback is its command, and a quicklink is its own row" {
     for id in core.BUILTIN_FALLBACKS { assert core.Palette.new(core.own_commands(), []).place_of(id) is .Some }
     let p = fallback_palette()
     p.settings.files = true
-    assert [p.entries[at].id.clone() for at in p.fallbacks()] == [core.SEARCH_FILES, "quicklink:google", "quicklink:repo", "quicklink:wikipedia", "quicklink:youtube"]
+    assert [p.entries[at].id.clone() for at in p.fallbacks()] == ["quicklink:google", "quicklink:wikipedia", "quicklink:youtube", "quicklink:repo", core.SEARCH_FILES]
     // The built-in ids are distinct.
     let ids = core.BUILTIN_FALLBACKS.to_vec()
     for i in 0..ids.len() { for j in 0..ids.len() { assert i == j || ids[i] != ids[j] } }
@@ -72,11 +72,12 @@ test "the fallbacks come after every result, in the person's order, and some can
     p.settings.files = true
     let _ = p.on(.Query { text: "repo" })
     assert p.sections[0].title == "Results" && p.sections[p.sections.len() - 1].title == "Use “repo” with…"
-    assert fallback_titles(p) == ["Search Files", "Google", "Repo", "Wikipedia", "YouTube"]
-    p.move_fallback(core.SEARCH_FILES, false)
-    p.move_fallback("quicklink:youtube", true)
+    // Quicklinks that need only the words come first, so that Return still searches the web.
+    assert fallback_titles(p) == ["Google", "Wikipedia", "YouTube", "Repo", "Search Files"]
+    p.move_fallback(core.SEARCH_FILES, true)
+    p.move_fallback(core.SEARCH_FILES, true)
     p.flip_fallback("quicklink:wikipedia")
-    assert fallback_titles(p) == ["Google", "Search Files", "Repo", "YouTube"] && p.changes == 3
+    assert fallback_titles(p) == ["Google", "Search Files", "YouTube", "Repo"] && p.changes == 3
     // They stay on this machine with what it remembers.
     let back = core.Palette.new(core.own_commands(), [])
     back.restore(p.saved(), p.now)
@@ -84,7 +85,7 @@ test "the fallbacks come after every result, in the person's order, and some can
     // Off with their feature, and back where they were.
     p.settings.files = false
     p.arrange()
-    assert fallback_titles(p) == ["Google", "Repo", "YouTube"]
+    assert fallback_titles(p) == ["Google", "YouTube", "Repo"]
 }
 
 test "the words fill the first value still owed, and open at once when it was the only one" {
@@ -102,6 +103,9 @@ test "Search Files takes the words to its own screen, and nothing is learned" {
     let p = fallback_palette()
     p.settings.files = true
     let _ = p.on(.Query { text: "zzz" })
+    // It comes after the quicklinks.
+    assert p.verb() == .Some("Open Quicklink")
+    for _ in 0..p.row_count() { if p.verb() == .Some("Search Files") { break }; let _ = p.on(.Move { down: true }) }
     assert p.verb() == .Some("Search Files")
     let _ = p.on(.Activate)
     assert p.mode == .Files && p.query == "zzz" && p.visits.is_empty()

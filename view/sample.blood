@@ -400,7 +400,8 @@ pub fn SettingsSample.palette(s: view.SettingsSample) -> core.Palette {
     if s != .Fallbacks { return p }
     p.settings.files = true
     p.set_quicklinks(core.Quicklinks.first())
-    p.move_fallback(core.SEARCH_FILES, false)
+    p.move_fallback(core.SEARCH_FILES, true)
+    p.move_fallback(core.SEARCH_FILES, true)
     p.flip_fallback("quicklink:youtube")
     p
 }
