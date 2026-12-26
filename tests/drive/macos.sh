@@ -377,17 +377,15 @@ osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write
 cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
 # A file, as the Finder copies it: kept by its path, put back as a file, and when it is gone that is said.
 mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Report.txt"
-# A file goes on the clipboard as the Finder's Copy puts it there: its file URL as public.file-url. Every byte is written
-# at once, as plain data: whatever a writer only promises goes with it when it quits, and osascript quits at once, so
-# AppleScript's "set the clipboard to (POSIX file ...)", and now and then even an NSURL, left the clipboard empty.
+# A file goes on the clipboard as the Finder's Copy puts it there: its file URL, written at once. AppleScript's own
+# "set the clipboard to (POSIX file ...)" only promises the URL, and the promise goes with osascript when it quits, so
+# the clipboard was empty again unless the launcher happened to look in that moment.
 copy_file() { osascript -l JavaScript - "$1" > /dev/null <<'END' || echo "osascript could not set the clipboard"
 ObjC.import("AppKit")
 function run(argv) {
   const board = $.NSPasteboard.generalPasteboard
-  const item = $.NSPasteboardItem.alloc.init
-  if (!item.setStringForType($.NSURL.fileURLWithPath(argv[0]).absoluteString, "public.file-url")) throw new Error("the file's address could not be written")
   board.clearContents
-  if (!board.writeObjects($([item]))) throw new Error("the clipboard did not take the file")
+  if (!board.writeObjects($([$.NSURL.fileURLWithPath(argv[0])]))) throw new Error("the clipboard did not take the file")
 }
 END
 }
