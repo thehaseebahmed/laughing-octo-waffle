@@ -383,7 +383,7 @@ press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it di
 press 'keystroke "quarterly"'; sleep 0.7; shot 52-launcher-files
 press 'key code 36'; wait_for "a file in the launcher did not open" pgrep -qx TextEdit; pkill -x TextEdit || true
 # An app that runs: its actions quit it.
-sleep 1; open -a TextEdit; wait_for "TextEdit did not open" pgrep -qx TextEdit; sleep 1.5
+sleep 1; /usr/bin/open -a TextEdit; wait_for "TextEdit did not open" pgrep -qx TextEdit; sleep 1.5
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open to quit an app"
 press 'keystroke "textedit"'; sleep 0.5; press 'keystroke "k" using command down'; sleep 0.4; shot 54-app-actions
 press 'key code 53'; press 'key code 12 using {control down, shift down}'
