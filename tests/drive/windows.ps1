@@ -457,8 +457,10 @@ $menuPaper.Kill()
 & $Bin quit; Ended "quit"
 $fixture = "$Out\fixture"; $null = New-Item -ItemType Directory -Force $fixture
 Copy-Item "$env:WINDIR\System32\where.exe" "$fixture\Orlok Fixture.exe"
-$lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Orlok Fixture.lnk"
+# The real Start menu: the apps come from the shell's own list, which does not look at the drive's APPDATA.
+$lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "Orlok Fixture.lnk"
 $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $sc.TargetPath = "$fixture\Orlok Fixture.exe"; $sc.Save()
+[Win]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep 2
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OrlokFixture"
 $null = New-Item -Force $key
 Set-ItemProperty $key DisplayName "Orlok Fixture"
