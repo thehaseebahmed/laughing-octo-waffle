@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 33 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 34 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -690,6 +690,23 @@ python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["co
 sleep 1; xdotool key ctrl+shift+u; until_true 30 on_screen || fail "a screen's shortcut did not open it"
 until_true 20 front Orlok; sleep 0.3; shot 55-row-shortcut-screen
 xdotool key ctrl+shift+u; until_true 30 gone || fail "pressed again, a screen's shortcut did not close it"
+# Windows: three terminals with titles of their own, one minimised. A search switches to one by its title, Return brings
+# back the minimised one, and pressing the shortcut again with its keys held steps, and letting go switches.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["windows"]["enabled"] = True; s["commands"]["builtIn"]["orlok.switch-windows"] = {"shortcut": "ctrl+shift+y"}; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+for t in alpha-notes beta-list gamma-log; do xterm -T $t -e sleep 600 >/dev/null 2>&1 & kids="$kids $!"; done
+until_true 50 xdotool search --name '^gamma-log$' || fail "the terminals did not open"
+sleep 1
+xdotool windowminimize "$(xdotool search --name '^beta-list$' | head -1)"; sleep 1
+xdotool key ctrl+shift+y; until_true 30 on_screen || fail "the shortcut of the windows did not open them"
+until_true 20 front Orlok; sleep 0.8; shot 67-windows
+xdotool type --delay 30 alpha; sleep 0.3; xdotool key Return
+until_true 30 front alpha-notes || fail "Return did not switch to the window that was found"
+gone || fail "the launcher stayed after switching"
+xdotool key ctrl+shift+y; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.8
+xdotool type --delay 30 beta; sleep 0.3; xdotool key Return
+until_true 30 front beta-list || fail "the minimised window did not come back"
+xdotool keydown ctrl shift; xdotool key y; until_true 30 on_screen; sleep 0.8; xdotool key y; sleep 0.3; xdotool keyup shift ctrl
+until_true 30 front alpha-notes || fail "letting go of the keys did not switch to the window behind"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

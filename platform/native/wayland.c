@@ -8,6 +8,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -27,10 +28,14 @@ typedef struct Window {
     struct zwlr_foreign_toplevel_handle_v1 *handle;
     uint64_t number;
     char app[128];
-    bool active;
+    char title[256];
+    bool active, minimized;
+    // When it was last in front, by `clock`. 0 when never since Orlok started.
+    uint64_t used;
     // What was announced and does not count before `done`.
     char next_app[128];
-    bool next_active;
+    char next_title[256];
+    bool next_active, next_minimized;
     struct Window *next;
 } Window;
 
@@ -48,13 +53,18 @@ static int screen_count;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; // for the windows
 static Window *windows;
 static uint64_t numbers;
+static uint64_t clock_now; // counts each time a window comes to the front
 static atomic_bool watching;
 
 // ---- The windows of other apps ----
 
 static bool is_ours(const char *app) { return !strncmp(app, "orlok", 5) && (!app[5] || app[5] == '-'); }
 
-static void window_title(void *w, struct zwlr_foreign_toplevel_handle_v1 *h, const char *title) { (void)w; (void)h; (void)title; }
+static void window_title(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, const char *title) {
+    (void)h;
+    Window *w = data;
+    strncpy(w->next_title, title, sizeof w->next_title - 1);
+}
 static void window_output(void *w, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_output *o) { (void)w; (void)h; (void)o; }
 static void window_parent(void *w, struct zwlr_foreign_toplevel_handle_v1 *h, struct zwlr_foreign_toplevel_handle_v1 *p) { (void)w; (void)h; (void)p; }
 
@@ -67,9 +77,12 @@ static void window_app(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, co
 static void window_state(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_array *states) {
     (void)h;
     Window *w = data;
-    w->next_active = false;
+    w->next_active = w->next_minimized = false;
     const uint32_t *all = states->data;
-    for (size_t i = 0; i < states->size / sizeof *all; i++) w->next_active |= all[i] == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_ACTIVATED;
+    for (size_t i = 0; i < states->size / sizeof *all; i++) {
+        w->next_active |= all[i] == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_ACTIVATED;
+        w->next_minimized |= all[i] == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_MINIMIZED;
+    }
 }
 
 static void window_done(void *data, struct zwlr_foreign_toplevel_handle_v1 *h) {
@@ -77,7 +90,10 @@ static void window_done(void *data, struct zwlr_foreign_toplevel_handle_v1 *h) {
     Window *w = data;
     pthread_mutex_lock(&lock);
     memcpy(w->app, w->next_app, sizeof w->app);
+    memcpy(w->title, w->next_title, sizeof w->title);
+    if (w->next_active && !w->active) w->used = ++clock_now;
     w->active = w->next_active;
+    w->minimized = w->next_minimized;
     pthread_mutex_unlock(&lock);
 }
 
@@ -333,6 +349,47 @@ void orlok_wayland_bring(uint64_t target) {
     if (w && !w->active && seat) zwlr_foreign_toplevel_handle_v1_activate(w->handle, seat);
     pthread_mutex_unlock(&lock);
     wl_display_flush(display);
+}
+
+// ---- Switching windows ----
+
+uint32_t orlok_wayland_lists_windows(void) { return list != NULL; }
+
+// The windows of other apps, as orlok_window_list in apps_linux.c writes them. The process is not known here, and
+// the place from the front is by when each was last in front. Orlok's own windows are there, but not the launcher.
+uint64_t orlok_wayland_windows(uint8_t *out, uint64_t room) {
+    uint64_t used = 0;
+    pthread_mutex_lock(&lock);
+    for (Window *w = windows; w; w = w->next) {
+        if (!strcmp(w->app, "orlok")) continue;
+        uint64_t newer = 0;
+        for (Window *o = windows; o; o = o->next) if (o != w && strcmp(o->app, "orlok") && (o->used > w->used || (o->used == w->used && o->number > w->number))) newer++;
+        char app[128], title[256], line[512];
+        strncpy(app, w->app, sizeof app); app[sizeof app - 1] = 0;
+        strncpy(title, w->title, sizeof title); title[sizeof title - 1] = 0;
+        for (char *c = app; *c; c++) if (*c == '\t' || *c == '\n') *c = ' ';
+        for (char *c = title; *c; c++) if (*c == '\t' || *c == '\n') *c = ' ';
+        int len = snprintf(line, sizeof line, "%llu\t0\t%d\t%llu\t%s\t%s\n", (unsigned long long)w->number, w->minimized ? 1 : 0, (unsigned long long)newer, app, title);
+        if (len < 0) continue;
+        if (used + (uint64_t)len <= room) memcpy(out + used, line, (size_t)len);
+        used += (uint64_t)len;
+    }
+    pthread_mutex_unlock(&lock);
+    return used;
+}
+
+// 0 brings a window to the front, 1 minimises it and 2 asks it to close. Answers 0 when it is gone.
+uint32_t orlok_wayland_window_do(uint64_t number, uint32_t what) {
+    pthread_mutex_lock(&lock);
+    Window *w = window_by(number);
+    if (w) {
+        if (what == 0 && seat) { if (w->minimized) zwlr_foreign_toplevel_handle_v1_unset_minimized(w->handle); zwlr_foreign_toplevel_handle_v1_activate(w->handle, seat); }
+        else if (what == 1) zwlr_foreign_toplevel_handle_v1_set_minimized(w->handle);
+        else if (what == 2) zwlr_foreign_toplevel_handle_v1_close(w->handle);
+    }
+    pthread_mutex_unlock(&lock);
+    wl_display_flush(display);
+    return w != NULL;
 }
 
 // A keyboard with three keys, so the person's own layout does not matter.

@@ -46,8 +46,16 @@ pub fn Palette.needs_panel(p: core.Palette, id: str) -> bool {
 /// when its shortcut is pressed while it is open.
 fn Palette.press(mut p: core.Palette, id: str, shown: bool) -> core.Outcome {
     if core.Mode.of(id) is .Some(mode) {
+        let back = id == core.SWITCH_WINDOWS_BACK
+        // Pressed again, the shortcut of the windows steps through them, as Alt and Tab do.
+        if mode == .Windows && shown && p.mode == .Windows {
+            if p.windows_due { p.early_steps += if back { -1 } else { 1 } } else { p.step_window(back) }
+            p.window_step = true
+            return .None
+        }
         if shown && p.mode == mode && p.below.is_empty() { return .Hide }
         p.summon(mode)
+        if mode == .Windows && back { p.early_steps = -1 }
         p.arrange()
         return .None
     }

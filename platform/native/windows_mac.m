@@ -1,0 +1,180 @@
+// macOS: the open windows of every app, for the screen that switches to one, as Tinycast's WindowSwitchSweep and
+// WindowZOrder find them. The order of apps comes from the window server, which needs no permission. The windows and
+// their titles come from Accessibility, which does.
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+uint32_t orlok_windows_able(void) { return 1; }
+
+// The windows of the last list, by their place in it. They live until the next list.
+enum { MOST = 1024 };
+static AXUIElementRef listed[MOST];
+static pid_t owners[MOST];
+static int listed_count;
+
+static void forget(void) {
+    for (int i = 0; i < listed_count; i++) if (listed[i]) CFRelease(listed[i]);
+    listed_count = 0;
+}
+
+static CFTypeRef copy_value(AXUIElementRef e, CFStringRef name) {
+    CFTypeRef v = NULL;
+    if (AXUIElementCopyAttributeValue(e, name, &v) != kAXErrorSuccess) return NULL;
+    return v;
+}
+
+static BOOL flag(AXUIElementRef e, CFStringRef name) {
+    CFTypeRef v = copy_value(e, name);
+    BOOL yes = v && CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)v);
+    if (v) CFRelease(v);
+    return yes;
+}
+
+// Where each app is from the front: the first place one of its windows has in the window server's list.
+static NSDictionary<NSNumber *, NSNumber *> *app_ranks(void) {
+    NSMutableDictionary *ranks = [NSMutableDictionary dictionary];
+    CFArrayRef all = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!all) return ranks;
+    NSArray *windows = (__bridge NSArray *)all;
+    NSUInteger next = 0;
+    for (NSDictionary *w in windows) {
+        if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
+        NSNumber *pid = w[(id)kCGWindowOwnerPID];
+        if (pid && !ranks[pid]) ranks[pid] = @(next++);
+    }
+    CFRelease(all);
+    return ranks;
+}
+
+static void clean(char *text) { for (char *c = text; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' '; }
+
+// Every window that can be switched to: one line each, its number, its process, 1 when minimised, its app's place from
+// the front, the app's name and the title, apart by tabs. Answers how many bytes that is, and writes them only when
+// they all fit. Without Accessibility it answers 1 << 62 and lists nothing.
+uint64_t orlok_window_list(uint8_t *out, uint64_t room) {
+    if (!AXIsProcessTrusted()) return 1ull << 62;
+    forget();
+    uint64_t used = 0;
+    @autoreleasepool {
+        NSDictionary *ranks = app_ranks();
+        pid_t own = getpid();
+        for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+            if (app.activationPolicy != NSApplicationActivationPolicyRegular || app.terminated || app.processIdentifier == own) continue;
+            pid_t pid = app.processIdentifier;
+            AXUIElementRef ax = AXUIElementCreateApplication(pid);
+            if (!ax) continue;
+            // One app that hangs may not stall the screen.
+            AXUIElementSetMessagingTimeout(ax, 0.2f);
+            CFTypeRef windows = copy_value(ax, kAXWindowsAttribute);
+            NSNumber *rank = ranks[@(pid)];
+            char name[256] = "";
+            [(app.localizedName ?: @"") getCString:name maxLength:sizeof name encoding:NSUTF8StringEncoding];
+            clean(name);
+            if (windows && CFGetTypeID(windows) == CFArrayGetTypeID()) {
+                CFArrayRef list = windows;
+                for (CFIndex i = 0; i < CFArrayGetCount(list) && listed_count < MOST; i++) {
+                    AXUIElementRef w = (AXUIElementRef)CFArrayGetValueAtIndex(list, i);
+                    AXUIElementSetMessagingTimeout(w, 0.2f);
+                    CFTypeRef subrole = copy_value(w, kAXSubroleAttribute);
+                    BOOL standard = subrole && CFGetTypeID(subrole) == CFStringGetTypeID() && CFEqual(subrole, kAXStandardWindowSubrole);
+                    if (subrole) CFRelease(subrole);
+                    BOOL minimized = flag(w, kAXMinimizedAttribute);
+                    // The Finder calls a minimised window a dialog. Its minimise button tells it from a real one.
+                    CFTypeRef button = minimized && !standard ? copy_value(w, kAXMinimizeButtonAttribute) : NULL;
+                    BOOL offered = standard || (minimized && button != NULL);
+                    if (button) CFRelease(button);
+                    if (!offered) continue;
+                    char title[512] = "";
+                    CFTypeRef t = copy_value(w, kAXTitleAttribute);
+                    if (t && CFGetTypeID(t) == CFStringGetTypeID()) CFStringGetCString(t, title, sizeof title, kCFStringEncodingUTF8);
+                    if (t) CFRelease(t);
+                    clean(title);
+                    int handle = listed_count;
+                    listed[handle] = (AXUIElementRef)CFRetain(w);
+                    owners[handle] = pid;
+                    listed_count++;
+                    // Windows of one app come front to back, so the order within one app keeps that.
+                    unsigned long long place = rank ? rank.unsignedLongLongValue * 1000 + (unsigned long long)i : 18446744073709551615ull;
+                    char line[1000];
+                    int len = snprintf(line, sizeof line, "%d\t%d\t%d\t%llu\t%s\t%s\n", handle, pid, minimized ? 1 : 0, place, name, title);
+                    if (len < 0) continue;
+                    if (used + (uint64_t)len <= room) memcpy(out + used, line, (size_t)len);
+                    used += (uint64_t)len;
+                }
+            }
+            if (windows) CFRelease(windows);
+            CFRelease(ax);
+        }
+    }
+    return used;
+}
+
+static AXUIElementRef window_at(uint64_t handle, pid_t pid) {
+    if (handle >= (uint64_t)listed_count || owners[handle] != pid) return NULL;
+    return listed[handle];
+}
+
+// Un-minimises, raises it among its app's windows, makes the app frontmost and brings it forward, from another Space
+// too. Each step may fail quietly. Answers 0 when its app has quit.
+uint32_t orlok_window_raise(uint64_t handle, uint64_t pid) {
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
+    if (!app || app.terminated) return 0;
+    AXUIElementRef w = window_at(handle, (pid_t)pid);
+    if (w) {
+        if (flag(w, kAXMinimizedAttribute)) AXUIElementSetAttributeValue(w, kAXMinimizedAttribute, kCFBooleanFalse);
+        AXUIElementPerformAction(w, kAXRaiseAction);
+        AXUIElementRef ax = AXUIElementCreateApplication((pid_t)pid);
+        if (ax) { AXUIElementSetAttributeValue(ax, kAXFrontmostAttribute, kCFBooleanTrue); CFRelease(ax); }
+    }
+    [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+    return 1;
+}
+
+uint32_t orlok_window_minimize(uint64_t handle) {
+    if (handle >= (uint64_t)listed_count) return 0;
+    AXUIElementRef w = listed[handle];
+    // A window in full screen cannot be minimised.
+    if (flag(w, CFSTR("AXFullScreen"))) return 1;
+    return AXUIElementSetAttributeValue(w, kAXMinimizedAttribute, kCFBooleanTrue) == kAXErrorSuccess;
+}
+
+uint32_t orlok_window_close(uint64_t handle) {
+    if (handle >= (uint64_t)listed_count) return 0;
+    CFTypeRef button = copy_value(listed[handle], kAXCloseButtonAttribute);
+    if (!button) return 0;
+    AXError e = AXUIElementPerformAction((AXUIElementRef)button, kAXPressAction);
+    CFRelease(button);
+    return e == kAXErrorSuccess;
+}
+
+// Hides the app, and asks Accessibility when it will not hide.
+uint32_t orlok_app_hide(uint64_t pid) {
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)pid];
+    if (!app || app.terminated) return 0;
+    if ([app hide]) return 1;
+    AXUIElementRef ax = AXUIElementCreateApplication((pid_t)pid);
+    if (!ax) return 0;
+    AXError e = AXUIElementSetAttributeValue(ax, kAXHiddenAttribute, kCFBooleanTrue);
+    CFRelease(ax);
+    return e == kAXErrorSuccess;
+}
+
+// The system asks the person for Accessibility, and opens its page in System Settings.
+void orlok_windows_allow(void) {
+    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{ (__bridge NSString *)kAXTrustedCheckOptionPrompt : @YES });
+}
+
+// The modifier keys held now: 1 Shift, 2 Control, 4 Option, 8 Command.
+uint32_t orlok_mods_held(void) {
+    NSEventModifierFlags f = NSEvent.modifierFlags;
+    uint32_t held = 0;
+    if (f & NSEventModifierFlagShift) held |= 1;
+    if (f & NSEventModifierFlagControl) held |= 2;
+    if (f & NSEventModifierFlagOption) held |= 4;
+    if (f & NSEventModifierFlagCommand) held |= 8;
+    return held;
+}

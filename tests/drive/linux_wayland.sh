@@ -73,6 +73,20 @@ key Down; key Return; until_true 30 gone || fail "it stayed after pasting an old
 sleep 0.7; key Return
 until_true 30 grep -qx "first from outside" "$run/typed.txt" || { cat "$run/typed.txt"; fail "the older copy did not arrive in the terminal"; }
 
+# Switching windows: the desktop's list of windows has two terminals of their own, and Return brings the one found.
+set="$XDG_CONFIG_HOME/orlok/settings.json"
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["windows"]["enabled"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+for t in alpha-notes beta-list; do foot --app-id=foot --title=$t sleep 600 > /dev/null 2>&1 & kids="$kids $!"; sleep 0.7; done
+"$bin" toggle; until_true 50 on_screen || fail "it did not open for the windows"
+wtype 'switch windows'; sleep 0.4; key Return; sleep 0.8; shot 56-wayland-windows
+wtype alpha; sleep 0.4; key Return; until_true 30 gone || fail "it stayed after switching to a window"
+focused() { swaymsg -s "$(ls "$run"/sway-ipc.*.sock)" -t get_tree | python3 -c 'import json, sys
+def walk(n):
+    if n.get("focused"): print(n.get("name")); return
+    for k in n.get("nodes", []) + n.get("floating_nodes", []): walk(k)
+walk(json.load(sys.stdin))'; }
+n=30; until [ "$(focused)" = alpha-notes ]; do n=$((n - 1)); [ $n -gt 0 ] || fail "Return did not switch to the window that was found, $(focused) has the keyboard"; sleep 0.1; done
+
 # The settings are an ordinary window.
 "$bin" toggle; until_true 50 on_screen; wtype -M ctrl -k comma -m ctrl; sleep 1; shot 53-wayland-settings
 swaymsg -s "$(ls "$run"/sway-ipc.*.sock)" -t get_tree | grep -q '"app_id": "orlok-settings"' || fail "the settings did not open"

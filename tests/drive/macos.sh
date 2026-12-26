@@ -449,6 +449,21 @@ case $got in 2[3-7]) ;; *) echo "NOT CHECKED: this Mac says its volume is '$got'
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the restart"
 press 'keystroke "restart"'; press 'key code 36'; shot 44-restart
 press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+# Switching windows needs Accessibility, which a Mac may not have given. Then the screen says so, and nothing is asked.
+edit 's["windows"]["enabled"] = True'; sleep 1
+for t in alpha-notes beta-list; do : > "$out/$t.txt"; /usr/bin/open -a TextEdit "$out/$t.txt"; sleep 1; done
+sees "hidden TextEdit" "TextEdit did not open for the windows"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the windows"
+press 'keystroke "switch windows"'; press 'key code 36'; sleep 1.5; shot 72-windows
+if grep -q "switching windows needs Accessibility" "$out/log.txt"; then
+    echo "NOT CHECKED: this Mac does not let Orlok use Accessibility, so the screen of windows asks for it"
+    press 'key code 53'; press 'key code 53'
+else
+    press 'keystroke "alpha"'; press 'key code 36'; sleep 1
+    front=$(osascript -e 'tell application "System Events" to get name of window 1 of process "TextEdit"' 2>&1) || true
+    case $front in alpha-notes*) echo "switched to the window that was found" ;; *) fail "Return did not switch to alpha-notes, TextEdit's front window is '$front'" ;; esac
+fi
+pkill -x TextEdit || true
 HOME="$home" "$bin" quit; ended quit
 # The very first start says welcome, and the launcher comes when that is done.
 rm "$set"; open; shot 45-welcome; see | grep -q "^shown" && fail "the launcher is in front of the welcome"

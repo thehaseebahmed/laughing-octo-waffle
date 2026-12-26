@@ -1,0 +1,27 @@
+/// The screen of open windows: a row each, the app's icon, the window's title and the app's name at the end.
+namespace view
+
+fn window_row(mut v: ui.View<core.Event>, i: u64, w: core.OpenWindow, row: u64, p: core.Palette, icons: [ui.ImageId], c: view.Colors) {
+    let selected = row == p.selected
+    let k = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(if w.minimized { c.ink_dim } else { c.ink })), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    // A minimised window says so after its app.
+    let app = if w.minimized { "${w.app} · Minimized" } else { w.app.clone() }
+    let app_w = std.num.min<f32>(std.f32.ceil(v.measure_text(app, c.font(.Regular, 12.0))), 220.0) + view.ROW_GAP
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - app_w
+    let at = p.place_of(w.app_id)
+    let icon: ui.ImageId = if at is .Some(n) && n < icons.len() { icons[n] } else { ui.ImageId.none() }
+    let words = w.shown_title()
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        view.bar(mut v, selected && p.menu is .None, c)
+        if icon.is_none() { view.tile(mut v, core.Entry { id: w.app_id.clone(), title: if w.app.is_empty() { words.clone() } else { w.app.clone() }, kind: .Application }, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
+        if selected && p.menu is .None { view.marker(mut v, "marker", words, 13.0, most, k) } else { title_text(mut v, words, most, title) }
+        v.space()
+        title_text(mut v, app, 220.0, dim)
+    }
+    row_input(mut v, row)
+}

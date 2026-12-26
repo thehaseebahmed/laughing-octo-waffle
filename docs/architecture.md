@@ -226,6 +226,32 @@ only starts another, as `env`, `sh`, `python3` or `flatpak` do, says nothing, so
 - **Restart waits at most five seconds** for every one of the app's processes to end, and opens it again only then.
 - The launcher looks at what runs when it opens and after it finds new apps, which takes a few milliseconds.
 
+## Switching windows
+
+`core/window_list.blood` is the screen: an `OpenWindow` each, the order `(minimised, place from the front, app, number)`
+so that the order the system listed them in never matters, a search over the title with the app's name below it, at
+most 200 rows, and the steps of the shortcut. It knows no window: `orlok_window_list` in `platform/native/windows_*`
+writes a line per window, which `core.windows_in` reads, and the app puts the launcher's entry for each window's app on
+it, by its process, or on Wayland by the app's name.
+
+| System | The list | Switching |
+| --- | --- | --- |
+| macOS | the window server's front-to-back list for the order of apps, which needs no permission, and Accessibility for the windows and titles, 0.2 s per app. A minimised Finder window calls itself a dialog, so its minimise button decides | un-minimise, raise, make the app frontmost, activate it. Without Accessibility the screen says so, and Return asks for it |
+| Windows | `EnumWindows` with Alt and Tab's rules: visible, a title, no tool window, not cloaked, the last active popup of its owner | restore, then `SetForegroundWindow`, with the input of the thread in front shared for a moment where the system refuses |
+| Linux, X11 | `_NET_CLIENT_LIST_STACKING`, normal windows and dialogs that are not left out of the taskbar, `_NET_WM_STATE_HIDDEN` for minimised | `_NET_ACTIVE_WINDOW` from a pager, `WM_CHANGE_STATE` to minimise, `_NET_CLOSE_WINDOW` to close |
+| Linux, Wayland | wlr-foreign-toplevel-management in `wayland.c`, ordered by when each window was last in front. Without it the command is hidden | activate, set minimised, close |
+
+- **The list is read afresh each time the screen opens**, and the numbers in it last only until the next list.
+- **Pressed again, the shortcut steps down**, and Switch Windows Backwards opens on the last window and steps up. A step
+  made with the shortcut's modifiers held arms a look at them every 20 ms (`orlok_mods_held`), and letting go of any of
+  them switches. Escape hides the launcher and switches to nothing. Wayland tells no app which keys are held, so there
+  only Return switches.
+- **Switching happens before the launcher hides**, while Orlok may still give the front away, and the launcher does not
+  give the keyboard back to the app before. A window that is gone by then says so.
+- Minimise marks the row at once, since the system can still call it open for a moment. Close and Quit read the list
+  again a moment later, so a window that asks about unsaved work stays.
+- The launcher is left out of the list, and so is its notice. The settings window is in it.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
