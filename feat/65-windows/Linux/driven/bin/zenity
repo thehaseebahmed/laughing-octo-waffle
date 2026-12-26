@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "$*" >> "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/zenity.txt"
+echo "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/exported.json"
