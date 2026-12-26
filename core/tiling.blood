@@ -15,13 +15,14 @@ pub struct Tiling {
     pub before: Vec<(u64, core.Rect)> = []
 }
 
-/// The steps for this round, and the tiling to keep. Minimised windows count as gone and come back as new ones, so
-/// nothing is ever shown again that the person put away.
+/// The steps for this round, and the tiling to keep. A window the person minimised counts as gone and comes back as a
+/// new one, so nothing is ever shown again that the person put away. One that tiling put aside, on a workspace out of
+/// view, stays.
 pub fn Tiling.round(t: core.Tiling, r: core.TilingReport) -> (core.Tiling, Vec<core.Step>) {
     if core.tiles_already(r.manager) { return (core.Tiling { stood_down: true, ..t.clone() }, []) }
-    let open = [w.clone() for w in r.windows if !w.hidden]
-    let seen = [core.Seen { window: w.window, frame: w.frame } for w in open]
     let desk = t.desk.with_displays(r.screens)
+    let open = [w.clone() for w in r.windows if !w.hidden || tiling_put_aside(desk, w.window)]
+    let seen = [core.Seen { window: w.window, frame: w.frame, hidden: w.hidden } for w in open]
     let before = [(w, f) for (w, f) in t.before if seen.any({ s => s.window == w })]
     for w in core.gone_windows(desk, seen) { desk = desk.remove(w) }
     for w in open {
@@ -31,14 +32,19 @@ pub fn Tiling.round(t: core.Tiling, r: core.TilingReport) -> (core.Tiling, Vec<c
     }
     // A window whose frame changed although it was not sent anywhere was moved by the person.
     for s in seen {
+        if s.hidden { continue }
         let before = t.last.find({ l => l.window == s.window }) ?? continue
         if tiling_near(before.frame, s.frame) || t.reconcile.asked.any({ a => a.0 == s.window }) { continue }
         desk = desk.person_moved(s.window, s.frame)
     }
     if r.active != 0 { desk = desk.focus_window(r.active) }
     let (steps, reconcile) = core.plan_steps(desk, seen, t.reconcile)
-    let places = [s for s in steps if s is .Place]
-    (core.Tiling { desk, reconcile, last: seen, stood_down: false, before }, places)
+    (core.Tiling { desk, reconcile, last: seen, stood_down: false, before }, steps)
+}
+
+priv fn tiling_put_aside(d: core.Desk, window: u64) -> bool {
+    let number = d.space_of(window)
+    number != 0 && !d.is_shown(number)
 }
 
 priv fn tiling_near(a: core.Rect, b: core.Rect) -> bool {
@@ -46,12 +52,47 @@ priv fn tiling_near(a: core.Rect, b: core.Rect) -> bool {
 }
 
 /// Tiling was switched off: every window still open goes back where it was before tiling took it in.
-pub fn Tiling.put_back(t: core.Tiling, r: core.TilingReport) -> Vec<core.Step> {
+pub fn Tiling.put_back(t: core.Tiling, r: core.TilingReport) -> Vec<core.Step> { t.ledger().way_back(r) }
+
+// ---- The way back on disk ----
+
+/// One window tiling took in: where it was before, and whether tiling put it aside.
+@derive(Eq, Show, std.Json)
+pub struct LedgerEntry {
+    pub window: u64
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+    pub hidden: bool = false
+}
+
+/// The way back, written to disk before any window is put aside or moved, so that after a crash or a forced quit the
+/// next start brings every window back where it was and shows the ones tiling hid.
+@derive(Eq, Show, std.Json)
+pub struct Ledger {
+    pub entries: Vec<core.LedgerEntry> = []
+}
+
+pub fn Tiling.ledger(t: core.Tiling) -> core.Ledger {
+    core.Ledger { entries: [core.LedgerEntry { window: w, x: f.x, y: f.y, w: f.w, h: f.h, hidden: tiling_put_aside(t.desk, w) } for (w, f) in t.before] }
+}
+
+/// The steps back: a window tiling hid is shown, and every window goes where it was. One that closed is let be, and so
+/// is one the person minimised.
+pub fn Ledger.way_back(l: core.Ledger, r: core.TilingReport) -> Vec<core.Step> {
     let out: Vec<core.Step> = []
     for w in r.windows {
-        if w.hidden { continue }
-        let (_, frame) = t.before.find({ b => b.0 == w.window }) ?? continue
-        if !tiling_near(frame, w.frame) { out.push(.Place { window: w.window, frame }) }
+        let e = l.entries.find({ e => e.window == w.window }) ?? continue
+        if w.hidden && !e.hidden { continue }
+        if w.hidden { out.push(.Show { window: w.window }) }
+        let frame = core.Rect { x: e.x, y: e.y, w: e.w, h: e.h }
+        if w.hidden || !tiling_near(frame, w.frame) { out.push(.Place { window: w.window, frame }) }
     }
     out
 }
+
+/// Reads the way back as it was written, or None for a file that is not one.
+pub fn ledger_in(text: str) -> Option<core.Ledger> { if (try std.json.decode<core.Ledger>(text)) is .Ok(l) { .Some(l) } else { .None } }
+
+pub fn Ledger.text(l: core.Ledger) -> str { std.json.encode(l) }
