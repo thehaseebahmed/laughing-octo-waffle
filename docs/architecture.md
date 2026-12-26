@@ -297,8 +297,11 @@ it only prints. The numbers decide the limits of tiling (#65): a round of six ha
 | System | One move | A round of six | Where |
 | --- | --- | --- | --- |
 | Linux, X11 | 1.5 ms, a terminal 8 ms | 16 ms | Xvfb and Openbox, five `xmessage` windows and one `xterm` |
-| macOS | | | the CI Mac, from its drive's log |
-| Windows | | | the CI machine, from its drive's log |
+| macOS | 2 to 3 ms, slowest 10 ms | 8 ms for a round of two, slowest 14 ms | the CI Mac, two TextEdit windows (Dec 26) |
+| Windows | about 1 ms, now and then 30 to 46 ms | 8 to 13 ms, slowest 52 ms | the CI machine, three PowerShell and three Windows Terminal windows (Dec 26) |
+
+Every system keeps within 50 ms for a usual round. On Windows one move in about 60 now and then takes 30 to 46 ms,
+which can push a round of six just past 50 ms.
 
 A move counts until the window is where it was sent, or on X11 until it has stood still for 5 ms, since a terminal keeps
 to whole letters and never lands exactly.
