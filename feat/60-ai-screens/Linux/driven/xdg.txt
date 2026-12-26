@@ -5,4 +5,3 @@ https://www.google.com/search?q=zqx%20b%26c
 https://en.wikipedia.org/w/index.php?search=zzz
 https://www.google.com/search?q=zqx%20lines
 /home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/data/applications
-https://example.com/?q=a%20b%26c
