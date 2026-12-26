@@ -1,12 +1,12 @@
-2026-12-26 22:32:11 - [main.c:293] Found config * for output HEADLESS-1 ((null))
-00:00:05.694 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:06.727 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:08.441 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:08.442 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:08.442 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:08.530 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:10.979 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:15.961 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:16.443 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb38560
-00:00:20.394 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb33130
-00:00:20.565 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x560c5eb33130
+2026-12-26 22:46:32 - [main.c:293] Found config * for output HEADLESS-1 ((null))
+00:00:05.132 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:06.030 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:07.629 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:07.629 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:07.629 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:07.696 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:10.135 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:15.059 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:15.519 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c38d0790
+00:00:19.423 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c390e980
+00:00:19.486 [ERROR] [wlr] [types/wlr_layer_shell_v1.c:295] A configure is sent to an uninitialized wlr_layer_surface_v1 0x5649c390e980
