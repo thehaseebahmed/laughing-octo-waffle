@@ -8,6 +8,7 @@
   },
   "appearance": {
     "theme": "system",
+    "style": "orlok",
     "followCursorAcrossDisplays": true
   },
   "calculator": {
