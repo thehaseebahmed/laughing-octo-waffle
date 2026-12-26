@@ -514,6 +514,34 @@ opened 'https://www.google.com/search?q=zqx%20b%26c'
 # Several lines pasted into the search field become one.
 printf 'zqx\nlines' | xclip -i -selection clipboard; again; xdotool key ctrl+v; sleep 0.3; xdotool key Return
 opened 'https://www.google.com/search?q=zqx%20lines'
+# An app that runs: its actions show it in its folder, restart it, quit it and force it to quit.
+cat > "$XDG_DATA_HOME/applications/quitme.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Quitting Proof
+Exec=xterm -T QuitMe -e sleep 600
+END
+# Our own shell is its parent, so an ended app waits as a zombie until the shell collects it.
+ended_pid() { ! kill -0 "$1" 2>/dev/null || ps -o stat= -p "$1" | grep -q Z; }
+xterm -T QuitMe -e sleep 600 & first=$!
+until_true 50 front QuitMe || fail "the app to quit did not open"
+# The first time it opens it finds the new app, and looks again at what runs.
+again; sleep 1; xdotool key Escape Escape; until_true 30 gone
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.3; shot 58-app-actions
+xdotool key Escape; sleep 0.2; xdotool key ctrl+Return
+until_true 30 grep -qxF "$XDG_DATA_HOME/applications" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "Show in Folder did not show the desktop file's folder"; }
+until_true 30 gone || fail "showing an app did not hide it"
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+r
+until_true 60 ended_pid $first || fail "restarting did not quit the app"
+until_true 80 sh -c "xdotool search --name '^QuitMe\$' >/dev/null" || fail "restarting did not open the app again"
+# Blood's window keeps Control and Q for its own Quit, so here Quit and Force Quit are picked from the actions.
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 'quit app'; sleep 0.2; xdotool key Return
+until_true 60 sh -c "! xdotool search --name '^QuitMe\$' >/dev/null" || fail "Quit did not close the app's window"
+xterm -T QuitMe -e sleep 600 & first=$!
+until_true 50 front QuitMe || fail "the app to force to quit did not open"
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 'force'; sleep 0.2; xdotool key Return
+until_true 60 ended_pid $first || fail "Force Quit did not end the app"
+rm "$XDG_DATA_HOME/applications/quitme.desktop"
 again; xdotool type --delay 30 'new quicklink'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key Return; sleep 0.2; shot 43-quicklink-form-empty
 xdotool type --delay 30 'https://example.com/?q={argument}'; xdotool key Tab; xdotool type --delay 30 'Mail Archive'; sleep 0.2; shot 44-quicklink-form
 xdotool key Return; until_true 30 [ -e "$links" ] || fail "the quicklink was not written down"

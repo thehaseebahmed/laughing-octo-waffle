@@ -473,6 +473,12 @@ Finder; $null = Shot "36-files-off"; Press 0x0D; Until-True { Test-Path $index }
 $found = & $Bin files quarterly; if ($found -ne "$docs\Quarterly Report.txt") { Fail "it found '$found'" }
 Press 0x0D; Until-True { Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "Quarterly Report*" } "the file did not open"
 $null = Shot "38-file-opened"; Get-Process notepad | Where-Object MainWindowTitle -like "Quarterly Report*" | Stop-Process
+# An app that runs: its actions quit it.
+Start-Sleep -Milliseconds 500; Start-Process "$env:WINDIR\System32\notepad.exe"
+Until-True { Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 } "Notepad did not open to be quit"
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("notepad"); Start-Sleep -Milliseconds 500; Chord 0x11 0x4B; Start-Sleep -Milliseconds 300; $null = Shot "54-app-actions"
+Press 0x1B; Chord 0x11, 0x10 0x51
+Until-True { -not (Get-Process notepad -ErrorAction SilentlyContinue) } "Quit did not end Notepad"
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letter 7"); Start-Sleep -Milliseconds 500; Chord 0x11 0x58; Start-Sleep -Milliseconds 300; $null = Shot "39-files-trash"
 if (-not (Test-Path "$docs\letters\letter 7.txt")) { Fail "it went to the trash without a yes" }
 Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt") } "it did not go to the trash"

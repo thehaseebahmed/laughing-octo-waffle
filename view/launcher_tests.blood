@@ -382,3 +382,46 @@ test "text with line breaks becomes one line in the search field" {
     d.type("first\r\nsecond\nthird")
     assert d.palette.query == "first second third"
 }
+
+/// The sample launcher searched for Firefox, which runs.
+priv fn firefox_runs() -> core.Palette {
+    let p = view.sample_palette()
+    p.running = ["app.Firefox"]
+    p.places = [("app.Firefox", "/usr/share/applications/firefox.desktop")]
+    let _ = p.on(.Query { text: "firefox" })
+    p
+}
+
+test "on a Mac, Control Shift Q quits the selected app, with Option by force, and Command R restarts it" {
+    let d = Desk.open_on(firefox_runs(), view.Look { mac: true })
+    d.key(.Char { ch: 'q' }, ui.Mods { ctrl: true })
+    assert d.last == .None
+    d.key(.Char { ch: 'q' }, ui.Mods { ctrl: true, shift: true })
+    assert d.last == .EndApp { id: "app.Firefox", force: false }
+    d.key(.Char { ch: 'q' }, ui.Mods { ctrl: true, shift: true, opt: true })
+    assert d.last == .EndApp { id: "app.Firefox", force: true }
+    d.key(.Char { ch: 'r' }, view.MAIN)
+    assert d.last == .RestartApp { id: "app.Firefox" }
+    d.key(.Enter, view.MAIN)
+    assert d.last == .ShowFile { path: "/usr/share/applications/firefox.desktop" }
+}
+
+test "on Windows the same keys use Control as the main key, and do nothing for an app that does not run" {
+    let d = Desk.open_on(firefox_runs(), view.Look { windows: true })
+    d.key(.Char { ch: 'q' }, ui.Mods { shift: true, ..view.MAIN })
+    assert d.last == .EndApp { id: "app.Firefox", force: false }
+    let p = firefox_runs()
+    p.running = []
+    let idle = Desk.open_on(p, view.Look { windows: true })
+    idle.key(.Char { ch: 'q' }, ui.Mods { shift: true, ..view.MAIN })
+    idle.key(.Char { ch: 'r' }, view.MAIN)
+    assert idle.last == .None
+}
+
+test "on Linux, where the window keeps Control and Q for itself, only Restart has keys" {
+    let d = Desk.open(firefox_runs())
+    d.key(.Char { ch: 'q' }, ui.Mods { shift: true, ..view.MAIN })
+    assert d.last == .None
+    d.key(.Char { ch: 'r' }, view.MAIN)
+    assert d.last == .RestartApp { id: "app.Firefox" }
+}

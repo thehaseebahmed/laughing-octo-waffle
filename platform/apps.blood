@@ -13,6 +13,12 @@ pub extern service Apps {
     fn ready() -> u32 = "orlok_apps_ready"
     /// Answers 1 once the app is open. On macOS and Windows a zero in front means the path of a file, and a one an address.
     fn open(what: [u8]) -> u32 = "orlok_open_app"
+    /// The person's own programs that run: one line each, the process id, the path of its program and its
+    /// short name, with tabs between. On a Mac, apps only, by their bundle. Answers as `facts` does.
+    fn running(mut out: [u8]) -> u64 = "orlok_running_list"
+    /// Asks a program to end as its own Quit or close button would, or with `force` ends it at once.
+    fn end(pid: u64, force: u32) -> u32 = "orlok_running_end"
+    fn alive(pid: u64) -> u32 = "orlok_running_alive"
 }
 
 const MACOS: u8 = 1
@@ -139,6 +145,7 @@ pub fn mac_app(path: str, facts: str, home: str) -> Option<core.App> {
     .Some(core.App {
         entry: core.Entry { id: path.clone(), title: shown, kind: .Application, others, keywords: [parts[3].clone()] }
         run: .System { id: path.clone() }
+        place: path.clone()
         family: parts[1].clone()
         version: parts[2].clone()
         folder: core.short_path(std.path.parent_in(.Posix, path) ?? "", home)
@@ -168,9 +175,13 @@ pub fn windows_apps(facts: str) -> Vec<core.App> {
     for line in facts.split("\n") {
         let at = line.find("\t") ?? continue
         let id = line[0..at].clone()
-        let title = line[at + 1..line.len()].trim().clone()
+        let rest = line[at + 1..line.len()].clone()
+        // The program it starts comes after a second tab, when Windows says.
+        let tab = rest.find("\t") ?? rest.len()
+        let title = rest[0..tab].trim().clone()
+        let place = if tab < rest.len() { rest[tab + 1..rest.len()].trim().clone() } else { "" }
         if !is_app(id, title) { continue }
-        out.push(core.App { entry: core.Entry { id: id.clone(), title, kind: .Application }, run: .System { id } })
+        out.push(core.App { entry: core.Entry { id: id.clone(), title, kind: .Application }, run: .System { id }, place })
     }
     out
 }
@@ -217,6 +228,7 @@ pub fn linux_apps() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env } {
                 run: .Program { argv, dir: d.dir.clone() }
                 folder: core.short_path(root, home)
                 icon: d.icon.clone()
+                place: file.clone()
             })
         }
     }
@@ -247,4 +259,33 @@ priv fn terminal_in(search: [str]) -> Vec<str> needs { std.sys.Fs } {
         if is_program(program, search) { return if flag.is_empty() { [program.clone()] } else { [program.clone(), flag.clone()] } }
     }
     []
+}
+
+// ---- Running apps ----
+
+/// Every app that runs now, by its id, with its processes.
+pub fn running_apps(apps: [core.App]) -> Vec<(str, Vec<u64>)> needs { platform.Apps } {
+    let out: Vec<u8> = Vec.filled(1 << 16, 0)
+    let text = ""
+    // The list can grow between the two calls, so a second try may need more room again.
+    for _ in 0..4 {
+        let used = platform.Apps.running(mut out)
+        if used <= out.len() { text = std.text.from_utf8_lossy(out[0..used]); break }
+        out = Vec.filled(used + 4096, 0)
+    }
+    let on: core.System = match std.os.target_os() { MACOS => .Mac, WINDOWS => .Windows, _ => .Linux }
+    core.running_apps(apps, core.processes_in(text), on)
+}
+
+/// Asks each of these processes to end. Answers whether any was there to ask.
+pub fn end_processes(pids: [u64], force: bool) -> bool needs { platform.Apps } {
+    let asked = false
+    for pid in pids { if platform.Apps.end(pid, if force { 1 } else { 0 }) > 0 { asked = true } }
+    asked
+}
+
+/// Whether any of these processes still runs.
+pub fn any_alive(pids: [u64]) -> bool needs { platform.Apps } {
+    for pid in pids { if platform.Apps.alive(pid) > 0 { return true } }
+    false
 }
