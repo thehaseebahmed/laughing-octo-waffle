@@ -1,5 +1,1 @@
-orlok: unexpected 'TextEdit'
-usage: orlok [start] [--shortcut KEYS] [--rates URL]
-                                         open it, or only get ready for the shortcut
-       orlok toggle | quit               ask the copy that is running
-       orlok --help | --version | settings | unhook | apps | files WORDS | rates [URL] | demo | pictures DIR
+orlok: ready, press option+space
