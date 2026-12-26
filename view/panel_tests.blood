@@ -1,11 +1,11 @@
 namespace view
 
-test "the panel fills its window in both themes" {
-    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+test "the panel fills its window in every style and theme" {
+    for (style, theme) in [(core.Style.Orlok, ui.tokens.Theme.Dark), (.Orlok, .Light), (.Glass, .Dark), (.Fluent, .Dark), (.Material, .Light)] {
         for s in view.SAMPLES {
             let w = ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H)
             let sh = ui.FakeShell {}
-            let _ = w.step_with(s.palette(), mut sh, ui.OutlineText {}, { p, mut v => view.launcher(p, [], [], view.Look { theme }, mut v) })
+            let _ = w.step_with(s.palette(), mut sh, ui.OutlineText {}, { p, mut v => view.launcher(p, [], [], [], view.Look { theme, style }, mut v) })
             let .Some(r) = w.rect_of(ui.key("panel")) else { assert false; return }
             assert r.x == 0.0
             assert r.y == 0.0
@@ -26,4 +26,11 @@ test "every weight has its own slot and file" {
         assert f.slot() >= ui.FACE_USER
         for g in view.FACES { assert f == g || (f.slot() != g.slot() && f.file() != g.file()) }
     }
+}
+
+test "the ground over glass is a thinner and darker one, and grey stays grey" {
+    let solid = view.Look { style: .Fluent }.surface()
+    let glass = view.Look { style: .Fluent, glass: true }.surface()
+    assert solid == ui.Color.from_rgb(view.FLUENT_DARK.ground, view.GROUND_ALPHA)
+    assert glass == ui.Color.from_rgb(0x252525, view.GLASS_ALPHA)
 }

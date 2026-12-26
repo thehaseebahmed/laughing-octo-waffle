@@ -4,17 +4,18 @@ namespace view
 
 pub const MENU_PLACEHOLDER: str = "Search for actions…"
 
-/// `icons` has one image per entry, in the same order, or none where there is no picture for it.
-pub fn launcher(p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], look: view.Look, mut v: ui.View<core.Event>) {
+/// `icons` has one image per entry, in the same order, or none where there is no picture for it. `pictures` has the copied
+/// pictures that are drawn already, and `glyphs` the pictures of emoji.
+pub fn launcher(p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], look: view.Look, mut v: ui.View<core.Event>) {
     let panel = view.open_panel(mut v, look)
-    list(mut v, p, icons, pictures, look)
+    list(mut v, p, icons, pictures, glyphs, look)
     fades(mut v, p, look)
     v.col("bars", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         header(mut v, p, look)
         v.space()
         footer(mut v, p, look)
     }
-    if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, p, open, content, look) }
+    if p.menu.clone() is .Some(open) && p.menu_content() is .Some(content) { menu(mut v, p, open, content, glyphs, look) }
     if p.question.clone() is .Some(q) { question(mut v, q, look) }
     v.end(move panel)
     v.on_input() { move e =>
@@ -96,6 +97,21 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         // Only in an empty field, where there is nothing to take away.
         if p.menu is .None && p.query.is_empty() && p.caret() is .None { v.on_key(ui.KeyIn.Backspace, ui.Mods {}, .Back) }
     }
+    if p.mode == .Emoji {
+        // With one cell or none, the arrows move the caret in the search.
+        if p.menu is .None && p.row_count() > 1 {
+            v.on_key(ui.KeyIn.Left, ui.Mods {}, .Side { right: false })
+            v.on_key(ui.KeyIn.Right, ui.Mods {}, .Side { right: true })
+        }
+        v.on_key(ui.KeyIn.Char { ch: '.' }, main, .TogglePin)
+        // The plus is on a key of its own, with Shift, or on the key of the equals sign.
+        for ch in "+=".chars() {
+            v.on_key(ui.KeyIn.Char { ch }, main, .Zoom { zoom: .In })
+            v.on_key(ui.KeyIn.Char { ch }, ui.Mods { shift: true, ..main }, .Zoom { zoom: .In })
+        }
+        v.on_key(ui.KeyIn.Char { ch: '-' }, main, .Zoom { zoom: .Out })
+        v.on_key(ui.KeyIn.Char { ch: '0' }, main, .Zoom { zoom: .Actual })
+    }
     v.on_key(ui.KeyIn.Char { ch: 'k' }, main, .ToggleActions)
     v.on_key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { shift: true, ..main }, .ToggleFavorite)
     v.on_key(ui.KeyIn.Char { ch: 'h' }, ui.Mods { shift: true, ..main }, .HideEntry)
@@ -105,6 +121,7 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     v.on_key(ui.KeyIn.Enter, main, .UseAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { opt: true }, .PasteAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true, ..main }, .CopyCalculation)
+    if p.mode == .Emoji { return }
     // 1 to 9, then 0 for the tenth, as they are on the keyboard.
     let slot: u64 = 0
     for ch in "1234567890".chars() { v.on_key(ui.KeyIn.Char { ch }, main, .OpenFavorite { slot }); slot += 1 }
@@ -130,7 +147,7 @@ pub fn main_has(p: core.Palette, ch: u32) -> bool {
 /// A search field is only its text and a red caret: no box, no fill and no ring in any state.
 priv fn field_style(mut v: ui.View<core.Event>, ink: u32, pad: ui.Insets, c: view.Colors) -> ui.StyleId {
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
-    v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(ink)), caret_ink: .Some(view.solid(c.blood)), pad })
+    v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(ink)), caret_ink: .Some(view.solid(if c.skin.torn { c.blood } else { c.accent })), pad })
 }
 
 priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
@@ -147,19 +164,19 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
             }
         }
         if p.form.clone() is .Some(f) {
-            v.text("title", if f.id.is_empty() { "New Quicklink" } else { "Edit Quicklink" }, v.style(ui.Style { font: Face.Regular.font(20.0), color: .Some(view.solid(c.ink)) }))
+            v.text("title", if f.id.is_empty() { "New Quicklink" } else { "Edit Quicklink" }, v.style(ui.Style { font: c.font(.Regular, 20.0), color: .Some(view.solid(c.ink)) }))
             return
         }
         let values = p.arguments()
-        let w: ui.Sizing = if values.is_empty() { .Fill } else { .Fixed { pt: view.search_w(mut v, p, values) } }
-        v.field("search", p.mode.prompt(), p.query, ui.FieldSpec { w, h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(Face.Regular.font(20.0)), style: text }) { move text => .Query { text: move text } }
+        let w: ui.Sizing = if values.is_empty() { .Fill } else { .Fixed { pt: view.search_w(mut v, p, values, c) } }
+        v.field("search", p.mode.prompt(), p.query, ui.FieldSpec { w, h: .Fixed { pt: core.HEADER_H - view.HEADER_TOP }, font: .Some(c.font(.Regular, 20.0)), style: text }) { move text => .Query { text: move text } }
         keys(mut v, p, look)
         view.value_fields(mut v, p, values, look)
         if p.mode == .Clipboard || p.mode == .Files && p.settings.files { view.filter_button(mut v, p, c) }
     }
 }
 
-priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], look: view.Look) {
+priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
     let lines = p.lines()
     if p.form.clone() is .Some(f) { view.link_form(mut v, p, f, look); return }
@@ -167,16 +184,16 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
     if p.has_pane() {
         let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, pictures, lines, look) }
+            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, pictures, glyphs, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
             if p.mode == .Files { view.file_pane(mut v, p, pictures, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, pictures, look) }
         }
         return
     }
-    rows(mut v, p, icons, pictures, lines, look)
+    rows(mut v, p, icons, pictures, glyphs, lines, look)
 }
 
-priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], lines: [core.Placed], look: view.Look) {
+priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], lines: [core.Placed], look: view.Look) {
     let c = look.colors()
     // Only lines that touch the panel are drawn.
     let first: u64 = 0
@@ -187,7 +204,9 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
     v.list("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(view.LIST_INSET, 0.0) }, at) { mut v =>
         for i in first..end {
             match lines[i].line {
-                .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { p.sections[section].title.upper() }, section == 0, c)
+                .Head { section } if p.mode == .Emoji => view.grid_heading(mut v, i, p.sections[section], section == 0, p, c)
+                .Cells { .. } => view.cells(mut v, i, lines[i], p, glyphs, c)
+                .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { c.heading(p.sections[section].title) }, section == 0, c)
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) }
                 .File { row, at } => view.found_row(mut v, i, p.found[at], row, p, c)
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
@@ -201,13 +220,14 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
 }
 
 priv fn empty(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
-    let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(look.colors().ink_dim)) })
+    let c = look.colors()
+    let ink = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink_dim)) })
     v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("words", p.nothing(), ink) }
 }
 
 priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: view.Colors) {
     let height = if first { core.FIRST_HEAD_H } else { core.HEAD_H }
-    let ink = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let ink = v.style(ui.Style { font: c.font(.Medium, 11.0), color: .Some(view.solid(c.ink_dim)) })
     let pad = ui.Insets { left: view.ROW_PAD_X, top: 0.0, right: view.ROW_PAD_X, bottom: 4.0, specified: true }
     v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title, ink) }
 }
@@ -215,39 +235,42 @@ priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: 
 priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, look: view.Look) {
     let c = look.colors()
     let selected = row == p.selected
-    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
+    let k = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
     let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
-    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(view.ROW_PAD_X, view.ROW_PAD_Y) })
-    let title = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
-    let kind = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)) })
-    let note = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
-    let kind_w = std.f32.ceil(v.measure_text(e.kind.label(), Face.Regular.font(11.0)))
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(k.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let kind = v.style(ui.Style { font: c.font(.Regular, 11.0), color: .Some(view.solid(k.ink_dim)) })
+    let named = v.style(ui.Style { font: c.font(.Regular, 11.0), color: .Some(view.solid(c.ink_dim)) })
+    let note = v.style(ui.Style { font: c.font(.Regular, 11.0), color: .Some(view.solid(k.ink_dim)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let kind_w = std.f32.ceil(v.measure_text(e.kind.label(), c.font(.Regular, 11.0)))
     let alias = p.settings.choice(e.id).alias
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: view.KEYCAP_RADIUS, pad: ui.Insets.xy(6.0, 2.0) })
-    let alias_w = if alias.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(alias, Face.Regular.font(11.0))) + 12.0 + view.ROW_GAP }
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: c.skin.keycap, pad: ui.Insets.xy(6.0, 2.0) })
+    let alias_w = if alias.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(alias, c.font(.Regular, 11.0))) + 12.0 + view.ROW_GAP }
     // A row's own shortcut stands as keycaps beside it.
     let caps = p.settings.caps_of(e.id, view.system_of(look))
     let caps_w: f32 = 0.0
-    for cap in caps { caps_w += std.num.max<f32>(view.KEYCAP, std.f32.ceil(v.measure_text(cap, Face.Medium.font(11.0))) + 8.0) + 2.0 }
+    for cap in caps { caps_w += std.num.max<f32>(view.KEYCAP, std.f32.ceil(v.measure_text(cap, c.font(.Medium, 11.0))) + 8.0) + 2.0 }
     if !caps.is_empty() { caps_w += view.ROW_GAP }
     // The row that opens the settings says what is wrong in them.
     let words = if e.id == core.SETTINGS_FILE { core.problem_line(p.problems) } else { e.subtitle.clone() }
-    let note_w = if words.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(words, Face.Regular.font(11.0))) + 2.0 * view.ROW_GAP }
+    let note_w = if words.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(words, c.font(.Regular, 11.0))) + 2.0 * view.ROW_GAP }
     // An app that runs has a dot after its name.
     let runs = e.kind == .Application && p.runs(e.id)
     let dot_w = if runs { view.RUNNING_DOT + view.ROW_GAP } else { 0.0 }
     let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w - caps_w - dot_w
     // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        view.bar(mut v, selected && p.menu is .None, c)
         if icon.is_none() { tile(mut v, e, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
         // An open menu has the marker: Return acts on its row, not on this one.
-        if selected && p.menu is .None { view.marker(mut v, "marker", e.title, 13.0, most, c) } else { title_text(mut v, e.title, most, title) }
+        if selected && p.menu is .None { view.marker(mut v, "marker", e.title, 13.0, most, k) } else { title_text(mut v, e.title, most, title) }
         if runs {
             let dot = v.style(ui.Style { bg: .Some(view.solid(c.ink_dim)), radius: view.RUNNING_DOT / 2.0 })
             v.row("running", ui.Box { w: .Fixed { pt: view.RUNNING_DOT }, h: .Fixed { pt: view.RUNNING_DOT }, style: dot }) { mut _v => }
         }
         if !words.is_empty() { v.text("subtitle", words, note) }
-        if !alias.is_empty() { v.row("alias", ui.Box { w: .Hug, h: .Hug, style: plate }) { mut v => v.text("name", alias, kind) } }
+        if !alias.is_empty() { v.row("alias", ui.Box { w: .Hug, h: .Hug, style: plate }) { mut v => v.text("name", alias, named) } }
         v.space()
         if !caps.is_empty() { view.caps(mut v, "keys", caps, c) }
         v.text("kind", e.kind.label(), kind)
@@ -272,20 +295,22 @@ fn row_input(mut v: ui.View<core.Event>, row: u64) {
 /// An earlier calculation: its question on the left, and on the right the answer, which Return copies.
 priv fn past_row(mut v: ui.View<core.Event>, i: u64, e: core.Past, row: u64, p: core.Palette, c: view.Colors) {
     let selected = row == p.selected
-    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
+    let k = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
     let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
-    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(view.ROW_PAD_X, view.ROW_PAD_Y) })
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
-    let question = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
-    let answer = v.style(ui.Style { font: Face.Bold.font(13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: c.skin.icon })
+    let question = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(k.ink_dim)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let answer = v.style(ui.Style { font: c.font(.Bold, 13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
     let room = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 3.0 * view.ROW_GAP
     // The answer is what the row is for, so it gives way last.
-    let shown_w = std.num.min<f32>(std.f32.ceil(v.measure_text(e.shown, Face.Bold.font(13.0))) + 2.0 * view.MARKER_PAD_X, room * view.PAST_ANSWER_SHARE)
+    let shown_w = std.num.min<f32>(std.f32.ceil(v.measure_text(e.shown, c.font(.Bold, 13.0))) + 2.0 * view.MARKER_PAD_X, room * view.PAST_ANSWER_SHARE)
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
-        v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => view.equals_sign(mut v, "sign", view.solid(c.blood_text)) }
+        view.bar(mut v, selected && p.menu is .None, c)
+        v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => view.equals_sign(mut v, "sign", view.solid(c.accent)) }
         title_text(mut v, e.question, room - shown_w, question)
         v.space()
-        if selected && p.menu is .None { view.marker(mut v, "marker", e.shown, 13.0, shown_w, c) } else { v.row("answer", ui.Box { w: .Hug, max_w: shown_w }) { mut v => v.text("words", e.shown, answer) } }
+        if selected && p.menu is .None { view.marker(mut v, "marker", e.shown, 13.0, shown_w, k) } else { v.row("answer", ui.Box { w: .Hug, max_w: shown_w }) { mut v => v.text("words", e.shown, answer) } }
     }
     row_input(mut v, row)
 }
@@ -302,9 +327,9 @@ const JOINING: str = " to of off on as from at tip ratio average avg mean sum to
 fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, look: view.Look) {
     let c = look.colors()
     let selected = p.selected == 0
-    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: view.CARD_RADIUS, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
+    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: c.skin.card, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
     let half = (core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - view.CARD_ARROW) / 2.0
-    let lent = lent(half - 2.0 * view.LIST_INSET, wanted(mut v, a.question, Face.Medium, a.source), wanted(mut v, a.shown, Face.Bold, a.target) + 2.0 * view.MARKER_PAD_X)
+    let lent = lent(half - 2.0 * view.LIST_INSET, wanted(mut v, a.question, .Medium, a.source, c), wanted(mut v, a.shown, .Bold, a.target, c) + 2.0 * view.MARKER_PAD_X)
     let rating = p.rating()
     v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
         sides(mut v, a, p, rating, half, lent, look)
@@ -318,7 +343,7 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
 priv fn colour_card(mut v: ui.View<core.Event>, i: u64, colour: core.Colour, p: core.Palette, look: view.Look) {
     let c = look.colors()
     let selected = p.selected == 0
-    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: view.CARD_RADIUS, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
+    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: c.skin.card, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
     let half = (core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - view.CARD_ARROW) / 2.0
     let primary = colour.primary()
     let words = colour.written(primary)
@@ -326,17 +351,17 @@ priv fn colour_card(mut v: ui.View<core.Event>, i: u64, colour: core.Colour, p: 
     v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
         v.row("sides", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             side(mut v, "question", half, primary.title(), c) { mut v =>
-                let size = fitted(mut v, words, Face.Bold, most - 2.0 * view.MARKER_PAD_X)
+                let size = fitted(mut v, words, .Bold, most - 2.0 * view.MARKER_PAD_X, c)
                 if selected && p.menu is .None {
-                    view.marker(mut v, "marker", words, size, most, c)
+                    view.marker(mut v, "marker", words, size, most, view.Colors { ink: c.accent, ..c })
                 } else {
-                    let ink = v.style(ui.Style { font: Face.Bold.font(size), color: .Some(view.solid(c.ink)) })
-                    one_line(mut v, words, most, ink)
+                    let ink = v.style(ui.Style { font: c.font(.Bold, size), color: .Some(view.solid(c.ink)) })
+                    one_line(mut v, words, most, ink, c)
                 }
             }
             view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
             v.row("answer", ui.Box { w: .Fixed { pt: half }, h: .Hug, align: .Center, justify: .Center }) { mut v =>
-                view.swatch(mut v, "swatch", colour, ui.Size { w: view.CARD_SWATCH_W, h: view.CARD_SWATCH_H }, view.CARD_RADIUS, c)
+                view.swatch(mut v, "swatch", colour, ui.Size { w: view.CARD_SWATCH_W, h: view.CARD_SWATCH_H }, c.skin.card, c)
             }
         }
     }
@@ -346,7 +371,7 @@ priv fn colour_card(mut v: ui.View<core.Event>, i: u64, colour: core.Colour, p: 
 /// How old the rates in an answer are, in the card's corner, with a button for newer ones.
 priv fn rates_note(mut v: ui.View<core.Event>, rating: core.Rating, p: core.Palette, c: view.Colors) {
     let words = rating.said(p.place, p.now)
-    let ink = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(if rating is .Saved { c.ink_dim } else { c.ink_faint })) })
+    let ink = v.style(ui.Style { font: c.font(.Regular, 11.0), color: .Some(view.solid(if rating is .Saved { c.ink_dim } else { c.ink_faint })) })
     v.col("rates", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 4.0), justify: .End, align: .End }) { mut v =>
         v.row("note", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
             if !words.is_empty() { v.text("age", words, ink) }
@@ -374,27 +399,27 @@ priv fn sides(mut v: ui.View<core.Event>, a: calc.Answer, p: core.Palette, ratin
     v.row("sides", ui.Box { w: .Fill, h: .Fill, gap: if a.problem.is_empty() { 0.0 } else { 8.0 }, align: .Center, justify: .Center }) { mut v =>
         if rating == .Some(.Fetching) { view.again_sign(mut v, "busy", 14.0, turn(p), view.solid(c.ink_dim)) }
         if !a.problem.is_empty() {
-            let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)) })
+            let ink = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink_dim)) })
             title_text(mut v, if rating == .Some(.Fetching) { core.Rating.Fetching.said(p.place, p.now) } else { a.problem }, core.PANEL_W - 4.0 * view.LIST_INSET, ink)
             return
         }
         side(mut v, "question", half - lent, a.source, c) { mut v => calculation(mut v, a.question, most, c) }
         view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
         side(mut v, "answer", half + lent, a.target, c) { mut v =>
-            let size = fitted(mut v, a.shown, Face.Bold, most_shown - 2.0 * view.MARKER_PAD_X)
+            let size = fitted(mut v, a.shown, .Bold, most_shown - 2.0 * view.MARKER_PAD_X, c)
             if p.selected == 0 && p.menu is .None {
-                view.marker(mut v, "marker", a.shown, size, most_shown, c)
+                view.marker(mut v, "marker", a.shown, size, most_shown, view.Colors { ink: c.accent, ..c })
             } else {
-                let ink = v.style(ui.Style { font: Face.Bold.font(size), color: .Some(view.solid(c.ink)) })
-                one_line(mut v, a.shown, most_shown, ink)
+                let ink = v.style(ui.Style { font: c.font(.Bold, size), color: .Some(view.solid(c.ink)) })
+                one_line(mut v, a.shown, most_shown, ink, c)
             }
         }
     }
 }
 
 /// How wide a side of the card would like to be: its words at full size, or the word below them.
-priv fn wanted(mut v: ui.View<core.Event>, words: str, face: view.Face, below: str) -> f32 {
-    std.num.max<f32>(v.measure_text(words, face.font(view.CARD_TEXT)), v.measure_text(below, Face.Regular.font(11.0)) + 12.0)
+priv fn wanted(mut v: ui.View<core.Event>, words: str, face: view.Face, below: str, c: view.Colors) -> f32 {
+    std.num.max<f32>(v.measure_text(words, c.font(face, view.CARD_TEXT)), v.measure_text(below, c.font(.Regular, 11.0)) + 12.0)
 }
 
 /// How much of its half the question lends to an answer that needs more, or takes when less than nothing. The
@@ -404,15 +429,15 @@ pub fn lent(half: f32, question: f32, answer: f32) -> f32 {
 }
 
 /// How large the words can be to fit in `most` points, down to the least that is still easy to read.
-priv fn fitted(mut v: ui.View<core.Event>, words: str, face: view.Face, most: f32) -> f32 {
-    let w = v.measure_text(words, face.font(view.CARD_TEXT))
+priv fn fitted(mut v: ui.View<core.Event>, words: str, face: view.Face, most: f32, c: view.Colors) -> f32 {
+    let w = v.measure_text(words, c.font(face, view.CARD_TEXT))
     if w <= most { view.CARD_TEXT } else { std.num.max<f32>(view.CARD_TEXT_LEAST, std.f32.floor(view.CARD_TEXT * most / w * 2.0) / 2.0) }
 }
 
 /// One side of the card, with its word below.
 priv fn side(mut v: ui.View<core.Event>, key: str, width: f32, word: str, c: view.Colors, words: |mut ui.View<core.Event>| -> ()) {
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: view.KEYCAP_RADIUS, pad: ui.Insets.xy(6.0, 2.0) })
-    let ink = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: c.skin.keycap, pad: ui.Insets.xy(6.0, 2.0) })
+    let ink = v.style(ui.Style { font: c.font(.Regular, 11.0), color: .Some(view.solid(c.ink_dim)) })
     v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug, gap: view.CARD_GAP, align: .Center }) { mut v =>
         v.row("words", ui.Box { w: .Hug, h: .Fixed { pt: 34.0 }, align: .Center }) { mut v => words(mut v) }
         v.row("plate", ui.Box { w: .Hug, h: .Hug, style: plate }) { mut v => v.text("word", word, ink) }
@@ -420,15 +445,15 @@ priv fn side(mut v: ui.View<core.Event>, key: str, width: f32, word: str, c: vie
 }
 
 /// Words at the least size that still do not fit. They end in an ellipsis, on a line as high as they are.
-priv fn one_line(mut v: ui.View<core.Event>, words: str, most: f32, ink: ui.StyleId) {
-    v.row("line", ui.Box { w: .Hug, h: .Fixed { pt: v.measure_text("M", Face.Medium.font(view.CARD_TEXT)) * 2.0 }, align: .Center }) { mut v => title_text(mut v, words, most, ink) }
+priv fn one_line(mut v: ui.View<core.Event>, words: str, most: f32, ink: ui.StyleId, c: view.Colors) {
+    v.row("line", ui.Box { w: .Hug, h: .Fixed { pt: v.measure_text("M", c.font(.Medium, view.CARD_TEXT)) * 2.0 }, align: .Center }) { mut v => title_text(mut v, words, most, ink) }
 }
 
 priv fn calculation(mut v: ui.View<core.Event>, words: str, most: f32, c: view.Colors) {
-    let font = Face.Medium.font(fitted(mut v, words, Face.Medium, most))
+    let font = c.font(.Medium, fitted(mut v, words, .Medium, most, c))
     let ink = v.style(ui.Style { font, color: .Some(view.solid(c.ink)) })
     let faint = v.style(ui.Style { font, color: .Some(view.solid(c.ink_faint)) })
-    if v.measure_text(words, font) > most { one_line(mut v, words, most, ink); return }
+    if v.measure_text(words, font) > most { one_line(mut v, words, most, ink, c); return }
     let i: u64 = 0
     v.row("parts", ui.Box { w: .Hug, gap: v.measure_text(" ", font), align: .Center }) { mut v =>
         for w in words.split(" ") {
@@ -440,13 +465,13 @@ priv fn calculation(mut v: ui.View<core.Event>, words: str, most: f32, c: view.C
 
 /// What an entry without a picture gets: a drawn sign for its kind, or an app's first letter.
 pub fn tile<Msg>(mut v: ui.View<Msg>, e: core.Entry, c: view.Colors) {
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
-    let ink = v.style(ui.Style { font: Face.Bold.font(12.0), color: .Some(view.solid(c.ink)) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: c.skin.icon })
+    let ink = v.style(ui.Style { font: c.font(.Bold, 12.0), color: .Some(view.solid(c.ink)) })
     let letters = e.title.chars()
     let letter: str = ""
     if letters.next() is .Some(ch) { std.text.push_char(mut letter, ch) }
     v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v =>
-        if e.kind == .Application { v.text("letter", letter.upper(), ink) } else { view.kind_sign(mut v, "sign", e.kind, view.solid(c.blood_text)) }
+        if e.kind == .Application { v.text("letter", letter.upper(), ink) } else { view.kind_sign(mut v, "sign", e.kind, view.solid(c.accent)) }
     }
 }
 
@@ -461,14 +486,17 @@ priv fn fades(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let limit = p.scroll_limit()
     if limit <= 0.0 { return }
     let ground = look.colors().ground
+    // Over glass the ends are only covered where a row lies under them.
+    let top = if look.glass && p.scroll <= 0.0 { 0.0 } else { 1.0 }
+    let foot = if look.glass && p.scroll >= limit { 0.0 } else { 1.0 }
     let above = 1.0 - as_seen(core.fade_alpha(p.scroll, view.FADE_TOP, view.FADE_TOP_LEAST), look.theme)
     let below = 1.0 - as_seen(core.fade_alpha(limit - p.scroll, view.FADE_BOTTOM, view.FADE_BOTTOM_LEAST), look.theme)
     v.col("fades", ui.Box { w: if p.has_pane() { .Fixed { pt: view.CLIPS_W } } else { .Fill }, h: .Fill }) { mut v =>
-        fade(mut v, "top", view.FADE_TOP / 2.0, ground, 1.0, above)
+        fade(mut v, "top", view.FADE_TOP / 2.0, ground, top, above)
         fade(mut v, "top-end", view.FADE_TOP / 2.0, ground, above, 0.0)
         v.space()
         fade(mut v, "bottom-end", view.FADE_BOTTOM / 2.0, ground, 0.0, below)
-        fade(mut v, "bottom", view.FADE_BOTTOM / 2.0, ground, below, 1.0)
+        fade(mut v, "bottom", view.FADE_BOTTOM / 2.0, ground, below, foot)
     }
 }
 
@@ -479,7 +507,7 @@ priv fn fade(mut v: ui.View<core.Event>, key: str, height: f32, ground: u32, fro
 
 priv fn footer(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let c = look.colors()
-    let float = ui.Style { bg: .Some(view.solid(c.slab)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: .Capsule }
+    let float = ui.Style { bg: .Some(view.solid(c.slab)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), corners: if c.skin.torn { .Capsule } else { c.skin.button }, radius: c.skin.button_radius, glass: c.skin.glass }
     let round = v.style(ui.Style { hover_bg: .Some(view.solid(c.line)), ..float })
     let group = v.style(float)
     v.row("footer", ui.Box { h: .Fixed { pt: core.FOOTER_H }, pad: ui.Insets.xy(view.LIST_INSET, 0.0), align: .Center }) { mut v =>
@@ -487,6 +515,7 @@ priv fn footer(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
             v.on_click(.ToggleAppMenu)
             view.menu_icon(mut v, "lines", view.solid(c.ink_dim))
         }
+        if p.chosen_emoji() is .Some(e) { view.emoji_name(mut v, e, c) }
         v.space()
         if p.verb() is .Some(verb) {
             v.row("actions", ui.Box { w: .Hug, h: .Fixed { pt: view.MENU_BUTTON }, pad: ui.Insets.all(4.0), gap: 2.0, align: .Center, style: group }) { mut v =>
@@ -499,8 +528,8 @@ priv fn footer(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
 
 priv fn bar_button(mut v: ui.View<core.Event>, key: str, words: str, primary: bool, chord: core.Chord, move event: core.Event, look: view.Look) {
     let c = look.colors()
-    let box = v.style(ui.Style { hover_bg: .Some(view.solid(c.line)), corners: .Capsule, pad: ui.Insets.xy(8.0, 0.0) })
-    let ink = v.style(ui.Style { font: if primary { Face.Bold.font(12.0) } else { Face.Medium.font(12.0) }, color: .Some(view.solid(if primary { c.ink } else { c.ink_dim })) })
+    let box = v.style(ui.Style { hover_bg: .Some(view.solid(c.line)), corners: if c.skin.torn { .Capsule } else { c.skin.button }, radius: c.skin.button_radius, pad: ui.Insets.xy(8.0, 0.0) })
+    let ink = v.style(ui.Style { font: if primary { c.font(.Bold, 12.0) } else { c.font(.Medium, 12.0) }, color: .Some(view.solid(if primary { c.ink } else { c.ink_dim })) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: view.BAR_BUTTON_H }, gap: 6.0, align: .Center, style: box }) { mut v =>
         v.on_click(move event)
         v.text("words", words, ink)
@@ -508,27 +537,27 @@ priv fn bar_button(mut v: ui.View<core.Event>, key: str, words: str, primary: bo
     }
 }
 
-priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, content: core.Menu, look: view.Look) {
+priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, content: core.Menu, glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.MENU_RADIUS, clip_children: true })
-    let head = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let plate = v.style(ui.Style { clip_children: true, ..view.plate(c.slab_hover, c.skin.menu, c) })
+    let head = v.style(ui.Style { font: c.font(.Medium, 11.0), color: .Some(view.solid(c.ink_dim)) })
     let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
     v.rect("behind", ui.Box { w: .Fill, h: .Fill })
     v.on_click(.CloseMenu)
     v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: if open.kind == .Filter || open.kind == .Choice { core.HEADER_H + 4.0 } else { view.MENU_PAD }, ..ui.Insets.all(view.MENU_PAD) }, justify: if open.kind == .Filter || open.kind == .Choice { .Start } else { .End }, align: if open.kind == .App { .Start } else { .End } }) { mut v =>
         v.col("menu", ui.Box { w: .Fixed { pt: view.MENU_W }, style: plate }) { mut v =>
             v.col("rows", ui.Box { pad: ui.Insets.all(view.MENU_PAD) }) { mut v =>
-                v.row("head", ui.Box { h: .Fixed { pt: 22.0 }, pad: ui.Insets.xy(10.0, 0.0), align: .Center }) { mut v => v.text("title", content.header.upper(), head) }
+                v.row("head", ui.Box { h: .Fixed { pt: 22.0 }, pad: ui.Insets.xy(10.0, 0.0), align: .Center }) { mut v => v.text("title", c.heading(content.header), head) }
                 v.spacer("gap", .Fill, .Fixed { pt: view.MENU_ROW_GAP })
                 if content.items.is_empty() { no_match(mut v, c) }
                 for i in 0..content.items.len() {
                     if i > 0 { boundary(mut v, i, content.items[i].starts_section, rule) }
-                    menu_row(mut v, i, content.items[i], i == open.selected, look)
+                    menu_row(mut v, i, content.items[i], i == open.selected, if open.kind == .Tone { p.in_tone_of(content.items[i].action) } else { "" }, glyphs, look)
                 }
             }
             v.rect("rule", ui.Box { h: .Fixed { pt: view.HAIRLINE }, style: rule })
             let ink = field_style(mut v, if open.query.is_empty() { c.ink_faint } else { c.ink }, ui.Insets.xy(18.0, 0.0), c)
-            v.field("search", if open.kind == .Filter { "Search types…" } else if open.kind == .Choice { "Search choices…" } else { view.MENU_PLACEHOLDER }, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
+            v.field("search", if open.kind == .Filter { "Search types…" } else if open.kind == .Choice { "Search choices…" } else if open.kind == .Tone { "Search skin tones…" } else { view.MENU_PLACEHOLDER }, open.query, ui.FieldSpec { h: .Fixed { pt: view.MENU_SEARCH_H }, font: .Some(c.font(.Regular, 13.0)), style: ink }) { move text => .MenuQuery { text: move text } }
             keys(mut v, p, look)
         }
         // A click on the menu's own padding must not reach what is behind it.
@@ -539,12 +568,12 @@ priv fn menu(mut v: ui.View<core.Event>, p: core.Palette, open: core.OpenMenu, c
 /// A question over the dimmed launcher. The search field keeps the keyboard, so it is there again afterwards.
 priv fn question(mut v: ui.View<core.Event>, q: core.Question, look: view.Look) {
     let c = look.colors()
-    let dim = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(c.ground, view.DIMMED)) })
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.QUESTION_RADIUS })
-    let tile = v.style(ui.Style { bg: .Some(view.solid(c.slab)), radius: view.ROW_RADIUS })
-    let sign = v.style(ui.Style { font: Face.Bold.font(18.0), color: .Some(view.solid(if q.danger { c.blood_text } else { c.ink_dim })) })
-    let title = v.style(ui.Style { font: Face.Bold.font(15.0), color: .Some(view.solid(c.ink)) })
-    let text = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_dim)) })
+    let dim = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(c.dim, c.dimmed)) })
+    let plate = v.style(view.plate(c.slab_hover, c.skin.question, c))
+    let tile = v.style(ui.Style { bg: .Some(view.solid(c.slab)), radius: c.skin.row })
+    let sign = v.style(ui.Style { font: c.font(.Bold, 18.0), color: .Some(view.solid(if q.danger { c.blood_text } else { c.ink_dim })) })
+    let title = v.style(ui.Style { font: c.font(.Bold, 15.0), color: .Some(view.solid(c.ink)) })
+    let text = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink_dim)) })
     v.rect("dim", ui.Box { w: .Fill, h: .Fill, style: dim })
     v.on_click(.Answer { yes: false })
     v.col("ask", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
@@ -565,11 +594,12 @@ priv fn question(mut v: ui.View<core.Event>, q: core.Question, look: view.Look) 
 
 /// The button that Return presses has the marker.
 priv fn answer_button(mut v: ui.View<core.Event>, key: str, words: str, chosen: bool, danger: bool, move event: core.Event, c: view.Colors) {
-    let box = v.style(ui.Style { bg: .Some(view.solid(if chosen { c.slab } else { c.slab_hover })), hover_bg: .Some(view.solid(c.slab)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ROW_RADIUS })
-    let ink = v.style(ui.Style { font: Face.Medium.font(13.0), color: .Some(view.solid(if danger { c.blood_text } else { c.ink })) })
+    let fill = if !chosen { c.slab_hover } else if c.skin.torn { c.slab } else { c.blood }
+    let box = v.style(ui.Style { bg: .Some(view.solid(fill)), hover_bg: .Some(view.solid(if chosen { fill } else { c.slab })), border_w: view.HAIRLINE, border: .Some(view.solid(if chosen && !c.skin.torn { fill } else { c.line })), corners: c.skin.button, radius: c.skin.button_radius })
+    let ink = v.style(ui.Style { font: c.font(.Medium, 13.0), color: .Some(view.solid(if danger { c.blood_text } else { c.ink })) })
     v.row(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: box }) { mut v =>
         v.on_click(move event)
-        if chosen { view.marker(mut v, "marker", words, 13.0, view.QUESTION_W / 2.0, c) } else { v.text("title", words, ink) }
+        if chosen { view.marker(mut v, "marker", words, 13.0, view.QUESTION_W / 2.0, view.Colors { ink: c.blood_ink, ..c }) } else { v.text("title", words, ink) }
     }
 }
 
@@ -579,24 +609,26 @@ priv fn boundary(mut v: ui.View<core.Event>, i: u64, section: bool, rule: ui.Sty
 }
 
 priv fn no_match(mut v: ui.View<core.Event>, c: view.Colors) {
-    let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink_faint)) })
+    let ink = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink_faint)) })
     v.row("none", ui.Box { h: .Fixed { pt: view.MENU_ROW_H }, align: .Center, justify: .Center }) { mut v => v.text("words", "No results", ink) }
 }
 
-priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, selected: bool, look: view.Look) {
+priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, selected: bool, picture: str, glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
-    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
-    let box = v.style(ui.Style { bg: fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(5.0, 0.0) })
-    let ink = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(if item.danger { c.blood_text } else { c.ink })), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let k = c.row(selected)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
+    let box = v.style(ui.Style { bg: fill, radius: c.skin.menu_row, pad: ui.Insets.xy(5.0, 0.0) })
+    let ink = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(if item.danger { c.blood_text } else { c.ink })), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
     v.row_ix(i, ui.Box { h: .Fixed { pt: view.MENU_ROW_H }, align: .Center, style: box }) { mut v =>
         v.on_click(.PickMenuItem { item: i })
-        if selected { view.marker(mut v, "marker", item.title, 13.0, view.MENU_W, c) } else { v.text("title", item.title, ink) }
+        if selected { view.marker(mut v, "marker", item.title, 13.0, view.MENU_W, if item.danger && c.picked == c.slab { view.Colors { ink: c.blood_text, ..k } } else { k }) } else { v.text("title", item.title, ink) }
         v.space()
         if !item.detail.is_empty() {
-            let dim = v.style(ui.Style { font: Face.Regular.font(12.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(6.0, 0.0) })
+            let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(6.0, 0.0) })
             v.text("detail", item.detail, dim)
         }
-        if item.chord.clone() is .Some(chord) { view.keycaps(mut v, "caps", chord, look) }
+        if !picture.is_empty() { view.glyph(mut v, picture, view.MENU_GLYPH, glyphs, c) }
+        if item.chord.clone() is .Some(chord) { view.caps(mut v, "caps", chord.caps(look.mac), k) }
         v.spacer("end", .Fixed { pt: 5.0 }, .Fixed { pt: 1.0 })
     }
     v.on_input() { move e => if e.kind is .Move && !selected { .Send(.HoverMenuItem { item: i }) } else { .Pass } }

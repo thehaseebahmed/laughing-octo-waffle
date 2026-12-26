@@ -1,0 +1,265 @@
+// Follows Tinycast's EmojiCatalog.swift, EmojiIndex.swift, FrequentEmojiStore.swift and PinnedEmojiStore.swift.
+/// Every emoji and symbol there is, how a search finds them, and which of them the person uses.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum EmojiKind { People, Nature, Food, Activity, Travel, Objects, Symbols, Flags, Arrows, Currency, Math, Shapes, Cjk, Keys }
+
+/// In the order they are shown, with the mark that each has in the table.
+pub const EMOJI_KINDS: [(core.EmojiKind, str); 14] = [(.People, "sp"), (.Nature, "an"), (.Food, "fd"), (.Activity, "ac"), (.Travel, "tp"), (.Objects, "ob"), (.Symbols, "sy"), (.Flags, "fl"), (.Arrows, "xa"), (.Currency, "xc"), (.Math, "xm"), (.Shapes, "xs"), (.Cjk, "xj"), (.Keys, "xk")]
+
+pub fn EmojiKind.index(k: core.EmojiKind) -> u64 {
+    for i in 0..core.EMOJI_KINDS.len() { if core.EMOJI_KINDS[i].0 == k { return i } }
+    0
+}
+
+pub fn EmojiKind.title(k: core.EmojiKind) -> str {
+    match k {
+        .People => "Smileys & People"
+        .Nature => "Animals & Nature"
+        .Food => "Food & Drink"
+        .Activity => "Activity"
+        .Travel => "Travel & Places"
+        .Objects => "Objects"
+        .Symbols => "Symbols"
+        .Flags => "Flags"
+        .Arrows => "Arrows"
+        .Currency => "Currency"
+        .Math => "Math"
+        .Shapes => "Shapes & Punctuation"
+        .Cjk => "CJK Symbols"
+        .Keys => "Keys & Technical"
+    }
+}
+
+/// Whether they are drawn as coloured pictures, and not as letters.
+pub fn EmojiKind.is_picture(k: core.EmojiKind) -> bool { match k { .People | .Nature | .Food | .Activity | .Travel | .Objects | .Symbols | .Flags => true, _ => false } }
+
+/// What the actions call one of them.
+pub fn EmojiKind.noun(k: core.EmojiKind) -> str {
+    match k { .People | .Nature | .Food | .Activity | .Travel | .Objects | .Flags => "Emoji", _ => "Symbol" }
+}
+
+@derive(Copy, Eq, Show)
+pub enum SkinTone { Plain, Light, MediumLight, Medium, MediumDark, Dark }
+
+pub const TONES: [core.SkinTone; 6] = [.Plain, .Light, .MediumLight, .Medium, .MediumDark, .Dark]
+
+pub fn SkinTone.title(t: core.SkinTone) -> str {
+    match t { .Plain => "Default", .Light => "Light", .MediumLight => "Medium Light", .Medium => "Medium", .MediumDark => "Medium Dark", .Dark => "Dark" }
+}
+
+/// The name in the settings file.
+pub fn SkinTone.key(t: core.SkinTone) -> str {
+    match t { .Plain => "none", .Light => "light", .MediumLight => "mediumLight", .Medium => "medium", .MediumDark => "mediumDark", .Dark => "dark" }
+}
+
+pub fn SkinTone.of(key: str) -> Option<core.SkinTone> {
+    for t in core.TONES { if t.key() == key { return .Some(t) } }
+    .None
+}
+
+pub fn SkinTone.index(t: core.SkinTone) -> u64 {
+    for i in 0..core.TONES.len() { if core.TONES[i] == t { return i } }
+    0
+}
+
+/// An emoji in this tone. The mark that asks for a picture goes, because the tone asks for one already.
+pub fn SkinTone.on(t: core.SkinTone, glyph: str) -> str {
+    if t == .Plain { return glyph.clone() }
+    let out = ""
+    for c in glyph.chars() { let n: u32 = c; if n != 0xFE0F { std.text.push_char(mut out, c) } }
+    if std.text.Char.check(0x1F3FA + t.index().to_u32()) is .Some(c) { std.text.push_char(mut out, c) }
+    out
+}
+
+@derive(Eq, Show)
+pub struct Emoji {
+    /// Without a tone. It stands for the emoji everywhere: among the pins, in the history and in a search.
+    pub glyph: str
+    pub name: str
+    pub kind: core.EmojiKind
+    /// Whether it can have a skin tone.
+    pub toned: bool = false
+    pub keywords: Vec<str> = []
+}
+
+pub fn Emoji.in_tone(e: core.Emoji, t: core.SkinTone) -> str { if e.toned { t.on(e.glyph) } else { e.glyph.clone() } }
+
+/// "Waving Hand"
+pub fn Emoji.title(e: core.Emoji) -> str { std.text.join([core.capital(w) for w in e.name.split(" ")], " ") }
+
+priv fn capital(word: str) -> str {
+    let out = ""
+    let first = true
+    for c in word.chars() {
+        let one = ""
+        std.text.push_char(mut one, c)
+        out.push(if first { one.upper() } else { one })
+        first = false
+    }
+    out
+}
+
+/// What a search compares, made once.
+struct EmojiWords {
+    name: Vec<u32>
+    keywords: Vec<Vec<u32>>
+}
+
+/// Empty until the picker opens for the first time, and again once it is turned off.
+pub struct EmojiTable {
+    pub all: Vec<core.Emoji> = []
+    words: Vec<EmojiWords> = []
+    places: std.Map<str, u64> = std.Map.new()
+}
+
+/// The Apple logo is in Apple's fonts alone, at a place that means nothing or something else to other systems.
+const APPLE_LOGO: str = "\u{F8FF}"
+
+pub fn EmojiTable.whole(on: core.System) -> core.EmojiTable { EmojiTable.read([line.clone() for line in EMOJI if on == .Mac || !line.starts_with(APPLE_LOGO)]) }
+
+/// Reads lines like those of the table. One that nobody can read is left out.
+pub fn EmojiTable.read(lines: [str]) -> core.EmojiTable {
+    let out = core.EmojiTable {}
+    for line in lines {
+        let parts = line.split("|")
+        if parts.len() != 5 { continue }
+        let kind = core.emoji_kind(parts[2]) ?? continue
+        let keywords = [w.clone() for w in parts[4].split(",") if !w.is_empty()]
+        out.words.push(EmojiWords { name: core.fold_letters(parts[1]), keywords: [core.fold_letters(w) for w in keywords] })
+        let _ = out.places.insert(parts[0].clone(), out.all.len())
+        out.all.push(core.Emoji { glyph: parts[0].clone(), name: parts[1].clone(), kind, toned: parts[3] == "1", keywords })
+    }
+    out
+}
+
+priv fn emoji_kind(mark: str) -> Option<core.EmojiKind> {
+    for (kind, own) in core.EMOJI_KINDS { if own == mark { return .Some(kind) } }
+    .None
+}
+
+/// Where an emoji is in the table. None for one that a newer version knew.
+pub fn EmojiTable.place(t: core.EmojiTable, glyph: str) -> Option<u64> { let at: Option<u64> = try t.places.get(glyph); at }
+
+/// How often an emoji was used. The one used last comes first.
+@derive(Eq, Show, std.Json)
+pub struct EmojiUse {
+    pub glyph: str
+    pub count: u64
+    /// Seconds since 1970.
+    pub at: f64
+}
+
+/// How many are kept.
+pub const EMOJI_USES_CAP: u64 = 300
+/// There are fewer emoji than this. It only bounds a file that somebody wrote by hand.
+const EMOJI_PINS_CAP: u64 = 3000
+
+pub fn use_emoji(mut uses: Vec<core.EmojiUse>, glyph: str, now: f64) {
+    let count: u64 = 1
+    for u in uses { if u.glyph == glyph { count = u.count + 1 } }
+    let next = [core.EmojiUse { glyph: glyph.clone(), count, at: now }].to_vec()
+    for u in uses { if u.glyph != glyph && next.len() < core.EMOJI_USES_CAP { next.push(u.clone()) } }
+    uses = move next
+}
+
+/// What a file says about use: each emoji once, with what is known of it last, and that in order.
+pub fn sound_uses(uses: [core.EmojiUse]) -> Vec<core.EmojiUse> {
+    let sorted = [u.clone() for u in uses if !u.glyph.is_empty() && u.count > 0]
+    sorted.sort_by({ a, b => core.sooner(b.at, a.at) })
+    let seen: std.Map<str, u64> = std.Map.new()
+    let out: Vec<core.EmojiUse> = []
+    for u in sorted {
+        let known: Option<u64> = try seen.get(u.glyph)
+        if known is .Some || out.len() == core.EMOJI_USES_CAP { continue }
+        let _ = seen.insert(u.glyph.clone(), 0)
+        out.push(u.clone())
+    }
+    out
+}
+
+/// The pins a file names: each once, in the person's own order.
+pub fn sound_pins(pins: [str]) -> Vec<str> {
+    let seen: std.Map<str, u64> = std.Map.new()
+    let out: Vec<str> = []
+    for glyph in pins {
+        let known: Option<u64> = try seen.get(glyph)
+        if glyph.is_empty() || known is .Some || out.len() == EMOJI_PINS_CAP { continue }
+        let _ = seen.insert(glyph.clone(), 0)
+        out.push(glyph.clone())
+    }
+    out
+}
+
+/// A complete first word of a name comes after the whole name, and before a keyword.
+const FIRST_WORD: i64 = 95_000
+/// Taken off for a keyword: less than what lies between two kinds of match, so that a name always wins over a keyword
+/// that matches in the same way.
+const KEYWORD_LESS: i64 = 500
+/// The words of a query in any order: found in the name alone, or with the help of keywords.
+const NAME_WORDS: i64 = 60_000
+const MIXED_WORDS: i64 = 50_000
+/// The most that a search shows.
+pub const EMOJI_MOST: u64 = 320
+
+/// The places in the table of what matches, best first. Of two that match equally well, the one used more comes first,
+/// then the one used later, then the one that comes first in the table.
+pub fn EmojiTable.search(t: core.EmojiTable, query: str, uses: [core.EmojiUse]) -> Vec<u64> {
+    let needle = core.emoji_query(query)
+    if needle.is_empty() { return [] }
+    let terms = [core.fold_letters(w) for w in needle.split(" ")]
+    let letters = core.fold_letters(needle)
+    let used: std.Map<str, u64> = std.Map.new()
+    let by_count = uses.to_vec()
+    by_count.sort_by({ a, b => b.count.cmp(a.count).then(core.sooner(b.at, a.at)) })
+    for i in 0..by_count.len() { let _ = used.insert(by_count[i].glyph.clone(), by_count.len() - i) }
+    let found: Vec<(i64, u64, u64)> = []
+    for i in 0..t.all.len() {
+        let score = t.words[i].score(letters, terms) ?? continue
+        let rank: Option<u64> = try used.get(t.all[i].glyph)
+        found.push((score, rank ?? 0, i))
+    }
+    found.sort_by({ a, b => b.0.cmp(a.0).then(b.1.cmp(a.1)).then(a.2.cmp(b.2)) })
+    [i for (_, _, i) in found[0..std.num.min<u64>(found.len(), core.EMOJI_MOST)]]
+}
+
+/// What is looked for: folded, with one space between words, and without the colons of `:+1:`.
+priv fn emoji_query(typed: str) -> str {
+    let words = std.text.join(core.fold(typed).split_whitespace(), " ")
+    if words.len() > 2 && words.starts_with(":") && words.ends_with(":") { words[1..words.len() - 1].trim().clone() } else { words }
+}
+
+priv fn EmojiWords.score(w: EmojiWords, query: [u32], terms: Vec<Vec<u32>>) -> Option<i64> {
+    let several = terms.len() > 1
+    let name_only = true
+    for term in terms {
+        if core.begins_word(term, w.name) { continue }
+        if !w.keywords.any({ k => core.begins_word(term, k) }) { return .None }
+        name_only = false
+    }
+    let named = core.Fuzzy.find(query, w.name)
+    let best: Option<i64> = .None
+    if named is .Some(m) {
+        if m.tier == .Exact { return .Some(m.score()) }
+        best = .Some(if m.tier == .Prefix && !core.is_word_letter(w.name[query.len()]) { FIRST_WORD - m.name_len.to_i64() } else { m.score() })
+    }
+    if several {
+        let ordered = if named is .Some(m) && m.tier == .Subsequence { m.score() } else { 0 }
+        best = core.higher(best, (if name_only { NAME_WORDS } else { MIXED_WORDS }) + ordered)
+    }
+    for k in w.keywords {
+        if core.Fuzzy.find(query, k) is .Some(m) { best = core.higher(best, std.num.min<i64>(m.score(), FIRST_WORD) - KEYWORD_LESS) }
+    }
+    best
+}
+
+priv fn higher(a: Option<i64>, b: i64) -> Option<i64> { .Some(if a is .Some(n) && n > b { n } else { b }) }
+
+/// Whether a word in `text` starts with `term`.
+priv fn begins_word(term: [u32], text: [u32]) -> bool {
+    for i in 0..text.len() {
+        if (i == 0 || !core.is_word_letter(text[i - 1])) && core.starts_at(term, text, i) { return true }
+    }
+    false
+}

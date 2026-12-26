@@ -1,14 +1,18 @@
 namespace app
 
-/// Draws every sample screen in both themes with the real renderer and no window, one PNG each.
+/// Draws every sample screen in both themes with the real renderer and no window, one PNG each, and a few of them in every
+/// other style.
 /// Answers how many it wrote, or none when this machine has no renderer.
-pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.WindowHost } {
+pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.WindowHost, platform.Glyphs, std.sys.Clock } {
     // Every system draws the same key names, so its pictures differ only by how it draws.
     let mac = false
     let written: u64 = 0
-    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
-        let look = view.Look { theme, mac }
-        for s in view.SAMPLES {
+    for (style, theme) in [(core.Style.Orlok, ui.tokens.Theme.Dark), (.Orlok, .Light), (.Glass, .Dark), (.Glass, .Light), (.Fluent, .Dark), (.Fluent, .Light), (.Material, .Dark), (.Material, .Light)] {
+        let look = view.Look { theme, style, mac }
+        let own = style == .Orlok
+        let before = match style { .Orlok => "", .Glass => "glass-", .Fluent => "fluent-", .Material => "material-" }
+        let screens = if own { view.SAMPLES.to_vec() } else { view.STYLED.to_vec() }
+        for s in screens {
             let p = s.palette()
             p.dark = theme is .Dark
             let sh = blank(core.PANEL_W, core.PANEL_H, theme, fonts) ?? return .None
@@ -16,30 +20,36 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
             let scene = ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H)
             let icons = made_up(p, mut sh)
             let pictures = made_up_pictures(p, mut sh)
-            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, icons, pictures, look, mut v) })
+            let glyphs = app.Glyphs {}
+            // Nobody waits for a picture that nobody sees.
+            while glyphs.serve(p.glyphs_in_view(), look.colors().ink, mut sh) || glyphs.waits() { std.sys.Clock.sleep(std.time.millis(1)) }
+            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, icons, pictures, glyphs.images(), look, mut v) })
             let _ = sh.present_offscreen(mut scene, kind, false)
-            if !save(mut sh, dir, s.name(), theme) { return .None }
+            if !save(mut sh, dir, "$before${s.name()}", theme) { return .None }
             written += 1
         }
         for s in view.SETTINGS_SAMPLES {
+            if !own && s != .General { continue }
             let p = view.settings_palette()
+            p.settings.style = style
             let sh = blank(view.SETTINGS_W, view.SETTINGS_H, theme, fonts) ?? return .None
             defer sh.close()
             let scene = ui.Scene.open<core.Wish>(1024, view.SETTINGS_W, view.SETTINGS_H)
             let icons = made_up(p, mut sh)
             let kind = scene.step_host_with(s.state(), mut sh, { state, mut v => view.preferences(state, p, icons, look, .Linux, mut v) })
             let _ = sh.present_offscreen(mut scene, kind, false)
-            if !save(mut sh, dir, s.name(), theme) { return .None }
+            if !save(mut sh, dir, "$before${s.name()}", theme) { return .None }
             written += 1
         }
         for (name, n) in view.sample_notices() {
-            let (w, h) = view.notice_size(n)
+            if !own && n.tone != .Done { continue }
+            let (w, h) = view.notice_size(n, look)
             let sh = blank(w, h, theme, fonts) ?? return .None
             defer sh.close()
             let scene = ui.Scene.open<core.Event>(64, w, h)
             let kind = scene.step_host_with(n, mut sh, { n, mut v => view.notice(n, look, mut v) })
             let _ = sh.present_offscreen(mut scene, kind, false)
-            if !save(mut sh, dir, name, theme) { return .None }
+            if !save(mut sh, dir, "$before$name", theme) { return .None }
             written += 1
         }
     }

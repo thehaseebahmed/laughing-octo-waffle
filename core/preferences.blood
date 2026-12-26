@@ -3,23 +3,25 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, Commands, Clipboard, Files
+pub enum Tab { General, Applications, SystemSettings, Commands, Clipboard, Files, Emoji
     /// Only at the very first start, and not among the others.
     Welcome
 }
 
-pub const TABS: [core.Tab; 5] = [.General, .Applications, .Commands, .Clipboard, .Files]
+pub const TABS: [core.Tab; 7] = [.General, .Applications, .SystemSettings, .Commands, .Clipboard, .Files, .Emoji]
 
 /// Whether a list of rows from the launcher is under the settings.
-pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .Commands }
+pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .SystemSettings || t == .Commands }
 
 pub fn Tab.title(t: core.Tab) -> str {
     match t {
         .General => "General"
         .Applications => "Applications"
+        .SystemSettings => "System Settings"
         .Commands => "Commands"
         .Clipboard => "Clipboard"
         .Files => "Files"
+        .Emoji => "Emoji"
         .Welcome => "Welcome to ${core.NAME}"
     }
 }
@@ -27,8 +29,9 @@ pub fn Tab.title(t: core.Tab) -> str {
 /// Whether an entry is in a tab's list.
 pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
-        .General | .Clipboard | .Files | .Welcome => false
+        .General | .Clipboard | .Files | .Emoji | .Welcome => false
         .Applications => e.kind == .Application
+        .SystemSettings => e.kind == .SystemSetting
         .Commands => e.kind == .Command || e.kind == .SystemAction
     }
 }
@@ -60,7 +63,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -187,6 +190,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             ] }
             core.Group { title: "Appearance", rows: [
                 core.Row { setting: .Theme, title: "Theme", control: .Pick { options: ["System", "Light", "Dark"], at: match s.theme { .System => 0, .Light => 1, .Dark => 2 } } }
+                core.Row { setting: .Style, title: "Style", note: "Its own, or after Apple, Microsoft or Google.", control: .Pick { options: [core.NAME.clone(), "Glass", "Fluent", "Material"], at: match s.style { .Orlok => 0, .Glass => 1, .Fluent => 2, .Material => 3 } } }
                 core.Row { setting: .Pointer, title: "Follow the pointer across displays", control: .Switch { on: s.follows_pointer } }
             ] }
             core.Group { title: "Calculator", rows: [
@@ -207,12 +211,18 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             core.Group { title: "Ready", rows: [core.Row { setting: .Begin, title: "Type an app, a sum, or anything to look up", note: "All of this can be changed later in the settings.", control: .Press { label: "Start", able: true } }] }
         ]
         .Applications => [core.Group { title: "Applications", rows: [core.Row { setting: .Apps, title: "Find applications", control: .Switch { on: s.apps } }] }]
+        .SystemSettings => [core.Group { title: "System Settings", rows: [core.Row { setting: .SystemSettings, title: "Find system settings", control: .Switch { on: s.system_settings } }] }]
         .Commands => [core.Group { title: "Commands", rows: [core.Row { setting: .Commands, title: "Find commands", note: "The settings can always be found.", control: .Switch { on: s.commands } }, core.Row { setting: .Quicklinks, title: "Quicklinks", note: "Web searches, addresses and folders by name.", control: .Switch { on: s.quicklinks } }, core.Row { setting: .Actions, title: "System actions", note: "Lock, sleep, restart, volume, music and the trash.", control: .Switch { on: s.actions } }] }]
         .Files => [core.Group { title: "File search", rows: [
             files
             core.Row { setting: .HiddenFiles, title: "Hidden files too", control: .Switch { on: s.file_hidden } }
             core.Row { setting: .FilesInLauncher, title: "Files in the launcher", note: "The best five, under Files, once three letters are typed.", control: .Switch { on: s.files_in_launcher } }
             core.Row { setting: .FileFolders, title: "Folders and what to leave out", note: "“scopes” and “ignorePatterns” in the settings file.", control: .Press { label: "Open", able: true } }
+        ] }]
+        .Emoji => [core.Group { title: "Emoji and symbols", rows: [
+            core.Row { setting: .Emoji, title: "Find emoji and symbols", note: "Your pins and what you used stay when this is off.", control: .Switch { on: s.emoji } }
+            core.Row { setting: .Columns, title: "Cells in a row", control: .Pick { options: ["$n" for n in core.COLUMNS], at: column_at(s.emoji_columns) } }
+            core.Row { setting: .SkinTone, title: "Skin tone", note: s.emoji_tone.title(), control: .Pick { options: [t.title() for t in core.TONES], at: s.emoji_tone.index() } }
         ] }]
         .Clipboard => [
             core.Group { title: "Clipboard history", rows: [
@@ -257,6 +267,11 @@ pub fn Preferences.gnome_wish(p: core.Preferences) -> str { p.gnome_keys(p.gnome
 
 priv fn keep_at(days: i64) -> u64 {
     for i in 0..core.KEEPS.len() { if core.KEEPS[i] == days { return i } }
+    0
+}
+
+priv fn column_at(columns: i64) -> u64 {
+    for i in 0..core.COLUMNS.len() { if core.COLUMNS[i] == columns { return i } }
     0
 }
 
@@ -317,6 +332,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Pointer => s.follows_pointer = !s.follows_pointer
         .Suggestions => s.suggestions = !s.suggestions
         .Apps => s.apps = !s.apps
+        .SystemSettings => s.system_settings = !s.system_settings
         .Commands => s.commands = !s.commands
         .Quicklinks => s.quicklinks = !s.quicklinks
         .Actions => s.actions = !s.actions
@@ -324,6 +340,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Files => s.files = !s.files
         .HiddenFiles => s.file_hidden = !s.file_hidden
         .FilesInLauncher => s.files_in_launcher = !s.files_in_launcher
+        .Emoji => s.emoji = !s.emoji
         _ => {}
     }
 }
@@ -333,9 +350,12 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .KeepsSearch => if at < core.WAITS.len() { s.keeps_search = core.WAITS[at] }
         .Escape => s.escape_forgets = at == 1
         .Theme => s.theme = match at { 0 => .System, 1 => .Light, _ => .Dark }
+        .Style => s.style = match at { 0 => .Orlok, 1 => .Glass, 2 => .Fluent, _ => .Material }
         .Numbers => s.english_numbers = at == 1
         .Keeps => if at < core.KEEPS.len() { s.clipboard_days = core.KEEPS[at] }
         .ClipReturn => s.clipboard_copies = at == 1
+        .Columns => if at < core.COLUMNS.len() { s.emoji_columns = core.COLUMNS[at] }
+        .SkinTone => if at < core.TONES.len() { s.emoji_tone = core.TONES[at] }
         .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
         _ => {}
     }

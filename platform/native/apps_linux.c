@@ -18,6 +18,12 @@ uint64_t orlok_app_facts(const uint8_t *of, uint64_t of_len, uint8_t *out, uint6
     return 0;
 }
 
+// Linux discovers its settings pages from .desktop files and desktop tables in Blood.
+uint64_t orlok_settings_facts(uint8_t *out, uint64_t room) {
+    (void)out; (void)room;
+    return 0;
+}
+
 // 'what' is the folder to start in, or nothing, and then the program and its arguments, each ending in
 // a zero byte. Answers 1 once the program itself runs, 0 when it cannot.
 uint32_t orlok_open_app(const uint8_t *what, uint64_t len) {

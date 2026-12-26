@@ -132,6 +132,21 @@ and no colour has a name. The clipboard history draws a copied colour as a swatc
 with a card, unless it is a calculation too. `view/colour.blood` is the one place a colour is drawn, over squares when it
 lets light through.
 
+## Emoji and symbols
+
+`core/emoji.blood` reads the table and searches it, `core/emoji_screen.blood` is the screen, and `core/grid.blood` moves
+through its cells. `scripts/make-emoji-table.py` makes the table from Unicode's own files.
+
+- **The system draws every glyph.** Blood's `ui` draws letters in one colour, and on Linux it showed boxes, outlines and
+  families that fall apart. So `platform/native/glyphs_*` asks Core Text, DirectWrite, or Pango with Cairo for a picture.
+- **Never on the window's thread.** One thread draws and sleeps in between. A cell is empty until its picture is there.
+- **Only what is on the panel.** A window has room for 256 pictures, so `app/glyphs.blood` keeps 140, lets the oldest go,
+  and gives all of them back when the panel hides.
+- **Linux loads Pango and Cairo when they are there.** Without them it draws the letters like any text.
+- **Used often** is by when, two rows of it. In a search, use decides only between two that match equally well.
+- **The history and the pins** are in `memory.json`. A pin that the table does not know is kept there and not shown.
+- Switched off, the command is gone and the table is let go. It is read when the screen opens, never before.
+
 ## File search
 
 It is off until somebody switches it on. Then Orlok starts itself once more as `orlok index`, a program that goes
@@ -254,6 +269,7 @@ to rely on it yet. The question itself never leaves the machine.
 | Time zone, clock, weeks, number format | `NSTimeZone`, `NSCalendar`, `NSNumberFormatter` | ICU, `GetLocaleInfoEx` | the zone link, `nl_langinfo` |
 | Dark or light | `AppleInterfaceStyle` | `AppsUseLightTheme` | the desktop portal's `color-scheme` over D-Bus |
 | App list | Tinycast's folders, names from `NSFileManager` | the system's `AppsFolder` | `.desktop` files |
+| System settings pages | ExtensionKit `com.apple.Settings.extension.ui` panes, opened via `x-apple.systempreferences:` | build-gated `ms-settings:` table via `CurrentBuildNumber` | `NoDisplay=true` `Categories=Settings` `.desktop` files, plus `gnome-control-center` / `kcmshell6` |
 | Opening an app | `NSWorkspace` | `ShellExecute` | a child in its own session |
 | Icons | `NSWorkspace` | `IShellItemImageFactory` | icon themes; SVG through librsvg where it is installed |
 | Clipboard watching | `NSPasteboard` | `AddClipboardFormatListener` | XFixes; data-control on Wayland, and in GNOME XFixes over XWayland |
