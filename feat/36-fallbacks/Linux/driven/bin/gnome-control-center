@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "$@" > "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/settings-page.txt"
