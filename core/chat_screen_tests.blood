@@ -1,0 +1,178 @@
+// Follows the launcher cases in Tinycast's Tests/TinycastTests/Features/AI/Chat/AIChatTests+Surfaces.swift.
+namespace core
+
+priv fn with_ai() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p
+}
+
+priv fn sent(mut p: core.Palette) -> Vec<str> {
+    let out = p.to_pi.clone()
+    p.to_pi = []
+    out
+}
+
+test "tab asks what is typed, and the chat opens on its answer" {
+    let p = with_ai()
+    let _ = p.on(.Query { text: "what is a launcher" })
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Chat && p.query.is_empty() && p.below.len() == 1
+    let lines = sent(mut p)
+    assert lines.len() == 1 && lines[0].contains("\"type\":\"prompt\"") && lines[0].contains("what is a launcher")
+    assert p.chat.turns.len() == 1 && p.chat.is_busy() && p.verb() == .Some("Stop")
+}
+
+test "tab with nothing typed opens an empty chat and sends nothing" {
+    let p = with_ai()
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Chat && sent(mut p).is_empty() && p.chat.turns.is_empty() && p.verb() == .Some("Send")
+}
+
+test "without AI, or before Orlok has a Pi, tab goes to the clipboard as before" {
+    let p = with_ai()
+    p.ai_ready = false
+    let _ = p.on(.Query { text: "on" })
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Clipboard && p.query == "on" && sent(mut p).is_empty()
+    let q = with_ai()
+    q.settings.ai = false
+    q.settings.clipboard = false
+    let _ = q.on(.SwitchScreen)
+    assert q.mode == .Launcher
+}
+
+test "from the chat tab goes to a fresh clipboard, and on to the launcher" {
+    let p = with_ai()
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.Query { text: "half written" })
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Clipboard && p.query.is_empty()
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Launcher && p.below.is_empty()
+    // With the clipboard off, the draft goes back to the search.
+    p.settings.clipboard = false
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.Query { text: "draft" })
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Launcher && p.query == "draft" && p.below.is_empty()
+}
+
+test "return sends what is typed, and stops while an answer comes" {
+    let p = with_ai()
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.Activate)
+    assert sent(mut p).is_empty()
+    let _ = p.on(.Query { text: "hi" })
+    let _ = p.on(.Activate)
+    assert p.query.is_empty() && sent(mut p).len() == 1
+    for line in [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS] { p.chat.heard(line) }
+    // Typing meanwhile is kept for the next question.
+    let _ = p.on(.Query { text: "next" })
+    let _ = p.on(.Activate)
+    let stop = sent(mut p)
+    assert stop.len() == 1 && stop[0].contains("\"type\":\"abort\"") && p.query == "next"
+    assert p.chat.turns[0].asked == .Stopping && p.verb() == .Some("Stop")
+    p.chat.heard(PI_STOPPED)
+    assert p.chat.turns[0].asked == .Stopped && p.chat.turns[0].status() == "Stopped" && p.verb() == .Some("Send")
+}
+
+test "the actions follow where the chat stands" {
+    let p = with_ai()
+    let _ = p.on(.Query { text: "hi" })
+    let _ = p.on(.SwitchScreen)
+    let _ = sent(mut p)
+    let _ = p.on(.ToggleActions)
+    let titles = [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items]
+    assert titles == ["Stop Response", "Copy Chat"]
+    let _ = p.on(.Chat { ask: .Stop })
+    assert p.menu is .None && sent(mut p).len() == 1
+    for line in [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS, PI_STOPPED] { p.chat.heard(line) }
+    let _ = p.on(.ToggleActions)
+    let after = [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items]
+    assert after == ["Copy Last Response", "Copy Chat", "New Chat"]
+    assert p.on(.Chat { ask: .CopyAnswer }) == .Copy { text: "Hello! " }
+    assert p.on(.Chat { ask: .CopyAll }) == .Copy { text: "You\n\nhi\n\nAI\n\nHello! " }
+}
+
+test "a failed question can be asked again, and a new chat starts empty" {
+    let p = with_ai()
+    let _ = p.on(.Query { text: "hi" })
+    let _ = p.on(.SwitchScreen)
+    let _ = sent(mut p)
+    for line in [PI_STARTED, PI_ANSWER_START, PI_FAILED_END, PI_SETTLED] { p.chat.heard(line) }
+    assert p.chat_failed() && p.chat.turns[0].status().contains("Incorrect API key provided")
+    let _ = p.on(.ToggleActions)
+    assert ((p.menu_content() ?? core.Menu { header: "", items: [] }).items[0]).title == "Try Again"
+    let _ = p.on(.Chat { ask: .Retry })
+    let again = sent(mut p)
+    assert again.len() == 1 && again[0].contains("\"message\":\"hi\"") && p.chat.turns.len() == 1 && p.chat.is_busy()
+    // A new chat waits for the answer to stop.
+    let _ = p.on(.Chat { ask: .Fresh })
+    assert sent(mut p).is_empty() && p.chat.turns.len() == 1
+    for line in [PI_STOPPED] { p.chat.heard(line) }
+    let _ = p.on(.Chat { ask: .Fresh })
+    let fresh = sent(mut p)
+    assert fresh.len() == 1 && fresh[0].contains("\"type\":\"new_session\"") && p.chat.turns.is_empty()
+}
+
+test "the chat scrolls up no further than its first line, and a new question goes back down" {
+    let p = with_ai()
+    let _ = p.on(.Query { text: "hi" })
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.Scroll { by: 50.0 })
+    assert p.chat_lift == 0.0
+    let _ = p.on(.Scroll { by: -10000.0 })
+    assert p.chat_lift > 0.0 && p.chat_lift == p.chat_height_guess() && p.chat_lift < 200.0
+    p.chat.heard(PI_STOPPED)
+    let _ = p.on(.Query { text: "more" })
+    let _ = p.on(.Activate)
+    assert p.chat_lift == 0.0
+}
+
+test "the chat stays when the launcher is left and opened again" {
+    let p = with_ai()
+    let _ = p.on(.Query { text: "hi" })
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.Escape)
+    assert p.mode == .Launcher && p.chat.turns.len() == 1
+    let _ = p.on(.SwitchScreen)
+    assert p.mode == .Chat && p.chat.turns.len() == 1 && sent(mut p).len() == 1
+}
+
+/// Whatever is pressed and whatever Pi says, in whatever order, the chat stays in one piece.
+test "no order of keys and answers breaks the chat" (seed: u64, mut t: std.Tape) {
+    let p = with_ai()
+    for _ in 0..80u64 {
+        let pick = t.pick(12)
+        if pick >= 9 {
+            p.chat.heard([PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS, PI_TEXT_END, PI_SETTLED, PI_STOPPED, PI_FAILED_END, PI_BUSY, PI_NOT_READ][t.pick(9)])
+            continue
+        }
+        let event: core.Event = match pick {
+            0 => .Query { text: ["", "hi", "  ", "more"][t.pick(4)].clone() }
+            1 => .SwitchScreen
+            2 => .Activate
+            3 => .Escape
+            4 => .ToggleActions
+            5 => .PickMenuItem { item: t.pick(5) }
+            6 => .Scroll { by: t.pick(400).to_f32() - 200.0 }
+            7 => .Chat { ask: [core.ChatAsk.Stop, .Fresh, .Retry, .CopyAnswer, .CopyAll][t.pick(5)] }
+            _ => .Back
+        }
+        let _ = p.on(move event)
+        assert p.chat_lift >= 0.0 && p.chat_lift <= p.chat_height_guess()
+        // At most one question is on its way, and only the last can be.
+        for i in 0..p.chat.turns.len() { assert i + 1 == p.chat.turns.len() || !p.chat.turns[i].asked.is_busy() }
+        if p.menu.clone() is .Some(open) && p.menu_content() is .Some(m) { assert open.selected == 0 || open.selected < m.items.len() }
+    }
+}
+
+test "a search that finds nothing says that Tab asks AI, when it does" {
+    let p = with_ai()
+    let _ = p.on(.Query { text: "qqqzzz" })
+    assert p.row_count() == 0 && p.nothing() == "No apps found. Press Tab to ask AI"
+    p.ai_ready = false
+    assert p.nothing() == "No apps found"
+}

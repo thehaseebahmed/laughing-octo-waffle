@@ -1,0 +1,118 @@
+// Follows Tinycast's Quick AI in the launcher (QuickAICoordinator.swift and AIChatSurfacesState.swift): the search field
+// is the composer, Return sends or stops, and the actions hold the rest.
+/// The chat screen inside the launcher. The lines it makes for Pi wait in `to_pi` until the app sends them.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum ChatAsk {
+    Stop
+    /// Starts over with no earlier questions.
+    Fresh
+    /// Asks the last question again after it failed.
+    Retry
+    CopyAnswer
+    CopyAll
+}
+
+/// Whether Tab in the launcher asks a model: AI is on, and Orlok has a Pi to ask.
+pub fn Palette.ai_on(p: core.Palette) -> bool { p.settings.ai && p.ai_ready }
+
+/// Opens the chat over the launcher. What was typed is the first question.
+pub fn Palette.open_chat(mut p: core.Palette) {
+    let typed = p.query.clone()
+    p.push(.Chat)
+    p.chat_lift = 0.0
+    p.send_chat(move typed)
+}
+
+priv fn Palette.send_chat(mut p: core.Palette, move text: str) {
+    let line = p.chat.ask(move text) ?? return
+    p.to_pi.push(move line)
+    p.chat_lift = 0.0
+}
+
+/// Return: sends what is typed, or stops the answer on its way.
+fn Palette.chat_enter(mut p: core.Palette) -> core.Outcome {
+    if p.chat.is_busy() { return p.chat_do(.Stop) }
+    if p.query.trim().is_empty() { return .None }
+    let typed = p.query.clone()
+    p.query = ""
+    p.send_chat(move typed)
+    .None
+}
+
+pub fn Palette.chat_do(mut p: core.Palette, ask: core.ChatAsk) -> core.Outcome {
+    p.menu = .None
+    match ask {
+        .Stop => if p.chat.stop() is .Some(line) { p.to_pi.push(line) }
+        .Fresh => if p.chat.fresh() is .Some(line) { p.to_pi.push(line); p.query = ""; p.chat_lift = 0.0 }
+        .Retry => if p.chat.retry() is .Some(line) { p.to_pi.push(line); p.chat_lift = 0.0 }
+        .CopyAnswer => if p.last_answer() is .Some(text) { return .Copy { text } }
+        .CopyAll => if !p.chat.turns.is_empty() { return .Copy { text: p.chat.transcript() } }
+    }
+    .None
+}
+
+/// The newest answer that has any words, for Copy.
+pub fn Palette.last_answer(p: core.Palette) -> Option<str> {
+    let n = p.chat.turns.len()
+    for i in 0..n { if !p.chat.turns[n - 1 - i].answer.is_empty() { return .Some(p.chat.turns[n - 1 - i].answer.clone()) } }
+    .None
+}
+
+/// Whether the last question failed, so that it can be asked again.
+pub fn Palette.chat_failed(p: core.Palette) -> bool {
+    let n = p.chat.turns.len()
+    n > 0 && p.chat.turns[n - 1].asked is .Failed
+}
+
+fn Palette.chat_menu(p: core.Palette) -> core.Menu {
+    let items: Vec<core.MenuItem> = []
+    let busy = p.chat.is_busy()
+    if busy { items.push(core.MenuItem { title: "Stop Response", action: .Chat { ask: .Stop }, chord: .Some(Chord.main(".")) }) }
+    if p.chat_failed() { items.push(core.MenuItem { title: "Try Again", action: .Chat { ask: .Retry }, chord: .Some(Chord.main("R")) }) }
+    if p.last_answer() is .Some { items.push(core.MenuItem { title: "Copy Last Response", action: .Chat { ask: .CopyAnswer }, chord: .Some(core.Chord { key: "C", main: true, shift: true }) }) }
+    if !p.chat.turns.is_empty() { items.push(core.MenuItem { title: "Copy Chat", action: .Chat { ask: .CopyAll } }) }
+    // Pi takes a new chat only once the answer has stopped.
+    if !busy && !p.chat.turns.is_empty() { items.push(core.MenuItem { title: "New Chat", action: .Chat { ask: .Fresh }, chord: .Some(Chord.main("N")), starts_section: items.len() > 0 }) }
+    core.Menu { header: "Chat", items }
+}
+
+/// What the chat says under a question, beside its answer.
+pub fn ChatTurn.status(t: core.ChatTurn) -> str {
+    match t.asked {
+        .Asking => "Thinking…"
+        .Answering => if t.retry > 0 { "Trying again (${t.retry} of ${t.retries})…" } else { "" }
+        .Stopping => "Stopping…"
+        .Stopped => "Stopped"
+        .Failed { why } => why.said()
+        .Done => ""
+    }
+}
+
+/// About how tall the chat is, in points, so that scrolling up ends near its first line. The view lays out the real
+/// lines and never shows more than there is.
+pub fn Palette.chat_height_guess(p: core.Palette) -> f32 {
+    let per_line = (core.PANEL_W - 4.0 * CHAT_INSET) / CHAT_CHAR_W
+    let height: f32 = 0.0
+    for t in p.chat.turns {
+        for text in [t.question.clone(), t.answer.clone(), t.status()] {
+            for paragraph in text.split("\n") { height += CHAT_LINE_H * std.f32.ceil(std.num.max<f32>(1.0, paragraph.len().to_f32() / per_line)) }
+        }
+        height += CHAT_TURN_GAP
+    }
+    height
+}
+
+/// The chat's own scrolling: `by` down, as a wheel gives it. It stays between its newest line and its first.
+fn Palette.lift_chat(mut p: core.Palette, by: f32) {
+    p.hover = false
+    p.chat_lift = std.num.min<f32>(p.chat_height_guess(), std.num.max<f32>(0.0, p.chat_lift - by))
+}
+
+/// The chat's spacing, which the view uses too.
+pub const CHAT_INSET: f32 = 12.0
+pub const CHAT_LINE_H: f32 = 19.0
+pub const CHAT_TURN_GAP: f32 = 18.0
+/// A narrow guess at a letter's width in the chat's type.
+const CHAT_CHAR_W: f32 = 6.0

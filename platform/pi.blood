@@ -12,8 +12,10 @@ pub struct Pi {
 /// How long Pi gets to end by itself after its input is closed, before it is stopped.
 const PI_GRACE_NS: u64 = 3000000000
 
-/// Starts Pi. None when the program is not there or cannot be started.
-pub fn start_pi(how: core.PiStart) -> Option<platform.Pi> needs { std.sys.Process, std.sys.Env } {
+/// Starts Pi in its folder, which is made first: a linked Pi has none until its first chat. None when the program is
+/// not there or cannot be started.
+pub fn start_pi(how: core.PiStart) -> Option<platform.Pi> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if !how.folder.is_empty() && (try std.sys.Fs.make_dir_all(how.folder)).is_err() { return .None }
     let cmd = std.sys.command(how.program)
     for a in how.args { std.sys.arg(mut cmd, a) }
     std.sys.in_dir(mut cmd, how.folder)

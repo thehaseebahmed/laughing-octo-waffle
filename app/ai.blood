@@ -80,7 +80,16 @@ struct Ai {
     removing: bool = false
     /// A press in the AI tab, for the loop to carry out.
     asked: Option<core.AiAsk> = .None
+    /// How the running Pi was started, and when it last heard or said something, in seconds since 1970.
+    pi_how: Option<core.PiStart> = .None
+    pi_used: f64 = 0.0
+    /// Whether Pi runs, and whether an answer is on its way, for the loop's timers.
+    talking: bool = false
+    answering: bool = false
 }
+
+/// How long Pi keeps running with nothing asked, so that a follow-up needs no new start.
+const PI_IDLE: f64 = 600.0
 
 /// Learns the computer and the folders once, when AI is first wanted.
 fn State.know_ai(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -171,4 +180,58 @@ fn State.remove_ai(mut s: State) needs { std.sys.Fs } {
     next.ai = false
     next.ai_pi = .Ask
     s.wanted = .Some(next)
+}
+
+/// The chat's Pi while the window runs: started for the first question, sent what the chat asks, read for what it
+/// answers, and ended when AI goes off, when how it has to run changes, or after ten minutes with nothing asked.
+fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>) -> Option<platform.Pi> needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
+    s.palette.ai_ready = s.ai.setup.is_usable()
+    let wanted = std.mem.take(mut s.palette.to_pi)
+    let now = std.time.wall_ns().to_f64() / 1.0e9
+    let how: Option<core.PiStart> = if s.palette.ai_on() { core.pi_start(s.ai.setup.using, s.ai.places, [], s.palette.settings.ai_keeps_chats) } else { .None }
+    let kept: Option<platform.Pi> = match move pi {
+        .Some(p) => {
+            let idle = wanted.is_empty() && !s.palette.chat.is_busy() && now - s.ai.pi_used > PI_IDLE
+            if how is .None || how != s.ai.pi_how || idle {
+                p.end()
+                s.palette.chat.pi_ended(true)
+                .None
+            } else { .Some(move p) }
+        }
+        .None => .None
+    }
+    let running: Option<platform.Pi> = match move kept {
+        .Some(p) => .Some(move p)
+        .None => {
+            if wanted.is_empty() { .None } else {
+                s.ai.pi_how = how.clone()
+                let started = if how.clone() is .Some(h) { platform.start_pi(h) } else { .None }
+                // The chat says that Pi could not start, and nothing waits for it.
+                if started is .None { s.palette.chat.pi_ended(false) }
+                started
+            }
+        }
+    }
+    let next: Option<platform.Pi> = match move running {
+        .Some(p) => s.talk_to_pi(move p, wanted, now)
+        .None => .None
+    }
+    s.ai.talking = next is .Some
+    s.ai.answering = next is .Some && s.palette.chat.is_busy()
+    next
+}
+
+/// Sends what waits, and hands the chat what Pi wrote. None once Pi has ended.
+fn State.talk_to_pi(mut s: State, move p: platform.Pi, wanted: [str], now: f64) -> Option<platform.Pi> needs { std.sys.Process } {
+    for line in wanted { let _ = p.send(line) }
+    let heard = p.take()
+    for line in heard { s.palette.chat.heard(line) }
+    if !wanted.is_empty() || !heard.is_empty() { s.ai.pi_used = now }
+    if p.has_ended() {
+        let spoke = p.spoke()
+        p.end()
+        s.palette.chat.pi_ended(spoke)
+        return .None
+    }
+    .Some(move p)
 }

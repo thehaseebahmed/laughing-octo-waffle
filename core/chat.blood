@@ -52,6 +52,8 @@ pub struct Chat {
     priv blocks: Vec<str> = []
     priv stop: core.PiStop = .Finished
     priv error: str = ""
+    /// Pi ended after earlier questions, so the next Pi does not know them. The next question brings them along.
+    priv lost: bool = false
 }
 
 pub fn Chat.new() -> core.Chat { core.Chat {} }
@@ -76,7 +78,9 @@ pub fn Chat.is_busy(c: core.Chat) -> bool {
 /// The line that asks, or None while an answer is on its way or when nothing was typed. Nothing is sent before this.
 pub fn Chat.ask(mut c: core.Chat, move text: str) -> Option<str> {
     if c.is_busy() || text.trim().is_empty() { return .None }
-    let line = c.calls.send(.Prompt { text: text.clone() })
+    let sent = if c.lost { core.chat_join("Here is our chat so far:\n\n${c.transcript()}", "My next message:\n\n$text") } else { text.clone() }
+    c.lost = false
+    let line = c.calls.send(.Prompt { text: sent })
     c.prompt = c.calls.last_id()
     c.earlier = ""
     c.blocks = []
@@ -109,6 +113,7 @@ pub fn Chat.stop(mut c: core.Chat) -> Option<str> {
 pub fn Chat.fresh(mut c: core.Chat) -> Option<str> {
     if c.is_busy() { return .None }
     c.turns = []
+    c.lost = false
     .Some(c.calls.send(.NewChat))
 }
 
@@ -116,6 +121,7 @@ pub fn Chat.fresh(mut c: core.Chat) -> Option<str> {
 pub fn Chat.pi_ended(mut c: core.Chat, started: bool) {
     c.calls.forget()
     let n = c.turns.len()
+    c.lost = n > 0
     if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
     c.turns[n - 1].asked = .Failed { why: if started { .PiEnded } else { .PiMissing } }
 }

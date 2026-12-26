@@ -755,7 +755,26 @@ rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
 
 # AI: a Pi on PATH, here a stand-in, is offered when AI is turned on, and Use It links it. Nothing is downloaded.
-printf '#!/bin/sh\necho 1.12.3\n' > "$out/bin/pi"; chmod +x "$out/bin/pi"
+# The stand-in says its version, and in RPC mode answers each question with one line, writing down what it was sent.
+cat > "$out/bin/pi" <<'PI'
+#!/bin/sh
+[ "$1" = --version ] && { echo 1.12.3; exit 0; }
+heard="$(dirname "$0")/../pi-heard.txt"
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$heard"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  case "$line" in
+    *'"type":"prompt"'*)
+      printf '{"id":"%s","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}\n' "$id"
+      printf '{"type":"message_start","message":{"role":"assistant","content":[]}}\n'
+      printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"A stand-in answer."}}\n'
+      printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"A stand-in answer."}],"stopReason":"stop"}}\n'
+      printf '{"type":"agent_settled","aborted":false}\n' ;;
+    *) printf '{"id":"%s","type":"response","command":"other","success":true}\n' "$id" ;;
+  esac
+done
+PI
+chmod +x "$out/bin/pi"
 PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
 until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready for AI"; }
 xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
@@ -774,8 +793,23 @@ until_true 50 ai_is pi '"linked"' || { cat "$set"; fail "Use It did not link the
 sleep 0.5; shot 80-ai-linked
 [ -e "$XDG_DATA_HOME/orlok/ai" ] && fail "linking a Pi made AI's own folder"
 xdotool key Escape Escape
+# Tab asks what is typed, and the answer arrives in the launcher. Return then sends a follow-up.
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 20 "hello pi"; sleep 0.3
+shot 81-ai-hint
+xdotool key Tab
+heard() { grep -q "$1" "$out/pi-heard.txt" 2>/dev/null; }
+until_true 50 heard '"type":"prompt","message":"hello pi"' || { cat "$out/pi-heard.txt"; fail "Tab did not ask Pi what was typed"; }
+sleep 0.5; shot 82-chat-answered
+xdotool type --delay 20 "and more"; xdotool key Return
+until_true 50 heard '"message":"and more"' || { cat "$out/pi-heard.txt"; fail "Return did not send the follow-up"; }
+sleep 0.5; shot 83-chat-follow-up
+xdotool key ctrl+shift+c
+until_true 10 copied "A stand-in answer." || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the answer"
 "$bin" quit; ended 0 quit
-rm "$out/bin/pi"
+# Quitting ends Pi too.
+sleep 0.5; pgrep -f "$out/bin/pi --mode rpc" > /dev/null && fail "Pi still runs after quitting"
+rm "$out/bin/pi" "$out/pi-heard.txt"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
 "$bin" start --shortcut ctrl+f9 > "$out/log.txt" 2>&1 & app=$!
