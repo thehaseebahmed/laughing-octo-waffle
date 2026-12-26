@@ -28,11 +28,16 @@ const ASK_SEND: u32 = 1
 const ASK_COPY: u32 = 2
 const ASK_FORGET: u32 = 3
 const ASK_STOP_PAIRING: u32 = 4
+const ASK_NOTES_MODE: u32 = 5
+const ASK_NOTES_ACCESS: u32 = 6
+const ASK_NOTES_APP: u32 = 7
 
 /// What `BloodView.postEvent` sends: a line of news, the theme (1 dark, 0 light), and a text sent from here.
 const POSTED_NEWS: i32 = 1
 const POSTED_THEME: i32 = 2
 const POSTED_SENT: i32 = 3
+/// Which notifications go to the computers, as JSON.
+const POSTED_NOTES: i32 = 4
 
 priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1000000).to_u64() }
 
@@ -53,6 +58,7 @@ priv fn serve(folder: str, name: str) needs { std.sys.Net, std.sys.Fs, std.sys.R
             let order = phone.app.next_order() ?? break
             match order.act {
                 "copied" => node.copied(order.text, phone.app.now_ms())
+                "note" => node.noted(sync.Note { app: order.app.clone(), title: order.title.clone(), text: order.text.clone(), key: order.id.clone(), when: order.when })
                 "forget" => node.forget(order.id)
                 "stop-pairing" => node.stop_pairing()
                 "name" => node.rename(order.text)
@@ -134,8 +140,9 @@ priv fn handle(mut s: phone.app.Screen, handle: u64, ev: ui.engine.HostEvent, te
         if ev.a == POSTED_NEWS { if phone.Line.read(words) is .Some(l) { s.model.hear(l) } }
         if ev.a == POSTED_THEME { s.model.theme = if text.len() > 0 && text[0] == 1u8 { .Dark } else { .Light } }
         if ev.a == POSTED_SENT { s.model.sent(words) }
+        if ev.a == POSTED_NOTES { if phone.Notes.read(words) is .Some(n) { s.model.notes = n } }
         s.surface.inner.window.invalidate()
-        return s.surface.requests(0, false) | ui.android.REQ_WANTS_FRAME
+        return s.surface.requests(0, false) | phone.app.back_of(s.model) | ui.android.REQ_WANTS_FRAME
     }
     if ev.kind == ui.android.EV_EDGES {
         if ui.android.Edges.decode(text) is .Some(e) {
@@ -153,10 +160,16 @@ priv fn handle(mut s: phone.app.Screen, handle: u64, ev: ui.engine.HostEvent, te
             .Copy { text: words } => phone.app.Bridge.ask(ASK_COPY, std.bytes.of_str(words).view_of())
             .Forget { id } => phone.app.Bridge.ask(ASK_FORGET, std.bytes.of_str(id).view_of())
             .StopPairing => phone.app.Bridge.ask(ASK_STOP_PAIRING, [])
+            .NotesMode { mode } => phone.app.Bridge.ask(ASK_NOTES_MODE, std.bytes.of_str(mode).view_of())
+            .AllowNotes => phone.app.Bridge.ask(ASK_NOTES_ACCESS, [])
+            .App { id, on } => phone.app.Bridge.ask(ASK_NOTES_APP, std.bytes.of_str("${if on { "1" } else { "0" }}:$id").view_of())
         }
     }
     if ev.kind == ui.engine.EV_TICK { s.surface.frame_with(s.model, handle, { m, mut v => phone.draw(m, mut v) }) }
-    s.surface.requests(0, false)
+    s.surface.requests(0, false) | phone.app.back_of(s.model)
 }
+
+/// While the list of apps is open, Back closes it and not the app.
+priv fn back_of(m: phone.Model) -> u32 { if m.page == .Apps { ui.android.REQ_BACK } else { 0 } }
 
 pub fn main() {}

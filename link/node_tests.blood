@@ -87,6 +87,11 @@ test "two devices pair over the network, sync both ways, and find each other aga
         let (got_a, _) = link.run_until(mut a, mut b, START + 3000, 30)
         assert link.used_in(got_a) == ["and from the phone"]
 
+        // A notification on the phone shows on the desk, with the phone's name.
+        b.noted(sync.Note { app: "Signal", title: "Ayesha", text: "On my way", key: "k1", when: START })
+        let (noted_a, _) = link.run_until(mut a, mut b, START + 4000, 20)
+        assert noted_a.contains(link.News.Note { note: sync.Note { app: "Signal", title: "Ayesha", text: "On my way", key: "k1", when: START }, device: "Phone" })
+
         link.Node.close(move a)
         link.Node.close(move b)
         let a2 = link.Node.open(link.setup_for("Desk", 47891, fa), START + 100000)

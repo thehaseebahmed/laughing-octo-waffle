@@ -1,0 +1,37 @@
+/// A notification from a phone, for its paired computers to show. Only what a person reads: no pictures, no buttons.
+namespace sync
+
+/// How much of each part goes, in bytes. A notification shows less than this anyway.
+pub const NOTE_APP_MOST: u64 = 128
+pub const NOTE_TITLE_MOST: u64 = 512
+pub const NOTE_TEXT_MOST: u64 = 4096
+
+@derive(Eq, Show, std.Json)
+pub struct Note {
+    /// The app's name, as the phone shows it.
+    pub app: str = ""
+    pub title: str = ""
+    pub text: str = ""
+    /// The phone's own name for this notification. A newer one with the same key replaces it.
+    pub key: str = ""
+    /// When it was posted, in milliseconds since 1970.
+    pub when: u64 = 0
+}
+
+/// The note with each part cut to its most, between two letters. None when it says nothing.
+pub fn Note.trimmed(n: sync.Note) -> Option<sync.Note> {
+    let title = sync.cut(n.title.trim(), NOTE_TITLE_MOST)
+    let text = sync.cut(n.text.trim(), NOTE_TEXT_MOST)
+    if title.is_empty() && text.is_empty() { return .None }
+    .Some(sync.Note { app: sync.cut(n.app.trim(), NOTE_APP_MOST), title, text, key: sync.cut(n.key, NOTE_APP_MOST * 4), when: n.when })
+}
+
+/// At most `most` bytes of `s`, ending where a letter ends.
+pub fn cut(s: str, most: u64) -> str {
+    if s.len() <= most { return s.clone() }
+    let bytes = std.bytes.of_str(s).view_of()
+    let end = most
+    // A byte of the form 10xxxxxx continues a letter that began before it.
+    while end > 0 && (bytes[end] & 192u8) == 128u8 { end -= 1 }
+    s[0..end].clone()
+}

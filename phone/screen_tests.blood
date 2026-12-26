@@ -107,3 +107,33 @@ test "the screen draws in both themes, with and without anything in it" {
     assert phone.first_line("  one\ntwo", 80) == "one"
     assert phone.first_line("abcdef", 3) == "abc…"
 }
+
+test "notifications start off, and choosing all apps asks for Android's access first" {
+    let m = phone.Model {}
+    assert m.notes.mode == "off"
+    m.on(.Mode { index: 1 })
+    assert m.notes.mode == "all"
+    assert m.asks == [phone.Ask.NotesMode { mode: "all" }, phone.Ask.AllowNotes]
+}
+
+test "with access, choosing apps asks for nothing more, and the list opens and closes" {
+    let m = phone.Model { notes: phone.Notes { access: true, apps: [phone.App { id: "org.signal", name: "Signal" }, phone.App { id: "com.mail", name: "Mail", on: true }] } }
+    m.on(.Mode { index: 2 })
+    assert m.asks == [phone.Ask.NotesMode { mode: "chosen" }]
+    assert m.notes.chosen() == 1
+    m.on(.ChooseApps)
+    assert m.page == .Apps
+    m.on(.App { index: 0 })
+    assert m.notes.apps[0].on
+    assert m.notes.chosen() == 2
+    assert m.asks[1] == phone.Ask.App { id: "org.signal", on: true }
+    m.on(.Back)
+    assert m.page == .Main
+}
+
+test "the settings come from Java as JSON" {
+    let n = phone.Notes.read("{\"mode\":\"chosen\",\"access\":true,\"apps\":[{\"id\":\"org.signal\",\"name\":\"Signal\",\"on\":true}]}") ?? phone.Notes {}
+    assert n.mode == "chosen"
+    assert n.access
+    assert n.apps == [phone.App { id: "org.signal", name: "Signal", on: true }]
+}

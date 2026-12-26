@@ -7,6 +7,7 @@ Package {
     deps: [
         Dep { name: "core" }
         Dep { name: "link" }
+        Dep { name: "sync" }
         Dep { name: "phone", allow_ffi: true }
         Dep { name: "view", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }

@@ -91,6 +91,7 @@ priv fn State.hear_sync(mut s: State, news: link.News, mut live: link.Node, mut 
         .Peers { peers } => s.palette.heard(.Paired { devices: [core.Paired { id: p.id.clone(), name: p.name.clone(), system: p.system.clone(), online: p.online } for p in peers] })
         .Listening { address } => if address.is_empty() { say("${core.SLUG}: not on a tailnet now, so the clipboard is not synced") } else { say("${core.SLUG}: syncing the clipboard on $address") }
         .Unreadable { path } => say("${core.SLUG}: $path cannot be read, so the clipboard is not synced. Fix it, or remove it to pair again")
+        .Note { note, device } => s.show_note(note, device)
     }
     r.invalidate(.Launcher)
 }
@@ -118,4 +119,11 @@ fn State.tend_tailnet(mut s: State, move asking: Option<platform.Tailnet>, mut r
     if answer is .Some(text) { s.sync_orders.push(.Online { addresses: [d.address.clone() for d in sync.online(text)] }) }
     r.invalidate(.Launcher)
     .None
+}
+
+/// A notification from a paired phone. Not shown yet.
+fn State.show_note(mut s: State, note: sync.Note, device: str) {
+    let _ = s
+    let _ = note
+    let _ = device
 }

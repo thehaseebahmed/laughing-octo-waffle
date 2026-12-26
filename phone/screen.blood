@@ -22,6 +22,12 @@ pub enum Ask {
     Copy { text: str }
     Forget { id: str }
     StopPairing
+    /// Which notifications go to the computers: off, all or chosen.
+    NotesMode { mode: str }
+    /// Open Android's page where the person lets Orlok read notifications.
+    AllowNotes
+    /// Whether one app's notifications go, when only chosen apps' do.
+    App { id: str, on: bool }
 }
 
 @derive(Copy, Eq, Show)
@@ -30,6 +36,24 @@ pub enum Msg {
     Copy { index: u64 }
     Forget { index: u64 }
     StopPairing
+    Mode { index: u64 }
+    Allow
+    ChooseApps
+    App { index: u64 }
+    Back
+}
+
+/// The main screen, or the list of apps whose notifications go.
+@derive(Copy, Eq, Show)
+pub enum Page { Main, Apps }
+
+/// The three choices for notifications, as the settings say them and as the screen shows them.
+pub const MODES: [str; 3] = ["off", "all", "chosen"]
+pub const MODE_NAMES: [str; 3] = ["Off", "All apps", "Chosen apps"]
+
+pub fn mode_index(mode: str) -> u64 {
+    for i in 0..MODES.len() { if MODES[i] == mode { return i } }
+    0
 }
 
 pub struct Model {
@@ -45,6 +69,8 @@ pub struct Model {
     pub code: Option<(str, str)> = .None
     /// One line about what happened last, such as a pairing.
     pub said: str = ""
+    pub notes: phone.Notes = phone.Notes {}
+    pub page: phone.Page = .Main
     /// What the app has to do, in order. The app empties it.
     pub asks: Vec<phone.Ask> = []
     /// Insets of the system's bars, in dp.
@@ -92,6 +118,19 @@ pub fn Model.on(mut m: phone.Model, msg: phone.Msg) {
         .Copy { index } => if index < m.recent.len() { m.asks.push(.Copy { text: m.recent[index].text.clone() }) }
         .Forget { index } => if index < m.devices.len() { m.asks.push(.Forget { id: m.devices[index].id.clone() }) }
         .StopPairing => { m.code = .None; m.asks.push(.StopPairing) }
+        .Mode { index } => if index < MODES.len() {
+            m.notes.mode = MODES[index].clone()
+            m.asks.push(.NotesMode { mode: MODES[index].clone() })
+            if index != 0 && !m.notes.access { m.asks.push(.AllowNotes) }
+        }
+        .Allow => m.asks.push(.AllowNotes)
+        .ChooseApps => m.page = .Apps
+        .App { index } => if index < m.notes.apps.len() {
+            let on = !m.notes.apps[index].on
+            m.notes.apps[index].on = on
+            m.asks.push(.App { id: m.notes.apps[index].id.clone(), on })
+        }
+        .Back => m.page = .Main
     }
 }
 
@@ -113,6 +152,7 @@ priv fn style_of(mut v: ui.View<phone.Msg>, face: view.Face, size: f32, ink: u32
 }
 
 pub fn draw(m: phone.Model, mut v: ui.View<phone.Msg>) {
+    if m.page == .Apps { return phone.draw_apps(m, mut v) }
     let c = view.Colors.of(.Orlok, m.theme)
     let ground = v.style(ui.Style { bg: .Some(view.solid(c.ground)) })
     let title = phone.style_of(mut v, .Bold, 28.0, c.ink)
@@ -164,6 +204,8 @@ pub fn draw(m: phone.Model, mut v: ui.View<phone.Msg>) {
                 }
             }
         }
+        v.text("notes-head", "NOTIFICATIONS", head)
+        phone.draw_notes(m, mut v)
         v.text("recent-head", "LAST SYNCED", head)
         v.scroll("recent", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
             if m.recent.is_empty() { v.row("none", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 12.0) }) { mut v => v.text("words", "Nothing yet. What you copy on a paired computer shows here.", dim) } }
@@ -188,4 +230,83 @@ pub fn state_of(m: phone.Model) -> (str, bool) {
     for d in m.devices { if d.online { online += 1 } }
     if m.devices.is_empty() { return ("On your tailnet as ${m.address}", false) }
     ("$online of ${m.devices.len()} paired ${if m.devices.len() == 1 { "device" } else { "devices" }} connected", false)
+}
+
+/// Whether this phone's notifications show on the computers: off, all apps or chosen apps.
+priv fn draw_notes(m: phone.Model, mut v: ui.View<phone.Msg>) {
+    let c = view.Colors.of(.Orlok, m.theme)
+    let body = phone.style_of(mut v, .Regular, 15.0, c.ink)
+    let dim = phone.style_of(mut v, .Regular, 13.0, c.ink_dim)
+    let red = phone.style_of(mut v, .Regular, 13.0, c.blood_text)
+    let on_picked = phone.style_of(mut v, .Bold, 15.0, c.blood_ink)
+    let card = v.style(ui.Style { bg: .Some(view.solid(c.slab)), radius: 12.0 })
+    let pill = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), radius: 10.0, pressed_bg: .Some(view.solid(c.line)) })
+    let picked = v.style(ui.Style { bg: .Some(view.solid(c.blood)), radius: 10.0 })
+    let row = v.style(ui.Style { radius: 10.0, pressed_bg: .Some(view.solid(c.slab_hover)) })
+    let chosen = phone.mode_index(m.notes.mode)
+    v.col("notes", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 12.0), gap: 10.0, style: card }) { mut v =>
+        v.text("what", "Show this phone's notifications on your paired computers.", dim)
+        v.row("modes", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: 6.0 }) { mut v =>
+            for i in 0..MODES.len() {
+                let here = i == chosen
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: if here { picked } else { pill } }) { mut v =>
+                    v.on_click(.Mode { index: i })
+                    v.text("label", MODE_NAMES[i], if here { on_picked } else { body })
+                }
+            }
+        }
+        if chosen != 0 && !m.notes.access {
+            v.text("access", "Android asks you to let Orlok read notifications first.", red)
+            v.row("allow", ui.Box { w: .Hug, h: .Fixed { pt: 36.0 }, pad: ui.Insets.xy(12.0, 0.0), align: .Center, style: pill }) { mut v =>
+                v.on_click(.Allow)
+                v.text("label", "Allow in Settings", body)
+            }
+        }
+        if chosen == 2 {
+            v.row("choose", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, style: row }) { mut v =>
+                v.on_click(.ChooseApps)
+                v.text("label", "Choose apps", body)
+                v.space()
+                v.text("count", "${m.notes.chosen()} chosen", dim)
+            }
+        }
+    }
+}
+
+/// The apps whose notifications go when only chosen apps' do.
+pub fn draw_apps(m: phone.Model, mut v: ui.View<phone.Msg>) {
+    let c = view.Colors.of(.Orlok, m.theme)
+    let ground = v.style(ui.Style { bg: .Some(view.solid(c.ground)) })
+    let title = phone.style_of(mut v, .Bold, 22.0, c.ink)
+    let body = phone.style_of(mut v, .Regular, 15.0, c.ink)
+    let dim = phone.style_of(mut v, .Regular, 13.0, c.ink_dim)
+    let done = phone.style_of(mut v, .Bold, 15.0, c.blood_text)
+    let card = v.style(ui.Style { bg: .Some(view.solid(c.slab)), radius: 12.0 })
+    let row = v.style(ui.Style { radius: 10.0, pressed_bg: .Some(view.solid(c.slab_hover)) })
+    let box_on = v.style(ui.Style { bg: .Some(view.solid(c.blood)), radius: 6.0 })
+    let box_off = v.style(ui.Style { border_w: 1.5, border: .Some(view.solid(c.ink_dim)), radius: 6.0 })
+    v.col("apps-page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 20.0, right: 20.0, top: 16.0 + m.top, bottom: 16.0 + m.bottom }, gap: 12.0, style: ground }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Back)
+        v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center }) { mut v =>
+            v.text("title", "Choose apps", title)
+            v.space()
+            v.row("done", ui.Box { w: .Hug, h: .Fixed { pt: 40.0 }, pad: ui.Insets.xy(12.0, 0.0), align: .Center, style: row }) { mut v =>
+                v.on_click(.Back)
+                v.text("label", "Done", done)
+            }
+        }
+        v.text("what", "Only these apps' notifications go to your computers.", dim)
+        v.scroll("apps", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+            if m.notes.apps.is_empty() { v.row("none", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 12.0) }) { mut v => v.text("words", "No apps found.", dim) } }
+            for i in 0..m.notes.apps.len() {
+                let a = m.notes.apps[i]
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, pad: ui.Insets.xy(12.0, 0.0), gap: 10.0, align: .Center, style: row }) { mut v =>
+                    v.on_click(.App { index: i })
+                    v.text("name", phone.first_line(if a.name.is_empty() { a.id } else { a.name }, 40), body)
+                    v.space()
+                    v.rect("check", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, style: if a.on { box_on } else { box_off } })
+                }
+            }
+        }
+    }
 }
