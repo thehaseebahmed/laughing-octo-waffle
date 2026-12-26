@@ -1,4 +1,0 @@
-session_handle_token=orlok
-id=toggle
-description=Show or hide Orlok
-preferred_trigger=ALT+space
