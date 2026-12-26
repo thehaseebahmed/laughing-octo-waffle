@@ -1,0 +1,26 @@
+/// Emoji and symbols as pictures, drawn with the system's own fonts. Blood's ui draws letters in one colour and does not
+/// join several characters into one emoji on every system.
+namespace platform
+
+pub extern service Glyphs {
+    /// Asks for a glyph in `side` by `side` pixels, which a thread draws. `picture` is 1 for the font of coloured pictures,
+    /// and otherwise it is drawn in the colour `ink`. Answers 0 when there is no room for more now. `ticket` is not 0.
+    fn ask(text: [u8], picture: u32, ink: u32, side: u64, ticket: u32) -> u32 = "orlok_ask_glyph"
+    /// The next one that is drawn: twice its ticket, and one more when `out` has its RGBA pixels. 0 when none is ready.
+    fn take(mut out: [u8]) -> u64 = "orlok_take_glyph"
+}
+
+/// A glyph that came back. Without a picture, the system has no font for it.
+pub struct DrawnGlyph {
+    pub ticket: u32
+    pub pixels: Option<Vec<u8>>
+}
+
+pub fn ask_glyph(glyph: core.Drawable, ink: u32, side: u64, ticket: u32) -> bool needs { platform.Glyphs } { platform.Glyphs.ask(std.bytes.of_str(glyph.text), if glyph.picture { 1 } else { 0 }, ink, side, ticket) > 0 }
+
+pub fn next_glyph(side: u64) -> Option<platform.DrawnGlyph> needs { platform.Glyphs } {
+    let out: Vec<u8> = Vec.filled(side * side * 4, 0)
+    let said = platform.Glyphs.take(mut out)
+    if said == 0 { return .None }
+    .Some(platform.DrawnGlyph { ticket: (said / 2).to_u32(), pixels: if said % 2 == 1 { .Some(out) } else { .None } })
+}

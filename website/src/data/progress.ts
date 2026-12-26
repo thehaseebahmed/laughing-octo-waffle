@@ -25,6 +25,7 @@ export const today: { feature: string; on: readonly [State, State, State, State]
   { feature: "Calculator, units, dates, money", on: ["works", "works", "works", "partly"] },
   { feature: "Settings window", on: ["works", "works", "works", "partly"] },
   { feature: "Clipboard history", on: ["works", "works", "works", "partly"] },
+  { feature: "Emoji and symbols", on: ["works", "works", "works", "untried"] },
   { feature: "File search", on: ["works", "works", "works", "untried"] },
   { feature: "Web search and quicklinks", on: ["works", "works", "works", "untried"] },
   { feature: "System actions", on: ["partly", "partly", "partly", "untried"] },
@@ -32,7 +33,6 @@ export const today: { feature: string; on: readonly [State, State, State, State]
 
 /** In the order they will be built. */
 export const next: { feature: string; limit?: string }[] = [
-  { feature: "Emoji and symbols" },
   { feature: "Custom commands" },
   { feature: "Snippets" },
   { feature: "Window switcher", limit: "some Wayland desktops only" },

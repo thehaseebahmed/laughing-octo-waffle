@@ -41,8 +41,8 @@ test "every setting of the file is in the window, and changing it there changes 
             }
         }
     }
-    // Two keys are in the lists of rows, and four only in the file. Four rows are buttons without a key.
-    assert seen.len() + 6 == KEYS.len() + 4
+    // Three keys are in the lists of rows, and four only in the file. Four rows are buttons without a key.
+    assert seen.len() + 7 == KEYS.len() + 4
 }
 
 test "a new shortcut is recorded, or not" {
@@ -94,6 +94,27 @@ test "the lists hold their own kind, hidden rows too, and stay in order while se
     assert listed_titles(p, p.listed(.Applications, "zz")) == ["Files"]
     assert p.listed(.Applications, "qqq").is_empty() && p.listed(.General, "").is_empty()
     assert p.listed(.Commands, "").len() == core.own_commands().len()
+}
+
+test "system settings tab lists, filters, aliases and hides pages" {
+    let entries: Vec<core.Entry> = [
+        core.Entry { id: "Display.app", title: "Display", kind: .Application }
+        core.Entry { id: "ms-settings:display", title: "Display", kind: .SystemSetting }
+        core.Entry { id: "ms-settings:sound", title: "Sound", kind: .SystemSetting }
+    ]
+    let p = core.Palette.new(move entries, [])
+    let s = core.Settings {}
+    let prefs = core.Preferences { open: true, tab: .SystemSettings }
+    assert prefs.on(mut s, .Name { id: "ms-settings:display" }) == .Nothing
+    let _ = prefs.on(mut s, .Rename { text: "mon" })
+    assert prefs.on(mut s, .Named) == .Changed
+    assert prefs.on(mut s, .Show { id: "ms-settings:sound" }) == .Changed
+    s.system_settings = false
+    p.apply(s, [], true)
+    assert listed_titles(p, p.listed(.SystemSettings, "")) == ["Display", "Sound"]
+    assert listed_titles(p, p.listed(.SystemSettings, "mon")) == ["Display"]
+    assert listed_titles(p, p.listed(.SystemSettings, "so")) == ["Sound"]
+    assert p.listed(.Applications, "").len() == 1
 }
 
 test "Escape goes back one step at a time" {
