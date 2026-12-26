@@ -65,9 +65,9 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
 |---|---|---|---|---|---|
 | Notes | Yes | Yes | Yes | Yes | Plain Markdown files |
-| AI chat | Yes | Yes | Yes | Yes | Apple Intelligence as a route: macOS only |
+| AI chat | Yes | Yes | Yes | Yes | Through Pi, which Orlok finds or sets up in its own folder from Settings ▸ AI. The set-up is there; the chat itself is on its way (#60). No Apple Intelligence. Not on musl Linux, where Node.js has no official build, unless a Pi is already there |
 | Quick actions on selected text | Native | Native | Native | Partly | Apple's translator: macOS only |
-| MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |
+| MCP servers | Yes | Yes | Yes | Yes | Through Pi, which connects to the servers itself (#62) |
 | Widgets | Partly | Partly | Partly | Partly | Card by card; some need calendar or notes first |
 | Calendar and meeting join | Native | No | Partly | Partly | Linux: Evolution Data Server. Windows has no calendar a plain app can read |
 | Backup | Yes | Yes | Yes | Yes | |

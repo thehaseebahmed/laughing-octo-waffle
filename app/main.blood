@@ -24,6 +24,8 @@ enum Msg {
     Arrived
     /// The shortcut of the row at this place in `rows_held` was pressed.
     Row { at: u64 }
+    /// Time to look at AI's set-up.
+    Ai
 }
 
 struct State {
@@ -155,6 +157,7 @@ struct State {
     dressed: Option<(core.Style, bool)> = .None
     /// The settings window, and its own copies of the icons: a picture belongs to one window.
     window: core.Preferences = core.Preferences {}
+    ai: app.Ai = app.Ai {}
     window_icons: app.Icons = Icons.for_entries(0)
     /// What the settings window asks for next.
     wanted: Option<core.Settings> = .None
@@ -314,6 +317,8 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .ClearClips => s.palette.clear_clips()
         .CopyCommand => s.copying = .Some(s.window.keys_words.clone())
         .AskGnome => s.for_gnome = .Some(s.window.gnome_wish())
+        // Carried out by the loop, which may touch files.
+        .Ai { ask } => s.ai.asked = .Some(ask)
     }
     // The first thing after the welcome is the launcher itself.
     if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
@@ -467,6 +472,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
     let program = std.sys.Process.self_path() ?? ""
     if !program.is_empty() && settings.login != platform.starts_at_login(program) && !platform.start_at_login(program, settings.login) { all.push("${core.NAME} could not be set to start with the computer") }
     if settings.tray != s.in_tray { s.switch_tray(settings.tray) }
+    s.follow_ai(settings.ai)
     s.palette.settings.english_numbers = settings.english_numbers
     s.settle_in()
     s.palette.apply(settings, all, s.system_dark)
@@ -1325,6 +1331,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move readying is .Some(b) { b.stop() }
     let previewing: Option<platform.Previewing> = .None
     defer if move previewing is .Some(p) { p.stop() }
+    let ai_step: Option<platform.AiStep> = .None
+    defer if move ai_step is .Some(a) { a.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
@@ -1358,6 +1366,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.armed != 0 || s.windows_again_at > 0.0 { shell.every("windows", std.time.millis(20), .Tick) }
         if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
+        if s.ai.running { shell.every("ai", std.time.millis(100), .Ai) }
         if readying is .Some || !s.incoming.is_empty() || previewing is .Some { shell.every("pictures", std.time.millis(40), .Pictures) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) } else if s.rows_watch >= 0 { shell.fd(s.rows_watch, .Arrived) }
@@ -1384,7 +1393,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
             .Rates => s.palette.now = now()
             // The loop looks at it after every message.
-            .Paste | .Files | .Pictures => {}
+            .Paste | .Files | .Pictures | .Ai => {}
             .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
@@ -1442,6 +1451,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
         }
         s.serve_window(mut r)
+        ai_step = s.tend_ai(move ai_step, mut r)
         // What was copied comes before writing down, because nothing may wake the loop again soon: a picture that is
         // ready ends its own timer.
         s.collect(mut r)

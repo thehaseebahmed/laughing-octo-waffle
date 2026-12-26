@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 38 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 41 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -753,6 +753,29 @@ move "restore"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
+
+# AI: a Pi on PATH, here a stand-in, is offered when AI is turned on, and Use It links it. Nothing is downloaded.
+printf '#!/bin/sh\necho 1.12.3\n' > "$out/bin/pi"; chmod +x "$out/bin/pi"
+PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
+until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready for AI"; }
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key ctrl+comma
+until_true 30 front "Orlok Settings" || fail "the settings window did not open for AI"
+sleep 0.5
+eval "$(xwininfo -name 'Orlok Settings' | sed -n 's/.*Absolute upper-left X: */SX=/p; s/.*Absolute upper-left Y: */SY=/p')"
+press 60 448
+shot 78-settings-ai-off
+press 850 102
+ai_is() { python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); sys.exit(0 if s.get("ai", {}).get(sys.argv[2]) == json.loads(sys.argv[3]) else 1)' "$set" "$1" "$2"; }
+until_true 50 ai_is enabled true || { cat "$set"; fail "turning AI on is not in the file"; }
+sleep 1; shot 79-ai-found
+press 838 196
+until_true 50 ai_is pi '"linked"' || { cat "$set"; fail "Use It did not link the Pi that was found"; }
+sleep 0.5; shot 80-ai-linked
+[ -e "$XDG_DATA_HOME/orlok/ai" ] && fail "linking a Pi made AI's own folder"
+xdotool key Escape Escape
+"$bin" quit; ended 0 quit
+rm "$out/bin/pi"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
 "$bin" start --shortcut ctrl+f9 > "$out/log.txt" 2>&1 & app=$!

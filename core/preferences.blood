@@ -3,12 +3,12 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, SystemSettings, Commands, Windows, Clipboard, Files, Emoji, Fallbacks
+pub enum Tab { General, Applications, SystemSettings, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Ai
     /// Only at the very first start, and not among the others.
     Welcome
 }
 
-pub const TABS: [core.Tab; 9] = [.General, .Applications, .SystemSettings, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks]
+pub const TABS: [core.Tab; 10] = [.General, .Applications, .SystemSettings, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Ai]
 
 /// Whether a list of rows from the launcher is under the settings.
 pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .SystemSettings || t == .Commands || t == .Windows }
@@ -24,6 +24,7 @@ pub fn Tab.title(t: core.Tab) -> str {
         .Fallbacks => "Fallbacks"
         .Windows => "Windows"
         .Emoji => "Emoji"
+        .Ai => "AI"
         .Welcome => "Welcome to ${core.NAME}"
     }
 }
@@ -31,7 +32,7 @@ pub fn Tab.title(t: core.Tab) -> str {
 /// Whether an entry is in a tab's list.
 pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
-        .General | .Clipboard | .Files | .Emoji | .Fallbacks | .Welcome => false
+        .General | .Clipboard | .Files | .Emoji | .Fallbacks | .Ai | .Welcome => false
         .Applications => e.kind == .Application
         .SystemSettings => e.kind == .SystemSetting
         .Commands => e.kind == .Command || e.kind == .SystemAction
@@ -66,7 +67,10 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes
+    /// The AI tab: its switch, the set-up's steps, which Pi is used, chats, removing it, and the credit.
+    Ai, AiUse, AiSetUp, AiCancel, AiPi, AiKeepsChats, AiDeleteChats, AiRemove, AiCredit
+}
 
 @derive(Eq, Show)
 pub enum Control {
@@ -120,6 +124,8 @@ pub struct Preferences {
     pub planned: Option<u64> = .None
     /// The desktop puts no title bar on windows, as GNOME does not, so the window has a way to close of its own.
     pub bare: bool = false
+    /// Where AI's set-up stands, which the app keeps and the AI tab shows.
+    pub ai: core.AiView = core.AiView {}
 }
 
 /// Keys that `id` wants and `holder` has. Either is "" for the launcher's own shortcut.
@@ -163,7 +169,7 @@ pub enum Wish {
 
 /// What the app has to do after a wish.
 @derive(Copy, Eq, Show)
-pub enum Then { Nothing, Changed, OpenFile, ResetRanking, ClearClips, CopyCommand, AskGnome }
+pub enum Then { Nothing, Changed, OpenFile, ResetRanking, ClearClips, CopyCommand, AskGnome, Ai { ask: core.AiAsk } }
 
 const KEEP_NAMES: [str; 7] = ["1 day", "7", "30", "90", "180", "365", "Forever"]
 const WAIT_NAMES: [str; 6] = ["At once", "5 s", "15 s", "30 s", "60 s", "90 s"]
@@ -247,6 +253,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
         ]
         // Their list is the launcher's, under no group of settings.
         .Fallbacks => []
+        .Ai => s.ai_groups(p)
         .Windows => [core.Group { title: "Window management", rows: [
             core.Row { setting: .WindowMoves, title: "Move and size the window in front", note: if s.window_moves_able { "Halves, thirds, centring and more, by name or by shortcut." } else { "This desktop does not let one app move the windows of others." }, control: .Switch { on: s.window_moves && s.window_moves_able } }
             core.Row { setting: .WindowGap, title: "Gap between windows", control: .Pick { options: ["${g}" for g in core.GAPS], at: gap_at(s.window_gap) } }
@@ -326,6 +333,8 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
             .File | .FileFolders | .WindowSizes => return .OpenFile
             .Begin => { p.open = false; if p.keys_way == .Gnome && p.gnome_keys(p.gnome_at()) != p.keys_words { return .AskGnome } }
             .Shortcut => return .CopyCommand
+            .AiRemove | .AiDeleteChats => if sure { return .Ai { ask: core.ai_ask(setting) } } else { p.sure = true }
+            .AiUse | .AiSetUp | .AiCancel | .AiPi | .AiCredit => return .Ai { ask: core.ai_ask(setting) }
             _ => {}
         }
         // The launcher's keys are recorded in their own tab, where the field for them is.
@@ -374,6 +383,8 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Emoji => s.emoji = !s.emoji
         .Windows => s.windows = !s.windows
         .WindowMoves => s.window_moves = !s.window_moves
+        .Ai => s.ai = !s.ai
+        .AiKeepsChats => s.ai_keeps_chats = !s.ai_keeps_chats
         _ => {}
     }
 }
@@ -419,6 +430,8 @@ priv fn more_words(setting: core.Setting) -> str {
         .HiddenFiles => "dot files"
         .FileFolders => "scopes ignore patterns exclude"
         .WindowSizes => "custom sizes own size width height"
+        .Ai | .AiPi | .AiCredit => "pi model chat assistant llm"
+        .AiRemove => "delete uninstall"
         _ => ""
     }
 }
