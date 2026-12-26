@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 42 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 43 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -760,6 +760,11 @@ cat > "$out/bin/pi" <<'PI'
 #!/bin/sh
 [ "$1" = --version ] && { echo 1.12.3; exit 0; }
 heard="$(dirname "$0")/../pi-heard.txt"
+if [ "$1" = auth ]; then
+  [ -n "$ANTHROPIC_API_KEY" ] && { echo '{"status":"ready","provider":"anthropic"}'; exit 0; }
+  echo '{"status":"not_ready","reason":"credentials_not_configured"}'; exit 1
+fi
+echo "started, key ${ANTHROPIC_API_KEY:+given}" >> "$heard"
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$heard"
   id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
@@ -813,12 +818,33 @@ sleep 0.5; shot 84-ai-models
 xdotool type --delay 20 "two"; sleep 0.3; xdotool key Return
 until_true 50 ai_is model '"fake/echo-two"' || { cat "$set"; fail "the chosen model is not in the file"; }
 until_true 50 heard '"type":"set_model","provider":"fake","modelId":"echo-two"' || { cat "$out/pi-heard.txt"; fail "Pi was not told to use the chosen model"; }
+# An API key is checked by Pi and kept by the keyring, here a stand-in secret-tool that writes it to a file. The settings
+# file names the provider only, and the next Pi has the key in its environment.
+cat > "$out/bin/secret-tool" <<'TOOL'
+#!/bin/sh
+for a; do last=$a; done
+f="$(dirname "$0")/../keyring-$last"
+case $1 in store) cat > "$f" ;; lookup) [ -f "$f" ] && cat "$f" ;; clear) rm -f "$f" ;; esac
+TOOL
+chmod +x "$out/bin/secret-tool"
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "keys"; xdotool key Return; sleep 0.5
+xdotool key Return; sleep 0.3
+xdotool type --delay 20 "sk-drive-made-up"; sleep 0.3
+shot 85-ai-key-typed
+xdotool key Return
+until_true 50 ai_is keys '["anthropic"]' || { cat "$set"; fail "the kept key is not named in the file"; }
+[ "$(cat "$out/keyring-anthropic")" = sk-drive-made-up ] || fail "the key did not reach the keyring"
+grep -q sk-drive-made-up "$set" "$out/log.txt" && fail "the key is in the settings file or the log"
+sleep 0.5; shot 86-ai-keys
+xdotool key Escape; sleep 0.3
+xdotool type --delay 20 "with a key"; xdotool key Return
+until_true 50 heard 'started, key given' || { cat "$out/pi-heard.txt"; fail "the next Pi did not get the key"; }
 xdotool key ctrl+shift+c
 until_true 10 copied "A stand-in answer." || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the answer"
 "$bin" quit; ended 0 quit
 # Quitting ends Pi too.
 sleep 0.5; pgrep -f "$out/bin/pi --mode rpc" > /dev/null && fail "Pi still runs after quitting"
-rm "$out/bin/pi" "$out/pi-heard.txt"
+rm "$out/bin/pi" "$out/pi-heard.txt" "$out/bin/secret-tool" "$out/keyring-anthropic"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
 "$bin" start --shortcut ctrl+f9 > "$out/log.txt" 2>&1 & app=$!

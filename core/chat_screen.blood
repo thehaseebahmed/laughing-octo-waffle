@@ -14,6 +14,8 @@ pub enum ChatAsk {
     CopyAll
     /// Opens the list of models.
     Models
+    /// Opens the API keys.
+    Keys
 }
 
 /// Whether Tab in the launcher asks a model: AI is on, and Orlok has a Pi to ask.
@@ -52,6 +54,7 @@ pub fn Palette.chat_do(mut p: core.Palette, ask: core.ChatAsk) -> core.Outcome {
         .CopyAnswer => if p.last_answer() is .Some(text) { return .Copy { text } }
         .CopyAll => if !p.chat.turns.is_empty() { return .Copy { text: p.chat.transcript() } }
         .Models => p.open_models()
+        .Keys => p.open_keys()
     }
     .None
 }
@@ -79,6 +82,7 @@ fn Palette.chat_menu(p: core.Palette) -> core.Menu {
     // Pi takes a new chat only once the answer has stopped.
     if !busy && !p.chat.turns.is_empty() { items.push(core.MenuItem { title: "New Chat", action: .Chat { ask: .Fresh }, chord: .Some(Chord.main("N")), starts_section: items.len() > 0 }) }
     items.push(core.MenuItem { title: "Change Model…", action: .Chat { ask: .Models }, detail: p.model_in_use(), starts_section: items.len() > 0 })
+    items.push(core.MenuItem { title: "API Keys…", action: .Chat { ask: .Keys } })
     core.Menu { header: "Chat", items }
 }
 

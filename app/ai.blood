@@ -86,6 +86,12 @@ struct Ai {
     /// Whether Pi runs, and whether an answer is on its way, for the loop's timers.
     talking: bool = false
     answering: bool = false
+    /// The kept API keys, as Pi's variables and their values, read from the system's store once AI is known. And a key
+    /// that waits for Pi's check before it is kept, which goes nowhere else.
+    keys: Vec<(str, str)> = []
+    keys_read: bool = false
+    checked: Option<(str, str)> = .None
+    checking: bool = false
 }
 
 /// How long Pi keeps running with nothing asked, so that a follow-up needs no new start.
@@ -121,6 +127,7 @@ fn State.ai_ask(mut s: State, ask: core.AiAsk) needs { std.sys.Fs, std.sys.Env, 
         .OpenSite => s.opening = .Some(.Address { to: "https://pi.dev/" })
         // The list is in the launcher, where it can be searched.
         .ChooseModel => { s.palette.open_models(); s.turn = .Show }
+        .ManageKeys => { s.palette.open_keys(); s.turn = .Show }
     }
 }
 
@@ -186,11 +193,19 @@ fn State.remove_ai(mut s: State) needs { std.sys.Fs } {
 
 /// The chat's Pi while the window runs: started for the first question, sent what the chat asks, read for what it
 /// answers, and ended when AI goes off, when how it has to run changes, or after ten minutes with nothing asked.
-fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>) -> Option<platform.Pi> needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
+fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.Pi> needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs, platform.Secrets } {
     s.palette.ai_ready = s.ai.setup.is_usable()
+    // The keys are read from the store once, the first time Pi could need them.
+    if s.ai.known && !s.ai.keys_read {
+        s.ai.keys_read = true
+        for provider in s.palette.settings.ai_keys {
+            let k = core.key_provider(provider) ?? continue
+            if platform.kept_key(provider) is .Some(key) { s.ai.keys.push((k.env.clone(), key)) }
+        }
+    }
     let wanted: Vec<str> = std.mem.take(mut s.palette.to_pi)
     let now = std.time.wall_ns().to_f64() / 1.0e9
-    let how: Option<core.PiStart> = if s.palette.ai_on() { core.pi_start(s.ai.setup.using, s.ai.places, [], s.palette.settings.ai_keeps_chats) } else { .None }
+    let how: Option<core.PiStart> = if s.palette.ai_on() { core.pi_start(s.ai.setup.using, s.ai.places, s.ai.keys, s.palette.settings.ai_keeps_chats) } else { .None }
     let kept: Option<platform.Pi> = match move pi {
         .Some(p) => {
             let idle = wanted.is_empty() && !s.palette.chat.is_busy() && now - s.ai.pi_used > PI_IDLE
@@ -221,7 +236,7 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>) -> Option<platform.
         }
     }
     let next: Option<platform.Pi> = match move running {
-        .Some(p) => s.talk_to_pi(move p, wanted, now)
+        .Some(p) => s.talk_to_pi(move p, wanted, now, mut r)
         .None => .None
     }
     s.ai.talking = next is .Some
@@ -230,11 +245,13 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>) -> Option<platform.
 }
 
 /// Sends what waits, and hands the chat what Pi wrote. None once Pi has ended.
-fn State.talk_to_pi(mut s: State, move p: platform.Pi, wanted: [str], now: f64) -> Option<platform.Pi> needs { std.sys.Process } {
+fn State.talk_to_pi(mut s: State, move p: platform.Pi, wanted: [str], now: f64, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.Pi> needs { std.sys.Process } {
     for line in wanted { let _ = p.send(line) }
     let heard = p.take()
     for line in heard { s.palette.hear(line) }
     if !wanted.is_empty() || !heard.is_empty() { s.ai.pi_used = now }
+    // What changed is drawn now: the last line of an answer may be the last thing for a while.
+    if !heard.is_empty() { r.invalidate(.Launcher) }
     if p.has_ended() {
         let spoke = p.spoke()
         p.end()
@@ -242,4 +259,76 @@ fn State.talk_to_pi(mut s: State, move p: platform.Pi, wanted: [str], now: f64) 
         return .None
     }
     .Some(move p)
+}
+
+/// API keys while the window runs: one is checked with `pi auth check` and only then kept in the system's store, and
+/// one is forgotten there. A new Pi gets the keys that are kept.
+fn State.tend_keys(mut s: State, move check: Option<platform.KeyCheck>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.KeyCheck> needs { std.sys.Process, std.sys.Env, std.sys.Fs, platform.Secrets } {
+    let wish = s.palette.key_wish.take()
+    let current: Option<platform.KeyCheck> = match move check {
+        .Some(c) => if wish is .Some { c.stop(); s.ai.checked = .None; .None } else { .Some(move c) }
+        .None => .None
+    }
+    let started: Option<platform.KeyCheck> = match move current {
+        .Some(c) => .Some(move c)
+        .None => match wish {
+            .Some(.Keep { provider, key }) => s.check_key(provider, key)
+            .Some(.Forget { provider }) => { s.forget_key(provider.clone()); r.invalidate(.Launcher); .None }
+            .None => .None
+        }
+    }
+    let next: Option<platform.KeyCheck> = match move started {
+        .Some(c) => {
+            if c.poll() is .Some(answer) {
+                c.stop()
+                s.keep_checked(answer)
+                r.invalidate(.Launcher)
+                r.invalidate(.Settings)
+                .None
+            } else { .Some(move c) }
+        }
+        .None => .None
+    }
+    s.ai.checking = next is .Some
+    next
+}
+
+/// Starts Pi's check of a key. The key waits in memory, and goes to the store only if Pi says it is there.
+fn State.check_key(mut s: State, provider: str, key: str) -> Option<platform.KeyCheck> needs { std.sys.Process, std.sys.Env, std.sys.Fs, platform.Secrets } {
+    s.know_ai()
+    let k = core.key_provider(provider) ?? return .None
+    let how = core.pi_key_check(s.ai.setup.using, s.ai.places, k, key) ?? {
+        s.palette.key_done(.Refused { provider: provider.clone(), why: "set up AI first, under Settings ▸ AI." })
+        return .None
+    }
+    let started = platform.start_key_check(how)
+    if started is .None { s.palette.key_done(.Refused { provider: provider.clone(), why: "Pi could not be started." }); return started }
+    s.ai.checked = .Some((provider.clone(), key.clone()))
+    started
+}
+
+/// What Pi said about the key that waits: kept in the store, or not, with why.
+fn State.keep_checked(mut s: State, answer: core.KeyAnswer) needs { std.sys.Process, std.sys.Env, std.sys.Fs, platform.Secrets } {
+    let (provider, key) = s.ai.checked.take() ?? return
+    if answer != .Ready { s.palette.key_done(.Refused { provider, why: answer.said() }); return }
+    match platform.keep_key(provider, key) {
+        .Yes => {
+            let k = core.key_provider(provider) ?? return
+            s.ai.keys = [(e.clone(), v.clone()) for (e, v) in s.ai.keys if e != k.env]
+            s.ai.keys.push((k.env.clone(), key.clone()))
+            // A key that was copied to be pasted here is not left in the clipboard history.
+            for c in s.palette.clips.all.clone() { if c.text.trim() == key { s.palette.clips.remove(c.id) } }
+            s.palette.key_done(.Kept { provider })
+        }
+        .NoStore => s.palette.key_done(.Refused { provider, why: "secret-tool is not installed. It comes in a package often called libsecret-tools." })
+        .Failed => s.palette.key_done(.Refused { provider, why: "${core.key_store_name()} would not keep it." })
+    }
+}
+
+/// Forgets a key in the store, and for the next Pi.
+fn State.forget_key(mut s: State, move provider: str) needs { std.sys.Process, std.sys.Env, std.sys.Fs, platform.Secrets } {
+    let k = core.key_provider(provider) ?? return
+    if !platform.forget_key(provider) { s.palette.key_done(.Refused { provider, why: "${core.key_store_name()} would not forget it." }); return }
+    s.ai.keys = [(e.clone(), v.clone()) for (e, v) in s.ai.keys if e != k.env]
+    s.palette.key_done(.Forgot { provider })
 }

@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped }
 
-pub const SAMPLES: [view.Sample; 74] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models]
+pub const SAMPLES: [view.Sample; 76] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -84,6 +84,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .ChatFailed => "chat-failed"
         .ChatActions => "chat-actions"
         .Models => "ai-models"
+        .Keys => "ai-keys"
+        .KeyTyped => "ai-key-typed"
     }
 }
 
@@ -346,6 +348,15 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             p.chat.models = SAMPLE_MODELS.to_vec()
             p.chat.models_state = .Known
             p.arrange()
+        }
+        .Keys | .KeyTyped => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.settings.ai_keys = ["openai"]
+            p.open_keys()
+            if s == .Keys { p.key_done(.Kept { provider: "openai" }); return p }
+            let _ = p.on(.Activate)
+            let _ = p.on(.Query { text: "sk-ant-api03-made-up-for-the-picture" })
         }
         .Windows | .WindowsSearch | .WindowsPermission => {
             p.settings.windows = true

@@ -3,7 +3,7 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji, Windows, Chat, Models }
+pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji, Windows, Chat, Models, Keys }
 
 /// What the empty search field says.
 pub fn Mode.prompt(m: core.Mode) -> str {
@@ -18,6 +18,7 @@ pub fn Mode.prompt(m: core.Mode) -> str {
         .Windows => "Search windows…"
         .Chat => "Ask anything…"
         .Models => "Search models…"
+        .Keys => "Search providers…"
     }
 }
 
@@ -31,7 +32,7 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
         .Quicklinks | .LinkForm => if searching { "No matching quicklinks" } else { "No quicklinks yet" }
         .Emoji => "No emoji found"
         .Windows => if searching { "No matching windows" } else { "No open windows" }
-        .Chat | .Models => ""
+        .Chat | .Models | .Keys => ""
     }
 }
 
@@ -40,6 +41,7 @@ pub fn Palette.nothing(p: core.Palette) -> str {
     let searching = !p.query.trim().is_empty()
     if p.mode == .Launcher && searching && p.ai_on() { return "No apps found. Press Tab to ask AI" }
     if p.mode == .Models { return p.no_models() }
+    if p.mode == .Keys { return p.no_keys() }
     if p.mode == .Files { return p.no_files() }
     if p.mode == .Windows { return p.no_windows() }
     if p.mode == .Quicklinks && p.quicklinks.locked { return "quicklinks.json cannot be read, so it is left as it is" }
