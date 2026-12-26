@@ -1,0 +1,226 @@
+// Follows Tinycast's WindowCommand.swift.
+/// The commands that move and size the window that was in front: the catalog, with Tinycast's ids and names.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum WindowCommand { LeftHalf, RightHalf, TopHalf, BottomHalf, TopLeftQuarter, TopRightQuarter, BottomLeftQuarter, BottomRightQuarter, FirstThreeFourths, LastThreeFourths, FirstThird, CenterThird, LastThird, FirstTwoThirds, LastTwoThirds, Maximize, AlmostMaximize, ReasonableSize, MaximizeHeight, MaximizeWidth, Center, CenterHalf, CenterTwoThirds, MakeLarger, MakeSmaller, Restore, MoveLeft, MoveRight, MoveUp, MoveDown, MoveToLeftEdge, MoveToRightEdge, MoveToTopEdge, MoveToBottomEdge, NextDisplay, PreviousDisplay }
+
+pub const WINDOW_COMMANDS: [core.WindowCommand; 36] = [.LeftHalf, .RightHalf, .TopHalf, .BottomHalf, .TopLeftQuarter, .TopRightQuarter, .BottomLeftQuarter, .BottomRightQuarter, .FirstThreeFourths, .LastThreeFourths, .FirstThird, .CenterThird, .LastThird, .FirstTwoThirds, .LastTwoThirds, .Maximize, .AlmostMaximize, .ReasonableSize, .MaximizeHeight, .MaximizeWidth, .Center, .CenterHalf, .CenterTwoThirds, .MakeLarger, .MakeSmaller, .Restore, .MoveLeft, .MoveRight, .MoveUp, .MoveDown, .MoveToLeftEdge, .MoveToRightEdge, .MoveToTopEdge, .MoveToBottomEdge, .NextDisplay, .PreviousDisplay]
+
+/// The launcher section a command belongs to, and the order the settings list them in.
+@derive(Copy, Eq, Show)
+pub enum WindowGroup { Halves, Quarters, Fourths, Thirds, Sizing, Moving }
+
+pub const WINDOW_GROUPS: [core.WindowGroup; 6] = [.Halves, .Quarters, .Fourths, .Thirds, .Sizing, .Moving]
+
+pub fn WindowGroup.title(g: core.WindowGroup) -> str {
+    match g { .Halves => "Halves", .Quarters => "Quarters", .Fourths => "Fourths", .Thirds => "Thirds", .Sizing => "Sizing", .Moving => "Moving" }
+}
+
+/// What a repeated press of a half does.
+@derive(Copy, Eq, Show)
+pub enum WindowCycle { Off, Sizes, Displays }
+
+pub const WINDOW_CYCLES: [core.WindowCycle; 3] = [.Off, .Sizes, .Displays]
+
+pub fn WindowCycle.title(c: core.WindowCycle) -> str { match c { .Off => "None", .Sizes => "½, ⅓ and ⅔", .Displays => "Next display" } }
+
+/// As the settings file writes it.
+pub fn WindowCycle.word(c: core.WindowCycle) -> str { match c { .Off => "off", .Sizes => "sizes", .Displays => "displays" } }
+
+pub fn WindowCycle.of(word: str) -> Option<core.WindowCycle> {
+    for c in core.WINDOW_CYCLES { if c.word() == word { return .Some(c) } }
+    .None
+}
+
+pub const WINDOW_ID: str = "window-command:"
+
+pub fn WindowCommand.name(c: core.WindowCommand) -> str {
+    match c {
+        .LeftHalf => "Left Half"
+        .RightHalf => "Right Half"
+        .TopHalf => "Top Half"
+        .BottomHalf => "Bottom Half"
+        .TopLeftQuarter => "Top Left Quarter"
+        .TopRightQuarter => "Top Right Quarter"
+        .BottomLeftQuarter => "Bottom Left Quarter"
+        .BottomRightQuarter => "Bottom Right Quarter"
+        .FirstThreeFourths => "First Three Fourths"
+        .LastThreeFourths => "Last Three Fourths"
+        .FirstThird => "First Third"
+        .CenterThird => "Center Third"
+        .LastThird => "Last Third"
+        .FirstTwoThirds => "First Two Thirds"
+        .LastTwoThirds => "Last Two Thirds"
+        .Maximize => "Maximize"
+        .AlmostMaximize => "Almost Maximize"
+        .ReasonableSize => "Reasonable Size"
+        .MaximizeHeight => "Maximize Height"
+        .MaximizeWidth => "Maximize Width"
+        .Center => "Center"
+        .CenterHalf => "Center Half"
+        .CenterTwoThirds => "Center Two Thirds"
+        .MakeLarger => "Make Larger"
+        .MakeSmaller => "Make Smaller"
+        .Restore => "Restore Window"
+        .MoveLeft => "Move Left"
+        .MoveRight => "Move Right"
+        .MoveUp => "Move Up"
+        .MoveDown => "Move Down"
+        .MoveToLeftEdge => "Move to Left Edge"
+        .MoveToRightEdge => "Move to Right Edge"
+        .MoveToTopEdge => "Move to Top Edge"
+        .MoveToBottomEdge => "Move to Bottom Edge"
+        .NextDisplay => "Move to Next Display"
+        .PreviousDisplay => "Move to Previous Display"
+    }
+}
+
+/// Tinycast's id, which stays in settings and favourites.
+pub fn WindowCommand.slug(c: core.WindowCommand) -> str {
+    match c {
+        .LeftHalf => "left-half"
+        .RightHalf => "right-half"
+        .TopHalf => "top-half"
+        .BottomHalf => "bottom-half"
+        .TopLeftQuarter => "top-left-quarter"
+        .TopRightQuarter => "top-right-quarter"
+        .BottomLeftQuarter => "bottom-left-quarter"
+        .BottomRightQuarter => "bottom-right-quarter"
+        .FirstThreeFourths => "first-three-fourths"
+        .LastThreeFourths => "last-three-fourths"
+        .FirstThird => "first-third"
+        .CenterThird => "center-third"
+        .LastThird => "last-third"
+        .FirstTwoThirds => "first-two-thirds"
+        .LastTwoThirds => "last-two-thirds"
+        .Maximize => "maximize"
+        .AlmostMaximize => "almost-maximize"
+        .ReasonableSize => "reasonable-size"
+        .MaximizeHeight => "maximize-height"
+        .MaximizeWidth => "maximize-width"
+        .Center => "center"
+        .CenterHalf => "center-half"
+        .CenterTwoThirds => "center-two-thirds"
+        .MakeLarger => "make-larger"
+        .MakeSmaller => "make-smaller"
+        .Restore => "restore"
+        .MoveLeft => "move-left"
+        .MoveRight => "move-right"
+        .MoveUp => "move-up"
+        .MoveDown => "move-down"
+        .MoveToLeftEdge => "move-to-left-edge"
+        .MoveToRightEdge => "move-to-right-edge"
+        .MoveToTopEdge => "move-to-top-edge"
+        .MoveToBottomEdge => "move-to-bottom-edge"
+        .NextDisplay => "next-display"
+        .PreviousDisplay => "previous-display"
+    }
+}
+
+pub fn WindowCommand.group(c: core.WindowCommand) -> core.WindowGroup {
+    match c {
+        .LeftHalf => .Halves
+        .RightHalf => .Halves
+        .TopHalf => .Halves
+        .BottomHalf => .Halves
+        .TopLeftQuarter => .Quarters
+        .TopRightQuarter => .Quarters
+        .BottomLeftQuarter => .Quarters
+        .BottomRightQuarter => .Quarters
+        .FirstThreeFourths => .Fourths
+        .LastThreeFourths => .Fourths
+        .FirstThird => .Thirds
+        .CenterThird => .Thirds
+        .LastThird => .Thirds
+        .FirstTwoThirds => .Thirds
+        .LastTwoThirds => .Thirds
+        .Maximize => .Sizing
+        .AlmostMaximize => .Sizing
+        .ReasonableSize => .Sizing
+        .MaximizeHeight => .Sizing
+        .MaximizeWidth => .Sizing
+        .Center => .Sizing
+        .CenterHalf => .Sizing
+        .CenterTwoThirds => .Sizing
+        .MakeLarger => .Sizing
+        .MakeSmaller => .Sizing
+        .Restore => .Sizing
+        .MoveLeft => .Moving
+        .MoveRight => .Moving
+        .MoveUp => .Moving
+        .MoveDown => .Moving
+        .MoveToLeftEdge => .Moving
+        .MoveToRightEdge => .Moving
+        .MoveToTopEdge => .Moving
+        .MoveToBottomEdge => .Moving
+        .NextDisplay => .Moving
+        .PreviousDisplay => .Moving
+    }
+}
+
+pub fn WindowCommand.entry_id(c: core.WindowCommand) -> str { "${core.WINDOW_ID}${c.slug()}" }
+
+pub fn WindowCommand.of_id(id: str) -> Option<core.WindowCommand> {
+    if !id.starts_with(core.WINDOW_ID) { return .None }
+    for c in core.WINDOW_COMMANDS { if c.entry_id() == id { return .Some(c) } }
+    .None
+}
+
+/// Only the halves and the centre half go on when pressed again.
+pub fn WindowCommand.cycles(c: core.WindowCommand) -> bool { c == .LeftHalf || c == .RightHalf || c == .TopHalf || c == .BottomHalf || c == .CenterHalf }
+
+/// The nudges and the moves to an edge leave the size alone, so the size is never written for them.
+pub fn WindowCommand.resizes(c: core.WindowCommand) -> bool {
+    !(c == .MoveLeft || c == .MoveRight || c == .MoveUp || c == .MoveDown || c == .MoveToLeftEdge || c == .MoveToRightEdge || c == .MoveToTopEdge || c == .MoveToBottomEdge)
+}
+
+/// The small drawing on its row: where the window goes on a screen from 0 to 1, and a sign over it.
+pub fn WindowCommand.picture(c: core.WindowCommand) -> (f32, f32, f32, f32, str) {
+    match c {
+        .LeftHalf => (0.0, 0.0, 0.5, 1.0, "")
+        .RightHalf => (0.5, 0.0, 1.0, 1.0, "")
+        .TopHalf => (0.0, 0.0, 1.0, 0.5, "")
+        .BottomHalf => (0.0, 0.5, 1.0, 1.0, "")
+        .TopLeftQuarter => (0.0, 0.0, 0.5, 0.5, "")
+        .TopRightQuarter => (0.5, 0.0, 1.0, 0.5, "")
+        .BottomLeftQuarter => (0.0, 0.5, 0.5, 1.0, "")
+        .BottomRightQuarter => (0.5, 0.5, 1.0, 1.0, "")
+        .FirstThreeFourths => (0.0, 0.0, 0.75, 1.0, "")
+        .LastThreeFourths => (0.25, 0.0, 1.0, 1.0, "")
+        .FirstThird => (0.0, 0.0, 0.34, 1.0, "")
+        .CenterThird => (0.33, 0.0, 0.67, 1.0, "")
+        .LastThird => (0.66, 0.0, 1.0, 1.0, "")
+        .FirstTwoThirds => (0.0, 0.0, 0.67, 1.0, "")
+        .LastTwoThirds => (0.33, 0.0, 1.0, 1.0, "")
+        .Maximize => (0.0, 0.0, 1.0, 1.0, "")
+        .AlmostMaximize => (0.1, 0.1, 0.9, 0.9, "")
+        .ReasonableSize => (0.2, 0.2, 0.8, 0.8, "")
+        .MaximizeHeight => (0.3, 0.0, 0.7, 1.0, "↕")
+        .MaximizeWidth => (0.0, 0.3, 1.0, 0.7, "↔")
+        .Center => (0.3, 0.25, 0.7, 0.75, "")
+        .CenterHalf => (0.25, 0.0, 0.75, 1.0, "")
+        .CenterTwoThirds => (0.17, 0.0, 0.83, 1.0, "")
+        .MakeLarger => (0.15, 0.15, 0.85, 0.85, "+")
+        .MakeSmaller => (0.3, 0.3, 0.7, 0.7, "−")
+        .Restore => (0.25, 0.25, 0.75, 0.75, "↺")
+        .MoveLeft => (0.1, 0.25, 0.5, 0.75, "←")
+        .MoveRight => (0.5, 0.25, 0.9, 0.75, "→")
+        .MoveUp => (0.3, 0.05, 0.7, 0.5, "↑")
+        .MoveDown => (0.3, 0.5, 0.7, 0.95, "↓")
+        .MoveToLeftEdge => (0.0, 0.25, 0.4, 0.75, "")
+        .MoveToRightEdge => (0.6, 0.25, 1.0, 0.75, "")
+        .MoveToTopEdge => (0.3, 0.0, 0.7, 0.45, "")
+        .MoveToBottomEdge => (0.3, 0.55, 0.7, 1.0, "")
+        .NextDisplay => (0.3, 0.25, 0.7, 0.75, "⇥")
+        .PreviousDisplay => (0.3, 0.25, 0.7, 0.75, "⇤")
+    }
+}
+
+/// The rows of the launcher, in the catalog's order.
+pub fn window_entries() -> Vec<core.Entry> {
+    [core.Entry { id: c.entry_id(), title: c.name(), kind: .Window, keywords: ["window", c.group().title().lower()] } for c in core.WINDOW_COMMANDS]
+}
+
+/// The commands of a group, in the catalog's order.
+pub fn window_commands_in(g: core.WindowGroup) -> Vec<core.WindowCommand> { [c for c in core.WINDOW_COMMANDS if c.group() == g] }

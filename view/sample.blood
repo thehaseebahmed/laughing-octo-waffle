@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 66] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 67] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -66,6 +66,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .Windows => "windows"
         .WindowsSearch => "windows-search"
         .WindowsPermission => "windows-permission"
+        .WindowCommands => "window-commands"
         .LinkForm => "quicklink-form"
         .LinkFormWrong => "quicklink-form-problem"
         .SystemRows => "system-actions"
@@ -271,6 +272,11 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
                 }
             }
         }
+        .WindowCommands => {
+            p = palette_with(core.window_entries())
+            p.settings.window_moves = true
+            let _ = p.on(.Query { text: "half" })
+        }
         .SystemRows | .Restart => {
             p = palette_with(core.system_entries(.Mac))
             let _ = p.on(.Query { text: if s == .SystemRows { "volume" } else { "restart" } })
@@ -404,9 +410,9 @@ const SAMPLE_WINDOWS: [core.OpenWindow; 6] = [
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing }
+pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 15] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 16] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -418,6 +424,7 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Clash => "settings-shortcut-conflict"
         .Pages => "settings-pages"
         .Commands => "settings-commands"
+        .Windows => "settings-windows"
         .Clipboard => "settings-clipboard"
         .Files => "settings-files"
         .Fallbacks => "settings-fallbacks"
@@ -434,6 +441,7 @@ pub const STYLED: [view.Sample; 6] = [.Home, .Actions, .Sum, .Clips, .Question, 
 pub fn settings_palette() -> core.Palette {
     let more = core.own_commands()
     for name in ["Bluetooth", "Network", "Keyboard"] { more.push(core.Entry { id: "sample.$name", title: name.clone(), kind: .SystemSetting }) }
+    for e in core.window_entries() { more.push(e.clone()) }
     let p = palette_with(more)
     for (text, from, ago) in SAMPLE_CLIPS { let _ = p.clips.add(text, from, p.now - ago) }
     p.apply(core.Settings { suggestions: false, keeps_search: 15, choices: [core.Choice { id: "app.Calendar", alias: "cal", shortcut: "ctrl+option+c" }, core.Choice { id: "app.GIMP", shown: false }, core.Choice { id: "sample.Display", alias: "disp" }, core.Choice { id: "sample.Sound", shown: false }, core.Choice { id: core.CLIPBOARD.clone(), shortcut: "shift+cmd+v" }] }, [], true)
@@ -443,6 +451,7 @@ pub fn settings_palette() -> core.Palette {
 /// The launcher behind one of them. The fallbacks' tab needs file search on, and a few quicklinks.
 pub fn SettingsSample.palette(s: view.SettingsSample) -> core.Palette {
     let p = view.settings_palette()
+    if s == .Windows { p.settings.window_moves = true; p.settings.window_gap = 8 }
     if s != .Fallbacks { return p }
     p.settings.files = true
     p.set_quicklinks(core.Quicklinks.first())
@@ -463,6 +472,7 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Clash => { p.tab = .Applications; p.clash = .Some(core.Clash { id: "app.Files", keys: "shift+cmd+v", holder: core.CLIPBOARD.clone() }) }
         .Pages => p.tab = .SystemSettings
         .Commands => p.tab = .Commands
+        .Windows => p.tab = .Windows
         .Clipboard => p.tab = .Clipboard
         .Files => p.tab = .Files
         .Fallbacks => p.tab = .Fallbacks

@@ -1,0 +1,80 @@
+// Follows Tinycast's WindowActionMemory.swift.
+/// What Orlok remembers of each window it moved: where it was before the first command, where it really went, and
+/// where it is in a cycle of presses.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub struct WindowRecord {
+    /// Where the window was before Orlok first moved it.
+    pub restore: core.Rect
+    /// Where it was seen after the last move, not where it was sent.
+    pub applied: core.Rect
+    pub command: core.WindowCommand
+    pub tile: Option<core.WindowCommand>
+    pub step: i64
+    /// Where it landed. A press on another display starts a new chain.
+    pub screen: u64
+    pub origin: u64
+    pub at: f64
+}
+
+@derive(Copy, Eq, Show)
+pub struct WindowDecision {
+    /// The place in the cycle for this press, as `TileAsk.step`.
+    pub step: i64
+    /// The display the chain began on, which the cycle of displays counts from.
+    pub origin: u64
+    pub restore: core.Rect
+    /// False the first time: there is nothing to go back to, so Restore does nothing.
+    pub can_restore: bool
+    /// Only while the window is where a tile, or a move of one to another display, left it.
+    pub last_tile: Option<core.WindowCommand>
+}
+
+/// Still the frame it was left at: a point or two that an app rounds off is not a drag.
+pub const WINDOW_TOLERANCE: f64 = 2.0
+
+@derive(Eq, Show)
+pub struct WindowMemory {
+    /// So many windows at most, so that a long day cannot grow it without end.
+    pub capacity: u64 = 64
+    /// When set, a cycle left alone for so many seconds starts again from the half.
+    pub timeout: Option<f64> = .None
+    /// By window, the least recently used first.
+    records: Vec<(u64, core.WindowRecord)> = []
+}
+
+pub fn WindowMemory.count(m: core.WindowMemory) -> u64 { m.records.len() }
+
+pub fn WindowMemory.record(m: core.WindowMemory, key: u64) -> Option<core.WindowRecord> {
+    for (k, r) in m.records { if k == key { return .Some(r) } }
+    .None
+}
+
+priv fn frames_near(a: core.Rect, b: core.Rect) -> bool {
+    std.f64.abs(a.x - b.x) <= core.WINDOW_TOLERANCE && std.f64.abs(a.y - b.y) <= core.WINDOW_TOLERANCE && std.f64.abs(a.w - b.w) <= core.WINDOW_TOLERANCE && std.f64.abs(a.h - b.h) <= core.WINDOW_TOLERANCE
+}
+
+/// The step of the cycle and the restore point for this press. `commit` writes once it is known where the window went.
+/// The four rules, in order: a window seen for the first time keeps where it is; one moved by hand since starts over
+/// there; the same command on the same display goes on with the cycle; anything else starts the cycle over.
+pub fn WindowMemory.decide(m: core.WindowMemory, key: u64, command: core.WindowCommand, now_at: core.Rect, screen: u64, length: i64, now: f64) -> core.WindowDecision {
+    let .Some(r) = m.record(key) else { return core.WindowDecision { step: 0, origin: screen, restore: now_at, can_restore: false, last_tile: .None } }
+    // Against where it was seen, never where it was sent: terminals round to whole letters.
+    if !frames_near(now_at, r.applied) { return core.WindowDecision { step: 0, origin: screen, restore: now_at, can_restore: true, last_tile: .None } }
+    let expired = if m.timeout is .Some(t) { now - r.at > t } else { false }
+    // A length of 1 is both a command that does not cycle and cycling switched off.
+    let goes_on = length > 1 && command == r.command && screen == r.screen && !expired
+    core.WindowDecision { step: if goes_on { (r.step + 1) % length } else { 0 }, origin: if goes_on { r.origin } else { screen }, restore: r.restore, can_restore: true, last_tile: r.tile }
+}
+
+/// Keeps what really happened. `applied` is read back from the window, not assumed.
+pub fn WindowMemory.commit(mut m: core.WindowMemory, key: u64, command: core.WindowCommand, tile: Option<core.WindowCommand>, d: core.WindowDecision, applied: core.Rect, screen: u64, now: f64) {
+    m.forget(key)
+    m.records.push((key, core.WindowRecord { restore: d.restore, applied, command, tile, step: d.step, screen, origin: d.origin, at: now }))
+    while m.records.len() > m.capacity { m.records = [m.records[i] for i in 1..m.records.len()] }
+}
+
+pub fn WindowMemory.forget(mut m: core.WindowMemory, key: u64) {
+    m.records = [(k, r) for (k, r) in m.records if k != key]
+}
