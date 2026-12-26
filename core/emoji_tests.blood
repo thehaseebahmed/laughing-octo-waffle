@@ -1,0 +1,160 @@
+// Follows Tinycast's EmojiTests.swift and EmojiSearchTests.swift. Its cases about keywords in other languages are left
+// out with those keywords, and the one about a menu of categories with that menu.
+namespace core
+
+const WAVE: str = "👋"
+
+priv fn whole() -> core.EmojiTable { EmojiTable.whole(.Mac) }
+
+/// A small table, one line per emoji.
+priv fn made(lines: str) -> core.EmojiTable { EmojiTable.read(lines.split("\n")) }
+
+priv fn glyphs(t: core.EmojiTable, query: str) -> Vec<str> { t.found_after(query, []) }
+
+priv fn EmojiTable.found_after(t: core.EmojiTable, query: str, uses: [core.EmojiUse]) -> Vec<str> { [t.all[i].glyph.clone() for i in t.search(query, uses)] }
+
+priv fn first(t: core.EmojiTable, query: str) -> str { let all = glyphs(t, query); if all.is_empty() { "" } else { all[0].clone() } }
+
+priv fn named(t: core.EmojiTable, name: str) -> core.Emoji {
+    for e in t.all { if e.name == name { return e.clone() } }
+    core.Emoji { glyph: "", name: "", kind: .Keys }
+}
+
+priv fn tally(glyph: str, count: u64, at: f64) -> core.EmojiUse { core.EmojiUse { glyph: glyph.clone(), count, at } }
+
+test "the table has every glyph once and fills every kind" {
+    let t = whole()
+    assert t.all.len() > 1900
+    let twice = [e.glyph.clone() for e in t.all if t.all[t.place(e.glyph) ?? 0].name != e.name]
+    assert twice == []
+    for (kind, _) in core.EMOJI_KINDS { assert t.all.any({ e => e.kind == kind }) }
+}
+
+test "a waving hand has tones and is found by hello" {
+    let wave = named(whole(), "waving hand")
+    assert wave.toned && wave.keywords.contains("hello") && wave.title() == "Waving Hand"
+}
+
+test "symbols are with their own kind" {
+    let t = whole()
+    for (glyph, kind) in [("€", core.EmojiKind.Currency), ("※", core.EmojiKind.Cjk), ("⌘", core.EmojiKind.Keys)] { assert t.all[t.place(glyph) ?? 0].kind == kind }
+    assert core.EmojiKind.Symbols.noun() == "Symbol" && core.EmojiKind.Flags.noun() == "Emoji"
+}
+
+test "the Apple logo is only where Apple's fonts are" {
+    let logo = named(whole(), "apple logo")
+    assert logo.keywords.contains("apple")
+    assert EmojiTable.whole(.Linux).place(logo.glyph) is .None && EmojiTable.whole(.Windows).place(logo.glyph) is .None
+}
+
+test "a tone goes after the emoji and in place of the mark for a picture" {
+    assert core.SkinTone.Dark.on(WAVE) == "👋🏿"
+    let victory = named(whole(), "victory hand")
+    assert victory.glyph == "\u{270C}\u{FE0F}" && victory.in_tone(.Light) == "\u{270C}\u{1F3FB}"
+    assert victory.in_tone(.Plain) == victory.glyph
+    for t in core.TONES { assert SkinTone.of(t.key()) == .Some(t) }
+    assert SkinTone.of("red") is .None
+}
+
+test "an emoji of several people has no tone" {
+    let t = whole()
+    let pair = t.all[t.place("🧑‍🤝‍🧑") ?? 0].clone()
+    assert !pair.toned && pair.in_tone(.Dark) == pair.glyph && pair.glyph == "🧑‍🤝‍🧑"
+}
+
+test "a line of the table that nobody can read is left out" {
+    let t = made("A|alpha|ob|0|red\nbad line\nB|beta|??|0|\nC|gamma|ob|1|")
+    assert [e.glyph.clone() for e in t.all] == ["A", "C"]
+}
+
+test "names and keywords lead to their emoji" {
+    let t = whole()
+    for (query, glyph, rank) in [("pray", "🙏", 5u64), (":+1:", "👍", 1), ("+1", "👍", 1), (":-1:", "👎", 1), (":rocket:", "🚀", 1), ("hand waving", WAVE, 1), ("face joy", "😂", 1), ("tears joy", "😂", 1), ("birthday", "🎂", 1), ("party", "🎉", 1), ("states united", "🇺🇸", 1)] {
+        let all = glyphs(t, query)
+        assert all.len() >= rank
+        assert all[0..std.num.min<u64>(rank, all.len())].any({ g => g == glyph })
+    }
+}
+
+test "every word of a search starts a word, in any order" {
+    let t = whole()
+    for (query, there) in [("hand waving", true), ("and waving", false), ("hello missing", false)] { assert glyphs(t, query).contains(WAVE) == there }
+}
+
+test "one word has to start a word too, and not only have its letters somewhere" {
+    let found = glyphs(whole(), "rocket")
+    assert found[0] == "🚀" && found.contains("🧑‍🚀") && !found.contains("」") && !found.contains("🔄")
+}
+
+test "case, spaces, accents and wide letters change nothing" {
+    let t = whole()
+    for (query, same) in [("  RED\t HEART\n", "red heart"), ("piñata", "ＰＩＮＡＴＡ")] {
+        assert !glyphs(t, query).is_empty()
+        assert glyphs(t, query) == glyphs(t, same)
+    }
+}
+
+test "one word never spans two keywords" {
+    let t = made("A|zebra|ob|0|red,blue\nB|ladybug bug|ob|0|red")
+    for query in ["db", "red,blue zebra"] { assert !glyphs(t, query).contains("A") }
+    assert first(t, "red blue") == "A" && first(t, "bug red") == "B"
+}
+
+test "a whole name comes first" {
+    let t = whole()
+    for (query, glyph) in [("face screaming in fear", "😱"), ("leaf fluttering in wind", "🍃"), ("family: man boy", "👨‍👦"), ("family: man  girl", "👨‍👧"), ("couple with heart: woman man", "👩‍❤️‍👨")] { assert first(t, query) == glyph }
+}
+
+test "a phrase comes before its words in another order or in several keywords" {
+    let t = made("A|zebra|ob|0|red blue\nB|blue red|ob|0|\nC|zebra|ob|0|red,blue")
+    assert glyphs(t, "red blue") == ["A", "B", "C"]
+    assert first(t, "blue red") == "B"
+}
+
+test "the whole name, then a complete first word, then a keyword, then part of a word" {
+    let t = made("A|red balloon|ob|0|\nB|zebra|ob|0|red\nC|redwood|ob|0|\nD|red|ob|0|")
+    assert glyphs(t, "red") == ["D", "A", "B", "C"]
+}
+
+test "use decides between equals, and never against a better match" {
+    let uses: Vec<core.EmojiUse> = []
+    core.use_emoji(mut uses, "🙏", 1.0)
+    assert whole().found_after("pray", uses)[0] == "🙏"
+    let t = made("A|alpha|ob|0|\nB|beta|ob|0|alpha")
+    assert t.found_after("alpha", [tally("B", 50, 9.0)]) == ["A", "B"]
+    // Not even against a shorter name, which is the better match of two that begin alike.
+    assert made("A|redwood|ob|0|\nB|redwoods|ob|0|").found_after("redw", [tally("B", 50, 9.0)])[0] == "A"
+}
+
+test "the history is by when, and a search decides by how often and then by when" {
+    let t = made("A|alpha|ob|0|red\nB|beta|ob|0|red")
+    let uses = core.sound_uses([tally("A", 2, 100.0), tally("B", 1, 200.0)])
+    assert [u.glyph.clone() for u in uses] == ["B", "A"]
+    assert t.found_after("red", uses)[0] == "A"
+    core.use_emoji(mut uses, "A", 300.0)
+    assert uses[0] == tally("A", 3, 300.0) && uses.len() == 2
+    assert t.found_after("red", [tally("A", 2, 100.0), tally("B", 2, 200.0)])[0] == "B"
+    assert t.found_after("red", [])[0] == "A"
+}
+
+test "a file that names an emoji twice keeps what is known last" {
+    let uses = core.sound_uses([tally("B", 1, 100.0), tally("B", 2, 200.0), tally("", 4, 300.0), tally("C", 0, 300.0)])
+    assert uses == [tally("B", 2, 200.0)]
+}
+
+test "a full history lets its oldest go" {
+    let uses = core.sound_uses([tally("$i", 100, i.to_f64()) for i in 0..core.EMOJI_USES_CAP])
+    core.use_emoji(mut uses, "new", 1000.0)
+    assert uses[0].glyph == "new" && uses.len() == core.EMOJI_USES_CAP
+    assert !uses.any({ u => u.glyph == "0" })
+}
+
+test "pins from a file keep their order and lose what is there twice" {
+    assert core.sound_pins(["B", "", "A", "B", "D"]) == ["B", "A", "D"]
+}
+
+test "a search shows so many at most, and nothing for nothing" {
+    let t = whole()
+    assert glyphs(t, "a").len() == core.EMOJI_MOST
+    for query in ["", " ", "quuxxyz"] { assert glyphs(t, query).is_empty() }
+}

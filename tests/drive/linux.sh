@@ -72,9 +72,13 @@ grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did n
 
 # Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
 export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" XDG_CONFIG_HOME="$out/config"
-rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/orlok"
+rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/orlok" "$out/bin"
 # As if it had run before, so that the launcher opens and not the welcome.
 echo "{}" > "$XDG_CONFIG_HOME/orlok/settings.json"
+printf '#!/bin/sh\necho "$@" > "%s"\n' "$out/settings-page.txt" > "$out/bin/gnome-control-center"; chmod +x "$out/bin/gnome-control-center"
+# GNOME only for the settings pages: what comes after them has shortcuts of its own, not GNOME's.
+plain_path=$PATH plain_desktop=${XDG_CURRENT_DESKTOP-}
+export XDG_CURRENT_DESKTOP=GNOME PATH="$out/bin:$PATH"
 cat > "$XDG_DATA_HOME/applications/proof.desktop" <<END
 [Desktop Entry]
 Type=Application
@@ -83,12 +87,22 @@ GenericName=Proof Keeper
 Exec=sh -c "pwd > '$out/opened.txt'; sleep 1; echo still here >> '$out/opened.txt'"
 Path=/usr
 END
+cat > "$XDG_DATA_HOME/applications/custom-panel.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Custom Panel
+Categories=Settings;
+NoDisplay=true
+Exec=sh -c "echo custom-panel > '$out/settings-page.txt'"
+END
 # Ourselves, as if installed.
 cp -r "$(dirname "$bin")/../share/." "$XDG_DATA_HOME/"
 desktop-file-validate "$XDG_DATA_HOME/applications/orlok.desktop" || fail "the desktop file has mistakes"
 "$bin" apps > "$out/apps.txt"
 grep -q '^Orlok.orlok.desktop$' "$out/apps.txt" || fail "it did not find itself"
 grep -q '^Quite Unlikely Notes.proof.desktop$' "$out/apps.txt" || fail "it did not find the app"
+grep -q '^Displays	setting:gnome:display$' "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find the Displays settings page"; }
+grep -q '^Custom Panel	setting:custom-panel.desktop$' "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find the custom settings page"; }
 
 # From here on it is the resident copy, with a folder of its own to be found in.
 export XDG_RUNTIME_DIR="$out/run"; rm -rf "$XDG_RUNTIME_DIR"; mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -131,6 +145,16 @@ xdotool key Return
 until_true 30 gone || fail "opening an app did not hide it"
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the app did not open"
 grep -qx /usr "$out/opened.txt" || fail "the app did not start in its own folder"
+
+# System settings pages: type display, take a picture, press Return, and check the stand-in was called.
+rm -f "$out/settings-page.txt"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 display; sleep 0.4
+shot 70-settings-page
+xdotool key Return
+until_true 30 gone || fail "opening a settings page did not hide it"
+until_true 30 grep -qx display "$out/settings-page.txt" || { cat "$out/settings-page.txt" 2>/dev/null; fail "gnome-control-center display was not called"; }
+export XDG_CURRENT_DESKTOP="$plain_desktop" PATH="$plain_path"
 
 # Another copy hands over what it was asked and ends.
 "$bin" toggle || fail "toggle found no running copy"
@@ -283,7 +307,7 @@ xdotool key Escape Escape Escape; until_true 30 gone || fail "it did not hide af
 # paper CLASS KEYS: a window that writes down what is pasted into it with KEYS.
 paper() {
     rm -f "$out/paper.txt"
-    xterm -T Paper -class "$1" -xrm "*VT100.translations: #override $2: insert-selection(CLIPBOARD)" -e sh -c "stty -icanon -echo; cat > '$out/paper.txt'" & paper=$!
+    LC_ALL=C.UTF-8 xterm -T Paper -class "$1" -xrm "*VT100.translations: #override $2: insert-selection(CLIPBOARD)" -e sh -c "stty -icanon -echo; cat > '$out/paper.txt'" & paper=$!
     until_true 50 front Paper || fail "there is no window to paste into"
     until_true 30 [ -e "$out/paper.txt" ]
 }
@@ -338,6 +362,24 @@ until_true 30 sh -c "timeout 2 xclip -o -selection clipboard -t image/png > '$ou
 until_true 100 on_screen; until_true 20 front Orlok; sleep 0.5
 xdotool key Tab; sleep 0.3; shot 36-clipboard-next-run
 xdotool key Escape; sleep 0.2; xdotool key Escape; until_true 30 gone || fail "it did not hide in the next run"
+# Emoji: found by name and pasted, then first of those that are used often, and pinned also after a restart.
+memory="$XDG_DATA_HOME/orlok/memory.json"
+emoji() { summon; xdotool type --delay 30 'search emoji'; sleep 0.2; xdotool key Return; sleep 0.5; }
+paper Editor 'Ctrl <Key>v'
+emoji; shot 60-emoji
+xdotool type --delay 30 rocket; sleep 0.4; shot 61-emoji-search
+xdotool key Return; until_true 30 pasted 🚀 || { shot failed; fail "the app got '$(cat "$out/paper.txt")' and not a rocket"; }
+until_true 30 gone || fail "pasting an emoji did not hide it"
+emoji; shot 62-emoji-used
+xdotool key ctrl+period; sleep 0.3
+grep -q '"emoji_pins":\["🚀"\]' "$memory" || { cat "$memory"; fail "the rocket was not used or not pinned"; }
+xdotool key Escape Escape Escape; until_true 30 gone || fail "it did not hide after the emoji"
+"$bin" quit; ended 0 quit; "$bin" > "$out/log.txt" 2>&1 & app=$!
+until_true 100 on_screen; until_true 20 front Orlok; sleep 0.5; xdotool key Escape; until_true 30 gone
+emoji; shot 63-emoji-pinned
+xdotool key Return; until_true 30 pasted 🚀🚀 || { shot failed; fail "the app got '$(cat "$out/paper.txt")', so the rocket is not first after a restart"; }
+grep -q '"emoji_pins":\["🚀"\]' "$memory" || { cat "$memory"; fail "the pin is gone after a restart"; }
+kill $paper
 "$bin" quit; ended 0 quit
 
 # The settings file: written at the first start, and followed from then on while the program runs.
@@ -352,7 +394,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 25 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 31 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -370,6 +412,14 @@ until_true 20 front Orlok; sleep 0.3; xdotool type --delay 30 zz
 shot 22-alias
 rm "$out/opened.txt"; xdotool key Return
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the alias did not open its app"
+# Each style, while the program runs, and one that there is not.
+for style in glass fluent material; do
+    edit "s['appearance']['style'] = '$style'"; sleep 0.5
+    xdotool key ctrl+F8; until_true 30 on_screen || fail "it did not open in the style $style"
+    until_true 20 front Orlok; sleep 0.3; shot "49-$style"; xdotool key Escape; until_true 30 gone
+done
+edit 's["appearance"]["style"] = "aqua"'; until_true 30 said "“appearance.style” has a value" || { cat "$out/log.txt"; fail "it did not say that there is no such style"; }
+edit 's["appearance"]["style"] = "orlok"'
 # Switched off, nothing that is copied is kept, and switched on again it is.
 edit 's["clipboard"]["enabled"] = False'; sleep 0.6
 printf 'copied while it is off' | xclip -i -selection clipboard; sleep 0.5

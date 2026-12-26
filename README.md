@@ -42,11 +42,13 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | | Try |
 |---|---|
 | **Open apps** | A part of the name. What you use often comes first, and favorites stay on top |
+| **Open system settings** | `display`, `sound`, `bluetooth`, or `wifi` for Network. Pages that need an administrator are left out |
 | **Calculate** | `20% off 1,249`, `72 f to c`, `5'10" in cm`, `average of 3, 9 and 12` |
 | **Dates and places** | `days until christmas`, `9:15 to 17:45`, `time in tokyo`, `5pm london in sf` |
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
 | **Clipboard history** | Tab. Return pastes what you pick into the app you came from, pictures included |
 | **Colours** | `#FF5733` or `rgb(255 87 51)`. The actions copy it as hex, `rgba()`, `hsl()` or `oklch()` |
+| **Emoji and symbols** | `Search Emoji & Symbols`, then `rocket` or `:+1:`. Return pastes it, and the main key with a period pins it |
 | **Find files** | `Search Files`. By name, and off until you switch it on |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
 | **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them |
@@ -62,13 +64,15 @@ and with a comma it opens the settings.
 
 ## Settings
 
-The settings window has the shortcut, the theme, other names for apps, what to leave out of the search and how numbers are
-written. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
+The settings window has the shortcut, the theme, the style, other names for apps and system settings pages, what to leave out of
+the search, how numbers are written and the skin tone of emoji. The style is Orlok's own, or one after Apple's Liquid Glass,
+Microsoft's Fluent or Google's Material. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
 
 ```json
 {
   "general": { "launcherShortcut": "ctrl+space" },
-  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } }
+  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } },
+  "systemSettings": { "enabled": true, "panes": { "ms-settings:sound": { "alias": "vol" } } }
 }
 ```
 

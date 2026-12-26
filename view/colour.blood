@@ -48,9 +48,9 @@ const CHECKER_STROKES: u64 = 240
 
 /// The preview of a copied colour: the colour and the text, and the notations are left to the launcher's card.
 fn colour_preview(mut v: ui.View<core.Event>, colour: core.Colour, text: str, c: view.Colors) {
-    let ink = v.style(ui.Style { font: Face.Regular.font(12.0), color: .Some(view.solid(c.ink)) })
+    let ink = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink)) })
     v.col("colour", ui.Box { w: .Fill, h: .Fill, gap: view.CARD_GAP + 4.0, align: .Center, pad: ui.Insets { top: view.CARD_PAD, ..ui.Insets.all(0.0) } }) { mut v =>
-        view.swatch(mut v, "swatch", colour, ui.Size { w: view.SWATCH_W, h: view.SWATCH_H }, view.CARD_RADIUS, c)
+        view.swatch(mut v, "swatch", colour, ui.Size { w: view.SWATCH_W, h: view.SWATCH_H }, c.skin.card, c)
         view.title_text(mut v, text.trim(), view.SWATCH_W + 2.0 * view.CARD_PAD, ink)
     }
 }

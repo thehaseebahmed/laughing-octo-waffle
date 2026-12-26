@@ -1,0 +1,86 @@
+// Follows Tinycast's SettingsPaneScanner.swift.
+/// Discovers the system's own settings pages on macOS, Windows and Linux.
+namespace platform
+
+/// Settings pages for the current system.
+pub fn system_settings() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env, platform.Apps } {
+    match std.os.target_os() {
+        MACOS => core.mac_setting_pages(settings_facts())
+        WINDOWS => core.windows_setting_pages(core.parse_windows_build(settings_facts()))
+        _ => platform.linux_settings_pages()
+    }
+}
+
+priv fn settings_facts() -> str needs { platform.Apps } {
+    let out: Vec<u8> = Vec.filled(4096, 0)
+    for _ in 0..4 {
+        let used = platform.Apps.settings(mut out)
+        if used <= out.len() { return std.text.from_utf8_lossy(out[0..used]) }
+        out = Vec.filled(used + 1024, 0)
+    }
+    ""
+}
+
+/// `.desktop` files in `Categories=Settings` that are not shown as apps already, plus
+/// `gnome-control-center` or `kcmshell6` pages when that desktop is running.
+pub fn linux_settings_pages() -> Vec<core.App> needs { std.sys.Fs, std.sys.Env } {
+    let home = env("HOME")
+    let locales = core.locale_names(or_else(env("LC_ALL"), or_else(env("LC_MESSAGES"), env("LANG"))))
+    let desktops = [d.clone() for d in env("XDG_CURRENT_DESKTOP").split(":") if !d.is_empty()]
+    let lower_desktops = [d.lower() for d in desktops]
+    let search = [p.clone() for p in env("PATH").split(":") if !p.is_empty()]
+    let terminal = terminal_in(search)
+    let out: Vec<core.App> = []
+    let seen: Vec<str> = []
+    for folder in data_folders() {
+        let root = "$folder/applications"
+        for file in desktop_files(root, 4) {
+            let id = file[root.len() + 1..file.len()].clone().replace("/", "-")
+            if seen.contains(id) { continue }
+            seen.push(id.clone())
+            let text = std.sys.Fs.read_text(file) ?? continue
+            if core.DesktopEntry.parse(text, file, locales, desktops) is .Some { continue }
+            let d = core.DesktopEntry.parse_setting(text, file, locales, desktops) ?? continue
+            if !d.needs.is_empty() && !is_program(d.needs, search) { continue }
+            let argv = if d.terminal { terminal.clone() } else { [] }
+            for a in d.argv { argv.push(a.clone()) }
+            out.push(core.with_setting_words(core.App {
+                entry: core.Entry { id: "setting:$id", title: d.name.clone(), kind: .SystemSetting, others: d.others.clone(), keywords: d.keywords.clone() }
+                run: .Program { argv, dir: d.dir.clone() }
+                folder: core.short_path(root, home)
+                icon: d.icon.clone()
+            }))
+        }
+    }
+    let gnome = lower_desktops.contains("gnome") || lower_desktops.contains("gnome-classic") || lower_desktops.contains("gnome-flashback")
+    if gnome && is_program("gnome-control-center", search) {
+        for page in core.gnome_setting_pages() {
+            let panel = second_arg(page.run)
+            if !has_setting(out, "", ["gnome-control-center"], panel, page.entry.title) { out.push(page.clone()) }
+        }
+    }
+    if lower_desktops.contains("kde") && is_program("kcmshell6", search) {
+        for page in core.kde_setting_pages() {
+            let module = second_arg(page.run)
+            if !has_setting(out, "setting:$module.desktop", ["kcmshell6", "kcmshell5", "systemsettings"], module, page.entry.title) { out.push(page.clone()) }
+        }
+    }
+    out
+}
+
+priv fn second_arg(run: core.Run) -> str {
+    if run is .Program { argv, .. } && argv.len() >= 2 { argv[1].clone() } else { "" }
+}
+
+priv fn has_setting(existing: [core.App], desktop_id: str, programs: [str], arg: str, title: str) -> bool {
+    let folded = core.fold(title)
+    for app in existing {
+        if !desktop_id.is_empty() && app.entry.id == desktop_id { return true }
+        if core.fold(app.entry.title) == folded { return true }
+        if app.run is .Program { argv, .. } && argv.len() >= 2 {
+            let base = std.path.file_name_in(.Posix, argv[0]) ?? argv[0].clone()
+            for p in programs { if p == base && argv[1] == arg { return true } }
+        }
+    }
+    false
+}

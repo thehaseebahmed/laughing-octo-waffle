@@ -5,6 +5,7 @@ const all = <T extends HTMLElement>(selector: string, from: ParentNode = documen
 ];
 const platform = navigator.platform.toLowerCase();
 const onMac = /mac|iphone|ipad/.test(platform);
+const onWindows = platform.startsWith("win");
 
 // The poster is the key: press it, and the stage below hides or comes back, as the launcher does.
 const poster = document.querySelector<HTMLButtonElement>(".poster");
@@ -21,18 +22,36 @@ if (poster && stage) {
   });
 }
 
-// The keyboard list shows one layout, the visitor's own first.
-const layouts = document.querySelector<HTMLElement>("[data-layouts]");
-if (layouts) {
-  const picks = all<HTMLButtonElement>("[data-pick]", layouts);
-  const show = (layout: string | undefined) => {
-    for (const pick of picks) pick.setAttribute("aria-pressed", String(pick.dataset["pick"] === layout));
-    for (const caps of all("#keys [data-layout]")) caps.hidden = caps.dataset["layout"] !== layout;
+// A choice of systems shows one of them, the visitor's own first.
+const choose = (group: string, parts: string, key: string, first: string) => {
+  const tabs = document.querySelector<HTMLElement>(group);
+  if (!tabs) return;
+  const picks = all<HTMLButtonElement>("[data-pick]", tabs);
+  const show = (id: string | undefined) => {
+    for (const pick of picks) pick.setAttribute("aria-pressed", String(pick.dataset["pick"] === id));
+    for (const part of all(parts)) part.hidden = part.dataset[key] !== id;
   };
   for (const pick of picks) pick.addEventListener("click", () => show(pick.dataset["pick"]));
-  layouts.hidden = false;
-  show(onMac ? "mac" : "pc");
-}
+  tabs.hidden = false;
+  show(first);
+};
+choose("[data-layouts]", "#keys [data-layout]", "layout", onMac ? "mac" : "pc");
+choose("[data-systems]", "#get [data-system]", "system", onMac ? "mac" : onWindows ? "windows" : "linux");
+
+// Copying needs a page that came over HTTPS. Without it there is no button, and the line can still be selected.
+if (navigator.clipboard)
+  for (const button of all<HTMLButtonElement>("[data-copy]")) {
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset["copy"] ?? "");
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select it";
+      }
+      setTimeout(() => (button.textContent = "Copy"), 2000);
+    });
+  }
 
 // A real key press moves the drawn key. Nothing is stopped, so the browser's own shortcuts still work.
 const press = (event: KeyboardEvent, down: boolean) => {

@@ -47,8 +47,8 @@ pub fn app_name(target: u64, apps: [core.App]) -> str needs { platform.Clipboard
 /// "firefox" is Firefox and "org.gnome.TextEditor" is Text Editor, when those are here.
 pub fn title_of(name: str, apps: [core.App]) -> str {
     let wanted = name.lower()
-    for a in apps { if a.entry.id.lower() == "$wanted.desktop" { return a.entry.title.clone() } }
-    for a in apps { if a.entry.id.lower().ends_with(".$wanted.desktop") { return a.entry.title.clone() } }
+    for a in apps { if a.entry.kind == .Application && a.entry.id.lower() == "$wanted.desktop" { return a.entry.title.clone() } }
+    for a in apps { if a.entry.kind == .Application && a.entry.id.lower().ends_with(".$wanted.desktop") { return a.entry.title.clone() } }
     name.clone()
 }
 

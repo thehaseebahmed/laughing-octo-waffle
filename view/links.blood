@@ -7,15 +7,15 @@ const VALUE_LEAST: f32 = 90.0
 const VALUE_MOST: f32 = 170.0
 const VALUE_H: f32 = 28.0
 
-priv fn value_w(mut v: ui.View<core.Event>, name: str, text: str) -> f32 { std.num.clamp<f32>(std.f32.ceil(v.measure_text(if text.is_empty() { name } else { text }, Face.Regular.font(13.0))) + 26.0, VALUE_LEAST, VALUE_MOST) }
+priv fn value_w(mut v: ui.View<core.Event>, name: str, text: str, c: view.Colors) -> f32 { std.num.clamp<f32>(std.f32.ceil(v.measure_text(if text.is_empty() { name } else { text }, c.font(.Regular, 13.0))) + 26.0, VALUE_LEAST, VALUE_MOST) }
 
 /// How wide the search field is while fields stand beside it: as wide as what is in it, or as what it says when it is
 /// empty. It gives way first.
-fn search_w(mut v: ui.View<core.Event>, p: core.Palette, all: [core.Argument]) -> f32 {
+fn search_w(mut v: ui.View<core.Event>, p: core.Palette, all: [core.Argument], c: view.Colors) -> f32 {
     let room = core.PANEL_W - 4.0 * view.LIST_INSET - view.HEADER_ICON - view.HEADER_GAP
-    for a in all { room -= value_w(mut v, a.name, p.typed(a.name)) + view.HEADER_GAP }
+    for a in all { room -= value_w(mut v, a.name, p.typed(a.name), c) + view.HEADER_GAP }
     let words = if p.query.is_empty() { p.mode.prompt() } else { p.query.clone() }
-    std.num.max<f32>(std.num.min<f32>(std.f32.ceil(v.measure_text(words, Face.Regular.font(20.0))) + 6.0, room), 40.0)
+    std.num.max<f32>(std.num.min<f32>(std.f32.ceil(v.measure_text(words, c.font(.Regular, 20.0))) + 6.0, room), 40.0)
 }
 
 /// One field for each value that the selected row asks for.
@@ -25,10 +25,10 @@ fn value_fields(mut v: ui.View<core.Event>, p: core.Palette, all: [core.Argument
     for i in 0..all.len() {
         let text = p.typed(all[i].name)
         let edge = if p.is_missed(all[i].name) && text.is_empty() { c.blood_text } else if p.caret() == .Some(i) { c.ink_faint } else { c.line }
-        let box = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(edge)), radius: view.ICON_RADIUS })
-        let ink = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if text.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(c.blood)), pad: ui.Insets.xy(9.0, 0.0) })
-        v.row("value-$i", ui.Box { w: .Fixed { pt: value_w(mut v, all[i].name, text) }, h: .Fixed { pt: VALUE_H }, align: .Center, style: box }) { mut v =>
-            v.field("text", all[i].preset ?? all[i].name, text, ui.FieldSpec { h: .Fixed { pt: VALUE_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .Value { at: i, text: move text } }
+        let box = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(edge)), radius: c.skin.icon })
+        let ink = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if text.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(if c.skin.torn { c.blood } else { c.accent })), pad: ui.Insets.xy(9.0, 0.0) })
+        v.row("value-$i", ui.Box { w: .Fixed { pt: value_w(mut v, all[i].name, text, c) }, h: .Fixed { pt: VALUE_H }, align: .Center, style: box }) { mut v =>
+            v.field("text", all[i].preset ?? all[i].name, text, ui.FieldSpec { h: .Fixed { pt: VALUE_H }, font: .Some(c.font(.Regular, 13.0)), style: ink }) { move text => .Value { at: i, text: move text } }
             keys(mut v, p, look)
         }
     }
@@ -40,15 +40,17 @@ priv fn goal_sign(mut v: ui.View<core.Event>, q: core.Quicklink, size: f32, ink:
 
 fn link_row(mut v: ui.View<core.Event>, i: u64, q: core.Quicklink, row: u64, p: core.Palette, c: view.Colors) {
     let selected = row == p.selected
-    let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
+    let k = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
     let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
-    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: view.ROW_RADIUS, pad: ui.Insets.xy(view.ROW_PAD_X, view.ROW_PAD_Y) })
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.ICON_RADIUS })
-    let title = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(if q.enabled { c.ink } else { c.ink_faint })), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: c.skin.icon })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(if q.enabled { c.ink } else { c.ink_faint })), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
     let most = view.CLIPS_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - view.ROW_GAP
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
-        v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => goal_sign(mut v, q, 14.0, view.solid(if q.pinned == 0.0 { c.ink_dim } else { c.blood_text })) }
-        if selected && p.menu is .None { view.marker(mut v, "marker", q.name, 13.0, most, c) } else { title_text(mut v, q.name, most, title) }
+        view.bar(mut v, selected && p.menu is .None, c)
+        v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => goal_sign(mut v, q, 14.0, view.solid(if q.pinned == 0.0 { c.ink_dim } else { c.accent })) }
+        if selected && p.menu is .None { view.marker(mut v, "marker", q.name, 13.0, most, k) } else { title_text(mut v, q.name, most, title) }
     }
     row_input(mut v, row)
 }
@@ -56,8 +58,8 @@ fn link_row(mut v: ui.View<core.Event>, i: u64, q: core.Quicklink, row: u64, p: 
 fn link_pane(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let c = look.colors()
     let q = p.chosen_link() ?? return
-    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.MENU_RADIUS })
-    let name = v.style(ui.Style { font: Face.Bold.font(13.0), color: .Some(view.solid(c.ink)) })
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: c.skin.menu })
+    let name = v.style(ui.Style { font: c.font(.Bold, 13.0), color: .Some(view.solid(c.ink)) })
     v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: view.pane_pad() }) { mut v =>
         v.col("big", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 16.0 }) { mut v =>
             v.row("tile", ui.Box { w: .Fixed { pt: view.FILE_TILE }, h: .Fixed { pt: view.FILE_TILE }, align: .Center, justify: .Center, style: plate }) { mut v => goal_sign(mut v, q, view.FILE_TILE / 2.2, view.solid(c.ink_dim)) }
@@ -71,17 +73,17 @@ fn link_pane(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
 fn link_form(mut v: ui.View<core.Event>, p: core.Palette, f: core.LinkForm, look: view.Look) {
     let c = look.colors()
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
-    let label = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let label = v.style(ui.Style { font: c.font(.Medium, 11.0), color: .Some(view.solid(c.ink_dim)) })
     v.col("form", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: view.FORM_PAD, top: core.HEADER_H + 20.0, right: view.FORM_PAD, bottom: core.FOOTER_H, specified: true }, gap: 14.0 }) { mut v =>
         for i in 0..f.texts.len() {
             let (note, wrong) = f.note(i)
-            let box = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(if wrong { c.blood_text } else if f.at == i { c.ink_faint } else { c.line })), radius: view.ROW_RADIUS })
-            let ink = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if f.texts[i].is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(c.blood)), pad: ui.Insets.xy(12.0, 0.0) })
-            let said = v.style(ui.Style { font: Face.Regular.font(11.0), color: .Some(view.solid(if wrong { c.blood_text } else { c.ink_dim })) })
+            let box = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(if wrong { c.blood_text } else if f.at == i { c.ink_faint } else { c.line })), radius: c.skin.row })
+            let ink = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if f.texts[i].is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(if c.skin.torn { c.blood } else { c.accent })), pad: ui.Insets.xy(12.0, 0.0) })
+            let said = v.style(ui.Style { font: c.font(.Regular, 11.0), color: .Some(view.solid(if wrong { c.blood_text } else { c.ink_dim })) })
             v.col("field-$i", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                v.text("label", core.FORM_LABELS[i].upper(), label)
+                v.text("label", c.heading(core.FORM_LABELS[i]), label)
                 v.row("box", ui.Box { w: .Fill, h: .Fixed { pt: view.FORM_FIELD_H }, align: .Center, style: box }) { mut v =>
-                    v.field("text", core.FORM_HINTS[i], f.texts[i], ui.FieldSpec { h: .Fixed { pt: view.FORM_FIELD_H }, font: .Some(Face.Regular.font(13.0)), style: ink }) { move text => .FormText { at: i, text: move text } }
+                    v.field("text", core.FORM_HINTS[i], f.texts[i], ui.FieldSpec { h: .Fixed { pt: view.FORM_FIELD_H }, font: .Some(c.font(.Regular, 13.0)), style: ink }) { move text => .FormText { at: i, text: move text } }
                     keys(mut v, p, look)
                 }
                 v.row("note", ui.Box { h: .Fixed { pt: 14.0 }, align: .Center }) { mut v => v.text("words", note, said) }

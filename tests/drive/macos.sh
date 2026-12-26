@@ -50,6 +50,7 @@ END
 for app_name in Safari Finder Calculator "System Settings"; do
     grep -q "^$app_name	" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find $app_name"; }
 done
+grep -q "^Displays	x-apple.systempreferences:" "$out/apps.txt" || { cat "$out/apps.txt"; fail "it did not find the Displays settings page"; }
 
 # From here on it is the resident copy, with a folder of its own to be found in.
 TMPDIR="$out/run/"; export TMPDIR; rm -rf "$TMPDIR"; mkdir -m 700 "$TMPDIR"
@@ -104,6 +105,18 @@ summon; sees "shown Orlok" "the shortcut did not open it over Calculator"
 osascript -e 'tell application "Finder" to activate'
 sees "hidden Finder" "it did not hide when another app took the keyboard"
 pkill -x Calculator || true
+
+# System settings pages: type display, take a picture, press Return, and check System Settings is in front.
+summon; sees "shown Orlok" "the shortcut did not open it before settings page"
+press 'keystroke "display"'; sleep 0.5
+shot 70-settings-page
+press 'key code 36'
+n=0; until see | grep -qx "hidden System Settings"; do n=$((n + 1)); [ $n -lt 120 ] || { see; shot failed; fail "System Settings did not open in front"; }; sleep 0.1; done
+sleep 1; shot 71-settings-opened
+osascript -e 'tell application "System Settings" to quit' >/dev/null 2>&1 || pkill -x "System Settings" || true
+sleep 0.5
+osascript -e 'tell application "Finder" to activate'
+sees "hidden Finder" "Finder did not return to the front"
 
 # The item in the menu bar: its menu opens the launcher.
 sees "hidden Finder" "it did not stay hidden"
@@ -227,6 +240,15 @@ press 'keystroke "zz"'
 shot 20-alias
 press 'key code 36'; sees "hidden Calculator" "the alias did not open its app"
 pkill -x Calculator || true
+# Each style, light and dark, over whatever is behind it.
+for style in glass fluent material; do
+    for theme in dark light; do
+        edit "s['appearance']['style'] = '$style'; s['appearance']['theme'] = '$theme'"; sleep 0.7
+        again "it did not open in the style $style"; sleep 0.5; shot "44-$style-$theme"
+        press 'key code 53'; sleep 0.5
+    done
+done
+edit 's["appearance"]["style"] = "orlok"'; sleep 0.5; again "it did not open in its own style again"; shot 45-orlok-again; press 'key code 53'; sleep 0.5
 # A mistake is said, and costs nothing. An editor that writes in place is noticed as well.
 python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"light\"", "\"blue\"").replace("\"showInTray\": false", "\"showInTray\": true"); open(f, "w").write(t)' "$set"
 said "“appearance.theme” has a value" "it did not say what is wrong in the file"
@@ -299,6 +321,27 @@ press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it di
 press 'keystroke "second"'; press 'key code 48'; press 'keystroke "." using command down'; sleep 0.5; shot 35-clipboard-pin
 grep 'com/second' "$clips" | tail -1 | grep -q '"pinned":0' && fail "it was not pinned"
 press 'key code 53'; press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+# Emoji: found by name and pasted, then first of those that are used often, and pinned also after a restart.
+emoji() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the emoji"; press 'keystroke "search emoji"'; press 'key code 36'; sleep 0.8; }
+# arrived WORDS: what TextEdit has at its end now, or the clipboard where this Mac lets nobody paste.
+arrived() {
+    sleep 1.5
+    if [ "${got#48}" = "$got" ]; then [ "$(LC_ALL=en_US.UTF-8 pbpaste)" = 🚀 ] || fail "the clipboard has '$(pbpaste)' and not a rocket"; return; fi
+    got=$(osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"' 2>&1) || true
+    [ "$got" = "48first from outside$1" ] || fail "TextEdit has '$got' and not '$1' at its end"
+}
+emoji; shot 60-emoji
+press 'keystroke "rocket"'; sleep 0.5; shot 61-emoji-search
+press 'key code 36'; arrived 🚀
+emoji; shot 62-emoji-used
+press 'keystroke "." using command down'; sleep 0.5
+grep -q '"emoji_pins":\["🚀"\]' "$memory" || { cat "$memory"; fail "the rocket was not used or not pinned"; }
+press 'key code 53'; press 'key code 53'; press 'key code 53'; sees "hidden TextEdit" "it did not hide after the emoji"
+HOME="$home" "$bin" quit; ended quit
+open; press 'key code 53'; sees "hidden TextEdit" "it did not hide after a restart"
+emoji; shot 63-emoji-pinned
+press 'key code 36'; arrived 🚀🚀
+grep -q '"emoji_pins":\["🚀"\]' "$memory" || { cat "$memory"; fail "the pin is gone after a restart"; }
 pkill -x TextEdit || true
 # A picture: kept with a small copy, and put back on the clipboard byte for byte.
 python3 - "$out/copied.png" <<'END'

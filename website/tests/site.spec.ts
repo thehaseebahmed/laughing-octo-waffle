@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { installs } from "../src/data/install.ts";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -91,6 +93,22 @@ test("the credit links open in a new window", async ({ page }) => {
   for (const link of await links.all()) await expect(link).toHaveAttribute("target", "_blank");
 });
 
+test("each system has its line to paste, and the button copies it", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  for (const { name, line } of installs) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.locator("#get code:visible")).toHaveText([line]);
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(line);
+  }
+});
+
+test("the lines are the ones in the install guide", () => {
+  const guide = readFileSync(new URL("../../docs/install.md", import.meta.url), "utf8");
+  for (const { line } of installs) expect(guide).toContain(`\n${line}\n`);
+});
+
 test("a pressed key goes down on the page too", async ({ page }) => {
   await page.getByRole("button", { name: "Windows and Linux" }).click();
   const cap = page.locator("[data-code=KeyK]:visible");
@@ -129,6 +147,7 @@ test("without scripts, everything is still there", async ({ browser, baseURL }) 
   await page.goto(baseURL!);
   await expect(page.locator("[data-panel]:visible")).toHaveCount(3);
   await expect(page.locator(".caps:visible")).toHaveCount(14);
+  await expect(page.locator("#get code:visible")).toHaveCount(3);
 });
 
 test("pictures", async ({ page }, { project }) => {
