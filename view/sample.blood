@@ -348,6 +348,7 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             p.chat.models = SAMPLE_MODELS.to_vec()
             p.chat.models_state = .Known
             p.arrange()
+            p.land_on_model_in_use()
         }
         .Keys | .KeyTyped => {
             p.settings.ai = true

@@ -92,6 +92,10 @@ struct Ai {
     keys_read: bool = false
     checked: Option<(str, str)> = .None
     checking: bool = false
+    /// Whether Ollama and LM Studio are being asked for their models, and whether the models file changed since Pi
+    /// started, so that the next Pi reads it.
+    looking: bool = false
+    reload: bool = false
 }
 
 /// How long Pi keeps running with nothing asked, so that a follow-up needs no new start.
@@ -204,19 +208,30 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>, mut r: ui.app.Runne
         }
     }
     let wanted: Vec<str> = std.mem.take(mut s.palette.to_pi)
+    // While Ollama and LM Studio are asked for their models, a Pi that has not started yet waits, so that it starts
+    // with their models in its file. They answer at once when they are not running.
+    if pi is .None && s.ai.looking && !wanted.is_empty() {
+        s.palette.to_pi = wanted
+        return move pi
+    }
     let now = std.time.wall_ns().to_f64() / 1.0e9
     let how: Option<core.PiStart> = if s.palette.ai_on() { core.pi_start(s.ai.setup.using, s.ai.places, s.ai.keys, s.palette.settings.ai_keeps_chats) } else { .None }
     let kept: Option<platform.Pi> = match move pi {
         .Some(p) => {
             let idle = wanted.is_empty() && !s.palette.chat.is_busy() && now - s.ai.pi_used > PI_IDLE
-            if how is .None || how != s.ai.pi_how || idle {
+            // Pi reads its models file only when it starts.
+            let reload = s.ai.reload && !s.palette.chat.is_busy()
+            if how is .None || how != s.ai.pi_how || idle || reload {
                 p.end()
                 s.palette.chat.pi_ended(true)
+                // The open list of models is asked for again, from a Pi that knows the new ones.
+                if reload && s.palette.mode == .Models { wanted.push(s.palette.chat.ask_models()) }
                 .None
             } else { .Some(move p) }
         }
         .None => .None
     }
+    if !s.palette.chat.is_busy() { s.ai.reload = false }
     let running: Option<platform.Pi> = match move kept {
         .Some(p) => .Some(move p)
         .None => {
@@ -331,4 +346,30 @@ fn State.forget_key(mut s: State, move provider: str) needs { std.sys.Process, s
     if !platform.forget_key(provider) { s.palette.key_done(.Refused { provider, why: "${core.key_store_name()} would not forget it." }); return }
     s.ai.keys = [(e.clone(), v.clone()) for (e, v) in s.ai.keys if e != k.env]
     s.palette.key_done(.Forgot { provider })
+}
+
+/// Models served on this computer: the models' screen has Ollama and LM Studio asked for theirs, and what they answer
+/// goes into the models file of Orlok's own Pi. A linked Pi keeps its own file.
+fn State.tend_local(mut s: State, move look: Option<platform.LocalLook>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.LocalLook> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let wanted = s.palette.look_local
+    s.palette.look_local = false
+    let own = s.ai.setup.using is .Own
+    let current: Option<platform.LocalLook> = match move look {
+        .Some(l) => .Some(move l)
+        .None => if wanted && own && s.palette.ai_on() { platform.start_local_look(core.local_servers()) } else { .None }
+    }
+    let next: Option<platform.LocalLook> = match move current {
+        .Some(l) => {
+            if l.poll() is .Some(answered) {
+                l.stop()
+                if core.local_file_after(platform.read_local_models(s.ai.places), answered) is .Some(text) {
+                    if platform.write_local_models(s.ai.places, text) { s.ai.reload = true; r.invalidate(.Launcher) }
+                }
+                .None
+            } else { .Some(move l) }
+        }
+        .None => .None
+    }
+    s.ai.looking = next is .Some
+    next
 }

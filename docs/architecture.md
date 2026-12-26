@@ -369,8 +369,8 @@ to rely on it yet. The question itself never leaves the machine.
 Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child process and speaks Pi's RPC protocol: one
 JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions, the system's
 part, the set-up in Settings ▸ AI and the chat in the launcher are there, and `orlok ai-setup` runs the set-up from a
-terminal, the model is chosen in the launcher, and API keys are kept in the system's store. Finding local models
-and account sign-in are not yet:
+terminal, the model is chosen in the launcher, API keys are kept in the system's store, and Ollama and LM Studio are
+found. Account sign-in and chat history are not yet:
 
 - `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
   Only a line feed ends a line, since U+2028 is text inside a JSON string.
@@ -385,6 +385,11 @@ and account sign-in are not yet:
 - `core/model_screen.blood` lists the models Pi offers (`get_available_models`), by provider and searchable, and
   Return keeps the one picked as `ai.model` (`provider/id`) and tells Pi with `set_model`. Each new Pi is told it before
   anything else. With none chosen, Pi uses its own default.
+- `core/local_models.blood` and `platform/local_models.blood`: opening the models has one curl ask Ollama
+  (`127.0.0.1:11434/api/tags`) and LM Studio (`127.0.0.1:1234/v1/models`), two seconds at most each, and what they
+  list goes into the `models.json` of Orlok's own Pi, under the providers `ollama` and `lmstudio`. A server that does
+  not answer keeps the models it had. Pi reads that file only when it starts, so a Pi that runs is ended once it is
+  idle and the list is asked again. A linked Pi keeps its own file. Its models come first in the list.
 - `core/ai_keys.blood` is the screen of API keys. A key typed there is never drawn: the field's letters take the
   panel's colour, and the list says only how many there are. Return hands it to the app, which runs
   `pi auth check --provider … --json` with the key in that one variable, and keeps it only when Pi says ready. The
