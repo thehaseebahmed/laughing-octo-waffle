@@ -69,7 +69,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Quick actions on selected text | Native | Native | Native | Partly | Apple's translator: macOS only |
 | MCP servers | Yes | Yes | Yes | Yes | Blood has an `mcp` package |
 | Widgets | Partly | Partly | Partly | Partly | Card by card; some need calendar or notes first |
-| Calendar and meeting join | Native | No | Partly | Partly | Linux: Evolution Data Server. Windows has no calendar a plain app can read |
+| Calendar and meeting join | Not yet | Partly | Not yet | Not yet | Off until switched on. A card before a meeting, Join Meeting and My Schedule for the next seven days. Windows reads an `.ics` address from the settings file every 15 minutes, since it has no calendar a plain app can read. macOS (EventKit) and Linux (Evolution Data Server) come next. `ORLOK_CALENDAR` names an `.ics` file to read on any system |
 | Backup | Yes | Yes | Yes | Yes | |
 | Raycast import | Yes | Yes | Yes | Yes | Needs AES-GCM and scrypt from the system |
 | Updates | Native | Native | Partly | Partly | Linux: the package manager's job |
