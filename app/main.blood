@@ -1143,6 +1143,7 @@ priv fn State.tend_calendar(mut s: State, move fetch: Option<platform.Download>,
         if platform.calendar_read() is .Some(text) {
             s.calendar_reading = .None
             s.palette.now = at
+            if text.starts_with(core.CALENDAR_DENIED) { s.palette.calendar_problem = core.DENIED_WORDS.clone() }
             s.palette.set_meetings(core.system_meetings(text, from, to, s.palette.place))
             s.card_change_at = core.next_card_change(s.palette.meetings, at, s.palette.settings.join_minutes) ?? 0.0
             r.invalidate(.Launcher)
