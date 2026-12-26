@@ -53,7 +53,15 @@ xdotool mousemove 1262 14 click 1
 until_true 30 on_screen || fail "a click on the icon did not open it"
 until_true 30 front || fail "it has no keyboard"
 sleep 0.3; xdotool key Escape; sleep 0.4
+# With tiling on, the tray says which workspace is in view, beside the icon where it can and in its tooltip.
+label() { gdbus call --session -d "org.kde.StatusNotifierItem-$app-1" -o /StatusNotifierItem -m org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem XAyatanaLabel; }
+xmessage -title tiled -geometry 300x200+300+300 tiled >/dev/null 2>&1 & kids="$kids $!"
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["tiling"]["enabled"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$settings"
+until_true 50 sh -c "$(command -v gdbus) call --session -d org.kde.StatusNotifierItem-$app-1 -o /StatusNotifierItem -m org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem XAyatanaLabel | grep -q \"'1'\"" || fail "the tray does not say workspace 1: $(label)"
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["tiling"]["enabled"] = False; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$settings"
+until_true 50 sh -c "$(command -v gdbus) call --session -d org.kde.StatusNotifierItem-$app-1 -o /StatusNotifierItem -m org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem XAyatanaLabel | grep -q \"''\"" || fail "the tray still says a workspace after tiling was switched off: $(label)"
+xdotool mousemove 1262 14; sleep 0.2
 xdotool click 3; sleep 0.6; xdotool key Up Return
 until_true 30 sh -c "! kill -0 $app" || fail "Quit in the menu did not end it"
 app=
-echo "drove the tray icon: shown in a real panel, opens the launcher by click and by menu, and quits it"
+echo "drove the tray icon: shown in a real panel, opens the launcher by click and by menu, says the workspace while tiling, and quits it"

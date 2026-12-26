@@ -18,6 +18,9 @@ static char *words, *pictures, *name;
 static struct { int32_t number; const char *label; } rows[8];
 static int32_t row_count;
 static char own_name[64];
+// Beside the icon where the tray shows a label (Ubuntu's and others' AppIndicator): the workspace in view, for tiling.
+static pthread_mutex_t label_lock = PTHREAD_MUTEX_INITIALIZER;
+static char label[16], said[64];
 
 // ---- Writing answers ----
 
@@ -45,7 +48,9 @@ static void variant_tooltip(Iter *to) {
     message_iter_open_container(&s, 'a', "(iiay)", &none);
     message_iter_close_container(&s, &none);
     text(&s, 's', name);
-    text(&s, 's', "");
+    pthread_mutex_lock(&label_lock);
+    text(&s, 's', said);
+    pthread_mutex_unlock(&label_lock);
     message_iter_close_container(&v, &s);
     message_iter_close_container(to, &v);
 }
@@ -69,6 +74,8 @@ static bool item_property(Iter *to, const char *what) {
     else if (!strcmp(what, "ItemIsMenu")) variant_number(to, 'b', 0);
     else if (!strcmp(what, "WindowId")) variant_number(to, 'i', 0);
     else if (!strcmp(what, "ToolTip")) variant_tooltip(to);
+    else if (!strcmp(what, "XAyatanaLabel")) { pthread_mutex_lock(&label_lock); variant_text(to, 's', label); pthread_mutex_unlock(&label_lock); }
+    else if (!strcmp(what, "XAyatanaLabelGuide")) variant_text(to, 's', "8");
     else return false;
     return true;
 }
@@ -82,7 +89,7 @@ static bool menu_property(Iter *to, const char *what) {
     return true;
 }
 
-static const char *const ITEM[] = { "Category", "Id", "Title", "Status", "IconName", "IconThemePath", "Menu", "ItemIsMenu", "WindowId", "ToolTip", NULL };
+static const char *const ITEM[] = { "Category", "Id", "Title", "Status", "IconName", "IconThemePath", "Menu", "ItemIsMenu", "WindowId", "ToolTip", "XAyatanaLabel", "XAyatanaLabelGuide", NULL };
 static const char *const MENU[] = { "Version", "TextDirection", "Status", "IconThemePath", NULL };
 
 static void entry(Iter *dict, const char *key, bool (*write)(Iter *, const char *)) {
@@ -303,4 +310,28 @@ void orlok_hide_tray(void) {
     free(words);
     words = NULL;
     row_count = 0;
+}
+
+// Shows `text` beside the icon where the tray can (empty takes it away), and says it in the tooltip. Answers 1 when
+// there is an icon to tell.
+uint32_t orlok_tray_label(const uint8_t *what, uint64_t len) {
+    pthread_mutex_lock(&label_lock);
+    size_t n = len < sizeof label - 1 ? (size_t)len : sizeof label - 1;
+    memcpy(label, what, n);
+    label[n] = 0;
+    if (n) snprintf(said, sizeof said, "Workspace %s", label); else said[0] = 0;
+    pthread_mutex_unlock(&label_lock);
+    if (!joined) return 0;
+    DBusMessage *m = message_new_signal("/StatusNotifierItem", "org.kde.StatusNotifierItem", "XAyatanaNewLabel");
+    Iter in;
+    message_iter_init_append(m, &in);
+    const char *shown = label, *guide = "8";
+    text(&in, 's', shown);
+    text(&in, 's', guide);
+    connection_send(joined, m, NULL);
+    message_unref(m);
+    m = message_new_signal("/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewToolTip");
+    connection_send(joined, m, NULL);
+    message_unref(m);
+    return 1;
 }

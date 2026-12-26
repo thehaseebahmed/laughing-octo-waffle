@@ -30,6 +30,7 @@ enum { HANDLED = 0, NOT_YET_HANDLED = 1, SESSION = 0 };
     X(void, connection_close, (DBusConnection *)) \
     X(void, connection_unref, (DBusConnection *)) \
     X(DBusMessage *, message_new_method_call, (const char *, const char *, const char *, const char *)) \
+    X(DBusMessage *, message_new_signal, (const char *, const char *, const char *)) \
     X(DBusMessage *, message_new_method_return, (DBusMessage *)) \
     X(DBusMessage *, message_new_error, (DBusMessage *, const char *, const char *)) \
     X(void, message_unref, (DBusMessage *)) \

@@ -98,3 +98,6 @@ void orlok_hide_tray(void) {
     window = NULL;
     row_count = 0;
 }
+
+// Tiling (#65) shows its workspace in the tray once it comes to this system.
+uint32_t orlok_tray_label(const uint8_t *what, uint64_t len) { (void)what; (void)len; return 0; }
