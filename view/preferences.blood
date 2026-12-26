@@ -212,6 +212,16 @@ priv fn press(mut v: ui.View<core.Wish>, label: str, able: bool, danger: bool, m
     }
 }
 
+/// On a desktop with a place of its own for shortcuts, a row's key column is a button that opens it.
+priv fn keys_button(mut v: ui.View<core.Wish>, look: view.Look) {
+    let c = look.colors()
+    let frame = v.style(ui.Style { radius: c.skin.control, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), hover_bg: .Some(view.solid(c.slab)) })
+    v.row("press", ui.Box { w: .Hug, h: .Fixed { pt: view.CONTROL_H }, pad: ui.Insets.xy(8.0, 0.0), align: .Center, justify: .Center, style: frame }) { mut v =>
+        v.on_click(.OpenKeyboard)
+        view.keyboard_sign(mut v, "sign", 16.0, view.solid(c.ink_dim))
+    }
+}
+
 /// The shortcut, or what to do for a new one. While it waits it takes every key.
 priv fn keys_of(mut v: ui.View<core.Wish>, caps: [str], waiting: bool, record: core.Wish, look: view.Look) {
     let c = look.colors()
@@ -319,7 +329,14 @@ priv fn one(mut v: ui.View<core.Wish>, e: core.Entry, choice: core.Choice, on: b
         }
         if !clash.is_empty() { press(mut v, "Move here", true, false, .Move, c) }
         // Wayland lets a program have one shortcut, through the desktop, and that one opens the launcher.
-        if !core.bindable(e.id) { v.rect("no-keys", ui.Box { w: .Fixed { pt: view.NAME_W } }) } else if ours { keys_of(mut v, launcher.settings.caps_of(e.id, view.system_of(look)), p.recording && p.for_row == e.id, .RecordRow { id: e.id.clone() }, look) } else { press(mut v, "Not on Wayland", false, false, .Escape, c) }
+        // Where the desktop has a place of its own for shortcuts, this opens it; elsewhere the row has no key control.
+        if !core.bindable(e.id) {
+            v.rect("no-keys", ui.Box { w: .Fixed { pt: view.NAME_W } })
+        } else if ours {
+            keys_of(mut v, launcher.settings.caps_of(e.id, view.system_of(look)), p.recording && p.for_row == e.id, .RecordRow { id: e.id.clone() }, look)
+        } else if p.keys_place is .Some {
+            keys_button(mut v, look)
+        }
         other_name(mut v, e, choice.alias, p, c)
         if core.is_settings(e.id) { v.rect("always", ui.Box { w: .Fixed { pt: view.TICK } }) } else { tick(mut v, choice.shown, .Show { id: e.id.clone() }, c) }
     }
