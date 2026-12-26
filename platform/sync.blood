@@ -1,0 +1,75 @@
+/// What the clipboard sync needs of the system: its HMAC, and what Tailscale says is on the tailnet.
+namespace platform
+
+/// HMAC-SHA256 from OpenSSL on Linux, CommonCrypto on a Mac and CNG on Windows. Answers 32 once `out` holds it, and 0
+/// where there is none.
+pub extern service Hmac {
+    fn sha256(key: [u8], msg: [u8], mut out: [u8]) -> u32 = "orlok_hmac_sha256"
+}
+
+/// What `link` proves a device with, from the system.
+pub layer link.Mac.System: link.Mac needs { platform.Hmac } {
+    fn sha256(key: [u8], msg: [u8]) -> Vec<u8> {
+        let out: Vec<u8> = Vec.filled(32, 0)
+        if platform.Hmac.sha256(key, msg, mut out) == 32 { out } else { [] }
+    }
+}
+
+/// `tailscale status --json`, running in the background.
+pub struct Tailnet {
+    priv child: std.sys.IoChild
+    priv got: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Where Tailscale's command is: on PATH on Linux, in its app on a Mac and in Program Files on Windows.
+priv fn tailscale_command() -> str needs { std.sys.Env } {
+    match std.os.target_os() {
+        MACOS => "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        WINDOWS => "${or_else(env("ProgramFiles"), "C:\\Program Files")}\\Tailscale\\tailscale.exe"
+        _ => "tailscale"
+    }
+}
+
+/// Asks Tailscale. None when its command is not there.
+pub fn ask_tailnet() -> Option<platform.Tailnet> needs { std.sys.Process, std.sys.Env } {
+    let cmd = std.sys.command(platform.tailscale_command())
+    std.sys.arg(mut cmd, "status")
+    std.sys.arg(mut cmd, "--json")
+    let options = std.sys.SpawnOptions { stdin: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.Tailnet { child: move child }) } else { .None }
+}
+
+/// What it said once it is done: the text, or none when it failed. `.None` while it is still going. It never waits.
+pub fn Tailnet.answer(mut t: platform.Tailnet) -> Option<Option<str>> {
+    loop {
+        let before = t.got.len()
+        let read = try t.child.read_stdout_within(mut t.got, 0)
+        match read {
+            .Ok(0) => break
+            .Ok(_) => if t.got.len() > 4194304 { return .Some(.None) }
+            .Err(_) => break
+        }
+        if t.got.len() == before { break }
+    }
+    let ended: Option<Option<std.sys.Exit>> = try t.child.try_wait()
+    match ended {
+        .Some(.Some(.Code { code: 0 })) => .Some(.Some(std.text.from_utf8_lossy(t.got.view_of())))
+        .Some(.Some(_)) => .Some(.None)
+        .Some(.None) => .None
+        .None => .Some(.None)
+    }
+}
+
+pub fn Tailnet.end(move t: platform.Tailnet) needs { std.sys.Process } {
+    let platform.Tailnet { child, .. } = move t
+    child.abort()
+}
+
+/// This computer's name, for the other devices to show.
+pub fn device_name() -> str needs { std.sys.Env } {
+    let name: Option<str> = try std.sys.Env.hostname()
+    let n = name ?? ""
+    // A Mac calls itself something.local.
+    let short = if n.ends_with(".local") { n[0..n.len() - 6].clone() } else { n.clone() }
+    if short.is_empty() { core.NAME.clone() } else { short }
+}

@@ -1,0 +1,77 @@
+/// Tailscale's side: which addresses are on a tailnet, and which devices `tailscale status --json` says are online.
+namespace sync
+
+/// Whether an address is one that Tailscale gives out: `100.64.0.0/10`, or `fd7a:115c:a1e0::/48`.
+pub fn is_tailnet(address: str) -> bool {
+    if address.lower().starts_with("fd7a:115c:a1e0:") { return true }
+    let parts = address.split(".")
+    if parts.len() != 4 { return false }
+    let octets: Vec<u64> = []
+    for p in parts {
+        if p.is_empty() || p.len() > 3 { return false }
+        let n: u64 = 0
+        for b in std.bytes.of_str(p).view_of() {
+            if b < 48u8 || b > 57u8 { return false }
+            n = n * 10 + (b - 48u8).to_u64()
+        }
+        if n > 255 { return false }
+        octets.push(n)
+    }
+    octets[0] == 100 && octets[1] >= 64 && octets[1] <= 127
+}
+
+/// One device on the tailnet.
+@derive(Eq, Show, std.Json)
+pub struct Node {
+    @std.Json(rename: "HostName") pub host: str = ""
+    @std.Json(rename: "DNSName") pub dns: str = ""
+    @std.Json(rename: "TailscaleIPs") pub addresses: Vec<str> = []
+    @std.Json(rename: "OS") pub os: str = ""
+    @std.Json(rename: "Online") pub online: bool = false
+}
+
+@derive(Show, std.Json)
+priv struct Status {
+    @std.Json(rename: "BackendState") priv state: str = ""
+    @std.Json(rename: "Self") priv own: Option<sync.Node> = .None
+    @std.Json(rename: "Peer") priv peer: std.Map<str, sync.Node> = std.Map.new()
+}
+
+/// A device that could be dialled: its name, MagicDNS name without the last dot, and IPv4 address.
+@derive(Eq, Show)
+pub struct Reachable {
+    pub name: str
+    pub dns: str
+    pub address: str
+    pub os: str
+}
+
+/// The devices that are online, by name. Empty when Tailscale is not running or the text is not its status.
+pub fn online(status: str) -> Vec<sync.Reachable> {
+    let .Ok(s) = try std.json.decode<sync.Status>(status) else { return [] }
+    if s.state != "Running" { return [] }
+    let out: Vec<sync.Reachable> = []
+    for n in s.peer.values_view() {
+        if !n.online { continue }
+        let v4: Vec<str> = [a.clone() for a in n.addresses if !a.contains(":") && sync.is_tailnet(a)]
+        if v4.is_empty() { continue }
+        let dns = if n.dns.ends_with(".") { n.dns[0..n.dns.len() - 1].clone() } else { n.dns.clone() }
+        out.push(sync.Reachable { name: n.host.clone(), dns, address: v4[0].clone(), os: n.os.clone() })
+    }
+    out.sort_by({ a, b => a.name.lower().cmp(b.name.lower()) })
+    out
+}
+
+/// This device's own IPv4 address on the tailnet, or empty.
+pub fn own_address(status: str) -> str {
+    let .Ok(s) = try std.json.decode<sync.Status>(status) else { return "" }
+    let n = s.own ?? return ""
+    for a in n.addresses { if !a.contains(":") && sync.is_tailnet(a) { return a.clone() } }
+    ""
+}
+
+/// Which of a device's local addresses is its tailnet one, where Tailscale cannot be asked, as on a phone.
+pub fn tailnet_of(addresses: [str]) -> str {
+    for a in addresses { if sync.is_tailnet(a) { return a.clone() } }
+    ""
+}

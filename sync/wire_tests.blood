@@ -1,0 +1,14 @@
+namespace sync
+
+test "a message goes over and comes back" {
+    let w = sync.Wire { kind: "clip", clip: .Some(sync.Clip { origin: "aa", seq: 2, at: sync.Stamp { ms: 5, n: 1 }, text: "héllo\n\"x\"" }) }
+    let back = sync.Wire.read(w.body()) ?? sync.Wire.of("")
+    assert back == w
+}
+
+test "what a newer device adds is skipped" {
+    let back = sync.Wire.read("{\"kind\":\"ping\",\"colour\":\"red\",\"more\":{\"a\":[1,2]}}") ?? sync.Wire.of("")
+    assert back.kind == "ping"
+    assert sync.Wire.read("not json") is .None
+    assert sync.Wire.read("{\"version\":1}") is .None
+}

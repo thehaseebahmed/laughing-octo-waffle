@@ -1,0 +1,46 @@
+/// What one frame says. Every message is the same object, and a field that a kind does not use stays empty, so an older
+/// device reads a newer one's messages and skips what it does not know.
+namespace sync
+
+/// Where a paired device was last reached, so that a phone, which cannot ask Tailscale, finds the computers.
+@derive(Eq, Show, std.Json)
+pub struct Spot {
+    pub id: str
+    pub name: str = ""
+    /// Its Tailscale address.
+    pub address: str = ""
+    /// Its MagicDNS name, which outlives a new address.
+    pub dns: str = ""
+    /// When it was reached, in milliseconds since 1970.
+    pub seen: u64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Wire {
+    /// hello, proof, pair, ready, code, key, refused, clip, spots, ping or bye.
+    pub kind: str
+    pub version: u64 = 0
+    pub id: str = ""
+    pub name: str = ""
+    /// macos, windows, linux or android.
+    pub system: str = ""
+    /// Where the device listens.
+    pub address: str = ""
+    pub nonce: str = ""
+    pub proof: str = ""
+    pub code: str = ""
+    pub key: str = ""
+    pub reason: str = ""
+    pub left: u64 = 0
+    pub clip: Option<sync.Clip> = .None
+    pub spots: Vec<sync.Spot> = []
+}
+
+pub fn Wire.of(kind: str) -> sync.Wire { sync.Wire { kind: kind.clone() } }
+
+pub fn Wire.body(w: sync.Wire) -> str { std.json.encode(w) }
+
+pub fn Wire.read(body: str) -> Option<sync.Wire> {
+    let .Ok(w) = try std.json.decode<sync.Wire>(body) else { return .None }
+    .Some(w)
+}

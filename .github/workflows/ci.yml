@@ -76,3 +76,18 @@ jobs:
           path: |
             out/drawn
             out/driven
+  # The phone app. GitHub's Ubuntu runners have the Android SDK and NDK. The APK is kept with the run, to install
+  # by hand: no emulator here runs arm64 code.
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Blood
+        run: echo "$(./scripts/install-blood.sh)" >> "$GITHUB_PATH"
+      - name: Build the APK
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./phone/build.sh out/Orlok.apk
+      - uses: actions/upload-artifact@v5
+        with:
+          name: orlok-android
+          path: out/Orlok.apk

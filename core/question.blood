@@ -38,6 +38,9 @@ fn Palette.doubt(p: core.Palette, action: core.Action) -> Option<core.Question> 
     if action == .DropRow && p.mode == .Quicklinks && p.chosen_link() is .Some(q) {
         return .Some(core.Question { title: "Delete “${core.short(q.name, 40)}”?", text: "The quicklink will be gone for good. What it leads to stays.", confirm: "Delete", danger: true, then: action })
     }
+    if action == .DropRow && p.device_at(p.selected) is .Some(.Paired { device }) {
+        return .Some(core.Question { title: "Stop syncing with ${core.short(device.name, 40)}?", text: "It is forgotten here. To sync with it again, pair it again.", confirm: "Forget", danger: true, then: action })
+    }
     if action == .DropAll && p.mode == .Clipboard && !p.clips.all.is_empty() {
         let n = p.clips.all.len()
         return .Some(core.Question { title: "Delete the whole clipboard history?", text: if n == 1 { "One entry will be gone for good." } else { "$n entries will be gone for good, pinned ones too." }, confirm: "Delete All", danger: true, then: action })

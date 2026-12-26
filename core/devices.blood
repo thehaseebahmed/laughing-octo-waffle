@@ -1,0 +1,203 @@
+/// The devices screen: the devices this computer syncs its clipboard with, the others on the tailnet that could be
+/// paired, and a pairing while it waits for a code. `Pair a Device` opens it. What it knows comes from `link`, through
+/// the app, and from `tailscale status`.
+namespace core
+
+pub const PAIR_DEVICE: str = "orlok.pair-device"
+
+@derive(Eq, Show)
+pub struct Paired {
+    pub id: str
+    pub name: str
+    pub system: str = ""
+    pub online: bool = false
+}
+
+/// What Tailscale said, when it was asked.
+@derive(Copy, Eq, Show)
+pub enum Tailscale { Unknown, Missing, Stopped, Running }
+
+/// A pairing, while it lasts.
+@derive(Eq, Show)
+pub enum Pairing {
+    None
+    /// Reaching the other device.
+    Dialing { name: str }
+    /// The other device shows a code. What is typed now is that code.
+    WantsCode { name: str, left: u64 }
+    /// This computer shows a code for the other device's person to type there.
+    Showing { code: str, name: str }
+}
+
+pub struct Devices {
+    pub tailscale: core.Tailscale = .Unknown
+    /// The devices that Tailscale says are online, by name.
+    pub tailnet: Vec<sync.Reachable> = []
+    pub paired: Vec<core.Paired> = []
+    pub pairing: core.Pairing = .None
+    /// What came of the last pairing, until the screen closes.
+    pub said: str = ""
+}
+
+/// One row of the screen: a paired device, or one on the tailnet that is not.
+@derive(Eq, Show)
+pub enum DeviceRow {
+    Paired { device: core.Paired }
+    Other { device: sync.Reachable }
+}
+
+/// The devices on the tailnet that are not paired here. A paired one is known by its name, which is all both lists share.
+pub fn Devices.others(d: core.Devices) -> Vec<sync.Reachable> {
+    let out: Vec<sync.Reachable> = []
+    for r in d.tailnet {
+        let known = false
+        for p in d.paired { if p.name.lower() == r.name.lower() { known = true } }
+        if !known { out.push(r.clone()) }
+    }
+    out
+}
+
+/// Every row, paired devices first, that matches what is typed. While a code is typed nothing is searched.
+pub fn Devices.rows(d: core.Devices, query: str) -> Vec<core.DeviceRow> {
+    let wanted = core.fold(query.trim())
+    let searching = !wanted.is_empty() && !(d.pairing is .WantsCode { .. })
+    let out: Vec<core.DeviceRow> = []
+    for p in d.paired { if !searching || core.fold(p.name).contains(wanted) { out.push(.Paired { device: p.clone() }) } }
+    for r in d.others() { if !searching || core.fold(r.name).contains(wanted) || r.address.starts_with(query.trim()) { out.push(.Other { device: r.clone() }) } }
+    out
+}
+
+/// A line above the rows that tells what to do now, or what came of it.
+pub fn Devices.banner(d: core.Devices) -> Option<str> {
+    match d.pairing {
+        .Dialing { name } => .Some("Reaching $name…")
+        .WantsCode { name, left } => .Some(if left == 0 || left == sync.CODE_TRIES { "Type the code that $name shows, then press Return" } else { "That code was wrong. Type it again: $left more ${if left == 1 { "try" } else { "tries" }}" })
+        .Showing { code, name } => .Some("Type ${code[0..3]} ${code[3..6]} on $name")
+        .None => if d.said.is_empty() { .None } else { .Some(d.said.clone()) }
+    }
+}
+
+pub fn Palette.device_sections(p: core.Palette) -> Vec<core.Section> {
+    let out: Vec<core.Section> = []
+    if p.devices.banner() is .Some(b) { out.push(core.Section { title: b, entries: [], takes_words: true }) }
+    if p.devices.pairing is .WantsCode { .. } { return out }
+    let rows = p.devices.rows(p.query)
+    let paired = [i for i in 0..rows.len() if rows[i] is .Paired { .. }]
+    let others = [i for i in 0..rows.len() if rows[i] is .Other { .. }]
+    if !paired.is_empty() { out.push(core.Section { title: "Paired", entries: paired }) }
+    if !others.is_empty() { out.push(core.Section { title: "On Your Tailnet", entries: others }) }
+    out
+}
+
+/// The row of the screen that a row of the list shows.
+pub fn Palette.device_at(p: core.Palette, row: u64) -> Option<core.DeviceRow> {
+    if p.mode != .Devices { return .None }
+    let at = p.index_at(row) ?? return .None
+    let rows = p.devices.rows(p.query)
+    if at < rows.len() { .Some(rows[at].clone()) } else { .None }
+}
+
+/// What an empty devices screen says.
+pub fn Palette.no_devices(p: core.Palette) -> str {
+    if !p.settings.sync { return "Clipboard sync is off. Turn it on in the settings, under Clipboard" }
+    match p.devices.tailscale {
+        .Unknown => "Asking Tailscale…"
+        .Missing => "Tailscale is not installed. Pairing needs it on both devices"
+        .Stopped => "Tailscale is not connected. Connect it, then open this again"
+        .Running => if p.query.trim().is_empty() { "No other device of yours is online on the tailnet" } else { "No matching devices" }
+    }
+}
+
+/// What Return does on the devices screen.
+pub fn Palette.device_verb(p: core.Palette) -> Option<str> {
+    if p.devices.pairing is .WantsCode { .. } { return if sync.typed_code(p.query).len() == 6 { .Some("Send Code") } else { .None } }
+    if p.devices.pairing is .Showing { .. } { return .None }
+    match p.device_at(p.selected) {
+        .Some(.Paired { .. }) => .Some("Forget Device")
+        .Some(.Other { .. }) => .Some("Pair")
+        .None => .None
+    }
+}
+
+pub fn Palette.use_device(mut p: core.Palette) -> core.Outcome {
+    if !p.settings.sync { return .None }
+    if p.devices.pairing.clone() is .WantsCode { name, left } {
+        let code = sync.typed_code(p.query)
+        if code.len() != 6 { return .None }
+        p.devices.pairing = .WantsCode { name: name.clone(), left }
+        p.query = ""
+        return .SyncCode { code }
+    }
+    match p.device_at(p.selected) {
+        .Some(.Paired { .. }) => p.do_action(.DropRow)
+        .Some(.Other { device }) => {
+            p.devices.pairing = .Dialing { name: device.name.clone() }
+            p.devices.said = ""
+            p.query = ""
+            p.arrange()
+            .Pair { address: device.address.clone() }
+        }
+        .None => .None
+    }
+}
+
+/// Forgets the device on the selected row, once the person said so.
+pub fn Palette.forget_device(mut p: core.Palette) -> core.Outcome {
+    let .Some(.Paired { device }) = p.device_at(p.selected) else { return .None }
+    p.devices.paired = [d.clone() for d in p.devices.paired if d.id != device.id]
+    p.arrange()
+    p.land()
+    .Forget { id: device.id.clone() }
+}
+
+/// Escape on the devices screen stops a pairing first.
+pub fn Palette.stops_pairing(mut p: core.Palette) -> bool {
+    if p.mode != .Devices || p.devices.pairing == .None { return false }
+    p.devices.pairing = .None
+    p.query = ""
+    p.arrange()
+    true
+}
+
+/// What the sync said happened. The app turns `link.News` into these, as core does not know `link`.
+@derive(Eq, Show)
+pub enum Heard {
+    Paired { devices: Vec<core.Paired> }
+    ShowCode { code: str, device: str }
+    AskCode { device: str }
+    CodeWrong { left: u64 }
+    PairedWith { device: str }
+    NotPaired { reason: str }
+}
+
+pub fn Palette.heard(mut p: core.Palette, h: core.Heard) {
+    match h {
+        .Paired { devices } => p.devices.paired = devices.clone()
+        .ShowCode { code, device } => { p.devices.pairing = .Showing { code: code.clone(), name: device.clone() }; p.devices.said = "" }
+        .AskCode { device } => p.devices.pairing = .WantsCode { name: device.clone(), left: sync.CODE_TRIES }
+        .CodeWrong { left } => if p.devices.pairing.clone() is .WantsCode { name, .. } { p.devices.pairing = .WantsCode { name: name.clone(), left } }
+        .PairedWith { device } => { p.devices.pairing = .None; p.devices.said = "Paired with $device. What you copy now goes there too" }
+        .NotPaired { reason } => {
+            p.devices.pairing = .None
+            p.devices.said = match reason {
+                "code" => "Not paired: the code was wrong three times"
+                "slow" => "Not paired: nobody typed the code in time"
+                "stopped" | "pairing again" => ""
+                _ => "Not paired: the other device could not be reached. Is Orlok open there?"
+            }
+        }
+    }
+    if p.mode == .Devices { p.arrange() }
+}
+
+/// What `tailscale status --json` said, or that it could not be run.
+pub fn Palette.tailnet(mut p: core.Palette, status: Option<str>) {
+    match status {
+        .None => { p.devices.tailscale = .Missing; p.devices.tailnet = [] }
+        .Some(text) => {
+            p.devices.tailnet = sync.online(text)
+            p.devices.tailscale = if text.contains("\"BackendState\":\"Running\"") || text.contains("\"BackendState\": \"Running\"") { .Running } else { .Stopped }
+        }
+    }
+    if p.mode == .Devices { p.arrange() }
+}

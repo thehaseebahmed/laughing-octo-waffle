@@ -1,0 +1,55 @@
+namespace sync
+
+priv fn peer_of(id: str) -> sync.Peer { sync.Peer { id: id.clone(), key: "k$id", address: "100.64.0.1", seen: 10 } }
+
+test "the peers file goes out and comes back" {
+    let p = sync.Peers { id: "me" }
+    p.keep(sync.peer_of("aa"))
+    p.keep(sync.peer_of("bb"))
+    p.keep(sync.Peer { name: "Phone", ..sync.peer_of("aa") })
+    assert p.peers.len() == 2
+    let back = sync.Peers.read(p.written()) ?? sync.Peers {}
+    assert back == p
+    assert (back.find("aa") ?? sync.peer_of("")).name == "Phone"
+    back.forget("aa")
+    assert back.find("aa") is .None
+    assert sync.Peers.read("{oops") is .None
+}
+
+test "a peer's word about another is taken only when it is newer and on the tailnet" {
+    let p = sync.Peers { id: "me" }
+    p.keep(sync.peer_of("aa"))
+    let old = sync.Spot { id: "aa", address: "100.64.0.9", seen: 5 }
+    let elsewhere = sync.Spot { id: "aa", address: "8.8.8.8", seen: 50 }
+    let stranger = sync.Spot { id: "zz", address: "100.64.0.9", seen: 50 }
+    assert !p.heard_of([old, elsewhere, stranger])
+    assert !p.heard_of([])
+    let newer = sync.Spot { id: "aa", address: "100.100.1.2", dns: "laptop.tail.ts.net", seen: 20 }
+    assert p.heard_of([newer])
+    assert p.peers[0].address == "100.100.1.2"
+    assert p.spots()[0].dns == "laptop.tail.ts.net"
+}
+
+test "only Tailscale's addresses count" {
+    assert sync.is_tailnet("100.64.0.1")
+    assert sync.is_tailnet("100.127.255.254")
+    assert !sync.is_tailnet("100.128.0.1")
+    assert !sync.is_tailnet("100.63.0.1")
+    assert !sync.is_tailnet("192.168.1.2")
+    assert !sync.is_tailnet("100.64.0")
+    assert !sync.is_tailnet("100.64.0.1000")
+    assert sync.is_tailnet("FD7A:115C:A1E0::1")
+    assert !sync.is_tailnet("fd7a:115c:a1e1::1")
+    assert sync.tailnet_of(["127.0.0.1", "10.0.2.15", "100.101.102.103"]) == "100.101.102.103"
+}
+
+test "the devices that Tailscale says are online" {
+    let status = "{\"Version\":\"1.76\",\"BackendState\":\"Running\",\"Self\":{\"HostName\":\"desk\",\"DNSName\":\"desk.tail1.ts.net.\",\"TailscaleIPs\":[\"100.70.0.1\",\"fd7a:115c:a1e0::1\"],\"OS\":\"linux\",\"Online\":true},\"Peer\":{\"nodekey:1\":{\"HostName\":\"pixel\",\"DNSName\":\"pixel.tail1.ts.net.\",\"TailscaleIPs\":[\"fd7a:115c:a1e0::2\",\"100.70.0.2\"],\"OS\":\"android\",\"Online\":true,\"Tags\":[\"x\"]},\"nodekey:2\":{\"HostName\":\"Old\",\"TailscaleIPs\":[\"100.70.0.3\"],\"Online\":false},\"nodekey:3\":{\"HostName\":\"Mac\",\"DNSName\":\"mac.tail1.ts.net.\",\"TailscaleIPs\":[\"100.70.0.4\"],\"OS\":\"macOS\",\"Online\":true}}}"
+    let found = sync.online(status)
+    assert found.len() == 2
+    assert found[0] == sync.Reachable { name: "Mac", dns: "mac.tail1.ts.net", address: "100.70.0.4", os: "macOS" }
+    assert found[1].address == "100.70.0.2"
+    assert sync.own_address(status) == "100.70.0.1"
+    assert sync.online("{\"BackendState\":\"Stopped\"}").is_empty()
+    assert sync.online("not json").is_empty()
+}

@@ -1,0 +1,121 @@
+/// Clipboard sync in the window loop: the node from `link`, what it is told, and what it says. It never waits: the
+/// loop wakes it when one of its sockets is ready, and every few seconds while sync is on, for pings and redials.
+namespace app
+
+/// What the rest of the program has for the sync, kept until the loop gets to it.
+@derive(Eq, Show)
+enum SyncOrder {
+    Copied { text: str }
+    Pair { address: str }
+    Code { code: str }
+    Forget { id: str }
+    StopPairing
+    Online { addresses: Vec<str> }
+}
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1000000).to_u64() }
+
+priv fn local_addresses() -> Vec<str> needs { std.sys.Net } {
+    let found: Option<Vec<std.sys.Ipv4Addr>> = try std.sys.Net.local_addrs()
+    [a.text() for a in found ?? []]
+}
+
+priv fn system_word() -> str {
+    match std.os.target_os() {
+        TARGET_MAC => "macos"
+        TARGET_WINDOWS => "windows"
+        _ => "linux"
+    }
+}
+
+/// Starts the node when sync is turned on, ends it when it is turned off, and does what can be done now.
+fn State.tend_sync(mut s: State, move node: Option<link.Node>, mut r: ui.app.Runner<Win, Msg>) -> Option<link.Node> needs { std.sys.Net, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio, link.Mac, ui.WindowHost } {
+    let wanted = s.palette.settings.sync && !s.demo && !s.folder.is_empty()
+    let held = move node
+    if !wanted {
+        if move held is .Some(n) {
+            link.Node.close(move n)
+            s.sync_fds = []
+            s.sync_orders = []
+            s.palette.devices.paired = []
+            r.invalidate(.Launcher)
+        }
+        return .None
+    }
+    let live = match move held {
+        .Some(n) => n
+        .None => {
+            s.tail_wanted = true
+            link.Node.open(link.Setup { folder: s.folder.clone(), name: platform.device_name(), system: app.system_word() }, app.now_ms())
+        }
+    }
+    let now = app.now_ms()
+    for order in std.mem.take(mut s.sync_orders) {
+        match order {
+            .Copied { text } => live.copied(text, now)
+            .Pair { address } => live.pair(address, now)
+            .Code { code } => live.give_code(code)
+            .Forget { id } => live.forget(id)
+            .StopPairing => live.stop_pairing()
+            .Online { addresses } => live.online(addresses)
+        }
+    }
+    live.step(now, app.local_addresses())
+    for news in live.take_news() { s.hear_sync(news, mut live, mut r) }
+    s.sync_fds = live.sockets()
+    s.sync_due_ms = live.due(now)
+    .Some(live)
+}
+
+priv fn State.hear_sync(mut s: State, news: link.News, mut live: link.Node, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
+    s.palette.now = now()
+    match news {
+        .Use { text, device } => {
+            let copied = false
+            r.with_window(.Launcher) { mut sh => copied = sh.clipboard_write(text) }
+            // The watcher sees it next, and it is no copy of this computer's own.
+            if copied { s.own = text.clone() } else { live.not_used() }
+            s.palette.copied(text, device)
+        }
+        .Keep { text, device } => s.palette.copied(text, device)
+        .ShowCode { code, device } => {
+            s.palette.heard(.ShowCode { code: code.clone(), device: device.clone() })
+            // The person who paired on the other device needs the code, so the launcher shows it.
+            if s.palette.mode != .Devices { s.palette.summon(.Devices) }
+            if !s.panel.shown { s.turn = .Show }
+        }
+        .AskCode { device } => s.palette.heard(.AskCode { device: device.clone() })
+        .CodeWrong { left } => s.palette.heard(.CodeWrong { left })
+        .Paired { device } => s.palette.heard(.PairedWith { device: device.clone() })
+        .NotPaired { reason } => s.palette.heard(.NotPaired { reason: reason.clone() })
+        .Peers { peers } => s.palette.heard(.Paired { devices: [core.Paired { id: p.id.clone(), name: p.name.clone(), system: p.system.clone(), online: p.online } for p in peers] })
+        .Listening { address } => if address.is_empty() { say("${core.SLUG}: not on a tailnet now, so the clipboard is not synced") } else { say("${core.SLUG}: syncing the clipboard on $address") }
+        .Unreadable { path } => say("${core.SLUG}: $path cannot be read, so the clipboard is not synced. Fix it, or remove it to pair again")
+    }
+    r.invalidate(.Launcher)
+}
+
+/// Asks Tailscale who is online, when the devices screen opens or the sync starts, and hands its answer on.
+fn State.tend_tailnet(mut s: State, move asking: Option<platform.Tailnet>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.Tailnet> needs { std.sys.Process, std.sys.Env } {
+    let running = move asking
+    let t = match move running {
+        .Some(x) => x
+        .None => {
+            if !s.tail_wanted || !s.palette.settings.sync { return .None }
+            s.tail_wanted = false
+            let started = platform.ask_tailnet()
+            if started is .None { s.palette.tailnet(.None); r.invalidate(.Launcher) }
+            s.tail_running = started is .Some
+            return started
+        }
+    }
+    let said = t.answer()
+    if said is .None { return .Some(move t) }
+    platform.Tailnet.end(move t)
+    let answer = said ?? .None
+    s.tail_running = false
+    s.palette.tailnet(answer)
+    if answer is .Some(text) { s.sync_orders.push(.Online { addresses: [d.address.clone() for d in sync.online(text)] }) }
+    r.invalidate(.Launcher)
+    .None
+}

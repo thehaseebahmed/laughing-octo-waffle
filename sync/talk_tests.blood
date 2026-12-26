@@ -1,0 +1,141 @@
+namespace sync
+
+/// Stands in for HMAC-SHA256 in these tests: only the pair key and the input matter.
+priv fn fake_mac(key: str, input: str) -> str { "$key|$input" }
+
+priv fn hello_of(id: str) -> sync.Hello { sync.Hello { id: id.clone(), name: "Device $id", system: "linux" } }
+
+priv fn nonce_of(c: str) -> str {
+    let out = ""
+    while out.len() < 2 * sync.NONCE_BYTES { out.push(c) }
+    out
+}
+
+priv fn key_of() -> str {
+    let out = ""
+    while out.len() < 2 * sync.KEY_BYTES { out.push("ab") }
+    out
+}
+
+/// Hands what one side said to the other, and gives back what came of it there.
+priv fn pass(mut from: sync.Talk, mut to: sync.Talk) -> Vec<sync.Event> {
+    let events: Vec<sync.Event> = []
+    let bodies = from.out.clone()
+    from.out = []
+    for b in bodies { for e in to.heard(b) { events.push(e.clone()) } }
+    events
+}
+
+priv fn prove_both(mut a: sync.Talk, mut b: sync.Talk, key: str) -> (Vec<sync.Event>, Vec<sync.Event>) {
+    let (a_mine, a_theirs) = a.proofs()
+    let (b_mine, b_theirs) = b.proofs()
+    let _ = a.prove(sync.fake_mac(key, a_mine.input()), sync.fake_mac(key, a_theirs.input()))
+    let _ = b.prove(sync.fake_mac(key, b_mine.input()), sync.fake_mac(key, b_theirs.input()))
+    let at_b = sync.pass(mut a, mut b)
+    let at_a = sync.pass(mut b, mut a)
+    (at_a, at_b)
+}
+
+test "two paired devices open, and a copy goes over" {
+    let a = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let b = sync.Talk.new(sync.hello_of("bb"), sync.nonce_of("2"))
+    let at_b = sync.pass(mut a, mut b)
+    let at_a = sync.pass(mut b, mut a)
+    assert at_b == [.Greeted { id: "aa", name: "Device aa", system: "linux" }]
+    assert at_a == [.Greeted { id: "bb", name: "Device bb", system: "linux" }]
+    let (opened_a, opened_b) = sync.prove_both(mut a, mut b, sync.key_of())
+    assert opened_a == [.Opened]
+    assert opened_b == [.Opened]
+    assert a.is_open()
+    let clip = sync.Clip { origin: "aa", seq: 1, at: sync.Stamp { ms: 9, n: 0 }, text: "hi" }
+    a.send_clip(clip)
+    a.ping()
+    assert sync.pass(mut a, mut b) == [.Arrived { clip: clip.clone() }]
+}
+
+test "a proof made with another key ends it" {
+    let a = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let b = sync.Talk.new(sync.hello_of("bb"), sync.nonce_of("2"))
+    let _ = sync.pass(mut a, mut b)
+    let _ = sync.pass(mut b, mut a)
+    let (a_mine, _) = a.proofs()
+    let _ = a.prove(sync.fake_mac("wrong", a_mine.input()), "whatever")
+    let (_, b_theirs) = b.proofs()
+    let _ = b.prove("x", sync.fake_mac("right", b_theirs.input()))
+    assert sync.pass(mut a, mut b) == [.Closed { reason: "proof" }]
+    assert b.is_closed()
+    assert sync.pass(mut b, mut a) == [.Closed { reason: "proof" }]
+}
+
+test "a proof that comes before the caller knew the key still counts" {
+    let a = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let b = sync.Talk.new(sync.hello_of("bb"), sync.nonce_of("2"))
+    let _ = sync.pass(mut a, mut b)
+    let _ = sync.pass(mut b, mut a)
+    let key = sync.key_of()
+    let (a_mine, a_theirs) = a.proofs()
+    let _ = a.prove(sync.fake_mac(key, a_mine.input()), sync.fake_mac(key, a_theirs.input()))
+    assert sync.pass(mut a, mut b) == []
+    let (b_mine, b_theirs) = b.proofs()
+    assert b.prove(sync.fake_mac(key, b_mine.input()), sync.fake_mac(key, b_theirs.input())) == [.Opened]
+    assert sync.pass(mut b, mut a) == [.Opened]
+}
+
+test "pairing: the right code hands over the key, and then they open" {
+    let a = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let b = sync.Talk.new(sync.hello_of("bb"), sync.nonce_of("2"))
+    let _ = sync.pass(mut a, mut b)
+    let _ = sync.pass(mut b, mut a)
+    a.ask_pairing()
+    assert sync.pass(mut a, mut b) == [.PairingAsked]
+    b.show_code("123456", sync.key_of())
+    assert sync.pass(mut b, mut a) == [.CodeWanted]
+    a.give_code("111 111")
+    assert sync.pass(mut a, mut b) == []
+    assert sync.pass(mut b, mut a) == [.CodeWrong { left: 2 }]
+    a.give_code("123-456")
+    assert sync.pass(mut a, mut b) == [.Paired { key: sync.key_of() }]
+    assert sync.pass(mut b, mut a) == [.Paired { key: sync.key_of() }]
+    let (opened_a, opened_b) = sync.prove_both(mut a, mut b, sync.key_of())
+    assert opened_a == [.Opened]
+    assert opened_b == [.Opened]
+}
+
+test "pairing: three wrong codes end it" {
+    let a = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let b = sync.Talk.new(sync.hello_of("bb"), sync.nonce_of("2"))
+    let _ = sync.pass(mut a, mut b)
+    let _ = sync.pass(mut b, mut a)
+    a.ask_pairing()
+    let _ = sync.pass(mut a, mut b)
+    b.show_code("123456", sync.key_of())
+    let _ = sync.pass(mut b, mut a)
+    let ended: Vec<sync.Event> = []
+    for guess in ["000000", "000001", "000002"] {
+        a.give_code(guess)
+        for e in sync.pass(mut a, mut b) { ended.push(e.clone()) }
+        let _ = sync.pass(mut b, mut a)
+    }
+    assert ended == [.Closed { reason: "code" }]
+    assert b.is_closed()
+    assert a.is_closed()
+}
+
+test "nothing goes over before it is open" {
+    let a = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let b = sync.Talk.new(sync.hello_of("bb"), sync.nonce_of("2"))
+    let _ = sync.pass(mut a, mut b)
+    a.send_clip(sync.Clip { origin: "aa", seq: 1, at: sync.Stamp {}, text: "too soon" })
+    assert a.out.is_empty()
+    let sneaky = sync.Wire { kind: "clip", clip: .Some(sync.Clip { origin: "bb", seq: 1, at: sync.Stamp {}, text: "x" }) }
+    assert b.heard(sneaky.body()) == [.Closed { reason: "order" }]
+}
+
+test "another version or a bad hello is let go" {
+    let a = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let old = sync.Wire { kind: "hello", version: 0, id: "bb", nonce: sync.nonce_of("2") }
+    assert a.heard(old.body()) == [.Closed { reason: "version" }]
+    let c = sync.Talk.new(sync.hello_of("aa"), sync.nonce_of("1"))
+    let itself = sync.Wire { kind: "hello", version: sync.VERSION, id: "aa", nonce: sync.nonce_of("2") }
+    assert c.heard(itself.body()) == [.Closed { reason: "hello" }]
+}

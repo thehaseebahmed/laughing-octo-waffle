@@ -1,0 +1,130 @@
+namespace link
+
+/// Tests stand in for the system's HMAC with Blood's own. The program never uses it.
+priv layer link.Mac.Blood: link.Mac {
+    fn sha256(key: [u8], msg: [u8]) -> Vec<u8> {
+        let out = std.crypto.hmac_sha256(key, msg)
+        [b for b in out]
+    }
+}
+
+const START: u64 = 1700000000000
+
+priv fn folder_for(name: str) -> str needs { std.sys.Fs } {
+    let path = "/tmp/orlok-link-tests/$name"
+    let _ = try std.sys.Fs.remove_tree(path)
+    path
+}
+
+/// Every device in a test is on 127.0.0.1, the one loopback address that macOS has, each with a port of its own.
+priv fn setup_for(name: str, port: u16, folder: str) -> link.Setup {
+    link.Setup { folder: folder.clone(), name: name.clone(), system: "linux", port, address: "127.0.0.1:$port" }
+}
+
+/// Steps both until `done` says so, or a few seconds pass. Gives back all that each one said.
+priv fn run_until(mut a: link.Node, mut b: link.Node, start: u64, rounds: u64) -> (Vec<link.News>, Vec<link.News>) needs { std.sys.Net, std.sys.Fs, std.sys.Random, link.Mac, std.sys.Clock } {
+    let heard_a: Vec<link.News> = []
+    let heard_b: Vec<link.News> = []
+    let now = start
+    for _ in 0..rounds {
+        now += 10
+        a.step(now, [])
+        b.step(now, [])
+        for e in a.take_news() { heard_a.push(e.clone()) }
+        for e in b.take_news() { heard_b.push(e.clone()) }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    (heard_a, heard_b)
+}
+
+priv fn code_in(news: [link.News]) -> str {
+    for e in news { if e is .ShowCode { code, .. } { return code.clone() } }
+    ""
+}
+
+priv fn used_in(news: [link.News]) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in news { if e is .Use { text, .. } { out.push(text.clone()) } }
+    out
+}
+
+priv fn asked_in(news: [link.News]) -> bool {
+    for e in news { if e is .AskCode { .. } { return true } }
+    false
+}
+
+priv fn online_in(news: [link.News]) -> u64 {
+    let n: u64 = 0
+    for e in news { if e is .Peers { peers } { n = 0; for p in peers { if p.online { n += 1 } } } }
+    n
+}
+
+test "two devices pair over the network, sync both ways, and find each other again" {
+    provide { std.sys.Host, link.Mac.Blood } {
+        let fa = link.folder_for("a")
+        let fb = link.folder_for("b")
+        let a = link.Node.open(link.setup_for("Desk", 47891, fa), START)
+        let b = link.Node.open(link.setup_for("Phone", 47892, fb), START)
+        let (_, _) = link.run_until(mut a, mut b, START, 5)
+        a.pair("127.0.0.1:47892", START + 100)
+        let (at_a, at_b) = link.run_until(mut a, mut b, START + 100, 40)
+        let code = link.code_in(at_b)
+        assert code.len() == 6
+        assert link.asked_in(at_a)
+        a.give_code(code)
+        let (paired_a, paired_b) = link.run_until(mut a, mut b, START + 1000, 40)
+        assert paired_a.contains(link.News.Paired { device: "Phone" })
+        assert paired_b.contains(link.News.Paired { device: "Desk" })
+        assert link.online_in(paired_a) == 1
+        assert link.online_in(paired_b) == 1
+
+        a.copied("hello from the desk", START + 2000)
+        let (_, got_b) = link.run_until(mut a, mut b, START + 2000, 30)
+        assert link.used_in(got_b) == ["hello from the desk"]
+        // The phone's own clipboard now says it, and its watcher sees that. It is not sent back.
+        b.copied("hello from the desk", START + 3000)
+        b.copied("and from the phone", START + 3001)
+        let (got_a, _) = link.run_until(mut a, mut b, START + 3000, 30)
+        assert link.used_in(got_a) == ["and from the phone"]
+
+        link.Node.close(move a)
+        link.Node.close(move b)
+        let a2 = link.Node.open(link.setup_for("Desk", 47891, fa), START + 100000)
+        let b2 = link.Node.open(link.setup_for("Phone", 47892, fb), START + 100000)
+        assert a2.peers.peers.len() == 1
+        assert b2.peers.peers.len() == 1
+        // The desk listens first, as the phone dials it: the phone learnt where it listens when they paired.
+        a2.step(START + 100000, [])
+        let (back_a, _) = link.run_until(mut a2, mut b2, START + 100000, 60)
+        assert link.online_in(back_a) == 1
+        b2.copied("after a restart", START + 200000)
+        let (later_a, _) = link.run_until(mut a2, mut b2, START + 200000, 30)
+        assert link.used_in(later_a) == ["after a restart"]
+        link.Node.close(move a2)
+        link.Node.close(move b2)
+    }
+}
+
+test "a wrong code three times pairs nothing" {
+    provide { std.sys.Host, link.Mac.Blood } {
+        let a = link.Node.open(link.setup_for("Desk", 47893, link.folder_for("c")), START)
+        let b = link.Node.open(link.setup_for("Phone", 47894, link.folder_for("d")), START)
+        let (_, _) = link.run_until(mut a, mut b, START, 5)
+        a.pair("127.0.0.1:47894", START + 100)
+        let (_, at_b) = link.run_until(mut a, mut b, START + 100, 40)
+        let right = link.code_in(at_b)
+        let wrong = if right == "000000" { "000001" } else { "000000" }
+        let ended: Vec<link.News> = []
+        for _ in 0..3 {
+            a.give_code(wrong)
+            let (x, _) = link.run_until(mut a, mut b, START + 1000, 20)
+            for e in x { ended.push(e.clone()) }
+        }
+        assert ended.contains(link.News.CodeWrong { left: 2 })
+        assert ended.contains(link.News.NotPaired { reason: "code" })
+        assert a.peers.peers.is_empty()
+        assert b.peers.peers.is_empty()
+        link.Node.close(move a)
+        link.Node.close(move b)
+    }
+}

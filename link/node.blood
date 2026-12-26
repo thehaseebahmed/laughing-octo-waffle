@@ -1,0 +1,531 @@
+/// One device's part of the sync: its peers, its connections and its clipboard as the others know it. It never waits:
+/// `step` does what can be done now, and the caller wakes it when a socket is ready or `due` comes.
+namespace link
+
+/// The HMAC-SHA256 of each system, which every device proves itself with. Empty when there is none.
+pub service Mac {
+    fn sha256(key: [u8], msg: [u8]) -> Vec<u8>;
+}
+
+/// How a node is set up.
+pub struct Setup {
+    /// Where `peers.json` is.
+    pub folder: str
+    /// What this device is called, for the others to show.
+    pub name: str
+    /// macos, windows, linux or android.
+    pub system: str
+    pub port: u16 = sync.PORT
+    /// Listen here instead of on the tailnet address. Only for tests, which have no tailnet.
+    pub address: str = ""
+}
+
+/// What the node has to tell the program around it.
+@derive(Eq, Show)
+pub enum News {
+    /// Put this on the clipboard and in the history: it is the newest copy.
+    Use { text: str, device: str }
+    /// Keep it in the history only: a newer copy is on the clipboard.
+    Keep { text: str, device: str }
+    /// Show this code: another device asks to pair and its person will type it.
+    ShowCode { code: str, device: str }
+    /// Ask the person for the code that the other device shows.
+    AskCode { device: str }
+    CodeWrong { left: u64 }
+    Paired { device: str }
+    /// Pairing ended without a pair: the other device could not be reached, said no or took three wrong codes.
+    NotPaired { reason: str }
+    /// The paired devices, and which of them are connected now.
+    Peers { peers: Vec<link.PeerState> }
+    /// Listening on the tailnet at this address. Empty when this device is not on one now.
+    Listening { address: str }
+    /// `peers.json` could not be read. It was left as it is, and nothing is synced until it is fixed or removed.
+    Unreadable { path: str }
+}
+
+@derive(Eq, Show)
+pub struct PeerState {
+    pub id: str
+    pub name: str
+    pub system: str
+    pub online: bool
+}
+
+/// How long a connection may say nothing before it counts as gone, and how often one says something anyway.
+const QUIET_MS: u64 = 90000
+const PING_MS: u64 = 30000
+/// How long a dial or a greeting may take, and a device that never asks to pair may stay.
+const DIAL_MS: u64 = 5000
+const GREET_MS: u64 = 15000
+/// How long a pairing may wait for a person.
+const PAIR_MS: u64 = 180000
+/// How often a paired device that is not connected is tried again.
+const REDIAL_MS: u64 = 30000
+/// How often to look for the tailnet when this device is not on it.
+const LOOK_MS: u64 = 10000
+const READ_MOST: u64 = 65536
+const PEERS_FILE: str = "peers.json"
+
+priv struct Conn {
+    priv key: u64
+    priv fd: std.os.Fd
+    priv address: str
+    priv dialed: bool
+    priv connecting: bool
+    priv asks_pair: bool
+    priv frames: sync.Frames = sync.Frames.new()
+    priv talk: sync.Talk
+    priv unsent: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv sent: u64 = 0
+    priv since: u64
+    priv heard: u64
+    priv said: u64
+}
+
+pub struct Node {
+    pub setup: link.Setup
+    pub board: sync.Board
+    pub peers: sync.Peers
+    /// Whether peers.json was there and could be read, or was made now.
+    pub usable: bool = true
+    pub address: str = ""
+    priv listener: Option<std.os.Fd> = .None
+    priv conns: Vec<link.Conn> = []
+    priv next_key: u64 = 1
+    priv tried: std.Map<str, u64> = std.Map.new()
+    priv looked: u64 = 0
+    /// Addresses the program heard are on the tailnet, with no device known for them yet.
+    priv hints: Vec<str> = []
+    priv news: Vec<link.News> = []
+    priv told_peers: Vec<link.PeerState> = []
+}
+
+/// Reads peers.json, or makes this device's id and the file.
+pub fn Node.open(setup: link.Setup, now_ms: u64) -> link.Node needs { std.sys.Fs, std.sys.Random } {
+    let path = link.in_folder(setup.folder, PEERS_FILE)
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    let peers = sync.Peers {}
+    let usable = true
+    let news: Vec<link.News> = []
+    match text {
+        .Some(t) => match sync.Peers.read(t) {
+            .Some(p) => peers = p
+            .None => { usable = false; news.push(.Unreadable { path: path.clone() }) }
+        }
+        .None => {}
+    }
+    if usable && peers.id.is_empty() {
+        peers.id = sync.hex(link.random_bytes(sync.NONCE_BYTES))
+        let _ = link.keep_peers(setup.folder, peers)
+    }
+    let board = sync.Board.starting(peers.id, setup.name, now_ms)
+    link.Node { setup: setup.clone(), board, peers, usable, news }
+}
+
+pub fn in_folder(folder: str, name: str) -> str {
+    if folder.ends_with("/") || folder.ends_with("\\") { "$folder$name" } else { "$folder/$name" }
+}
+
+priv fn random_bytes(n: u64) -> Vec<u8> needs { std.sys.Random } {
+    std.sys.Random.bytes(n) ?? Vec.filled(n, 0)
+}
+
+/// Writes peers.json beside the old one and moves it into place. Only its owner may read it.
+pub fn keep_peers(folder: str, peers: sync.Peers) -> bool needs { std.sys.Fs } {
+    let path = link.in_folder(folder, PEERS_FILE)
+    let to = "$path.new"
+    let wrote = try {
+        std.sys.Fs.make_dir_all(folder)?
+        // What a crash left there.
+        if std.sys.Fs.exists(to)? { std.sys.Fs.remove(to)? }
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(to), .CreateNew, 0o600)?
+        let written = try std.sys.Fs.write_all(fd, std.bytes.of_str(peers.written()))
+        std.sys.Fs.close(move fd)?
+        written?
+        std.sys.Fs.rename(to, path)?
+    }
+    wrote.is_ok()
+}
+
+/// The sockets to wake on: each with whether it waits to write.
+pub fn Node.sockets(n: link.Node) -> Vec<(i32, bool)> {
+    let out: Vec<(i32, bool)> = []
+    if n.listener is .Some(l) { out.push((l.borrow().raw_fd(), false)) }
+    for c in n.conns { out.push((c.fd.borrow().raw_fd(), c.connecting || c.sent < c.unsent.len())) }
+    out
+}
+
+/// When `step` should run again even if no socket is ready, in milliseconds since 1970.
+pub fn Node.due(n: link.Node, now_ms: u64) -> u64 {
+    if !n.usable { return now_ms + 3600000 }
+    let soonest = now_ms + if n.address.is_empty() { LOOK_MS } else { 5000 }
+    for c in n.conns { if c.connecting { soonest = std.num.min<u64>(soonest, c.since + DIAL_MS) } }
+    soonest
+}
+
+/// The news since the last time it was asked.
+pub fn Node.take_news(mut n: link.Node) -> Vec<link.News> {
+    std.mem.take(mut n.news)
+}
+
+/// Something was copied on this device.
+pub fn Node.copied(mut n: link.Node, text: str, now_ms: u64) {
+    let clip = n.board.copied(text, now_ms) ?? return
+    for c in mut n.conns { c.talk.send_clip(clip) }
+}
+
+/// What the program put on the clipboard could not be put there.
+pub fn Node.not_used(mut n: link.Node) { n.board.not_used() }
+
+/// The addresses that Tailscale says are online, from a device that can ask it. A paired device found among them is
+/// tried at once.
+pub fn Node.online(mut n: link.Node, addresses: [str]) {
+    n.hints = [a.clone() for a in addresses if sync.is_tailnet(a)]
+    for a in n.hints { let _ = n.tried.remove(a) }
+}
+
+/// The person asked to pair with the device at `address`.
+pub fn Node.pair(mut n: link.Node, address: str, now_ms: u64) needs { std.sys.Net, std.sys.Random } {
+    let trimmed = address.trim()
+    for i in 0..n.conns.len() { if n.conns[i].asks_pair { n.drop(i, "pairing again"); break } }
+    if !n.dial(trimmed, true, now_ms) { n.news.push(.NotPaired { reason: "unreachable" }) }
+}
+
+/// The code that the person typed.
+pub fn Node.give_code(mut n: link.Node, code: str) {
+    for i in 0..n.conns.len() { if n.conns[i].asks_pair { n.conns[i].talk.give_code(code) } }
+}
+
+/// The person stopped a pairing, here or by closing what showed the code.
+pub fn Node.stop_pairing(mut n: link.Node) needs { std.sys.Net } {
+    let i: u64 = 0
+    while i < n.conns.len() {
+        if n.conns[i].asks_pair || n.conns[i].talk.is_showing() { n.drop(i, "stopped") } else { i += 1 }
+    }
+}
+
+/// Forgets a paired device and ends its connection.
+pub fn Node.forget(mut n: link.Node, id: str) needs { std.sys.Fs, std.sys.Net } {
+    n.peers.forget(id)
+    let _ = link.keep_peers(n.setup.folder, n.peers)
+    let i: u64 = 0
+    while i < n.conns.len() {
+        if n.conns[i].talk.peer is .Some(h) && h.id == id { n.drop(i, "forgotten") } else { i += 1 }
+    }
+    n.tell_peers()
+}
+
+/// A new name for this device, sent with the next connection.
+pub fn Node.rename(mut n: link.Node, name: str) { n.setup.name = name.clone(); n.board.name = name.clone() }
+
+/// Ends every connection and stops listening.
+pub fn Node.close(move n: link.Node) needs { std.sys.Net } {
+    let link.Node { listener, conns, .. } = move n
+    Vec.drain_with(move conns) { move c =>
+        let link.Conn { fd, .. } = move c
+        std.sys.Net.close_quiet(move fd)
+    }
+    if move listener is .Some(l) { std.sys.Net.close_quiet(move l) }
+}
+
+/// Does everything that can be done now.
+pub fn Node.step(mut n: link.Node, now_ms: u64, local: [str]) needs { std.sys.Net, std.sys.Fs, std.sys.Random, link.Mac } {
+    if !n.usable { return }
+    n.listen(now_ms, local)
+    n.accept(now_ms)
+    let i: u64 = 0
+    while i < n.conns.len() {
+        if n.serve(i, now_ms) { i += 1 }
+    }
+    n.redial(now_ms)
+    n.tell_peers()
+}
+
+/// Listens on this device's tailnet address, and again when that address changes. `local` is this device's own
+/// addresses, from `std.sys.Net.local_addrs` or the system.
+priv fn Node.listen(mut n: link.Node, now_ms: u64, local: [str]) needs { std.sys.Net } {
+    if n.listener is .Some && now_ms < n.looked + LOOK_MS { return }
+    if n.listener is .None && n.looked != 0 && now_ms < n.looked + LOOK_MS { return }
+    n.looked = now_ms
+    let address = if n.setup.address.is_empty() { sync.tailnet_of(local) } else { n.setup.address.clone() }
+    if address == n.address && n.listener is .Some { return }
+    let old = n.listener.take()
+    if move old is .Some(l) { std.sys.Net.close_quiet(move l) }
+    n.address = address.clone()
+    if address.is_empty() { n.news.push(.Listening { address: "" }); return }
+    let at = n.socket_of(address) ?? return
+    let opened: Option<std.os.Fd> = try std.sys.Net.listen(at, std.sys.ListenOptions {})
+    let fd = opened ?? { n.address = ""; return }
+    if (try std.sys.Net.set_nonblocking(fd, true)).is_err() { std.sys.Net.close_quiet(move fd); n.address = ""; return }
+    let before = move n.listener
+    if move before is .Some(l) { std.sys.Net.close_quiet(move l) }
+    n.listener = .Some(move fd)
+    n.news.push(.Listening { address: address.clone() })
+}
+
+priv fn Node.accept(mut n: link.Node, now_ms: u64) needs { std.sys.Net, std.sys.Random } {
+    loop {
+        let got = n.waiting()
+        let fd = got ?? break
+        // Where it came from is not asked here: the listener is on the tailnet address only, and the proof decides.
+        if (try std.sys.Net.set_nonblocking(fd, true)).is_err() { std.sys.Net.close_quiet(move fd); continue }
+        n.add(move fd, "", false, false, false, now_ms)
+    }
+}
+
+/// A connection that waits to be taken, if any.
+priv fn Node.waiting(n: link.Node) -> Option<std.os.Fd> needs { std.sys.Net } {
+    match n.listener {
+        .Some(l) => {
+            let got: Option<std.os.Fd> = try std.sys.Net.accept_nonblocking(l)
+            got
+        }
+        .None => .None
+    }
+}
+
+priv fn Node.add(mut n: link.Node, move fd: std.os.Fd, address: str, dialed: bool, connecting: bool, asks_pair: bool, now_ms: u64) needs { std.sys.Random } {
+    let me = sync.Hello { id: n.peers.id.clone(), name: n.setup.name.clone(), system: n.setup.system.clone(), address: n.address.clone() }
+    let talk = sync.Talk.new(me, sync.hex(link.random_bytes(sync.NONCE_BYTES)))
+    let key = n.next_key
+    n.next_key += 1
+    n.conns.push(link.Conn { key, fd: move fd, address: address.clone(), dialed, connecting, asks_pair, talk, since: now_ms, heard: now_ms, said: now_ms })
+}
+
+/// Where a place is: an address and Orlok's port. A test's place may name its own port after a colon, since macOS
+/// has only one loopback address and two devices there need a port each.
+priv fn Node.socket_of(n: link.Node, place: str) -> Option<std.sys.SocketAddr> {
+    let parts = place.split(":")
+    if parts.len() > 2 || (parts.len() == 2 && n.setup.address.is_empty()) { return .None }
+    let ip: Option<std.sys.Ipv4Addr> = try std.sys.Ipv4Addr.parse(parts[0])
+    let at = ip ?? return .None
+    if parts.len() == 1 { return .Some(std.sys.SocketAddr.v4(at, n.setup.port)) }
+    let digits = parts[1]
+    if digits.is_empty() || digits.len() > 5 { return .None }
+    let port: u64 = 0
+    for b in std.bytes.of_str(digits).view_of() {
+        if b < 48u8 || b > 57u8 { return .None }
+        port = port * 10 + (b - 48u8).to_u64()
+    }
+    if port == 0 || port > 65535 { return .None }
+    .Some(std.sys.SocketAddr.v4(at, port.to_u16()))
+}
+
+/// Starts a connection. False when it could not even start.
+priv fn Node.dial(mut n: link.Node, address: str, asks_pair: bool, now_ms: u64) -> bool needs { std.sys.Net, std.sys.Random } {
+    let _ = n.tried.insert(address.clone(), now_ms)
+    let at = n.socket_of(address) ?? return false
+    let started: Option<std.os.TcpConnectStart> = try std.sys.Net.connect_start(at)
+    match move started {
+        .Some(.Connected { fd }) => { n.add(move fd, address, true, false, asks_pair, now_ms); true }
+        .Some(.InProgress { fd }) => { n.add(move fd, address, true, true, asks_pair, now_ms); true }
+        .None => false
+    }
+}
+
+/// Tries the paired devices that are not connected, each at most every half minute, at the places it knows for them.
+priv fn Node.redial(mut n: link.Node, now_ms: u64) needs { std.sys.Net, std.sys.Random } {
+    if n.address.is_empty() { return }
+    let places: Vec<str> = []
+    for p in n.peers.peers {
+        if n.connected_to(p.id) { continue }
+        if !p.address.is_empty() && p.address != n.address { places.push(p.address.clone()) }
+    }
+    for h in n.hints { if h != n.address && !places.contains(h) { places.push(h.clone()) } }
+    for a in places {
+        if n.busy_with(a) { continue }
+        let last: Option<u64> = try n.tried.get(a)
+        if last is .Some(t) { if now_ms < t + REDIAL_MS { continue } }
+        let _ = n.dial(a, false, now_ms)
+    }
+}
+
+priv fn Node.connected_to(n: link.Node, id: str) -> bool {
+    for c in n.conns { if c.talk.peer is .Some(h) && h.id == id && !c.talk.is_closed() { return true } }
+    false
+}
+
+priv fn Node.busy_with(n: link.Node, address: str) -> bool {
+    for c in n.conns { if c.address == address { return true } }
+    false
+}
+
+/// Serves one connection. False when it was dropped, so the next one is at the same place.
+priv fn Node.serve(mut n: link.Node, i: u64, now_ms: u64) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Random, link.Mac } {
+    if n.conns[i].connecting {
+        if now_ms > n.conns[i].since + DIAL_MS { return n.fail(i, "unreachable") }
+        let done = try std.sys.Net.connect_finish(n.conns[i].fd)
+        match done {
+            .Ok(_) => n.conns[i].connecting = false
+            .Err(e) => if e.kind == .WouldBlock { return true } else { return n.fail(i, "unreachable") }
+        }
+    }
+    // Read what came.
+    let buffer = std.bytes.Bytes.with_capacity(READ_MOST)
+    let ended = false
+    loop {
+        buffer.clear()
+        let got = try std.sys.Net.recv_upto(n.conns[i].fd, mut buffer, READ_MOST)
+        match got {
+            .Ok(0) => { ended = true; break }
+            .Ok(_) => { n.conns[i].frames.add(buffer.view_of()); n.conns[i].heard = now_ms }
+            .Err(e) => { ended = e.kind != .WouldBlock; break }
+        }
+    }
+    loop {
+        match n.conns[i].frames.next() {
+            .More => break
+            .TooLarge => return n.fail(i, "too large")
+            .Body { text } => {
+                let events = n.conns[i].talk.heard(text)
+                for e in events { n.act(i, e, now_ms) }
+            }
+        }
+    }
+    // What it said last is heard before it counts as gone.
+    if ended { return n.fail(i, "gone") }
+    // Time.
+    let c = n.conns[i]
+    if !c.talk.is_open() && !c.talk.is_closed() {
+        let limit = if c.asks_pair || c.talk.is_showing() || c.talk.is_pairing() { PAIR_MS } else { GREET_MS }
+        if now_ms > c.since + limit { let _ = n.conns[i].talk.end("slow") }
+    }
+    if n.conns[i].talk.is_open() {
+        if now_ms > n.conns[i].heard + QUIET_MS { return n.fail(i, "quiet") }
+        if now_ms > n.conns[i].said + PING_MS { n.conns[i].talk.ping() }
+    }
+    // Send what is waiting.
+    n.flush(i, now_ms)
+    if n.conns[i].talk.is_closed() && n.conns[i].sent >= n.conns[i].unsent.len() { return n.fail(i, "") }
+    true
+}
+
+/// Moves what the talk wants to say into the bytes to send, and sends as much as the socket takes.
+priv fn Node.flush(mut n: link.Node, i: u64, now_ms: u64) needs { std.sys.Net } {
+    if n.conns[i].connecting { return }
+    let bodies = n.conns[i].talk.out.clone()
+    n.conns[i].talk.out = []
+    if !bodies.is_empty() {
+        if n.conns[i].sent >= n.conns[i].unsent.len() { n.conns[i].unsent.clear(); n.conns[i].sent = 0 }
+        for b in bodies { for byte in sync.framed(b) { n.conns[i].unsent.push_byte(byte) } }
+        n.conns[i].said = now_ms
+    }
+    while n.conns[i].sent < n.conns[i].unsent.len() {
+        let went = try std.sys.Net.send_from(n.conns[i].fd, n.conns[i].unsent, n.conns[i].sent)
+        match went {
+            .Ok(0) => break
+            .Ok(k) => n.conns[i].sent += k
+            .Err(_) => break
+        }
+    }
+}
+
+/// Acts on what a talk says happened.
+priv fn Node.act(mut n: link.Node, i: u64, event: sync.Event, now_ms: u64) needs { std.sys.Fs, std.sys.Random, link.Mac } {
+    match event {
+        .Greeted { id, name, system } => {
+            if n.conns[i].asks_pair { n.conns[i].talk.ask_pairing(); return }
+            let known = n.peers.find(id) ?? return
+            let _ = name
+            let _ = system
+            n.prove(i, known.key)
+        }
+        .PairingAsked => {
+            let random = link.random_bytes(4)
+            let code = sync.code_of(random)
+            let key = sync.hex(link.random_bytes(sync.KEY_BYTES))
+            n.conns[i].talk.show_code(code, key)
+            n.news.push(.ShowCode { code: code.clone(), device: n.device_of(i) })
+        }
+        .CodeWanted => n.news.push(.AskCode { device: n.device_of(i) })
+        .CodeWrong { left } => n.news.push(.CodeWrong { left })
+        .Paired { key } => {
+            let hello = n.conns[i].talk.peer ?? return
+            n.peers.keep(sync.Peer { id: hello.id.clone(), name: hello.name.clone(), system: hello.system.clone(), key: key.clone(), address: n.place_of(i), seen: now_ms })
+            let _ = link.keep_peers(n.setup.folder, n.peers)
+            n.conns[i].asks_pair = false
+            n.news.push(.Paired { device: hello.name.clone() })
+            n.prove(i, key)
+        }
+        .Opened => n.opened(i, now_ms)
+        .Arrived { clip } => n.arrived(i, clip, now_ms)
+        .Spotted { spots } => if n.peers.heard_of(spots) { let _ = link.keep_peers(n.setup.folder, n.peers) }
+        .Closed { reason } => if n.conns[i].asks_pair || reason == "code" { n.news.push(.NotPaired { reason: reason.clone() }) }
+    }
+}
+
+/// Where the peer of a connection can be dialled: where it was dialled, or where it says it listens.
+priv fn Node.place_of(n: link.Node, i: u64) -> str {
+    if !n.conns[i].address.is_empty() { return n.conns[i].address.clone() }
+    match n.conns[i].talk.peer {
+        .Some(h) => if sync.is_tailnet(h.address) || !n.setup.address.is_empty() { h.address.clone() } else { "" }
+        .None => ""
+    }
+}
+
+priv fn Node.device_of(n: link.Node, i: u64) -> str {
+    match n.conns[i].talk.peer { .Some(h) => if h.name.is_empty() { n.conns[i].address.clone() } else { h.name.clone() }, .None => n.conns[i].address.clone() }
+}
+
+priv fn Node.prove(mut n: link.Node, i: u64, key_hex: str) needs { link.Mac } {
+    let key = sync.unhex(key_hex) ?? { let _ = n.conns[i].talk.end("key"); return }
+    let (mine, theirs) = n.conns[i].talk.proofs()
+    let a = link.Mac.sha256(key, std.bytes.of_str(mine.input()).view_of())
+    let b = link.Mac.sha256(key, std.bytes.of_str(theirs.input()).view_of())
+    if a.len() != 32 || b.len() != 32 { let _ = n.conns[i].talk.end("no hmac"); return }
+    let _ = n.conns[i].talk.prove(sync.hex(a), sync.hex(b))
+    // A proof that arrived first makes it open now.
+    if n.conns[i].talk.is_open() { n.opened(i, 0) }
+}
+
+priv fn Node.opened(mut n: link.Node, i: u64, now_ms: u64) {
+    let hello = n.conns[i].talk.peer ?? return
+    // Two devices that dialled each other at once: the one dialled by the smaller id stays.
+    for j in 0..n.conns.len() {
+        if j == i || !n.conns[j].talk.is_open() { continue }
+        let other = n.conns[j].talk.peer ?? continue
+        if other.id != hello.id { continue }
+        let keep_new = if n.conns[i].dialed { n.peers.id < hello.id } else { hello.id < n.peers.id }
+        let _ = if keep_new { n.conns[j].talk.end("twice") } else { n.conns[i].talk.end("twice") }
+        if !keep_new { return }
+    }
+    let seen = if now_ms == 0 { n.conns[i].heard } else { now_ms }
+    n.peers.reached(hello.id, n.place_of(i), seen)
+    n.conns[i].talk.send_spots(n.peers.spots())
+    if n.board.current is .Some(c) { n.conns[i].talk.send_clip(c) }
+}
+
+priv fn Node.arrived(mut n: link.Node, from: u64, clip: sync.Clip, now_ms: u64) {
+    match n.board.arrived(clip, now_ms) {
+        .Drop => return
+        .Use => n.news.push(.Use { text: clip.text.clone(), device: clip.device.clone() })
+        .Keep => n.news.push(.Keep { text: clip.text.clone(), device: clip.device.clone() })
+    }
+    for j in 0..n.conns.len() { if j != from { n.conns[j].talk.send_clip(clip) } }
+}
+
+/// Drops a connection and says why. Always false, for `serve` to answer with.
+priv fn Node.fail(mut n: link.Node, i: u64, reason: str) -> bool needs { std.sys.Net } {
+    if n.conns[i].asks_pair && !n.conns[i].talk.is_closed() { n.news.push(.NotPaired { reason: reason.clone() }) }
+    n.drop(i, reason)
+    false
+}
+
+priv fn Node.drop(mut n: link.Node, i: u64, reason: str) needs { std.sys.Net } {
+    let c = n.conns.remove(i) ?? return
+    let link.Conn { fd, .. } = move c
+    let _ = reason
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn Node.tell_peers(mut n: link.Node) {
+    let states: Vec<link.PeerState> = [link.PeerState { id: p.id.clone(), name: p.name.clone(), system: p.system.clone(), online: n.connected_open(p.id) } for p in n.peers.peers]
+    if states == n.told_peers { return }
+    n.told_peers = states.clone()
+    n.news.push(.Peers { peers: states })
+}
+
+priv fn Node.connected_open(n: link.Node, id: str) -> bool {
+    for c in n.conns { if c.talk.is_open() && c.talk.peer is .Some(h) && h.id == id { return true } }
+    false
+}

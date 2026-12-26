@@ -1,0 +1,191 @@
+/// The one screen: whether this phone is on the tailnet, a button that sends the clipboard, the code while a computer
+/// pairs with it, the paired devices, and what was synced last.
+namespace phone
+
+/// How many synced texts the screen keeps.
+pub const RECENT_MOST: u64 = 20
+
+@derive(Eq, Show)
+pub struct Recent {
+    pub text: str
+    pub device: str
+    /// Sent from this phone, or came to it.
+    pub mine: bool
+}
+
+/// What the screen asks the app to do, which only Java can.
+@derive(Eq, Show)
+pub enum Ask {
+    /// Read the clipboard, which only a screen in front may, and send it.
+    Send
+    /// Put this on the clipboard.
+    Copy { text: str }
+    Forget { id: str }
+    StopPairing
+}
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    Send
+    Copy { index: u64 }
+    Forget { index: u64 }
+    StopPairing
+}
+
+pub struct Model {
+    pub theme: ui.tokens.Theme = .Dark
+    /// This phone's address on the tailnet, or empty when it is not on one.
+    pub address: str = ""
+    /// Whether the sync said anything yet.
+    pub heard: bool = false
+    pub broken: bool = false
+    pub devices: Vec<phone.Device> = []
+    pub recent: Vec<phone.Recent> = []
+    /// The code a computer waits for, and its name.
+    pub code: Option<(str, str)> = .None
+    /// One line about what happened last, such as a pairing.
+    pub said: str = ""
+    /// What the app has to do, in order. The app empties it.
+    pub asks: Vec<phone.Ask> = []
+    /// Insets of the system's bars, in dp.
+    pub top: f32 = 0.0
+    pub bottom: f32 = 0.0
+}
+
+/// Takes in one line from the sync.
+pub fn Model.hear(mut m: phone.Model, l: phone.Line) {
+    m.heard = true
+    match l.news {
+        "use" | "keep" => m.remember(l.text, l.device, false)
+        "listening" => m.address = l.address.clone()
+        "peers" => m.devices = l.devices.clone()
+        "code" => { m.code = .Some((l.code.clone(), l.device.clone())); m.said = "" }
+        "paired" => { m.code = .None; m.said = "Paired with ${l.device}" }
+        "unpaired" => { m.code = .None; m.said = phone.not_paired(l.reason) }
+        "broken" => m.broken = true
+        _ => {}
+    }
+}
+
+priv fn not_paired(reason: str) -> str {
+    match reason {
+        "code" => "Not paired: the code was wrong three times"
+        "slow" => "Not paired: nobody typed the code in time"
+        "stopped" => ""
+        _ => "Not paired: the other device is gone"
+    }
+}
+
+/// Something was sent from here.
+pub fn Model.sent(mut m: phone.Model, text: str) { m.remember(text, "", true) }
+
+priv fn Model.remember(mut m: phone.Model, text: str, device: str, mine: bool) {
+    if text.trim().is_empty() { return }
+    let kept: Vec<phone.Recent> = [phone.Recent { text: text.clone(), device: device.clone(), mine }]
+    for r in m.recent { if r.text != text && kept.len() < phone.RECENT_MOST { kept.push(r.clone()) } }
+    m.recent = kept
+}
+
+pub fn Model.on(mut m: phone.Model, msg: phone.Msg) {
+    match msg {
+        .Send => m.asks.push(.Send)
+        .Copy { index } => if index < m.recent.len() { m.asks.push(.Copy { text: m.recent[index].text.clone() }) }
+        .Forget { index } => if index < m.devices.len() { m.asks.push(.Forget { id: m.devices[index].id.clone() }) }
+        .StopPairing => { m.code = .None; m.asks.push(.StopPairing) }
+    }
+}
+
+/// One line of a text, at most so many letters, for a row.
+pub fn first_line(text: str, most: u64) -> str {
+    let line = text.trim().split("\n")[0].trim().clone()
+    let out = ""
+    let n: u64 = 0
+    for ch in line.chars() {
+        if n == most { out.push("…"); break }
+        out.push_char(ch)
+        n += 1
+    }
+    out
+}
+
+priv fn style_of(mut v: ui.View<phone.Msg>, face: view.Face, size: f32, ink: u32) -> ui.StyleId {
+    v.style(ui.Style { font: face.font(size), color: .Some(view.solid(ink)) })
+}
+
+pub fn draw(m: phone.Model, mut v: ui.View<phone.Msg>) {
+    let c = view.Colors.of(.Orlok, m.theme)
+    let ground = v.style(ui.Style { bg: .Some(view.solid(c.ground)) })
+    let title = phone.style_of(mut v, .Bold, 28.0, c.ink)
+    let head = phone.style_of(mut v, .Bold, 13.0, c.ink_dim)
+    let body = phone.style_of(mut v, .Regular, 15.0, c.ink)
+    let dim = phone.style_of(mut v, .Regular, 13.0, c.ink_dim)
+    let red = phone.style_of(mut v, .Regular, 13.0, c.blood_text)
+    let card = v.style(ui.Style { bg: .Some(view.solid(c.slab)), radius: 12.0 })
+    let button = v.style(ui.Style { bg: .Some(view.solid(c.blood)), radius: 12.0, pressed_bg: .Some(view.solid(c.blood_text)) })
+    let on_button = phone.style_of(mut v, .Bold, 17.0, c.blood_ink)
+    let row = v.style(ui.Style { radius: 10.0, pressed_bg: .Some(view.solid(c.slab_hover)) })
+    v.col("screen", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 20.0, right: 20.0, top: 16.0 + m.top, bottom: 16.0 + m.bottom }, gap: 14.0, style: ground }) { mut v =>
+        v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            v.text("name", core.NAME, title)
+            let (state, bad) = phone.state_of(m)
+            v.text("state", state, if bad { red } else { dim })
+        }
+        v.row("send", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, align: .Center, justify: .Center, style: button }) { mut v =>
+            v.on_click(.Send)
+            v.text("label", "Send Clipboard", on_button)
+        }
+        if m.code.clone() is .Some((code, device)) {
+            let big = phone.style_of(mut v, .Bold, 40.0, c.blood_text)
+            v.col("pairing", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(16.0, 16.0), gap: 8.0, style: card }) { mut v =>
+                v.text("who", "Type this code on $device", body)
+                v.text("code", "${code[0..3]} ${code[3..6]}", big)
+                v.row("stop", ui.Box { w: .Hug, h: .Fixed { pt: 36.0 }, align: .Center, style: row }) { mut v =>
+                    v.on_click(.StopPairing)
+                    v.text("label", "Stop", dim)
+                }
+            }
+        }
+        if !m.said.is_empty() { v.text("said", m.said, dim) }
+        v.text("devices-head", "PAIRED DEVICES", head)
+        v.col("devices", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 6.0), style: card }) { mut v =>
+            if m.devices.is_empty() { v.text("none", "None yet. In Orlok on a computer, choose Pair a Device.", dim) }
+            for i in 0..m.devices.len() {
+                let d = m.devices[i]
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, gap: 10.0, align: .Center }) { mut v =>
+                    v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { bg: .Some(view.solid(if d.online { c.blood } else { c.line })), corners: .Capsule }) })
+                    v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        v.text("name", if d.name.is_empty() { d.id[0..8].clone() } else { d.name.clone() }, body)
+                        v.text("state", if d.online { "Connected" } else { "Not reachable now" }, dim)
+                    }
+                    v.row("forget", ui.Box { w: .Hug, h: .Fixed { pt: 36.0 }, pad: ui.Insets.xy(8.0, 0.0), align: .Center, style: row }) { mut v =>
+                        v.on_click(.Forget { index: i })
+                        v.text("label", "Forget", dim)
+                    }
+                }
+            }
+        }
+        v.text("recent-head", "LAST SYNCED", head)
+        v.scroll("recent", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+            if m.recent.is_empty() { v.row("none", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 12.0) }) { mut v => v.text("words", "Nothing yet. What you copy on a paired computer shows here.", dim) } }
+            for i in 0..m.recent.len() {
+                let r = m.recent[i]
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 10.0), gap: 2.0, style: row }) { mut v =>
+                    v.on_click(.Copy { index: i })
+                    v.text("text", phone.first_line(r.text, 80), body)
+                    v.text("from", if r.mine { "Sent from this phone" } else if r.device.is_empty() { "From a paired device" } else { "From ${r.device}" }, dim)
+                }
+            }
+        }
+    }
+}
+
+/// The line under the name, and whether it is bad news.
+pub fn state_of(m: phone.Model) -> (str, bool) {
+    if m.broken { return ("The list of paired devices cannot be read. Reinstalling Orlok starts it again.", true) }
+    if !m.heard { return ("Starting…", false) }
+    if m.address.is_empty() { return ("Not on a tailnet. Open Tailscale and connect.", true) }
+    let online: u64 = 0
+    for d in m.devices { if d.online { online += 1 } }
+    if m.devices.is_empty() { return ("On your tailnet as ${m.address}", false) }
+    ("$online of ${m.devices.len()} paired ${if m.devices.len() == 1 { "device" } else { "devices" }} connected", false)
+}

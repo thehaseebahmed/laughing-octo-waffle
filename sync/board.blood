@@ -1,0 +1,92 @@
+/// What is on the clipboard across the devices, and what to do with a copy, here or from elsewhere.
+namespace sync
+
+/// The longest text that is sent, in bytes. The launcher keeps no longer one either.
+pub const TEXT_MOST: u64 = 262144
+
+/// One copy, as it travels.
+@derive(Eq, Show, std.Json)
+pub struct Clip {
+    /// The device it was copied on.
+    pub origin: str
+    /// That device's own count, one higher with every copy it sends.
+    pub seq: u64
+    pub at: sync.Stamp
+    /// The name of the device it was copied on, for the history to show.
+    pub device: str = ""
+    pub text: str = ""
+}
+
+/// Whether `a` is newer than `b`: the later stamp, and of two at the same moment the larger origin.
+pub fn Clip.newer(a: sync.Clip, b: sync.Clip) -> bool {
+    a.at.after(b.at) || (a.at == b.at && a.origin > b.origin)
+}
+
+/// What to do with a copy that came from a peer.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    /// It is the newest: put it on the clipboard, keep it in the history and pass it on.
+    Use
+    /// Newer ones are here already: keep it in the history and pass it on, but leave the clipboard.
+    Keep
+    /// Heard before, or our own: nothing.
+    Drop
+}
+
+/// What this device knows. `seq` and `clock` are worth keeping between runs, so that a count is never used twice.
+pub struct Board {
+    pub me: str
+    pub name: str = ""
+    pub seq: u64 = 0
+    pub clock: sync.Stamp = sync.Stamp {}
+    /// What is on the clipboard everywhere, as far as this device knows.
+    pub current: Option<sync.Clip> = .None
+    /// The highest count heard from each device.
+    priv heard: std.Map<str, u64> = std.Map.new()
+    /// What this device put on its clipboard because a peer sent it. Seeing it copied is not a new copy.
+    priv echo: Option<str> = .None
+}
+
+pub fn Board.new(me: str, name: str) -> sync.Board { sync.Board { me: me.clone(), name: name.clone() } }
+
+/// A board for a run that starts now. Its count starts at the clock, so a run after a crash never sends a count that
+/// the one before it used, and nothing needs to be written down for it.
+pub fn Board.starting(me: str, name: str, now_ms: u64) -> sync.Board { sync.Board { seq: now_ms, ..sync.Board.new(me, name) } }
+
+/// Something was copied here. The copy to send, or none when it is not for sending: empty, too long, the same as what
+/// is on the clipboard already, or what a peer just sent.
+pub fn Board.copied(mut b: sync.Board, text: str, now_ms: u64) -> Option<sync.Clip> {
+    let echo = b.echo.take()
+    if echo is .Some(e) { if e == text { return .None } }
+    if text.trim().is_empty() || text.len() > sync.TEXT_MOST { return .None }
+    if b.current is .Some(c) { if c.text == text { return .None } }
+    b.seq += 1
+    b.clock = b.clock.tick(now_ms)
+    let clip = sync.Clip { origin: b.me.clone(), seq: b.seq, at: b.clock, device: b.name.clone(), text: text.clone() }
+    b.current = .Some(clip.clone())
+    let _ = b.heard.insert(b.me.clone(), b.seq)
+    .Some(clip)
+}
+
+/// A copy came from a peer.
+pub fn Board.arrived(mut b: sync.Board, clip: sync.Clip, now_ms: u64) -> sync.Verdict {
+    if clip.origin == b.me || clip.origin.is_empty() || clip.text.len() > sync.TEXT_MOST { return .Drop }
+    let known: Option<u64> = try b.heard.get(clip.origin)
+    if known is .Some(seq) { if clip.seq <= seq { return .Drop } }
+    let _ = b.heard.insert(clip.origin.clone(), clip.seq)
+    b.clock = b.clock.heard(clip.at, now_ms)
+    let newest = match b.current { .Some(c) => clip.newer(c), .None => true }
+    if !newest { return .Keep }
+    b.current = .Some(clip.clone())
+    b.echo = .Some(clip.text.clone())
+    .Use
+}
+
+/// The clipboard could not take what a peer sent, so a copy of the same text later is a real copy.
+pub fn Board.not_used(mut b: sync.Board) { b.echo = .None }
+
+/// The highest count heard from a device, or 0.
+pub fn Board.heard_from(b: sync.Board, origin: str) -> u64 {
+    let known: Option<u64> = try b.heard.get(origin)
+    known ?? 0
+}

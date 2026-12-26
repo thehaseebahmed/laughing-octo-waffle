@@ -1,0 +1,24 @@
+/// A hybrid logical clock: the wall clock in milliseconds, and a count for what happened in the same one. It never goes
+/// back, and what a device heard of is always before what it does next, even when its own clock is wrong.
+namespace sync
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Stamp {
+    pub ms: u64 = 0
+    pub n: u64 = 0
+}
+
+/// Whether `a` comes after `b`.
+pub fn Stamp.after(a: sync.Stamp, b: sync.Stamp) -> bool { a.ms > b.ms || (a.ms == b.ms && a.n > b.n) }
+
+/// The stamp of something that happens here now.
+pub fn Stamp.tick(last: sync.Stamp, now_ms: u64) -> sync.Stamp {
+    if now_ms > last.ms { sync.Stamp { ms: now_ms, n: 0 } } else { sync.Stamp { ms: last.ms, n: last.n + 1 } }
+}
+
+/// The clock after hearing of `heard`.
+pub fn Stamp.heard(last: sync.Stamp, heard: sync.Stamp, now_ms: u64) -> sync.Stamp {
+    let ms = std.num.max<u64>(now_ms, std.num.max<u64>(last.ms, heard.ms))
+    let n = if ms == last.ms && ms == heard.ms { std.num.max<u64>(last.n, heard.n) + 1 } else if ms == last.ms { last.n + 1 } else if ms == heard.ms { heard.n + 1 } else { 0 }
+    sync.Stamp { ms, n }
+}

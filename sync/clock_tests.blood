@@ -1,0 +1,23 @@
+namespace sync
+
+test "the clock never goes back" {
+    let a = sync.Stamp.tick(sync.Stamp {}, 1000)
+    assert a == sync.Stamp { ms: 1000, n: 0 }
+    let b = a.tick(900)
+    assert b == sync.Stamp { ms: 1000, n: 1 }
+    assert b.after(a)
+    let c = b.tick(1200)
+    assert c == sync.Stamp { ms: 1200, n: 0 }
+}
+
+test "what was heard of comes before what happens next" {
+    let mine = sync.Stamp { ms: 1000, n: 3 }
+    let theirs = sync.Stamp { ms: 5000, n: 2 }
+    let now = mine.heard(theirs, 1100)
+    assert now == sync.Stamp { ms: 5000, n: 3 }
+    assert now.after(theirs)
+    assert now.tick(1200).after(theirs)
+    let same = sync.Stamp { ms: 1000, n: 7 }.heard(sync.Stamp { ms: 1000, n: 2 }, 900)
+    assert same == sync.Stamp { ms: 1000, n: 8 }
+    assert sync.Stamp { ms: 10, n: 0 }.heard(sync.Stamp { ms: 20, n: 0 }, 30) == sync.Stamp { ms: 30, n: 0 }
+}

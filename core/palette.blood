@@ -84,6 +84,8 @@ pub struct Palette {
     pub indexing: bool = false
     pub details: Option<core.FileDetails> = .None
     pub quicklinks: core.Quicklinks = core.Quicklinks {}
+    /// The devices that the clipboard is synced with, and a pairing.
+    pub devices: core.Devices = core.Devices {}
     /// The quicklink whose field has the keyboard, and which field that is.
     asked: Option<(str, u64)> = .None
     /// What is typed for quicklinks so far: whose, the value's name and the value. And the ones left empty.
@@ -227,6 +229,14 @@ pub enum Outcome {
     CopyFile { path: str }
     PasteFile { path: str, stay: bool }
     FetchRates
+    /// Pair with the device at this tailnet address.
+    Pair { address: str }
+    /// The code that the person typed for a pairing.
+    SyncCode { code: str }
+    /// Stop syncing with this device.
+    Forget { id: str }
+    /// The person left a pairing.
+    StopPairing
     /// Ask this app to end, or with `force` end it without asking. The launcher hides.
     EndApp { id: str, force: bool }
     /// End this app, and open it again once it has ended, within five seconds.
@@ -270,6 +280,7 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.clip_filter = .All
     p.file_filter = .All
     p.form = .None
+    p.devices.said = ""
     p.emoji_columns = .None
     p.asked = .None
     p.values = []
@@ -329,6 +340,7 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     if p.files_are_off() { return .Some("Turn On File Search") }
     if p.mode == .LinkForm { return .Some("Save") }
+    if p.mode == .Devices { return p.device_verb() }
     if p.mode == .Quicklinks { return if p.chosen_link() is .Some { .Some("Open Quicklink") } else if p.quicklinks.locked { .None } else { .Some("New Quicklink") } }
     if p.chosen_file() is .Some { return .Some("Open") }
     if p.chosen_emoji() is .Some { return .Some(p.paste_words()) }
@@ -503,9 +515,10 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Devices { p.answer = .None; p.colour = .None }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.sections = p.file_sections(); return }
+    if p.mode == .Devices { p.sections = p.device_sections(); return }
     if p.mode == .Quicklinks || p.mode == .LinkForm { p.sections = if p.mode == .Quicklinks { p.link_sections() } else { [] }; return }
     if p.mode == .Emoji { p.sections = p.emoji_sections(); return }
     p.calculate()
@@ -643,6 +656,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.chosen_colour() is .Some(c) { return p.do_action(.CopyColour { notation: c.primary() }) }
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
+    if p.mode == .Devices { return p.use_device() }
     if p.mode == .Emoji { return p.use_chosen_emoji(.PasteClip) }
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
     if p.chosen_file() is .Some(f) { return .OpenFile { path: f.path.clone() } }
@@ -735,7 +749,7 @@ priv fn Palette.hide_entry(mut p: core.Palette) {
     p.follow()
 }
 
-priv fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
+fn Palette.do_action(mut p: core.Palette, action: core.Action) -> core.Outcome {
     if p.doubt(action) is .Some(q) { let _ = p.ask(move q); return .None }
     p.carry_out(action)
 }
@@ -794,7 +808,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .CopyCalculation => if answer is .Some(a) { p.keep(a); return .Copy { text: "${a.question} = ${a.copied}" } }
         .CopyQuestion => if p.chosen_past() is .Some(e) { return .Copy { text: e.question.clone() } }
         .CopyColour { notation } => if p.chosen_colour() is .Some(c) { return .Copy { text: c.written(notation) } }
-        .DropRow => { if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; if p.mode == .Quicklinks { p.drop_link() } else { p.drop_row() } }
+        .DropRow => { if p.mode == .Devices { return p.forget_device() }; if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; if p.mode == .Quicklinks { p.drop_link() } else { p.drop_row() } }
         .DropAll => if p.mode == .Clipboard { p.clears += 1; p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
         .HideEntry => p.hide_entry()
         .ToggleTheme => p.switch_theme()
@@ -843,6 +857,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .Zoom { zoom } => return p.do_action(.Zoom { zoom })
         .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else { p.run() }
         .Escape => {
+            if p.menu is .None && p.stops_pairing() { return .StopPairing }
             if p.menu is .None && p.caret() is .Some { p.asked = .None; return .None }
             let menu_query: str = if p.menu.clone() is .Some(open) { open.query } else { "" }
             match Escape.resolve(p.menu is .Some, menu_query, p.query, !p.below.is_empty()) {
