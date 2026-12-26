@@ -319,6 +319,19 @@ the tree before. `places` turns it into a place for each window on a display:
   edge and shares the most of it, which works across displays too. Resizing moves the edge that faces that way, of the
   nearest split that has one, and leaves each side at least 10% of its split.
 
+## Tiling: workspaces
+
+`core/spaces.blood` puts trees on displays, and knows no real window either. A `Desk` has nine workspaces and a
+scratchpad, each with a tree, the windows that float and where, and one that may fill the display. `arrange` gives every
+window once: its place, whether it is in view, and whether it is over the tiled ones.
+
+- **A workspace is on one display at most.** Going to one that another display shows moves the focus there instead.
+- **Displays come and go.** A workspace remembers the display it belongs to. When that display goes away its
+  workspaces wait on the first one left, and when it comes back they go home.
+- **Dialogs, tool windows, pop-ups and windows that cannot be resized float** where they are, and so does an app whose
+  rule says so. A rule can also name the workspace an app opens on.
+- **The scratchpad** is a tenth workspace that comes over the one in view on the display with the focus.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
