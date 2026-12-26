@@ -21,6 +21,10 @@
     "enabled": true,
     "apps": {}
   },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
+  },
   "commands": {
     "builtInEnabled": true,
     "builtIn": {}
