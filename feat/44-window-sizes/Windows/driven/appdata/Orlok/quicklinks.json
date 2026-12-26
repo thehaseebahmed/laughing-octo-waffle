@@ -1,7 +1,7 @@
 {
   "version": 1,
   "quicklinks": [
-    { "id": "quicklink:1798273067176", "name": "Example Page", "link": "https://example.com/?q={argument}", "createdAt": 1798273067.176443 },
+    { "id": "quicklink:1798288982728", "name": "Example Page", "link": "https://example.com/?q={argument}", "createdAt": 1798288982.7287598 },
     { "id": "quicklink:google", "name": "Google", "link": "https://www.google.com/search?q={argument name=\"Words\"}", "createdAt": 0.0 },
     { "id": "quicklink:wikipedia", "name": "Wikipedia", "link": "https://en.wikipedia.org/w/index.php?search={argument name=\"Words\"}", "createdAt": 0.0 },
     { "id": "quicklink:youtube", "name": "YouTube", "link": "https://www.youtube.com/results?search_query={argument name=\"Words\"}", "createdAt": 0.0 }
