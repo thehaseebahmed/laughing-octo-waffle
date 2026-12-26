@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 38 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 39 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -752,6 +752,26 @@ full && fail "Left Half left the window in full screen"
 [ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "Left Half from full screen put the window at $(placed), not $wx $wy $((mid - wx)) $wh"
 move "restore"
 [ "$(placed)" = "$began" ] || fail "Restore after full screen put the window at $(placed), not back at $began"
+# Tiling: switched on in the settings file, the window to move and a second one share the free area side by side.
+# Switched off, each one goes back where it was.
+xmessage -title tile-me -geometry 300x200+600+400 "Orlok tiles this" >/dev/null 2>&1 & kids="$kids $!"
+until_true 50 xdotool search --name '^tile-me$' || fail "the second window to tile did not open"
+second=$(xdotool search --name '^tile-me$' | head -1)
+placed_of() { keep=$mover; mover=$1; placed; mover=$keep; }
+sleep 0.5; second_began=$(placed_of "$second")
+tiling() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s.setdefault("tiling", {})["enabled"] = sys.argv[2] == "on"; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
+windows_now() { xprop -root _NET_CLIENT_LIST | sed 's/.*# //'; }
+# Other windows still open from earlier steps are minimised first, and a minimised window is left out of the tiles.
+others=$(for w in $(xprop -root _NET_CLIENT_LIST | sed 's/.*# //; s/,//g'); do [ $((w)) -eq "$mover" ] || [ $((w)) -eq "$second" ] || echo $((w)); done)
+for w in $others; do xdotool windowminimize --sync "$w" 2>/dev/null || true; done
+tiling on; sleep 1.5
+[ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "tiling put the first window at $(placed), not $wx $wy $((mid - wx)) $wh (windows: $(windows_now))"
+[ "$(placed_of "$second")" = "$mid $wy $((wx + ww - mid)) $wh" ] || fail "tiling put the second window at $(placed_of "$second"), not $mid $wy $((wx + ww - mid)) $wh"
+shot 78-tiled
+tiling off; sleep 1.5
+[ "$(placed)" = "$began" ] || fail "switching tiling off put the first window at $(placed), not back at $began"
+[ "$(placed_of "$second")" = "$second_began" ] || fail "switching tiling off put the second window at $(placed_of "$second"), not back at $second_began"
+for w in $others; do xdotool windowactivate "$w" 2>/dev/null || true; done
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

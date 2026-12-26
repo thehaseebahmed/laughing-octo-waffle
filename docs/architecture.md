@@ -347,6 +347,23 @@ of steps: place, put aside, bring back. It keeps how often it sent each window t
 - **What the person does wins.** A tiled window dropped over another trades places with it; dropped anywhere else it
   floats where it was left. A floating window keeps where it was put.
 
+## Tiling: watching windows
+
+"Tile windows" in the Windows settings, or `tiling.enabled` in the settings file, is off at first. Switched on, a
+native thread sleeps on the system's window events and says `core.Call.Windows` once a burst of them has been quiet
+for 30 ms, and only after every mouse button is up, so a drag counts where it ends. Nothing runs on a timer.
+
+Each call runs one round of `core/tiling.blood`: the platform's report (the window manager, the window with the focus,
+every window of this desktop and the displays) is read by `core.tiling_report_in`, windows that closed or were
+minimised leave the desk, new ones come in, a window whose frame changed although Orlok did not send it was moved by
+the person, and `plan_steps` gives the moves. Switched off, every window still open goes back where it was before
+tiling took it in.
+
+- **Linux X11** is first: `PropertyChange` and `SubstructureNotify` on the root window. A window manager that tiles
+  already (i3, bspwm, awesome, Sway, Hyprland and others, by its own name) is left alone.
+- **macOS and Windows** report nothing yet, so the setting says that this desktop does not let Orlok tile; they follow.
+- **Nothing is hidden yet.** Moving windows between workspaces waits for the way back that is written to disk first.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On

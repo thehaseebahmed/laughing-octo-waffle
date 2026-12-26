@@ -105,3 +105,18 @@ test "what the person does wins: a drop on another window trades places, anywher
     // A floating window keeps where it was put.
     assert floated.person_moved(1, wr(10.0, 10.0, 300.0, 300.0)).space(1).floating == [(1u64, wr(10.0, 10.0, 300.0, 300.0))].to_vec()
 }
+
+test "the platform's report is read, and a line that is wrong is left out" {
+    let text = "M\tOpenbox\nA\t42\nW\t42\t100\t0\t0\t-5\t10\t600\t400\tXTerm\nW\t43\t101\t1\t1\t0\t0\t300\t200\tGimp\nW\tbad\nS\t1\t0\t0\t1440\t900\t0\t25\t1440\t875\n"
+    let .Some(r) = core.tiling_report_in(text) else { assert false; return }
+    assert r.manager == "Openbox" && r.active == 42 && r.windows.len() == 2 && r.screens.len() == 1
+    assert r.windows[0] == core.ReportedWindow { window: 42, pid: 100, kind: .Normal, hidden: false, frame: wr(-5.0, 10.0, 600.0, 400.0), app: "XTerm" }
+    assert r.windows[1].kind == .Dialog && r.windows[1].hidden
+    assert r.seen()[1] == core.Seen { window: 43, frame: wr(0.0, 0.0, 300.0, 200.0), hidden: true }
+    assert core.tiling_report_in("M\tx\nW\t1\t1\t0\t0\t0\t0\t1\t1\ta\n") is .None
+}
+
+test "window managers that tile already are known, in any case" {
+    assert core.tiles_already("i3") && core.tiles_already(" Hyprland ") && core.tiles_already("BSPWM")
+    assert !core.tiles_already("Openbox") && !core.tiles_already("")
+}

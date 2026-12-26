@@ -67,6 +67,10 @@ struct State {
     window_memory: core.WindowMemory = core.WindowMemory {}
     window_moves_able: Option<bool> = .None
     window_full_able: Option<bool> = .None
+    /// Tiling (#65): what it has taken in, whether the watch runs, and whether windows changed since the last round.
+    tiling: core.Tiling = core.Tiling {}
+    tiling_able: Option<bool> = .None
+    windows_changed: bool = false
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -1097,6 +1101,40 @@ priv fn State.read_windows(mut s: State) needs { platform.Apps, std.sys.Stdio } 
     s.palette.set_windows(move out)
 }
 
+/// Tiling (#65). Switched on, the watch starts and each change of windows runs a round; switched off, the watch stops
+/// and every window goes back where it was. A desktop where the watch cannot run says so in the settings.
+priv fn State.tile(mut s: State) needs { platform.Apps } {
+    if s.demo { return }
+    let want = s.palette.settings.tiling
+    if !want {
+        if s.tiling_able == .Some(true) {
+            if platform.tiling_report() is .Some(r) { for step in s.tiling.put_back(r) { tile_step(step) } }
+            let _ = platform.Apps.tiling_watch(0)
+            s.tiling = core.Tiling {}
+        }
+        s.tiling_able = .None
+        s.palette.settings.tiling_able = true
+        return
+    }
+    if s.tiling_able is .None {
+        s.tiling_able = .Some(platform.Apps.tiling_watch(1) > 0)
+        s.windows_changed = true
+    }
+    s.palette.settings.tiling_able = s.tiling_able ?? true
+    if s.tiling_able != .Some(true) || !s.windows_changed { return }
+    s.windows_changed = false
+    let .Some(report) = platform.tiling_report() else { return }
+    let (t, steps) = s.tiling.round(report)
+    s.tiling = t
+    for step in steps { tile_step(step) }
+}
+
+priv fn tile_step(step: core.Step) needs { platform.Apps } {
+    if step is .Place { window, frame } {
+        let _ = platform.Apps.place_listed(window, 0, frame.x.round().to_i64(), frame.y.round().to_i64(), frame.w.round().to_i64(), frame.h.round().to_i64())
+    }
+}
+
 /// The screen of windows: reads them when it opens, switches when the shortcut's modifiers are let go, and does what
 /// was asked with a window. Switching happens before the launcher hides, while Orlok may still give the front away.
 priv fn State.tend_windows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { platform.Apps, std.sys.Clock, platform.Chrome, ui.WindowHost, std.sys.Stdio, std.sys.Process } {
@@ -1400,6 +1438,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                 if !(turn is .Stay) { s.turn = turn }
             }
             .Call { call } => {
+                if call == .Windows { s.windows_changed = true }
                 if call == .Reload { s.edited = true }
                 if call == .Copied { s.heard = true }
                     if call == .Shortcut { s.keys_asked = true }
@@ -1414,6 +1453,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
                     if call == .Reload { s.edited = true }
                     if call == .Copied { s.heard = true }
                     if call == .Shortcut { s.keys_asked = true }
+                    if call == .Windows { s.windows_changed = true }
                     s.turn = s.panel.on_call(call)
                 }
             }
@@ -1461,6 +1501,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         download = s.tend(move download)
         if s.palette.asking != asking { r.invalidate(.Launcher) }
         if s.edited { s.edited = false; s.reload(mut r) }
+        // After a reload, since switching tiling in the settings file wakes nothing else.
+        s.tile()
         if s.keys_asked { s.keys_asked = false; s.hear_desktop(mut r) }
         if s.for_gnome.take() is .Some(keys) { s.ask_gnome(keys, mut r) }
         if s.lost_at is .Some(at) && now() >= at + BLINK {

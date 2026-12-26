@@ -183,6 +183,18 @@ pub fn Desk.remove(d: core.Desk, window: u64) -> core.Desk {
     out
 }
 
+/// The person gave a window the focus: its workspace's display takes the focus too, and so does its place in the tree.
+pub fn Desk.focus_window(d: core.Desk, window: u64) -> core.Desk {
+    let number = d.space_of(window)
+    if number == 0 || !d.is_shown(number) { return d.clone() }
+    let s = d.space(number)
+    let out = d.with_space(core.Space { tree: s.tree.focused(window), ..s })
+    out.focus = window
+    let display = d.display_of_space(number)
+    if display != 0 { out.focus_display = display }
+    out
+}
+
 /// Shows a workspace on the display with the focus. One already shown elsewhere takes the focus there instead, so no
 /// workspace is on two displays and none is lost.
 pub fn Desk.go(d: core.Desk, number: u64) -> core.Desk {
