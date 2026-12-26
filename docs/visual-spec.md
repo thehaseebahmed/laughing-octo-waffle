@@ -17,6 +17,7 @@ its source in Blood's `site/`, both read on 25 December 2026.
 | Bottom bar | 52 high, floats over the list |
 | Row | 26 icon slot, gap 10, insets 8 across and 6 down, corner 10 |
 | Answer card | 110 high, corner 10, two equal halves around an arrow, text 22 shrinking to 13 before it is cut |
+| Colour swatch | 220 × 130 in the preview, 108 × 64 on the card, corner 10, a `line` hairline; squares of 5 in `line` under one that lets light through |
 | Keycap | 18 square, corner 6, gap 2 |
 | Menu button | 36 circle |
 | Action menu | 320 wide, corner 16, rows 36 high with corner 10, inset 8 from the panel edge |

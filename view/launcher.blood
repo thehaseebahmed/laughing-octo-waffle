@@ -155,7 +155,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], l
         for i in first..end {
             match lines[i].line {
                 .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { p.sections[section].title.upper() }, section == 0, c)
-                .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
+                .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) }
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, c)
@@ -261,6 +261,36 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
     v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
         sides(mut v, a, p, rating, half, lent, look)
         if rating is .Some(now) && now != .Fetching { rates_note(mut v, now, p, c) }
+    }
+    row_input(mut v, 0)
+}
+
+/// A colour as Return copies it on the left, and the colour itself on the right. It is built from the calculator's card,
+/// so that it is as high and moves as that one does.
+priv fn colour_card(mut v: ui.View<core.Event>, i: u64, colour: core.Colour, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let selected = p.selected == 0
+    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: view.CARD_RADIUS, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
+    let half = (core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - view.CARD_ARROW) / 2.0
+    let primary = colour.primary()
+    let words = colour.written(primary)
+    let most = half - 2.0 * view.LIST_INSET
+    v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
+        v.row("sides", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            side(mut v, "question", half, primary.title(), c) { mut v =>
+                let size = fitted(mut v, words, Face.Bold, most - 2.0 * view.MARKER_PAD_X)
+                if selected && p.menu is .None {
+                    view.marker(mut v, "marker", words, size, most, c)
+                } else {
+                    let ink = v.style(ui.Style { font: Face.Bold.font(size), color: .Some(view.solid(c.ink)) })
+                    one_line(mut v, words, most, ink)
+                }
+            }
+            view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
+            v.row("answer", ui.Box { w: .Fixed { pt: half }, h: .Hug, align: .Center, justify: .Center }) { mut v =>
+                view.swatch(mut v, "swatch", colour, ui.Size { w: view.CARD_SWATCH_W, h: view.CARD_SWATCH_H }, view.CARD_RADIUS, c)
+            }
+        }
     }
     row_input(mut v, 0)
 }
@@ -514,6 +544,10 @@ priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, select
         v.on_click(.PickMenuItem { item: i })
         if selected { view.marker(mut v, "marker", item.title, 13.0, view.MENU_W, c) } else { v.text("title", item.title, ink) }
         v.space()
+        if !item.detail.is_empty() {
+            let dim = v.style(ui.Style { font: Face.Regular.font(12.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(6.0, 0.0) })
+            v.text("detail", item.detail, dim)
+        }
         if item.chord.clone() is .Some(chord) { view.keycaps(mut v, "caps", chord, look) }
         v.spacer("end", .Fixed { pt: 5.0 }, .Fixed { pt: 1.0 })
     }

@@ -46,6 +46,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Dates and places** | `days until christmas`, `9:15 to 17:45`, `time in tokyo`, `5pm london in sf` |
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
 | **Clipboard history** | Tab. Return pastes what you pick into the app you came from |
+| **Colours** | `#FF5733` or `rgb(255 87 51)`. The actions copy it as hex, `rgba()`, `hsl()` or `oklch()` |
 | **Find files** | `Search Files`. By name, and off until you switch it on |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
 | **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them |

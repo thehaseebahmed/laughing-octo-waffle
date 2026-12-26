@@ -319,3 +319,13 @@ test "a notice is as wide as its words, up to a limit" {
     let long = core.Notice.new("a notice that says far more than anybody could ever read in two seconds or so", .Failed, 0.0)
     assert view.notice_size(long).0 == view.NOTICE_MAX_W
 }
+
+test "a typed colour shows its card, and a click on it copies the colour" {
+    let d = Desk.open(view.sample_palette())
+    d.type("#E8743B")
+    let card = ui.key(view.ROOT).child("panel").child("list").index(1)
+    let swatch = d.place(card.child("sides").child("answer").child("swatch"))
+    assert swatch.w == view.CARD_SWATCH_W && swatch.h == view.CARD_SWATCH_H
+    d.click(swatch.x + swatch.w / 2.0, swatch.y + swatch.h / 2.0)
+    assert d.last == .Copy { text: "#E8743B" }
+}

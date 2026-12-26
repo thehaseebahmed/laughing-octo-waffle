@@ -174,6 +174,12 @@ for part in "monthly payment on " "200000 over 30 " "years at 4%"; do press "key
 shot 19-loan
 press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = "954.8305909" ] || fail "the clipboard has '$(pbpaste)' and not the payment"
+# A colour that is typed: a card with its swatch, and its actions copy it in another notation.
+summon; sees "shown Orlok" "the shortcut did not open it for a colour"
+press 'keystroke "#FF5733"'; sleep 0.3
+shot 46-colour
+press 'keystroke "k" using command down'; press 'keystroke "hsl"'; press 'key code 36'; sleep 0.5
+[ "$(pbpaste)" = "hsl(10.6deg, 100%, 60%)" ] || fail "the clipboard has '$(pbpaste)' and not the colour as hsl()"
 # The history of answers is a screen of its own, with a way back.
 history() { summon; sees "shown Orlok" "it did not open for the history"; for part in "calculator h" istory; do press "keystroke \"$part\""; done; press 'key code 36'; sleep 0.5; sees "shown Orlok" "the history did not open inside the launcher"; }
 summon; sees "shown Orlok" "it did not open for a sum"

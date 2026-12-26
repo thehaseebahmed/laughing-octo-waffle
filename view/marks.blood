@@ -168,6 +168,13 @@ pub fn form_sign<Msg>(mut v: ui.View<Msg>, key: str, form: core.Form, ink: ui.Co
         let line = ui.canvas.StrokeStyle { width: 1.5, ink }
         match form {
             .Prose => for (y, end) in [(3.0f32, 13.0f32), (7.0, 13.0), (11.0, 8.0)] { ctx.line(ui.canvas.Pt.new(1.0, y), ui.canvas.Pt.new(end, y), line) }
+            // An eyedropper: its glass, and the bulb pressed across the top.
+            .Colour => {
+                ctx.line(ui.canvas.Pt.new(1.5, 12.5), ui.canvas.Pt.new(8.5, 5.5), line)
+                ctx.line(ui.canvas.Pt.new(1.5, 12.5), ui.canvas.Pt.new(2.5, 10.0), line)
+                ctx.line(ui.canvas.Pt.new(6.5, 3.5), ui.canvas.Pt.new(10.5, 7.5), line)
+                ctx.line(ui.canvas.Pt.new(9.0, 5.0), ui.canvas.Pt.new(12.0, 2.0), ui.canvas.StrokeStyle { width: 3.0, ink })
+            }
             .Link => {
                 ctx.arc(ui.canvas.Pt.new(4.4, 7.0), 3.2, 0.0, 6.2832, line)
                 ctx.arc(ui.canvas.Pt.new(9.6, 7.0), 3.2, 0.0, 6.2832, line)

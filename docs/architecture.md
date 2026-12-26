@@ -111,6 +111,13 @@ time they are drawn, so a better rule needs no new file.
 - macOS never says that something was copied, so there it looks twice a second. On Windows and X11 it sleeps until then.
 - To leave out an app, put its name under `clipboard.disabledApps` in `settings.json`, as the history shows it.
 
+`core/colour.blood` reads the colours that people copy (the four lengths of hex, and `rgb()`, `hsl()` and `oklch()` with
+or without alpha) into sRGB, and writes each notation from those four numbers alone. A colour is refused rather than
+guessed: `hsl(120, 100, 50)` without `%` is not one, six digits without `#` are a colour only with a letter among them,
+and no colour has a name. The clipboard history draws a copied colour as a swatch, and the launcher answers a typed one
+with a card, unless it is a calculation too. `view/colour.blood` is the one place a colour is drawn, over squares when it
+lets light through.
+
 ## File search
 
 It is off until somebody switches it on. Then Orlok starts itself once more as `orlok index`, a program that goes

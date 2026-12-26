@@ -1,0 +1,292 @@
+// Follows Tinycast's ColorValue.swift, ColorFormat.swift and ColorSpaces.swift.
+/// A colour as people copy it: read from the spellings of CSS, and written again in another one.
+namespace core
+
+/// A colour in sRGB, each channel from 0 to 1. Every notation is worked out from these four, so no two can drift apart.
+@derive(Copy, Eq, Show)
+pub struct Colour {
+    pub red: f64
+    pub green: f64
+    pub blue: f64
+    pub alpha: f64 = 1.0
+}
+
+/// The ways a colour can be written again. The two named for their alpha are offered only for a colour that has some.
+@derive(Copy, Eq, Show)
+pub enum Notation { Hex, HexAlpha, Rgba, Hsl, HslAlpha, Oklch }
+
+pub const NOTATIONS: [core.Notation; 6] = [.Hex, .HexAlpha, .Rgba, .Hsl, .HslAlpha, .Oklch]
+
+/// A colour is one short word, so anything longer than the longest `hsla()` is not one.
+const COLOUR_LONGEST: u64 = 64
+/// How much text is worth trimming first. Past this nothing can be a colour anyway.
+const COLOUR_SCAN: u64 = 2048
+
+/// Each channel clamped to 0 to 1. A channel that is not a number at all is 0, so that writing it cannot fail.
+pub fn Colour.new(red: f64, green: f64, blue: f64, alpha: f64) -> core.Colour {
+    core.Colour { red: unit_of(red), green: unit_of(green), blue: unit_of(blue), alpha: unit_of(alpha) }
+}
+
+priv fn unit_of(x: f64) -> f64 { if !x.is_finite() || x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+
+/// Every notation states 8 bits, so an alpha that rounds back to opaque is opaque.
+pub fn Colour.has_alpha(c: core.Colour) -> bool { std.f64.round(c.alpha * 255.0) < 255.0 }
+
+/// The colour as `0xRRGGBB`, for drawing.
+pub fn Colour.packed(c: core.Colour) -> u32 { ((byte_of(c.red) << 16) | (byte_of(c.green) << 8) | byte_of(c.blue)).to_u32() }
+
+/// From hue in degrees, saturation and lightness from 0 to 1.
+pub fn Colour.hsl(hue: f64, saturation: f64, lightness: f64, alpha: f64) -> core.Colour {
+    let s = unit_of(saturation)
+    let l = unit_of(lightness)
+    let chroma = (1.0 - std.f64.abs(2.0 * l - 1.0)) * s
+    let sector = hue / 60.0
+    let second = chroma * (1.0 - std.f64.abs(remainder(sector, 2.0) - 1.0))
+    let base = l - chroma / 2.0
+    let (r, g, b): (f64, f64, f64) = if sector < 1.0 { (chroma, second, 0.0) } else if sector < 2.0 { (second, chroma, 0.0) } else if sector < 3.0 { (0.0, chroma, second) } else if sector < 4.0 { (0.0, second, chroma) } else if sector < 5.0 { (second, 0.0, chroma) } else { (chroma, 0.0, second) }
+    core.Colour.new(r + base, g + base, b + base, alpha)
+}
+
+/// Hue in degrees, saturation and lightness.
+pub fn Colour.hsl_parts(c: core.Colour) -> (f64, f64, f64) {
+    let most = std.f64.max(c.red, std.f64.max(c.green, c.blue))
+    let least = std.f64.min(c.red, std.f64.min(c.green, c.blue))
+    let chroma = most - least
+    let lightness = (most + least) / 2.0
+    // Rounding leaves a chroma of about 1e-16 at a lightness of 1, where the span below is 0.
+    let span = 1.0 - std.f64.abs(2.0 * lightness - 1.0)
+    if chroma <= 0.0 || span <= 0.0 { return (0.0, 0.0, lightness) }
+    let hue = if most == c.red { 60.0 * remainder((c.green - c.blue) / chroma, 6.0) } else if most == c.green { 60.0 * ((c.blue - c.red) / chroma + 2.0) } else { 60.0 * ((c.red - c.green) / chroma + 4.0) }
+    (if hue < 0.0 { hue + 360.0 } else { hue }, std.f64.min(chroma / span, 1.0), lightness)
+}
+
+/// What is left of `x` after taking out whole `by`s, with the sign of `x`.
+priv fn remainder(x: f64, by: f64) -> f64 { x - by * std.f64.trunc(x / by) }
+
+/// Oklab is defined on light, not on the numbers a hex code carries.
+priv fn linear(channel: f64) -> f64 { if channel <= 0.04045 { channel / 12.92 } else { std.f64.pow((channel + 0.055) / 1.055, 2.4) } }
+
+/// The other way. A channel below the split can be less than 0, where a power is not defined.
+priv fn gamma(channel: f64) -> f64 { if channel <= 0.0031308 { channel * 12.92 } else { 1.055 * std.f64.pow(channel, 1.0 / 2.4) - 0.055 } }
+
+priv fn cube_root(x: f64) -> f64 { if x < 0.0 { -std.f64.cbrt(-x) } else { std.f64.cbrt(x) } }
+
+/// Oklch: lightness from 0 to 1, chroma, and hue in degrees. A grey has no hue at all, since two rounding errors
+/// would still point somewhere.
+pub fn Colour.oklch_parts(c: core.Colour) -> (f64, f64, f64) {
+    let (r, g, b) = (linear(c.red), linear(c.green), linear(c.blue))
+    let long = cube_root(0.4122215 * r + 0.5363325 * g + 0.0514460 * b)
+    let medium = cube_root(0.2119035 * r + 0.6806995 * g + 0.1073970 * b)
+    let short = cube_root(0.0883025 * r + 0.2817188 * g + 0.6299787 * b)
+    let l = 0.2104543 * long + 0.7936178 * medium - 0.0040720 * short
+    let a = 1.9779985 * long - 2.4285922 * medium + 0.4505937 * short
+    let bb = 0.0259040 * long + 0.7827718 * medium - 0.8086758 * short
+    let chroma = std.f64.sqrt(a * a + bb * bb)
+    if std.f64.abs(a) <= 0.000001 && std.f64.abs(bb) <= 0.000001 { return (l, chroma, 0.0) }
+    let degrees = std.f64.atan2(bb, a) * 180.0 / std.f64.PI
+    (l, chroma, if degrees < 0.0 { degrees + 360.0 } else { degrees })
+}
+
+/// From Oklch, as a colour picker states it.
+pub fn Colour.oklch(lightness: f64, chroma: f64, hue: f64, alpha: f64) -> core.Colour {
+    let turn = hue * std.f64.PI / 180.0
+    let a = chroma * std.f64.cos(turn)
+    let b = chroma * std.f64.sin(turn)
+    let long = cubed(lightness + 0.3963377774 * a + 0.2158037573 * b)
+    let medium = cubed(lightness - 0.1055613458 * a - 0.0638541728 * b)
+    let short = cubed(lightness - 0.0894841775 * a - 1.2914855480 * b)
+    core.Colour.new(
+        gamma(4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short)
+        gamma(-1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short)
+        gamma(-0.0041960863 * long - 0.7034186147 * medium + 1.7076147010 * short)
+        alpha
+    )
+}
+
+priv fn cubed(x: f64) -> f64 { x * x * x }
+
+/// Reads `#FF5733`, `rgb(255, 87, 51)`, `hsl(...)`, `oklch(...)` and their forms with alpha, with commas or with spaces
+/// and a slash. A colour is refused rather than guessed: a wrong swatch is worse than none. Six digits without `#` are a
+/// colour only with a letter among them, so that a code like `645075` stays a number. No colour has a name.
+pub fn Colour.parse(text: str) -> Option<core.Colour> {
+    if text.len() > COLOUR_SCAN { return .None }
+    let word = text.trim()
+    if word.is_empty() || word.len() > COLOUR_LONGEST { return .None }
+    let bytes = std.bytes.of_str(word)
+    let last = bytes[bytes.len() - 1]
+    if last == ')' && ascii_letter(bytes[0]) { return functional(word) }
+    if !hex_digit(last) { return .None }
+    if bytes[0] == '#' { return from_hex(word[1..word.len()]) }
+    if word.len() == 6 { for b in bytes { if ascii_letter(b) { return from_hex(word) } } }
+    .None
+}
+
+priv fn ascii_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// Only the ASCII digits: nobody writes a colour in wide letters.
+priv fn hex_digit(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') }
+
+priv fn hex_value(b: u8) -> u64 { if b >= '0' && b <= '9' { (b - '0').to_u64() } else if b >= 'a' { (b - 'a').to_u64() + 10 } else { (b - 'A').to_u64() + 10 } }
+
+priv fn from_hex(digits: str) -> Option<core.Colour> {
+    let bytes = std.bytes.of_str(digits)
+    for b in bytes { if !hex_digit(b) { return .None } }
+    let n = bytes.len()
+    let parts: Vec<f64> = []
+    if n == 3 || n == 4 {
+        // Each digit doubles, so `#0f0` is `#00ff00`.
+        for b in bytes { parts.push((hex_value(b) * 17).to_f64() / 255.0) }
+    } else if n == 6 || n == 8 {
+        for i in 0..n / 2 { parts.push((hex_value(bytes[2 * i]) * 16 + hex_value(bytes[2 * i + 1])).to_f64() / 255.0) }
+    } else {
+        return .None
+    }
+    .Some(core.Colour.new(parts[0], parts[1], parts[2], if parts.len() == 4 { parts[3] } else { 1.0 }))
+}
+
+/// `rgb()`, `rgba()`, `hsl()`, `hsla()` and `oklch()`. `rgba` is another name for `rgb`, so alpha is always optional.
+priv fn functional(word: str) -> Option<core.Colour> {
+    let found: Option<u64> = try word.find("(")
+    let open = found ?? return .None
+    let name = word[0..open].lower()
+    let parts = arguments(word[open + 1..word.len() - 1]) ?? return .None
+    if parts.len() != 3 && parts.len() != 4 { return .None }
+    let alpha = if parts.len() == 4 { component(parts[3], 1.0) ?? return .None } else { 1.0 }
+    if name == "rgb" || name == "rgba" {
+        return .Some(core.Colour.new(component(parts[0], 255.0)?, component(parts[1], 255.0)?, component(parts[2], 255.0)?, alpha))
+    }
+    if name == "hsl" || name == "hsla" {
+        // CSS writes both as percentages. A bare `100` would read as 1 and answer white.
+        return .Some(core.Colour.hsl(angle(parts[0])?, percentage(parts[1])?, percentage(parts[2])?, alpha))
+    }
+    if name == "oklch" {
+        // A chroma in percent is a part of 0.4, the end that CSS gives its axis.
+        let chroma = component(parts[1], 1.0)?
+        return .Some(core.Colour.oklch(component(parts[0], 1.0)?, if parts[1].ends_with("%") { chroma * 0.4 } else { chroma }, angle(parts[2])?, alpha))
+    }
+    .None
+}
+
+/// Separated by commas, or by spaces with alpha after a slash, never both: the comma decides. Each side of the slash is
+/// counted alone, or `rgb(0 255 / 0.5)` would read its alpha as blue.
+priv fn arguments(body: str) -> Option<Vec<str>> {
+    let parts: Vec<str> = []
+    if body.contains(",") {
+        if body.contains("/") { return .None }
+        for p in body.split(",") { parts.push(p.trim().clone()) }
+    } else {
+        let sides = body.split("/")
+        if sides.len() > 2 { return .None }
+        let first = sides[0].split_whitespace()
+        if first.len() != 3 { return .None }
+        for w in first { parts.push(w.clone()) }
+        if sides.len() == 2 {
+            let second = sides[1].split_whitespace()
+            if second.len() != 1 { return .None }
+            parts.push(second[0].clone())
+        }
+    }
+    for p in parts { if p.is_empty() { return .None } }
+    .Some(parts)
+}
+
+/// Digits, a point and a minus only: no `nan`, no `1e2`, no `+5`, which CSS never writes.
+priv fn plain_number(text: str) -> bool {
+    if text.is_empty() { return false }
+    for b in std.bytes.of_str(text) { if !((b >= '0' && b <= '9') || b == '.' || b == '-') { return false } }
+    true
+}
+
+/// One channel as a part of `scale`. With `%` at its end, it is a part of 100.
+priv fn component(text: str, scale: f64) -> Option<f64> {
+    let percent = text.ends_with("%")
+    let digits = if percent { text[0..text.len() - 1].clone() } else { text.clone() }
+    if !plain_number(digits) { return .None }
+    let value = (std.num.parse_f64(digits) ?? return .None) / if percent { 100.0 } else { scale }
+    if value.is_finite() { .Some(value) } else { .None }
+}
+
+/// A channel that CSS only writes as a percentage.
+priv fn percentage(text: str) -> Option<f64> { if text.ends_with("%") { component(text, 1.0) } else { .None } }
+
+/// A hue in degrees, from 0 up to 360, so that `-30deg` and `330` agree.
+priv fn angle(text: str) -> Option<f64> {
+    let digits = if text.lower().ends_with("deg") { text[0..text.len() - 3].clone() } else { text.clone() }
+    if !plain_number(digits) { return .None }
+    let degrees = std.num.parse_f64(digits) ?? return .None
+    if !degrees.is_finite() { return .None }
+    let left = remainder(degrees, 360.0)
+    .Some(if degrees < 0.0 { left + 360.0 } else { left })
+}
+
+pub fn Notation.title(n: core.Notation) -> str {
+    match n {
+        .Hex => "Hex"
+        .HexAlpha => "Hex with Alpha"
+        .Rgba => "RGBA"
+        .Hsl => "HSL"
+        .HslAlpha => "HSL with Alpha"
+        .Oklch => "Oklch"
+    }
+}
+
+priv fn Notation.carries_alpha(n: core.Notation) -> bool { n == .HexAlpha || n == .HslAlpha }
+
+/// The notations worth offering: no row that says the same as another for an opaque colour.
+pub fn Colour.offered(c: core.Colour) -> Vec<core.Notation> { [n for n in core.NOTATIONS if c.has_alpha() || !n.carries_alpha()] }
+
+/// What the card says and Return copies: the shortest notation that keeps the whole colour.
+pub fn Colour.primary(c: core.Colour) -> core.Notation { if c.has_alpha() { .HexAlpha } else { .Hex } }
+
+pub fn Colour.written(c: core.Colour, n: core.Notation) -> str {
+    match n {
+        .Hex => hex_of(c, false)
+        .HexAlpha => hex_of(c, true)
+        .Rgba => "rgba(${byte_of(c.red)}, ${byte_of(c.green)}, ${byte_of(c.blue)}, ${decimal(c.alpha)})"
+        .Hsl | .HslAlpha => {
+            let (h, s, l) = c.hsl_parts()
+            let alpha = if n == .HslAlpha { ", ${decimal(c.alpha)}" } else { "" }
+            "hsl(${degrees(h)}, ${percent(s)}, ${percent(l)}$alpha)"
+        }
+        .Oklch => {
+            let (l, chroma, h) = c.oklch_parts()
+            // Oklab's axes go to about 0.4 either way, so tenths would say 0 for most colours.
+            let alpha = if c.has_alpha() { " / ${decimal(c.alpha)}" } else { "" }
+            "oklch(${percent(l)} ${decimal(chroma)} ${degrees(h)}$alpha)"
+        }
+    }
+}
+
+priv fn hex_of(c: core.Colour, with_alpha: bool) -> str {
+    let out = "#${std.text.fmt_hex_u64_upper(byte_of(c.red), 2)}${std.text.fmt_hex_u64_upper(byte_of(c.green), 2)}${std.text.fmt_hex_u64_upper(byte_of(c.blue), 2)}"
+    if with_alpha { out.push(std.text.fmt_hex_u64_upper(byte_of(c.alpha), 2)) }
+    out
+}
+
+/// One channel from 0 to 255.
+priv fn byte_of(x: f64) -> u64 { whole_of(x * 255.0).to_u64() }
+
+/// Every notation ends here, so a value that is not a number cannot break one.
+priv fn whole_of(x: f64) -> i64 { if x.is_finite() { std.f64.round(x).to_i64() } else { 0 } }
+
+/// Up to three decimals, without the zeros at the end: `1` and not `1.000`.
+priv fn decimal(x: f64) -> str {
+    if !x.is_finite() { return "0" }
+    let rounded = std.f64.round(x * 1000.0) / 1000.0
+    if rounded == std.f64.round(rounded) { return "${whole_of(rounded)}" }
+    let out = std.text.fmt_f64_fixed(rounded, 3)
+    while out.ends_with("0") { out = out[0..out.len() - 1].clone() }
+    out
+}
+
+/// One decimal, left out when it is 0. Whole percents would cost up to 5 of 255 on the way back.
+priv fn tenths(x: f64) -> str {
+    if !x.is_finite() { return "0" }
+    let t = std.f64.round(x * 10.0) / 10.0
+    if t == std.f64.round(t) { "${whole_of(t)}" } else { std.text.fmt_f64_fixed(t, 1) }
+}
+
+priv fn percent(x: f64) -> str { "${tenths(x * 100.0)}%" }
+
+/// A hue carries its unit, as CSS Color 4 writes every one.
+priv fn degrees(x: f64) -> str { "${tenths(x)}deg" }

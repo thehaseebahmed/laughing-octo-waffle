@@ -12,7 +12,11 @@ fn clip_row(mut v: ui.View<core.Event>, i: u64, e: core.Clip, row: u64, p: core.
     let title = v.style(ui.Style { font: Face.Regular.font(13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
     let most = view.CLIPS_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - view.ROW_GAP
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
-        v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => view.form_sign(mut v, "sign", core.Form.of(e.text), view.solid(if e.pinned == 0.0 { c.ink_dim } else { c.blood_text })) }
+        if core.Colour.parse(e.text) is .Some(colour) {
+            view.swatch(mut v, "tile", colour, ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, view.ICON_RADIUS, c)
+        } else {
+            v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => view.form_sign(mut v, "sign", core.Form.of(e.text), view.solid(if e.pinned == 0.0 { c.ink_dim } else { c.blood_text })) }
+        }
         if selected && p.menu is .None { view.marker(mut v, "marker", e.line(), 13.0, most, c) } else { title_text(mut v, e.line(), most, title) }
     }
     row_input(mut v, row)
@@ -24,6 +28,11 @@ fn clip_pane(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     let e = p.chosen_clip() ?? return
     let text = v.style(ui.Style { font: Face.Regular.font(12.0), color: .Some(view.solid(c.ink)) })
     v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: view.pane_pad() }) { mut v =>
+        if core.Colour.parse(e.text) is .Some(colour) {
+            view.colour_preview(mut v, colour, e.text, c)
+            view.facts(mut v, p.clip_facts(e), c)
+            return
+        }
         // A key for each entry, so that the next one starts at its top.
         v.scroll("text-${e.id}", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("all", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { bottom: view.CARD_PAD, ..ui.Insets.all(0.0) } }) { mut v => v.text("words", view.shown_text(e.text), text) } }
         view.facts(mut v, p.clip_facts(e), c)

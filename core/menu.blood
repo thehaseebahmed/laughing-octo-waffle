@@ -3,13 +3,15 @@ namespace core
 
 /// What a menu row does. The app carries it out; the palette only picks it.
 @derive(Copy, Eq, Show)
-pub enum Action { Run, ToggleFavorite, FavoriteUp, FavoriteDown, ResetRanking, HideEntry, CopyAnswer, PasteAnswer, PasteClip, CopyClip, PasteKeep, TogglePin, ShowOnly { filter: core.ClipFilter }, ShowKind { filter: core.FileFilter }, ShowFile, PastePath, CopyPath, UseAnswer, CopyCalculation, CopyQuestion, DropRow, DropAll, Act { act: core.Act }, EditLink, NewLink, Insert { at: u64 }, Choose { at: u64 }, ToggleTheme, OpenSettings, Quit }
+pub enum Action { Run, ToggleFavorite, FavoriteUp, FavoriteDown, ResetRanking, HideEntry, CopyAnswer, PasteAnswer, PasteClip, CopyClip, PasteKeep, TogglePin, ShowOnly { filter: core.ClipFilter }, ShowKind { filter: core.FileFilter }, ShowFile, PastePath, CopyPath, UseAnswer, CopyCalculation, CopyQuestion, CopyColour { notation: core.Notation }, DropRow, DropAll, Act { act: core.Act }, EditLink, NewLink, Insert { at: u64 }, Choose { at: u64 }, ToggleTheme, OpenSettings, Quit }
 
 @derive(Eq, Show)
 pub struct MenuItem {
     pub title: str
     pub action: core.Action
     pub chord: Option<core.Chord> = .None
+    /// What it would give, said on its right, such as a colour in one notation.
+    pub detail: str = ""
     /// A line is drawn above it, unless it comes first.
     pub starts_section: bool = false
     pub danger: bool = false

@@ -3,17 +3,18 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Form { Prose, Link, Email }
+pub enum Form { Prose, Colour, Link, Email }
 
 @derive(Copy, Eq, Show)
-pub enum ClipFilter { All, Text, Links, Emails }
+pub enum ClipFilter { All, Text, Colours, Links, Emails }
 
-pub const CLIP_FILTERS: [core.ClipFilter; 4] = [.All, .Text, .Links, .Emails]
+pub const CLIP_FILTERS: [core.ClipFilter; 5] = [.All, .Text, .Colours, .Links, .Emails]
 
 pub fn ClipFilter.title(f: core.ClipFilter) -> str {
     match f {
         .All => "All Types"
         .Text => "Text Only"
+        .Colours => "Colors Only"
         .Links => "Links Only"
         .Emails => "Emails Only"
     }
@@ -24,6 +25,7 @@ pub fn ClipFilter.nothing(f: core.ClipFilter) -> str {
     match f {
         .All => "Nothing copied yet"
         .Text => "No text in the clipboard history"
+        .Colours => "No colors in the clipboard history"
         .Links => "No links in the clipboard history"
         .Emails => "No email addresses in the clipboard history"
     }
@@ -33,12 +35,13 @@ fn ClipFilter.lets(f: core.ClipFilter, text: str) -> bool {
     match f {
         .All => true
         .Text => Form.of(text) == .Prose
+        .Colours => Form.of(text) == .Colour
         .Links => Form.of(text) == .Link
         .Emails => Form.of(text) == .Email
     }
 }
 
-/// A link or an address is one short word, so anything longer is prose.
+/// A link, an address or a colour is one short word, so anything longer is prose.
 const LONGEST: u64 = 2048
 
 /// The endings people copy. Without them every `report.pdf` would be a link.
@@ -48,6 +51,8 @@ pub fn Form.of(text: str) -> core.Form {
     if text.len() > LONGEST { return .Prose }
     let word = text.trim()
     if word.is_empty() { return .Prose }
+    // Before the spaces: `rgb(255, 87, 51)` is one value written with them.
+    if core.Colour.parse(word) is .Some { return .Colour }
     for b in std.bytes.of_str(word) { if b <= 0x20 { return .Prose } }
     if word.split_whitespace().len() != 1 { return .Prose }
     if word.lower().starts_with("mailto:") { return .Email }

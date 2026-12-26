@@ -1,0 +1,56 @@
+// Follows Tinycast's ColorSwatch.swift, ColorPreview.swift and ColorCard.swift.
+/// A colour drawn as itself: on a row, in the preview and on the launcher's card.
+namespace view
+
+/// The colour for drawing. Each channel keeps the 8 bits that every notation states.
+pub fn colour_ink(colour: core.Colour) -> ui.Color { ui.Color.from_rgb(colour.packed(), colour.alpha.to_f32()) }
+
+/// The one place a colour is drawn. Squares under it show how much light it lets through, and only when it lets any.
+pub fn swatch<Msg>(mut v: ui.View<Msg>, key: str, colour: core.Colour, size: ui.Size, radius: f32, c: view.Colors) {
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), radius, clip_children: true })
+    // A colour is content, so it carries the same hairline as a picture.
+    let face = v.style(ui.Style { bg: .Some(view.colour_ink(colour)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius })
+    v.stack(key, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h }, style: plate }) { mut v =>
+        if colour.has_alpha() { checkers(mut v, size, view.solid(c.line)) }
+        v.rect("face", ui.Box { w: .Fill, h: .Fill, style: face })
+    }
+}
+
+/// Every other square, each one short, thick line. A canvas draws only so many, so the rows come in bands.
+priv fn checkers<Msg>(mut v: ui.View<Msg>, size: ui.Size, ink: ui.Color) {
+    let rows = std.f32.ceil(size.h / view.CHECKER).to_u64()
+    let columns = std.f32.ceil(size.w / view.CHECKER).to_u64()
+    let band = std.num.max<u64>(1, CHECKER_STROKES / std.num.max<u64>(1, (columns + 1) / 2))
+    v.col("checkers", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let first: u64 = 0
+        while first < rows {
+            let end = std.num.min<u64>(rows, first + band)
+            let top = first
+            v.canvas_static("band-$first", ui.Size { w: size.w, h: (end - first).to_f32() * view.CHECKER }) { mut ctx =>
+                let line = ui.canvas.StrokeStyle { width: view.CHECKER, ink }
+                for row in top..end {
+                    let y = ((row - top).to_f32() + 0.5) * view.CHECKER
+                    let column = row % 2
+                    while column < columns {
+                        let x = column.to_f32() * view.CHECKER
+                        ctx.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + view.CHECKER, y), line)
+                        column += 2
+                    }
+                }
+            }
+            first = end
+        }
+    }
+}
+
+/// How many squares one canvas draws, below what it can.
+const CHECKER_STROKES: u64 = 240
+
+/// The preview of a copied colour: the colour and the text, and the notations are left to the launcher's card.
+fn colour_preview(mut v: ui.View<core.Event>, colour: core.Colour, text: str, c: view.Colors) {
+    let ink = v.style(ui.Style { font: Face.Regular.font(12.0), color: .Some(view.solid(c.ink)) })
+    v.col("colour", ui.Box { w: .Fill, h: .Fill, gap: view.CARD_GAP + 4.0, align: .Center, pad: ui.Insets { top: view.CARD_PAD, ..ui.Insets.all(0.0) } }) { mut v =>
+        view.swatch(mut v, "swatch", colour, ui.Size { w: view.SWATCH_W, h: view.SWATCH_H }, view.CARD_RADIUS, c)
+        view.title_text(mut v, text.trim(), view.SWATCH_W + 2.0 * view.CARD_PAD, ink)
+    }
+}

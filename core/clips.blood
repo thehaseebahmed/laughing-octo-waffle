@@ -131,9 +131,13 @@ fn Palette.switch_screen(mut p: core.Palette) {
 pub fn Palette.clip_facts(p: core.Palette, c: core.Clip) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     if !c.app.is_empty() { out.push(("Source", c.app.clone())) }
-    out.push(("Type", match Form.of(c.text) { .Prose => "Text", .Link => "Link", .Email => "Email address" }))
-    out.push(("Characters", p.place.numbers.write(core.grouped(core.letters_in(c.text)))))
-    out.push(("Words", p.place.numbers.write(core.grouped(c.text.split_whitespace().len()))))
+    let form = Form.of(c.text)
+    out.push(("Type", match form { .Prose => "Text", .Colour => "Color", .Link => "Link", .Email => "Email address" }))
+    // A colour's length is not what anybody came for.
+    if form != .Colour {
+        out.push(("Characters", p.place.numbers.write(core.grouped(core.letters_in(c.text)))))
+        out.push(("Words", p.place.numbers.write(core.grouped(c.text.split_whitespace().len()))))
+    }
     out.push(("Copied", p.when(c.at)))
     out
 }
