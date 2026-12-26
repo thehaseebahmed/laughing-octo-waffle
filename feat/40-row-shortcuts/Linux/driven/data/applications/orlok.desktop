@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Orlok
+GenericName=Launcher
+Comment=Open apps from the keyboard
+Exec=orlok
+Icon=orlok
+Categories=Utility;
+Keywords=launcher;search;
