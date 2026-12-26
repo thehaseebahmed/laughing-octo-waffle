@@ -1,0 +1,27 @@
+namespace platform
+
+/// What a look found once curl has ended, as the window's loop would look now and then.
+fn looked(servers: [core.LocalServer]) -> Option<Vec<core.LocalModels>> needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let look = platform.start_local_look(servers) ?? return .None
+    for _ in 0..1000 {
+        if look.poll() is .Some(found) { look.stop(); return .Some(found) }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    look.stop()
+    .None
+}
+
+test "a look reads each server's answer, and leaves out one that does not answer" {
+    provide { std.sys.Host } {
+        let root = scratch("local")
+        defer { let _ = (try std.sys.Fs.remove_tree(root)).is_ok() }
+        std.sys.Fs.make_dir_all(root)?
+        std.sys.Fs.write("$root/tags.json", std.bytes.of_str(r#"{"models":[{"name":"qwen2.5:7b"}]}"#))?
+        let servers = [core.LocalServer { provider: "ollama", list: as_url("$root/tags.json"), api: "" }, core.LocalServer { provider: "lmstudio", list: as_url("$root/none.json"), api: "" }]
+        assert looked(servers) == .Some([core.LocalModels { provider: "ollama", ids: ["qwen2.5:7b"] }])
+        let places = core.AiPlaces { ai: root.clone(), system: platform.this_system() }
+        assert platform.read_local_models(places) == ""
+        assert platform.write_local_models(places, "{\"providers\":{}}\n")
+        assert platform.read_local_models(places) == "{\"providers\":{}}\n"
+    }
+}

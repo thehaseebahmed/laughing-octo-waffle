@@ -33,9 +33,10 @@ const PROVIDER_NAMES: [(str, str); 17] = [
     ("together", "Together AI"), ("ollama", "Ollama"), ("lmstudio", "LM Studio")
 ]
 
-/// Opens the models over what is open, and asks Pi for them afresh.
+/// Opens the models over what is open, and asks Pi for them afresh. The app also looks at Ollama and LM Studio.
 pub fn Palette.open_models(mut p: core.Palette) {
     p.push(.Models)
+    p.look_local = true
     let line = p.chat.ask_models()
     p.to_pi.push(move line)
     p.arrange()
@@ -56,7 +57,9 @@ fn Palette.model_sections(p: core.Palette) -> Vec<core.Section> {
         return [core.Section { title: "Results", entries: order }]
     }
     let out: Vec<core.Section> = []
+    // The models on this computer come first: they cost nothing and need no key.
     let providers: Vec<str> = []
+    for m in all { if core.local_server(m.provider) is .Some && !providers.contains(m.provider) { providers.push(m.provider.clone()) } }
     for m in all { if !providers.contains(m.provider) { providers.push(m.provider.clone()) } }
     for provider in providers {
         out.push(core.Section { title: core.provider_name(provider), entries: [i for i in 0..all.len() if all[i].provider == provider] })
@@ -115,5 +118,15 @@ pub fn Palette.model_in_use(p: core.Palette) -> str {
 pub fn Palette.hear(mut p: core.Palette, line: str) {
     let before = p.chat.models_state.clone()
     p.chat.heard(line)
-    if p.mode == .Models && p.chat.models_state != before { p.arrange(); p.land() }
+    if p.mode == .Models && p.chat.models_state != before { p.arrange(); p.land_on_model_in_use() }
+}
+
+/// Selects the model in use when the list arrives, and the first row when none is.
+pub fn Palette.land_on_model_in_use(mut p: core.Palette) {
+    p.land()
+    if !p.query.trim().is_empty() { return }
+    for row in 0..p.row_count() {
+        let i = p.index_at(row) ?? continue
+        if p.chat.models[i].key() == p.settings.ai_model { p.selected = row; p.follow(); return }
+    }
 }

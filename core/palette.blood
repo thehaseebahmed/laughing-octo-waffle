@@ -158,6 +158,8 @@ pub struct Palette {
     pub key_for: str = ""
     pub key_wish: Option<core.KeyWish> = .None
     pub key_note: core.KeyNote = .Idle
+    /// The models' screen opened, so the app looks for models served on this computer.
+    pub look_local: bool = false
 }
 
 pub enum Event {
