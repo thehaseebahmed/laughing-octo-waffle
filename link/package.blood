@@ -1,0 +1,7 @@
+/// Clipboard sync on the network: listens on the tailnet, dials the paired devices, and runs `sync`'s talks over TCP.
+/// The launcher drives it from its window loop, and the phone app from a thread of its service.
+Package {
+    name: "link"
+    src: "."
+    deps: [Dep { name: "sync" }]
+}

@@ -14,6 +14,8 @@ pub struct Hello {
     pub id: str
     pub name: str = ""
     pub system: str = ""
+    /// Where it listens, so that a device it dialled can dial it back.
+    pub address: str = ""
 }
 
 @derive(Copy, Eq, Show)
@@ -67,7 +69,7 @@ pub struct Talk {
 /// Starts a talk and says hello. `nonce` is fresh randomness, as hex.
 pub fn Talk.new(me: sync.Hello, nonce: str) -> sync.Talk {
     let t = sync.Talk { me: me.clone(), nonce: nonce.clone() }
-    t.say(sync.Wire { kind: "hello", version: sync.VERSION, id: me.id.clone(), name: me.name.clone(), system: me.system.clone(), nonce: nonce.clone() })
+    t.say(sync.Wire { kind: "hello", version: sync.VERSION, id: me.id.clone(), name: me.name.clone(), system: me.system.clone(), address: me.address.clone(), nonce: nonce.clone() })
     t
 }
 
@@ -76,6 +78,12 @@ priv fn Talk.say(mut t: sync.Talk, w: sync.Wire) { t.out.push(w.body()) }
 pub fn Talk.is_open(t: sync.Talk) -> bool { t.stage == .Open }
 
 pub fn Talk.is_closed(t: sync.Talk) -> bool { t.stage == .Closed }
+
+/// Whether it shows a code to the person here.
+pub fn Talk.is_showing(t: sync.Talk) -> bool { t.stage == .Showing }
+
+/// Whether it waits on a person for a code, on either side.
+pub fn Talk.is_pairing(t: sync.Talk) -> bool { t.stage == .Asking || t.stage == .WaitingForCode || t.stage == .Showing }
 
 /// Ends it, telling the peer why.
 pub fn Talk.end(mut t: sync.Talk, reason: str) -> sync.Event {
@@ -143,7 +151,7 @@ pub fn Talk.heard(mut t: sync.Talk, body: str) -> Vec<sync.Event> {
             if w.kind != "hello" { return [t.end("order")] }
             if w.version != sync.VERSION { return [t.end("version")] }
             if w.id.is_empty() || w.id == t.me.id || w.nonce.len() < 2 * sync.NONCE_BYTES { return [t.end("hello")] }
-            t.peer = .Some(sync.Hello { id: w.id.clone(), name: w.name.clone(), system: w.system.clone() })
+            t.peer = .Some(sync.Hello { id: w.id.clone(), name: w.name.clone(), system: w.system.clone(), address: w.address.clone() })
             t.their_nonce = w.nonce.clone()
             t.stage = .Greeted
             [.Greeted { id: w.id.clone(), name: w.name.clone(), system: w.system.clone() }]

@@ -24,6 +24,8 @@ pub struct Wire {
     pub name: str = ""
     /// macos, windows, linux or android.
     pub system: str = ""
+    /// Where the device listens.
+    pub address: str = ""
     pub nonce: str = ""
     pub proof: str = ""
     pub code: str = ""
