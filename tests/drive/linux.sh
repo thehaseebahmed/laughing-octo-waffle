@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 39 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 41 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -783,6 +783,17 @@ shot 79-workspace-2
 move "go to workspace 1"; sleep 0.7
 hidden "$second" && fail "Go to Workspace 1 did not bring the other window back"
 hidden "$mover" || fail "Go to Workspace 1 did not put the window of workspace 2 aside"
+# Tiling's keys, once switched on: Super+Shift+3 sends the window in front to workspace 3, Super+3 goes there, and
+# Super+1 comes back.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["tiling"]["keys"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"; sleep 1
+xdotool windowactivate --sync "$second"; until_true 30 front tile-me || fail "the second window did not come to the front"
+xdotool key super+shift+3; sleep 0.7
+hidden "$second" || fail "Super+Shift+3 did not send the window to workspace 3"
+xdotool key super+3; sleep 0.7
+hidden "$second" && fail "Super+3 did not show workspace 3"
+[ "$(placed_of "$second")" = "$wx $wy $ww $wh" ] || fail "the window on workspace 3 is at $(placed_of "$second"), not $wx $wy $ww $wh"
+xdotool key super+1; sleep 0.7
+hidden "$second" || fail "Super+1 did not leave workspace 3"
 tiling off; sleep 1.5
 hidden "$mover" && fail "switching tiling off left a window it hid out of sight"
 [ "$(placed)" = "$began" ] || fail "switching tiling off put the first window at $(placed), not back at $began"

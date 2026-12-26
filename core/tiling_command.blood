@@ -144,3 +144,43 @@ pub fn TilingCommand.picture(c: core.TilingCommand) -> (f32, f32, f32, f32, str)
         .Master => (0.0, 0.0, 0.55, 1.0, "")
     }
 }
+
+// ---- Keys ----
+
+/// The modifiers that the keys of tiling can use, as the settings file writes them. "" is the system's own choice.
+pub const TILING_MODIFIERS: [str; 5] = ["", "super", "alt", "ctrl+option", "ctrl+super"]
+
+/// The system's own choice: Control+Option on a Mac, Alt on Windows (the Windows key is the system's, and Control+Alt
+/// is AltGr on many keyboards), Super elsewhere.
+pub fn tiling_modifier_for(word: str, system: core.System) -> str {
+    if !word.is_empty() { return word.clone() }
+    match system { .Mac => "ctrl+option", .Windows => "alt", .Linux => "super" }
+}
+
+pub fn tiling_modifier_title(word: str, system: core.System) -> str {
+    let shown = core.Shortcut.parse("${core.tiling_modifier_for(word, system)}+a") ?? return word.clone()
+    let said = shown.said(system)
+    let keys = if said.ends_with("+a") { said[0..(said.len() - 2)].clone() } else { said.clone() }
+    if word.is_empty() { "Usual ($keys)" } else { keys }
+}
+
+/// The keys of #65's table, as (row, keys): the modifier with an arrow or H J K L moves the focus, with Shift and an
+/// arrow moves the window, with a digit goes to that workspace, with Shift and a digit sends the window there, and F,
+/// V and S fill, float and bring the scratchpad.
+pub fn tiling_keys(modifier: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let ways: [(core.Toward, str, str); 4] = [(.Left, "left", "h"), (.Down, "down", "j"), (.Up, "up", "k"), (.Right, "right", "l")]
+    for (way, arrow, letter) in ways {
+        out.push((core.TilingCommand.Focus { way }.entry_id(), "$modifier+$arrow"))
+        out.push((core.TilingCommand.Focus { way }.entry_id(), "$modifier+$letter"))
+        out.push((core.TilingCommand.Move { way }.entry_id(), "$modifier+shift+$arrow"))
+    }
+    for space in 1..(core.SPACES + 1) {
+        out.push((core.TilingCommand.Go { space }.entry_id(), "$modifier+$space"))
+        out.push((core.TilingCommand.Send { space }.entry_id(), "$modifier+shift+$space"))
+    }
+    out.push((core.TilingCommand.Fill.entry_id(), "$modifier+f"))
+    out.push((core.TilingCommand.Float.entry_id(), "$modifier+v"))
+    out.push((core.TilingCommand.Scratchpad.entry_id(), "$modifier+s"))
+    [(id.clone(), if core.Shortcut.parse(k) is .Some(s) { s.text() } else { k.clone() }) for (id, k) in out]
+}

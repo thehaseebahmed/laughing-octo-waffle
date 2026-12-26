@@ -81,19 +81,22 @@ pub struct Settings {
     pub tiling: bool = false
     /// Whether this desktop lets Orlok see and place every window, for tiling.
     pub tiling_able: bool = true
+    /// The keys of #65's table, off at first, and their modifier: "" for the system's own.
+    pub tiling_keys: bool = false
+    pub tiling_modifier: str = ""
     pub window_moves_able: bool = true
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 39] = [
+const KEYS: [(str, str); 41] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
-    ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes"), ("tiling", "enabled")
+    ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes"), ("tiling", "enabled"), ("tiling", "keys"), ("tiling", "modifier")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -233,6 +236,12 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         }
         "windowManagement.cycle" => s.window_cycle = core.WindowCycle.of(v.as_str() ?? "") ?? return .Useless
         "tiling.enabled" => s.tiling = v.as_bool() ?? return .Useless
+        "tiling.keys" => s.tiling_keys = v.as_bool() ?? return .Useless
+        "tiling.modifier" => {
+            let word = (v.as_str() ?? return .Useless).trim().lower()
+            if !core.TILING_MODIFIERS.any({ m => m == word }) { return .Useless }
+            s.tiling_modifier = word
+        }
         "emoji.columns" => {
             let columns = v.as_i64() ?? return .Useless
             if !core.COLUMNS.any({ n => n == columns }) { return .Useless }
@@ -330,6 +339,8 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "windowManagement.cycle" => std.json.encode(s.window_cycle.word())
         "windowManagement.customSizes" => core.window_sizes_word(s.window_sizes)
         "tiling.enabled" => "${s.tiling}"
+        "tiling.keys" => "${s.tiling_keys}"
+        "tiling.modifier" => std.json.encode(s.tiling_modifier)
         "emoji.columns" => "${s.emoji_columns}"
         "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {

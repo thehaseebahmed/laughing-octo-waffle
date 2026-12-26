@@ -376,7 +376,14 @@ window in each direction, go to workspace 1 to 9, send the window there, float o
 show or hide the scratchpad, send a window there, and the two layouts. `Desk.command` does each one to the desk, and
 `Tiling.command` gives the steps against what was seen last, with a step that gives the focus where the command moved
 it. The way back is written before the steps run, as for every round. Each row can have keys of its own, as other rows
-do; the keys of #65's table come with the modifier setting.
+do.
+
+"Keys for tiling" (`tiling.keys`, off at first) takes the keys of #65's table with one modifier (`tiling.modifier`):
+Super on Linux, Alt on Windows and Control+Option on a Mac unless another is picked. The modifier with an arrow or
+H J K L moves the focus, with Shift and an arrow moves the window, with a digit goes to that workspace, with Shift and
+a digit sends the window there, and F, V and S fill, float and bring the scratchpad. They are taken as rows' keys are,
+only while tiling runs, and keys that a row already has stay that row's. Resizing with Mod + R and the arrows is not
+there yet; the Grow rows can have keys of their own.
 
 ## The system's own actions
 
