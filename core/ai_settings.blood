@@ -60,6 +60,9 @@ pub fn Settings.ai_groups(s: core.Settings, p: core.Preferences) -> Vec<core.Gro
                 core.Row { setting: .AiKeys, title: "API keys", note: keys, control: .Press { label: "Manage…", able: true } }
                 core.Row { setting: .AiSignIn, title: "Accounts", note: "A plan you already pay for, such as ChatGPT or GitHub Copilot.", control: .Press { label: "Sign In…", able: true } }
             ] })
+            let tools: Vec<core.Row> = [core.Row { setting: .AiTools, title: "Let the model use tools", note: "Tools of the MCP servers that Pi knows. Orlok asks before each server's first use.", control: .Switch { on: s.ai_tools } }]
+            if !s.ai_tools_allowed.is_empty() { tools.push(core.Row { setting: .AiToolsAllowed, title: "Allowed without asking", note: core.key_names(s.ai_tools_allowed), control: .Press { label: "Ask Again", able: true } }) }
+            out.push(core.Group { title: "Tools", rows: tools })
             out.push(core.Group { title: "Chats", rows: [
                 core.Row { setting: .AiKeepsChats, title: "Keep chats", note: "On this computer, so that earlier chats can be opened again.", control: .Switch { on: s.ai_keeps_chats } }
                 core.Row { setting: .AiDeleteChats, title: "Delete all chats", control: .Press { label: if p.sure { "Really delete?" } else { "Delete…" }, able: true } }

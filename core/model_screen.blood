@@ -117,7 +117,11 @@ pub fn Palette.model_in_use(p: core.Palette) -> str {
 /// One line that Pi wrote. The models' screen follows a list that arrives while it is open.
 pub fn Palette.hear(mut p: core.Palette, line: str) {
     let before = p.chat.models_state.clone()
+    p.chat.always = p.settings.ai_tools_allowed.clone()
     p.chat.heard(line)
+    // Answers to the dialogs of Pi's extensions go back at once.
+    let answers: Vec<str> = std.mem.take(mut p.chat.outgoing)
+    for a in answers { p.to_pi.push(a.clone()) }
     if p.mode == .Models && p.chat.models_state != before { p.arrange(); p.land_on_model_in_use() }
 }
 

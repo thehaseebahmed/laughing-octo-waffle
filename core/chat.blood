@@ -39,6 +39,8 @@ pub struct ChatTurn {
     /// Pi is trying again after a failure: attempt and of how many. 0 when it is not.
     pub retry: i64 = 0
     pub retries: i64 = 0
+    /// The tool calls made for this question, in order.
+    pub tools: Vec<core.ToolUse> = []
 }
 
 @derive(Eq, Show)
@@ -63,6 +65,12 @@ pub struct Chat {
     pub session: str = ""
     /// Whether this Pi was asked for that file.
     priv asked_session: bool = false
+    /// A tool call that waits for the person, the servers allowed in this chat, the servers allowed always as the
+    /// settings say, and lines for Pi that answer its dialogs.
+    pub question: Option<core.ToolQuestion> = .None
+    pub allowed: Vec<str> = []
+    pub always: Vec<str> = []
+    pub outgoing: Vec<str> = []
 }
 
 /// Where the list of models stands.
@@ -143,6 +151,7 @@ pub fn Chat.open_past(mut c: core.Chat, path: str, turns: [core.ChatTurn]) -> Op
     c.turns = turns.to_vec()
     c.session = path.clone()
     c.lost = false
+    c.allowed = []
     .Some(c.calls.send(.OpenChat { path: path.clone() }))
 }
 
@@ -162,6 +171,8 @@ pub fn Chat.stop(mut c: core.Chat) -> Option<str> {
     if n == 0 { return .None }
     if c.turns[n - 1].asked != .Asking && c.turns[n - 1].asked != .Answering { return .None }
     c.turns[n - 1].asked = .Stopping
+    // A tool call that waits for the person is declined with it.
+    if c.question.take() is .Some(q) { c.outgoing.push(core.tool_answer(q.id, false)) }
     .Some(c.calls.send(.Abort))
 }
 
@@ -172,6 +183,7 @@ pub fn Chat.fresh(mut c: core.Chat) -> Option<str> {
     c.lost = false
     c.session = ""
     c.asked_session = false
+    c.allowed = []
     .Some(c.calls.send(.NewChat))
 }
 
@@ -179,6 +191,8 @@ pub fn Chat.fresh(mut c: core.Chat) -> Option<str> {
 pub fn Chat.pi_ended(mut c: core.Chat, started: bool) {
     c.calls.forget()
     c.asked_session = false
+    c.question = .None
+    c.outgoing = []
     let n = c.turns.len()
     c.lost = n > 0
     if c.models_state == .Asking { c.models_state = .Failed { said: if started { core.ChatProblem.PiEnded.said() } else { core.ChatProblem.PiMissing.said() } } }
@@ -255,8 +269,55 @@ pub fn Chat.heard(mut c: core.Chat, line: str) {
                 _ => c.turns[n - 1].asked = .Done
             }
         }
+        .ToolStart { call, name, input } => {
+            if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
+            if c.turns[n - 1].asked == .Asking { c.turns[n - 1].asked = .Answering }
+            c.turns[n - 1].tools.push(core.ToolUse { call, name, input })
+        }
+        .ToolEnd { call, result, failed } => {
+            if n == 0 { return }
+            for i in 0..c.turns[n - 1].tools.len() {
+                if c.turns[n - 1].tools[i].call == call {
+                    c.turns[n - 1].tools[i].result = result.clone()
+                    c.turns[n - 1].tools[i].done = true
+                    c.turns[n - 1].tools[i].failed = failed
+                }
+            }
+        }
+        .Dialog { id, method, title } => c.dialog(id, method, title)
         .Other | .Unreadable => {}
     }
+}
+
+/// A dialog that an extension opened. Orlok's tool question is answered at once when an allowance covers it, and
+/// waits for the person otherwise. Any other dialog that waits for an answer is turned down, which blocks what asked.
+priv fn Chat.dialog(mut c: core.Chat, id: str, method: str, title: str) {
+    if method != "select" && method != "input" && method != "confirm" && method != "editor" { return }
+    let q: Option<core.ToolQuestion> = if method == "select" { core.tool_question(id, title) } else { .None }
+    let .Some(question) = q else { c.outgoing.push(core.dialog_refusal(id)); return }
+    // Only a question asked while a question of the person's is being answered can wait for them.
+    if !c.is_busy() { c.outgoing.push(core.tool_answer(id, false)); return }
+    if core.tool_allowed(question, c.always, c.allowed) { c.outgoing.push(core.tool_answer(id, true)); return }
+    // A second question while one waits is declined: Pi asks one at a time.
+    if c.question is .Some { c.outgoing.push(core.tool_answer(id, false)); return }
+    c.question = .Some(question)
+}
+
+/// The person's answer to the tool question that waits: the line for Pi, and the server to allow always, if that was
+/// the choice. None when nothing waits.
+pub fn Chat.choose(mut c: core.Chat, choice: core.ToolChoice) -> Option<(str, str)> {
+    let q = c.question.take() ?? return .None
+    match choice {
+        .Always => .Some((core.tool_answer(q.id, true), q.server.clone()))
+        .ThisChat => { if !c.allowed.contains(q.server) { c.allowed.push(q.server.clone()) }; .Some((core.tool_answer(q.id, true), "")) }
+        .Decline => .Some((core.tool_answer(q.id, false), ""))
+    }
+}
+
+/// Opens or closes a tool call's line, to see what it was given and what it answered.
+pub fn Chat.flip_tool(mut c: core.Chat, turn: u64, tool: u64) {
+    if turn >= c.turns.len() || tool >= c.turns[turn].tools.len() { return }
+    c.turns[turn].tools[tool].open = !c.turns[turn].tools[tool].open
 }
 
 /// Text that arrived for block `index`. Blocks before it that have not started are empty.

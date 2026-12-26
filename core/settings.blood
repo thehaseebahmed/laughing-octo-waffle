@@ -86,11 +86,14 @@ pub struct Settings {
     pub ai_model: str = ""
     /// The providers whose API key is kept in the system's store. The keys themselves are never in this file.
     pub ai_keys: Vec<str> = []
+    /// Whether the model may use tools of the MCP servers Pi knows, and the servers whose tools run without asking.
+    pub ai_tools: bool = false
+    pub ai_tools_allowed: Vec<str> = []
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 43] = [
+const KEYS: [(str, str); 45] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -98,7 +101,7 @@ const KEYS: [(str, str); 43] = [
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
-    ("ai", "enabled"), ("ai", "keepsChats"), ("ai", "pi"), ("ai", "model"), ("ai", "keys")
+    ("ai", "enabled"), ("ai", "keepsChats"), ("ai", "pi"), ("ai", "model"), ("ai", "keys"), ("ai", "tools"), ("ai", "toolsAllowed")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -247,6 +250,8 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "ai.keepsChats" => s.ai_keeps_chats = v.as_bool() ?? return .Useless
         "ai.pi" => s.ai_pi = match v.as_str() ?? "" { "ask" => .Ask, "own" => .Own, "linked" => .Linked, _ => return .Useless }
         "ai.keys" => s.ai_keys = [k.clone() for k in words_of(v) ?? return .Useless if core.key_provider(k) is .Some]
+        "ai.tools" => s.ai_tools = v.as_bool() ?? return .Useless
+        "ai.toolsAllowed" => s.ai_tools_allowed = [k.clone() for k in words_of(v) ?? return .Useless if core.is_server_name(k)]
         "ai.model" => s.ai_model = if v is .Null { "" } else { core.model_named(v.as_str() ?? return .Useless) ?? return .Useless }
         _ => return .Unknown
     }
@@ -343,6 +348,8 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "ai.pi" => match s.ai_pi { .Ask => "\"ask\"", .Own => "\"own\"", .Linked => "\"linked\"" }
         "ai.model" => if s.ai_model.is_empty() { "null" } else { std.json.encode(s.ai_model) }
         "ai.keys" => std.json.encode(s.ai_keys)
+        "ai.tools" => "${s.ai_tools}"
+        "ai.toolsAllowed" => std.json.encode(s.ai_tools_allowed)
         "emoji.columns" => "${s.emoji_columns}"
         "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {
