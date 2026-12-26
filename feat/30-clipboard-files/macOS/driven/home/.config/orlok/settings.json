@@ -1,0 +1,54 @@
+{
+  "general": {
+    "launcherShortcut": "ctrl+option+j",
+    "showInTray": true,
+    "launchAtLogin": false,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "dark",
+    "followCursorAcrossDisplays": true
+  },
+  "calculator": {
+    "numberStyle": "system"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {
+      "/System/Applications/Calculator.app": {
+        "alias": "qq",
+        "showInLauncher": true
+      }
+    }
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {}
+  },
+  "quicklinks": {
+    "enabled": true
+  },
+  "systemActions": {
+    "enabled": true
+  },
+  "clipboard": {
+    "enabled": true,
+    "retentionDays": 90,
+    "defaultAction": "paste",
+    "disabledApps": []
+  },
+  "fileSearch": {
+    "enabled": false,
+    "scopes": [
+      "~"
+    ],
+    "ignorePatterns": [],
+    "removedDefaultPatterns": [],
+    "includesHiddenFiles": false
+  }
+}
