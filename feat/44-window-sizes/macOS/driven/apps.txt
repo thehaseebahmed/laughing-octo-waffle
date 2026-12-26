@@ -127,7 +127,7 @@ Network	x-apple.systempreferences:com.apple.Network-Settings.extension
 News	/System/Applications/News.app
 Notes	/System/Applications/Notes.app
 Notifications	x-apple.systempreferences:com.apple.Notifications-Settings.extension
-Orlok	/Users/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/home/Applications/Orlok.app
+Orlok	/Users/runner/work/orlok/orlok/out/driven/home/Applications/Orlok.app
 Passwords	/System/Applications/Passwords.app
 Photo Booth	/System/Applications/Photo Booth.app
 Photos	/System/Applications/Photos.app
