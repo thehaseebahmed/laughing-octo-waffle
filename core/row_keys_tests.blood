@@ -1,0 +1,137 @@
+// A shortcut for any row: kept in the settings file, refused where it would clash, and run as the row is run.
+namespace core
+
+priv fn keyed_palette(s: core.Settings) -> core.Palette {
+    let entries = core.own_commands()
+    entries.push(core.Entry { id: "Terminal.app", title: "Terminal", kind: .Application })
+    entries.push(core.Entry { id: "system-action:restart", title: "Restart", kind: .SystemAction })
+    entries.push(core.Entry { id: "system-action:volume-up", title: "Turn Volume Up", kind: .SystemAction })
+    let p = core.Palette.new(move entries, [])
+    p.apply(s, [], true)
+    p
+}
+
+test "a row's shortcut is written with its other name, and read back the same" {
+    let s = core.Settings {}
+    s.set_shortcut("Terminal.app", "ctrl+shift+t")
+    s.set_shortcut(core.CLIPBOARD, "cmd+shift+v")
+    let text = s.written()
+    assert text.contains("\"shortcut\": \"ctrl+shift+t\"") && text.contains("\"shortcut\": \"shift+cmd+v\"")
+    let back = core.Settings {}.read(text)
+    assert back.problems.is_empty() && back.settings == s && back.settings.bound() == [("Terminal.app", "ctrl+shift+t"), (core.CLIPBOARD, "shift+cmd+v")]
+}
+
+test "the file spells keys loosely, and writes them one way" {
+    let r = core.Settings {}.read("{ \"applications\": { \"apps\": { \"Terminal.app\": { \"shortcut\": \"Shift + Control + T\" } } } }")
+    assert r.problems.is_empty() && r.settings.choice("Terminal.app").shortcut == "ctrl+shift+t"
+    let none = core.Settings {}.read("{ \"applications\": { \"apps\": { \"Terminal.app\": { \"shortcut\": null } } } }")
+    assert none.problems.is_empty() && none.settings.bound().is_empty()
+}
+
+test "one letter alone is refused, and a function key is not" {
+    let r = core.Settings {}.read("{ \"applications\": { \"apps\": { \"a\": { \"shortcut\": \"t\" }, \"b\": { \"shortcut\": \"shift+t\" }, \"c\": { \"shortcut\": \"f5\" }, \"d\": { \"shortcut\": 5 } } } }")
+    assert r.problems == ["“applications.apps”: “a”: “shortcut” needs a modifier key, or a function key", "“applications.apps”: “b”: “shortcut” needs a modifier key, or a function key", "“applications.apps”: “d”: “shortcut” needs quotes, or null"]
+    assert r.settings.bound() == [("c", "f5")]
+}
+
+test "two rows cannot share keys in the file, and none can have the launcher's" {
+    let r = core.Settings {}.read("{ \"general\": { \"launcherShortcut\": \"option+space\" }, \"applications\": { \"apps\": { \"a\": { \"shortcut\": \"ctrl+k\" }, \"b\": { \"shortcut\": \"control+k\" }, \"c\": { \"shortcut\": \"alt+space\" } } } }")
+    assert r.problems == ["“b”: “ctrl+k” is taken already", "“c”: “option+space” is taken already"]
+    assert r.settings.bound() == [("a", "ctrl+k")]
+}
+
+test "keys that another row has are a clash, and Move takes them" {
+    let s = core.Settings {}
+    s.set_shortcut(core.CLIPBOARD, "cmd+shift+v")
+    let p = core.Preferences { open: true, tab: .Applications }
+    assert p.on(mut s, .RecordRow { id: "Terminal.app" }) == .Nothing && p.recording && p.for_row == "Terminal.app"
+    assert p.on(mut s, .Keys { keys: "shift+cmd+v" }) == .Nothing
+    assert p.clash == .Some(core.Clash { id: "Terminal.app", keys: "shift+cmd+v", holder: core.CLIPBOARD.clone() }) && !p.recording
+    assert p.on(mut s, .Move) == .Changed
+    assert p.clash is .None && s.bound() == [("Terminal.app", "shift+cmd+v")]
+}
+
+test "a clash that is not moved changes nothing" {
+    let s = core.Settings {}
+    s.set_shortcut(core.CLIPBOARD, "ctrl+k")
+    let p = core.Preferences { open: true, tab: .Applications }
+    let _ = p.on(mut s, .RecordRow { id: "Terminal.app" })
+    let _ = p.on(mut s, .Keys { keys: "ctrl+k" })
+    assert p.clash is .Some
+    assert p.on(mut s, .Escape) == .Nothing && p.clash is .None && p.open && s.bound() == [(core.CLIPBOARD, "ctrl+k")]
+}
+
+test "the launcher's own keys clash with a row's, and moving them leaves the launcher without" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, tab: .Applications }
+    let _ = p.on(mut s, .RecordRow { id: "Terminal.app" })
+    let _ = p.on(mut s, .Keys { keys: "alt+space" })
+    assert p.clash == .Some(core.Clash { id: "Terminal.app", keys: "option+space", holder: "" })
+    let _ = p.on(mut s, .Move)
+    assert s.shortcut.is_empty() && s.choice("Terminal.app").shortcut == "option+space"
+    // And the other way round.
+    let q = core.Preferences { open: true }
+    let _ = q.on(mut s, .Record)
+    let _ = q.on(mut s, .Keys { keys: "option+space" })
+    assert q.clash == .Some(core.Clash { id: "", keys: "option+space", holder: "Terminal.app" })
+    let _ = q.on(mut s, .Move)
+    assert s.shortcut == "option+space" && s.bound().is_empty()
+}
+
+test "Backspace while it waits takes a row's keys away, and only that row's" {
+    let s = core.Settings {}
+    s.set_shortcut("Terminal.app", "ctrl+t")
+    let p = core.Preferences { open: true, tab: .Applications }
+    let _ = p.on(mut s, .RecordRow { id: "Terminal.app" })
+    assert p.on(mut s, .NoKeys) == .Changed && s.bound().is_empty() && s.shortcut == core.DEFAULT_SHORTCUT && !p.recording
+}
+
+test "recording another row moves the waiting there, and a second click stops it" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, tab: .Applications }
+    let _ = p.on(mut s, .RecordRow { id: "a" })
+    let _ = p.on(mut s, .RecordRow { id: "b" })
+    assert p.recording && p.for_row == "b"
+    let _ = p.on(mut s, .RecordRow { id: "b" })
+    assert !p.recording
+    let _ = p.on(mut s, .Record)
+    assert p.recording && p.for_row.is_empty()
+}
+
+test "a row's keys stand as keycaps on its row" {
+    let s = core.Settings {}
+    s.set_shortcut("Terminal.app", "ctrl+shift+t")
+    assert s.caps_of("Terminal.app", .Mac) == ["⌃", "⇧", "T"] && s.caps_of("Terminal.app", .Windows) == ["Ctrl", "Shift", "T"] && s.caps_of(core.CLIPBOARD, .Linux).is_empty()
+}
+
+test "a row's shortcut runs what the row runs" {
+    let p = keyed_palette(core.Settings {})
+    assert p.on(.Shortcut { id: "Terminal.app", shown: false }) == .Launch { id: "Terminal.app" }
+    assert p.on(.Shortcut { id: "system-action:volume-up", shown: false }) == .Act { act: .VolumeUp }
+    assert p.on(.Shortcut { id: "gone.app", shown: false }) == .None
+}
+
+test "a row's shortcut that asks first asks, with the launcher open" {
+    let p = keyed_palette(core.Settings {})
+    assert p.needs_panel("system-action:restart") && !p.needs_panel("system-action:volume-up") && !p.needs_panel("Terminal.app")
+    assert p.on(.Shortcut { id: "system-action:restart", shown: false }) == .None && p.question is .Some
+}
+
+test "a shortcut that opens a screen closes it when pressed again" {
+    let p = keyed_palette(core.Settings {})
+    assert p.needs_panel(core.CLIPBOARD)
+    assert p.on(.Shortcut { id: core.CLIPBOARD, shown: false }) == .None && p.mode == .Clipboard
+    assert p.on(.Shortcut { id: core.CLIPBOARD, shown: true }) == .Hide
+    // From another screen it goes there.
+    assert p.on(.Shortcut { id: core.SEARCH_FILES, shown: true }) == .None && p.mode == .Files && p.below.is_empty()
+}
+
+test "a hidden row keeps its shortcut, and a feature that is off does not" {
+    let s = core.Settings {}
+    s.set_shortcut("Terminal.app", "ctrl+t")
+    s.set_shown("Terminal.app", false)
+    let terminal = core.Entry { id: "Terminal.app", title: "Terminal", kind: .Application }
+    assert s.allows(terminal) && !s.shows(terminal)
+    s.apps = false
+    assert !s.allows(terminal) && s.bound() == [("Terminal.app", "ctrl+t")]
+}

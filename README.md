@@ -62,13 +62,13 @@ and with a comma it opens the settings.
 
 ## Settings
 
-The settings window has the shortcut, the theme, other names for apps, what to leave out of the search and how numbers are
-written. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
+The settings window has the shortcut, the theme, other names and shortcuts of their own for apps and commands, what to
+leave out of the search and how numbers are written. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
 
 ```json
 {
   "general": { "launcherShortcut": "ctrl+space" },
-  "applications": { "apps": { "firefox.desktop": { "alias": "ff" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } }
+  "applications": { "apps": { "firefox.desktop": { "alias": "ff", "shortcut": "ctrl+shift+f" }, "org.gnome.Maps.desktop": { "showInLauncher": false } } }
 }
 ```
 

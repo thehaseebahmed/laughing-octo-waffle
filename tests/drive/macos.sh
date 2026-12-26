@@ -257,11 +257,25 @@ wait_for "the theme picked in the window is not in the file" grep -q '"theme": "
 click 60 148; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
 click 740 195; press 'keystroke "a" using command down'; press 'keystroke "qq"'; press 'key code 36'
 wait_for "the name given in the window is not in the file" grep -q '"alias": "qq"' "$set"
+# A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.
+click 600 195; press 'key code 38 using {control down, shift down}'
+wait_for "the row's own shortcut is not in the file" grep -q '"shortcut": "ctrl+shift+j"' "$set"
+click 600 195; press 'key code 38 using {control down, option down}'; sleep 0.4; shot 50-row-shortcut-conflict
+grep -q '"shortcut": "ctrl+option+j"' "$set" && fail "a row took the launcher's own keys without asking"
+press 'key code 53'
 press 'key code 53'; press 'key code 53'; sleep 0.5
 see | grep -q "^hidden Orlok" && { shot failed; fail "Escape did not close the settings window and give the keyboard back"; }
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "the recorded shortcut did not open it"
 press 'keystroke "qq"'; press 'key code 36'; sees "hidden Calculator" "the name given in the window did not open its app"
 pkill -x Calculator || true
+# The row's own keys open the app from anywhere, and the launcher stays hidden.
+sleep 1; press 'key code 38 using {control down, shift down}'; sees "hidden Calculator" "the app's own shortcut did not open it"
+pkill -x Calculator || true
+# A screen's shortcut opens it, and pressed again it closes it.
+edit 's["commands"]["builtIn"]["orlok.calculator-history"] = {"shortcut": "ctrl+shift+u"}'
+sleep 1; press 'key code 32 using {control down, shift down}'; sees "shown Orlok" "a screen's shortcut did not open it"
+shot 51-row-shortcut-screen
+press 'key code 32 using {control down, shift down}'; sleep 0.5; see | grep -q "^hidden" || { see; fail "pressed again, a screen's shortcut did not close it"; }
 # The settings file opens in whatever this Mac has for such files.
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the settings file"
 press 'keystroke "settings file"'; press 'key code 36'; sleep 4

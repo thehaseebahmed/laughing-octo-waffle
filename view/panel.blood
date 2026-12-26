@@ -6,7 +6,12 @@ pub struct Look {
     pub theme: ui.tokens.Theme = ui.tokens.Theme.Dark
     /// Whether to write shortcuts as a Mac does.
     pub mac: bool = false
+    /// Whether the Windows key is called that.
+    pub windows: bool = false
 }
+
+/// The system whose names the keycaps take.
+pub fn system_of(l: view.Look) -> core.System { if l.mac { .Mac } else if l.windows { .Windows } else { .Linux } }
 
 pub fn Look.colors(l: view.Look) -> view.Colors { Colors.of(l.theme) }
 

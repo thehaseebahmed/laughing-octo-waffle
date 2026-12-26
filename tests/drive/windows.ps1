@@ -535,9 +535,29 @@ foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 $null = Shot "24-settings-search"
 Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D
 Until-True { Select-String -Quiet '"alias": "qq"' $set } "the name given in the window is not in the file"
+# A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.
+Click-Setting 600 195; Chord 0x11, 0x10 0x4A
+Until-True { Select-String -Quiet '"shortcut": "ctrl\+shift\+j"' $set } "the row's own shortcut is not in the file"
+Click-Setting 600 195; Chord 0x11, 0x10 0x4B; Start-Sleep -Milliseconds 400; $null = Shot "50-row-shortcut-conflict"
+if (Select-String -Quiet '"shortcut": "ctrl\+shift\+k"' $set) { Fail "a row took the launcher's own keys without asking" }
+Press 0x1B
 Press 0x1B; Press 0x1B
 for ($i = 0; $i -lt 30 -and [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
 if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { $null = Shot "failed"; Fail "Escape did not close the settings window" }
+# The row's own keys open the app from anywhere, and the launcher stays hidden.
+Start-Sleep -Milliseconds 500; Chord 0x11, 0x10 0x4A
+Until-True { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -gt 0 } "the app's own shortcut did not open it"
+if (On-Screen) { Fail "the app's own shortcut showed the launcher" }
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process
+# A screen's shortcut opens it, and pressed again it closes it.
+$s = Get-Content -Raw $set | ConvertFrom-Json
+$s.commands.builtIn | Add-Member -NotePropertyName "orlok.calculator-history" -NotePropertyValue ([pscustomobject]@{ shortcut = "ctrl+shift+u" }) -Force
+$s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $set
+Start-Sleep 1; Chord 0x11, 0x10 0x55
+Until-True { On-Screen } "a screen's shortcut did not open it"
+$null = Shot "51-row-shortcut-screen"
+Chord 0x11, 0x10 0x55
+Until-True { -not (On-Screen) } "pressed again, a screen's shortcut did not close it"
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }

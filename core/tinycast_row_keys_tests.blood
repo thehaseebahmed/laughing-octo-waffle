@@ -1,0 +1,64 @@
+// Follows Tinycast's HotKeyTests.swift and HotKeyDispatchTests.swift, for what applies to one key combination per row.
+namespace core
+
+test "what the recorder refuses does not read" {
+    for text in ["k", "shift+k", "cmd+", "cmd+nope", "cmd+key-999", "left cmd+k"] { assert core.Shortcut.parse(text) is .None }
+}
+
+test "only Quit cannot have a shortcut" {
+    for e in core.own_commands() { assert core.bindable(e.id) == (e.id != core.QUIT) }
+    let r = core.Settings {}.read("{ \"commands\": { \"builtIn\": { \"orlok.quit\": { \"shortcut\": \"ctrl+q\" } } } }")
+    assert r.problems == ["“commands.builtIn”: “orlok.quit” cannot have a shortcut"] && r.settings.bound().is_empty()
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, tab: .Commands }
+    let _ = p.on(mut s, .RecordRow { id: core.QUIT.clone() })
+    assert !p.recording
+}
+
+test "the launcher's toggle is bindable without a row" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true }
+    let _ = p.on(mut s, .Record)
+    assert p.on(mut s, .Keys { keys: "ctrl+option+k" }) == .Changed && s.shortcut == "ctrl+option+k" && s.bound().is_empty()
+}
+
+test "hiding a row keeps the binding, and feature switches only pause it" {
+    let s = core.Settings {}
+    s.set_shortcut(core.CLIPBOARD, "cmd+shift+v")
+    let clipboard = core.Entry { id: core.CLIPBOARD.clone(), title: "Clipboard History", kind: .Command }
+    s.set_shown(core.CLIPBOARD, false)
+    assert s.allows(clipboard)
+    s.clipboard = false
+    assert !s.allows(clipboard)
+    s.clipboard = true
+    assert s.allows(clipboard) && s.bound() == [(core.CLIPBOARD, "shift+cmd+v")]
+}
+
+test "a known owner of the keys is named" {
+    let s = core.Settings {}
+    s.set_shortcut("a", "ctrl+k")
+    assert s.holder("control+K", "b") == .Some("a") && s.holder("ctrl+k", "a") is .None
+    assert s.holder("option+space", "b") == .Some("") && s.holder("option+space", "") is .None
+}
+
+test "a cleared combination is free again" {
+    let s = core.Settings {}
+    s.set_shortcut("a", "ctrl+k")
+    s.set_shortcut("a", "")
+    assert s.holder("ctrl+k", "b") is .None && s.choices.is_empty()
+}
+
+test "removing one binding keeps the others" {
+    let s = core.Settings {}
+    s.set_shortcut("a", "ctrl+k")
+    s.set_shortcut("b", "ctrl+j")
+    s.set_shortcut("a", "")
+    assert s.bound() == [("b", "ctrl+j")]
+}
+
+test "an equal reload changes nothing" {
+    let s = core.Settings {}
+    s.set_shortcut("a", "ctrl+k")
+    let r = s.read(s.written())
+    assert r.problems.is_empty() && r.settings == s
+}

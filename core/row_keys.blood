@@ -1,0 +1,56 @@
+// Follows Tinycast's HotKeyAction.swift and HotKeyManager's conflict lookup: one funnel for a row and its shortcut.
+/// The shortcuts of single rows: who holds which keys, moving keys from one to another, and what a press does.
+namespace core
+
+/// Whether a row can have keys of its own. Quit cannot, so that no keys end the program by mistake.
+pub fn bindable(id: str) -> bool { id != core.QUIT }
+
+/// Which entries have keys of their own, and which: (id, keys), in the order of the settings.
+pub fn Settings.bound(s: core.Settings) -> Vec<(str, str)> { [(c.id.clone(), c.shortcut.clone()) for c in s.choices if !c.shortcut.is_empty()] }
+
+/// Who has these keys already, other than `asking`: the id of a row, or "" for the launcher's own shortcut. `asking`
+/// is "" when the launcher's shortcut is being recorded.
+pub fn Settings.holder(s: core.Settings, keys: str, asking: str) -> Option<str> {
+    let wanted = core.Shortcut.parse(keys) ?? return .None
+    let text = wanted.text()
+    let launcher = if core.Shortcut.parse(s.shortcut) is .Some(k) { k.text() } else { "" }
+    if !asking.is_empty() && launcher == text { return .Some("") }
+    for c in s.choices { if c.id != asking && c.shortcut == text { return .Some(c.id.clone()) } }
+    .None
+}
+
+/// Gives keys to a row, or to the launcher with "", and takes them from whoever had them.
+pub fn Settings.give_keys(mut s: core.Settings, to: str, keys: str) {
+    if s.holder(keys, to) is .Some(had) { if had.is_empty() { s.shortcut = "" } else { s.set_shortcut(had, "") } }
+    if to.is_empty() { s.shortcut = if core.Shortcut.parse(keys) is .Some(k) { k.text() } else { "" } } else { s.set_shortcut(to, keys) }
+}
+
+/// What a row with taken keys says: "Used by Clipboard History".
+pub fn taken_words(holder: str) -> str { "Used by $holder" }
+
+/// The keycaps of a row's own shortcut, or none.
+pub fn Settings.caps_of(s: core.Settings, id: str, on: core.System) -> Vec<str> {
+    let keys = s.choice(id).shortcut
+    if keys.is_empty() { return [] }
+    if core.Shortcut.parse(keys) is .Some(k) { k.caps(on) } else { [] }
+}
+
+/// Whether a row's shortcut needs the launcher on the screen: for a screen of its own, or a question first.
+pub fn Palette.needs_panel(p: core.Palette, id: str) -> bool {
+    if core.Mode.of(id) is .Some || id == core.NEW_QUICKLINK { return true }
+    if core.Act.of(id) is .Some(act) { return act.question() is .Some }
+    false
+}
+
+/// A row's shortcut does what Return on that row does. A screen that it opens is opened from the start, and closes
+/// when its shortcut is pressed while it is open.
+fn Palette.press(mut p: core.Palette, id: str, shown: bool) -> core.Outcome {
+    if core.Mode.of(id) is .Some(mode) {
+        if shown && p.mode == mode && p.below.is_empty() { return .Hide }
+        p.summon(mode)
+        p.arrange()
+        return .None
+    }
+    for e in p.entries { if e.id == id { return p.run_entry(e.clone()) } }
+    .None
+}

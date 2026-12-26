@@ -140,6 +140,8 @@ pub enum Event {
     /// Something typed in a field beside the search, or in the form.
     Value { at: u64, text: str }
     FormText { at: u64, text: str }
+    /// A row's own shortcut was pressed in another app. `shown` says whether the launcher was open already.
+    Shortcut { id: str, shown: bool }
     /// Shift and Tab: one field back.
     FieldBack
     /// The menu of kinds in the clipboard history and among files.
@@ -585,7 +587,12 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.chosen_link() is .Some { return p.open_link() }
     if p.mode == .Quicklinks { if !p.quicklinks.locked { p.open_form(false) }; return .None }
     let e = p.entry_at(p.selected) ?? return .None
-    // Every way to run a row comes through here, so nothing is done that has to be asked.
+    p.run_entry(move e)
+}
+
+/// Runs one entry of the launcher, from its row or from its own shortcut. Every way to run a row comes through here,
+/// so nothing is done that has to be asked.
+fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
     if core.Act.of(e.id) is .Some(act) { return if act.question() is .Some(q) { let _ = p.ask(q); .None } else { p.carry_out(.Act { act }) } }
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
@@ -795,6 +802,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .EditLink => return p.do_action(.EditLink)
         .NewLink => return p.do_action(.NewLink)
         .Value { at, text } => if p.menu is .None { p.type_value(at, text) }
+        .Shortcut { id, shown } => return p.press(id, shown)
         .FormText { at, text } => if p.form.clone() is .Some(f) && at < 2 { f.texts[at] = text; f.at = at; p.form = .Some(f) }
         .FieldBack => { let _ = p.step_field(true) }
         .SwitchScreen => if !p.step_field(false) { p.switch_screen() }

@@ -160,7 +160,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
-                .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
+                .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, look)
             }
         }
     }
@@ -178,7 +178,8 @@ priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: 
     v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title, ink) }
 }
 
-priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, c: view.Colors) {
+priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, look: view.Look) {
+    let c = look.colors()
     let selected = row == p.selected
     let fill: Option<ui.Color> = if selected { .Some(view.solid(c.slab)) } else { .None }
     let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
@@ -190,10 +191,15 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
     let alias = p.settings.choice(e.id).alias
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: view.KEYCAP_RADIUS, pad: ui.Insets.xy(6.0, 2.0) })
     let alias_w = if alias.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(alias, Face.Regular.font(11.0))) + 12.0 + view.ROW_GAP }
+    // A row's own shortcut stands as keycaps beside it.
+    let caps = p.settings.caps_of(e.id, view.system_of(look))
+    let caps_w: f32 = 0.0
+    for cap in caps { caps_w += std.num.max<f32>(view.KEYCAP, std.f32.ceil(v.measure_text(cap, Face.Medium.font(11.0))) + 8.0) + 2.0 }
+    if !caps.is_empty() { caps_w += view.ROW_GAP }
     // The row that opens the settings says what is wrong in them.
     let words = if e.id == core.SETTINGS_FILE { core.problem_line(p.problems) } else { e.subtitle.clone() }
     let note_w = if words.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(words, Face.Regular.font(11.0))) + 2.0 * view.ROW_GAP }
-    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w - caps_w
     // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
         if icon.is_none() { tile(mut v, e, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
@@ -202,6 +208,7 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
         if !words.is_empty() { v.text("subtitle", words, note) }
         if !alias.is_empty() { v.row("alias", ui.Box { w: .Hug, h: .Hug, style: plate }) { mut v => v.text("name", alias, kind) } }
         v.space()
+        if !caps.is_empty() { view.caps(mut v, "keys", caps, c) }
         v.text("kind", e.kind.label(), kind)
     }
     row_input(mut v, row)

@@ -502,11 +502,26 @@ shot 25-settings-general
 press 60 120
 press 480 155; xdotool type --delay 30 quite; sleep 0.4; shot 26-settings-search
 press 740 195; xdotool type --delay 30 zz; xdotool key Return; sleep 0.3
+# A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.
+press 600 195; xdotool key ctrl+shift+j
+until_true 50 grep -q '"shortcut": "ctrl+shift+j"' "$set" || { cat "$set"; fail "the row's own shortcut is not in the file"; }
+press 600 195; xdotool key ctrl+shift+k; sleep 0.4; shot 54-row-shortcut-conflict
+grep -q '"shortcut": "ctrl+shift+k"' "$set" && fail "a row took the launcher's own keys without asking"
+xdotool key Escape
 xdotool key Escape Escape
 until_true 30 sh -c "! xdotool search --onlyvisible --name 'Orlok Settings'" || fail "Escape did not close the settings window"
 xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 rm "$out/opened.txt"; xdotool type --delay 30 zz; xdotool key Return
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the name given in the window did not open its app"
+# The row's own keys open the app from anywhere, and the launcher stays hidden.
+sleep 0.5; rm "$out/opened.txt"; xdotool key ctrl+shift+j
+until_true 30 grep -q "still here" "$out/opened.txt" || fail "the app's own shortcut did not open it"
+gone || fail "the app's own shortcut showed the launcher"
+# A screen's shortcut opens it, and pressed again it closes it.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["commands"]["builtIn"]["orlok.calculator-history"] = {"shortcut": "ctrl+shift+u"}; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+sleep 1; xdotool key ctrl+shift+u; until_true 30 on_screen || fail "a screen's shortcut did not open it"
+until_true 20 front Orlok; sleep 0.3; shot 55-row-shortcut-screen
+xdotool key ctrl+shift+u; until_true 30 gone || fail "pressed again, a screen's shortcut did not close it"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

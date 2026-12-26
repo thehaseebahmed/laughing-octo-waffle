@@ -65,7 +65,7 @@ test "a bad edit is said, and costs no setting" {
         ("{ \"general\": { \"launcherShortcut\": \"k\" } }", "“general.launcherShortcut” has a value Orlok can't use"), ("{ \"general\": { \"showInTray\": null } }", "“general.showInTray” has a value Orlok can't use")
         ("{ \"applications\": { \"apps\": [] } }", "“applications.apps” must be an object"), ("{ \"applications\": { \"apps\": { \"a\": 1 } } }", "“applications.apps”: “a” needs an object")
         ("{ \"applications\": { \"apps\": { \"a\": { \"alias\": 5 } } } }", "“applications.apps”: “a”: “alias” needs quotes, or null"), ("{ \"applications\": { \"apps\": { \"a\": { \"showInLauncher\": 0 } } } }", "“applications.apps”: “a”: “showInLauncher” needs true or false")
-        ("{ \"applications\": { \"apps\": { \"a\": { \"shortcut\": \"f5\" } } } }", "“applications.apps”: “a”: unknown field “shortcut”")
+        ("{ \"applications\": { \"apps\": { \"a\": { \"colour\": \"red\" } } } }", "“applications.apps”: “a”: unknown field “colour”")
     ] {
         let r = before.read(text)
         assert r.problems == [problem.clone()]
