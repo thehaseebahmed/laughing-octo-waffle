@@ -3,18 +3,19 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Form { Prose, Picture, Colour, Link, Email }
+pub enum Form { Prose, Picture, File, Colour, Link, Email }
 
 @derive(Copy, Eq, Show)
-pub enum ClipFilter { All, Text, Images, Colours, Links, Emails }
+pub enum ClipFilter { All, Text, Images, Files, Colours, Links, Emails }
 
-pub const CLIP_FILTERS: [core.ClipFilter; 6] = [.All, .Text, .Images, .Colours, .Links, .Emails]
+pub const CLIP_FILTERS: [core.ClipFilter; 7] = [.All, .Text, .Images, .Files, .Colours, .Links, .Emails]
 
 pub fn ClipFilter.title(f: core.ClipFilter) -> str {
     match f {
         .All => "All Types"
         .Text => "Text Only"
         .Images => "Images Only"
+        .Files => "Files Only"
         .Colours => "Colors Only"
         .Links => "Links Only"
         .Emails => "Emails Only"
@@ -27,6 +28,7 @@ pub fn ClipFilter.nothing(f: core.ClipFilter) -> str {
         .All => "Nothing copied yet"
         .Text => "No text in the clipboard history"
         .Images => "No images in the clipboard history"
+        .Files => "No files in the clipboard history"
         .Colours => "No colors in the clipboard history"
         .Links => "No links in the clipboard history"
         .Emails => "No email addresses in the clipboard history"
@@ -38,6 +40,7 @@ pub fn ClipFilter.lets(f: core.ClipFilter, form: core.Form) -> bool {
         .All => true
         .Text => form == .Prose
         .Images => form == .Picture
+        .Files => form == .File
         .Colours => form == .Colour
         .Links => form == .Link
         .Emails => form == .Email

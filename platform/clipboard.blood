@@ -14,13 +14,16 @@ pub extern service Clipboard {
     fn folder(path: [u8]) -> u32 = "orlok_clip_folder"
     /// Puts a picture on the clipboard: its PNG file, and its pixels as RGBA for systems that want a bitmap too.
     fn put_picture(png: [u8], pixels: [u8], w: u32, h: u32) -> u32 = "orlok_clip_put_picture"
+    /// Puts a file on the clipboard, by its path, as the system's own file manager does.
+    fn put_file(path: [u8]) -> u32 = "orlok_clip_put_file"
 }
 
-/// What was copied: a text, or a picture that the watcher wrote into a file of its own.
+/// What was copied: a text, a picture that the watcher wrote into a file of its own, or files by their paths.
 @derive(Eq, Show)
 pub enum Copied {
     Text { app: str, text: str }
     Picture { app: str, path: str }
+    Files { app: str, paths: Vec<str> }
 }
 
 /// The next copy that nobody has seen yet.
@@ -34,7 +37,11 @@ pub fn next_clip() -> Option<platform.Copied> needs { platform.Clipboard } {
     while cut < size && out[cut] != 0 { cut += 1 }
     let app = std.text.from_utf8_lossy(out[1..cut])
     let rest = std.text.from_utf8_lossy(out[std.num.min<u64>(cut + 1, size)..size])
-    .Some(if out[0] == 0 { .Text { app, text: rest } } else { .Picture { app, path: rest } })
+    .Some(match out[0] {
+        0 => .Text { app, text: rest }
+        3 => .Files { app, paths: [p.clone() for p in rest.split("\n") if !p.is_empty()] }
+        _ => .Picture { app, path: rest }
+    })
 }
 
 /// What the app in front is called. On Linux a window only has a short name, so the app that goes by it is looked up.
@@ -82,4 +89,10 @@ priv fn write_private(folder: str, path: str, text: str, whole: bool) needs { st
     std.sys.Fs.close(move fd)?
     written?
     if whole { std.sys.Fs.rename(to, path)? }
+}
+
+/// Puts a copied file on the clipboard again. False when it is gone, or the system did not take it.
+pub fn put_file(path: str) -> bool needs { std.sys.Fs, platform.Clipboard } {
+    if !(std.sys.Fs.exists(path) ?? false) { return false }
+    platform.Clipboard.put_file(std.bytes.of_str(path)) > 0
 }

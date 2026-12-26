@@ -1,0 +1,74 @@
+// Copied files in the clipboard history: kept by their paths, filtered, pasted as files, and never deleted.
+namespace core
+
+priv fn file_palette() -> core.Palette {
+    let p = Palette.new([core.Entry { id: "app.Files", title: "Files", kind: .Application }], [])
+    p.settings.clipboard = true
+    p.home = "/home/sam"
+    p.reset()
+    p
+}
+
+test "several files at once are several entries, the first on top, at most 32" {
+    let p = file_palette()
+    p.now = 10.0
+    p.copied_files(["/home/sam/a.txt", "/home/sam/b.png"], "Files")
+    assert [c.file.clone() for c in p.clips.all] == ["/home/sam/a.txt", "/home/sam/b.png"]
+    p.now = 11.0
+    p.copied_files(["/home/sam/b.png"], "Files")
+    assert [c.file.clone() for c in p.clips.all] == ["/home/sam/b.png", "/home/sam/a.txt"]
+    let many = ["/home/sam/f$i" for i in 0..40u64]
+    p.copied_files(many, "Files")
+    assert p.clips.all.len() == 34 && p.clips.all[0].file == "/home/sam/f0" && p.clips.all[31].file == "/home/sam/f31"
+}
+
+test "a file says its name and its folder, has its own type, and is not words" {
+    let p = file_palette()
+    p.copied_files(["/home/sam/Documents/Trip to Berlin.pdf"], "Files")
+    let _ = p.clips.add("words", "", 0.5)
+    p.push(.Clipboard)
+    p.show_only(.Files)
+    assert p.row_count() == 1
+    let c = p.chosen_clip() ?? return
+    assert c.line() == "Trip to Berlin.pdf" && c.form() == .File
+    let facts = p.clip_facts(c)
+    assert [f.0.clone() for f in facts] == ["Source", "Type", "Folder", "Copied"] && facts[1].1 == "Document" && facts[2].1 == "~/Documents"
+    p.show_only(.Text)
+    assert p.row_count() == 1
+    let _ = p.on(.Query { text: "berlin" })
+    assert p.row_count() == 0
+}
+
+test "Return pastes a file as a file, and the main key copies it" {
+    let p = file_palette()
+    p.copied_files(["/home/sam/a.txt"], "")
+    p.push(.Clipboard)
+    assert p.on(.Activate) == .PasteFile { path: "/home/sam/a.txt", stay: false }
+    assert p.on(.UseAnswer) == .CopyFile { path: "/home/sam/a.txt" }
+}
+
+test "deleting a file's entry never gives up the file" {
+    let p = file_palette()
+    p.copied_files(["/home/sam/a.txt", "/home/sam/b.txt"], "")
+    p.push(.Clipboard)
+    let _ = p.on(.DropRow)
+    p.clear_clips()
+    assert p.clips.all.is_empty() && p.clips.dropped.is_empty()
+}
+
+test "a file in the file is read back, and cannot be edited into words" {
+    let c = core.Clips.new()
+    let _ = c.add_files(["C:\\Users\\Sam\\notes.md"], "Explorer", 1.0)
+    let back = core.Clips.read(c.written())
+    assert back.all.len() == 1 && back.all[0].file == "C:\\Users\\Sam\\notes.md" && back.all[0].line() == "notes.md"
+    assert !back.edit(back.all[0].id, "words")
+}
+
+test "the name and the folder of a path, on every system" {
+    for (path, name, folder) in [
+        ("/home/sam/report.pdf", "report.pdf", "/home/sam"), ("/home/sam/Pictures/", "Pictures", "/home/sam"), ("/etc", "etc", "/")
+        ("C:\\Users\\Sam\\notes.md", "notes.md", "C:\\Users\\Sam"), ("C:\\notes.md", "notes.md", "C:\\"), ("notes.md", "notes.md", "")
+    ] { assert core.name_in(path) == name && core.folder_in(path) == folder }
+}
+
+test "a file that is gone says so by its name" { assert core.gone_words("report.pdf") == "“report.pdf” is no longer there" }

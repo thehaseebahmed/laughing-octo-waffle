@@ -15,8 +15,26 @@ static void look(void) {
         if (board.changeCount == seen) return;
         seen = board.changeCount;
         for (int i = 0; i < 3; i++) if ([board.types containsObject:SECRET[i]]) return;
-        NSData *text = [[board stringForType:NSPasteboardTypeString] dataUsingEncoding:NSUTF8StringEncoding];
         NSString *app = NSWorkspace.sharedWorkspace.frontmostApplication.localizedName;
+        // Files first: the Finder also puts their names beside them as text. A file in a temporary folder is not worth
+        // keeping as a file when the app gave words or a picture beside it.
+        NSArray<NSURL *> *files = [board readObjectsForClasses:@[ NSURL.class ] options:@{ NSPasteboardURLReadingFileURLsOnlyKey: @YES }];
+        BOOL others = [board.types containsObject:NSPasteboardTypeString] || [board.types containsObject:NSPasteboardTypePNG] || [board.types containsObject:NSPasteboardTypeTIFF];
+        NSString *temp = NSTemporaryDirectory().stringByResolvingSymlinksInPath;
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        for (NSURL *url in files) {
+            NSString *path = url.path;
+            if (!path.length || [path containsString:@"\n"]) continue;
+            NSString *real = path.stringByResolvingSymlinksInPath;
+            BOOL temporary = (temp.length && [real hasPrefix:temp]) || [real hasPrefix:@"/private/var/folders/"] || [real hasPrefix:@"/private/tmp/"];
+            if (!(others && temporary)) [paths addObject:path];
+        }
+        if (paths.count) {
+            NSData *joined = [[paths componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+            orlok_clip_push_files(app.UTF8String ?: "", joined.bytes, joined.length);
+            return;
+        }
+        NSData *text = [[board stringForType:NSPasteboardTypeString] dataUsingEncoding:NSUTF8StringEncoding];
         if (text) { orlok_clip_push(app.UTF8String ?: "", text.bytes, text.length); return; }
         // Text first, then a picture: as PNG, or as TIFF made into PNG.
         NSData *png = [board dataForType:NSPasteboardTypePNG];
@@ -56,4 +74,15 @@ uint32_t orlok_clip_watch(uint32_t on) {
     dispatch_source_set_event_handler(timer, ^{ look(); });
     dispatch_resume(timer);
     return 1;
+}
+
+// Puts a file on the clipboard as the Finder does, for pasting it somewhere else.
+uint32_t orlok_clip_put_file(const uint8_t *path, uint64_t length) {
+    @autoreleasepool {
+        NSString *text = [[NSString alloc] initWithBytes:path length:length encoding:NSUTF8StringEncoding];
+        if (!text.length) return 0;
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        [board clearContents];
+        return [board writeObjects:@[ [NSURL fileURLWithPath:text] ]] ? 1 : 0;
+    }
 }

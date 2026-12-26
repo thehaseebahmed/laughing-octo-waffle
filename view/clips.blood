@@ -14,6 +14,8 @@ fn clip_row(mut v: ui.View<core.Event>, i: u64, e: core.Clip, row: u64, p: core.
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
         if !e.picture.is_empty() {
             view.picture_tile(mut v, e, pictures, plate, c)
+        } else if !e.file.is_empty() {
+            v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v => view.file_sign(mut v, "sign", core.FileKind.of(core.name_in(e.file), false), 14.0, view.solid(if e.pinned == 0.0 { c.ink_dim } else { c.blood_text })) }
         } else if core.Colour.parse(e.text) is .Some(colour) {
             view.swatch(mut v, "tile", colour, ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, view.ICON_RADIUS, c)
         } else {
@@ -30,6 +32,11 @@ fn clip_pane(mut v: ui.View<core.Event>, p: core.Palette, pictures: [view.Shown]
     let e = p.chosen_clip() ?? return
     let text = v.style(ui.Style { font: Face.Regular.font(12.0), color: .Some(view.solid(c.ink)) })
     v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: view.pane_pad() }) { mut v =>
+        if !e.file.is_empty() {
+            view.file_preview(mut v, e, c)
+            view.facts(mut v, p.clip_facts(e), c)
+            return
+        }
         if !e.picture.is_empty() {
             let facts = p.clip_facts(e)
             view.picture_preview(mut v, e, pictures, facts.len(), c)
@@ -86,5 +93,16 @@ fn filter_button(mut v: ui.View<core.Event>, p: core.Palette, c: view.Colors) {
             ctx.line(ui.canvas.Pt.new(1.0, 0.5), ui.canvas.Pt.new(4.0, 4.0), line)
             ctx.line(ui.canvas.Pt.new(4.0, 4.0), ui.canvas.Pt.new(7.0, 0.5), line)
         }
+    }
+}
+
+/// A copied file: what kind it is, large, and its name. The folder is among the facts below.
+priv fn file_preview(mut v: ui.View<core.Event>, e: core.Clip, c: view.Colors) {
+    let plate = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.MENU_RADIUS })
+    let name = v.style(ui.Style { font: Face.Bold.font(13.0), color: .Some(view.solid(c.ink)) })
+    let kind = core.FileKind.of(core.name_in(e.file), false)
+    v.col("file", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 16.0 }) { mut v =>
+        v.row("tile", ui.Box { w: .Fixed { pt: view.FILE_TILE }, h: .Fixed { pt: view.FILE_TILE }, align: .Center, justify: .Center, style: plate }) { mut v => view.file_sign(mut v, "sign", kind, view.FILE_TILE / 2.2, view.solid(c.ink_dim)) }
+        v.text("name", core.short(core.name_in(e.file), 48), name)
     }
 }
