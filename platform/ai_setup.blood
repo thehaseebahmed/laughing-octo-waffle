@@ -1,0 +1,312 @@
+/// Carries out each step of `core.Setup`: looks for a Pi, fetches Node.js with curl, checks it with the system's own
+/// SHA-256 tool, unpacks it with the system's own tar and installs Pi with that Node's npm. Every slow step is a child
+/// process that is looked at now and then, so the window never waits for it.
+namespace platform
+
+/// What a copy gets once its Pi answered. A copy without it was cut short.
+const READY: str = "ready"
+/// Pi's `package.json` and `package-lock.json` travel with the app in a folder of this name.
+const PI_FILES: str = "pi"
+/// How long a download may stall before curl gives up, in seconds.
+const STALLED_FOR: str = "60"
+
+/// AI's own folder, large, so on Windows in the local folder and not the roaming one.
+pub fn ai_folder() -> str needs { std.sys.Env } {
+    match std.os.target_os() {
+        WINDOWS => "${env("LOCALAPPDATA")}\\${core.NAME}\\ai"
+        _ => std.path.join_in(std.path.host_flavor(), platform.memory_folder(), "ai")
+    }
+}
+
+pub fn ai_places() -> core.AiPlaces needs { std.sys.Env } {
+    core.AiPlaces { ai: platform.ai_folder(), system: platform.this_system() }
+}
+
+pub fn this_system() -> core.System {
+    match std.os.target_os() {
+        MACOS => .Mac
+        WINDOWS => .Windows
+        _ => .Linux
+    }
+}
+
+/// The processor, and on Linux whether the C library is musl. Blood builds for macOS only on Apple's processors.
+pub fn this_machine() -> core.Machine needs { std.sys.Fs, std.sys.Env } {
+    match std.os.target_os() {
+        MACOS => core.Machine { system: .Mac, cpu: .Arm64 }
+        WINDOWS => core.Machine { system: .Windows, cpu: core.cpu_named(or_else(env("PROCESSOR_ARCHITEW6432"), env("PROCESSOR_ARCHITECTURE"))) }
+        _ => {
+            let cpu = core.cpu_named(std.sys.Fs.read_text("/proc/sys/kernel/arch") ?? "")
+            let musl = (std.sys.Fs.exists("/lib/ld-musl-x86_64.so.1") ?? false) || (std.sys.Fs.exists("/lib/ld-musl-aarch64.so.1") ?? false)
+            core.Machine { system: .Linux, cpu, musl }
+        }
+    }
+}
+
+/// Where Pi's lock files can be: beside the program, in an app's resources, under `share`, then the source tree.
+pub fn pi_files_folders(exe: str) -> Vec<str> {
+    let flavor = std.path.host_flavor()
+    let here = std.path.parent_in(flavor, exe) ?? "."
+    let up = std.path.join_in(flavor, here, "..")
+    [std.path.join_in(flavor, here, PI_FILES), std.path.join_in(flavor, std.path.join_in(flavor, up, "Resources"), PI_FILES), std.path.join_in(flavor, std.path.join_in(flavor, std.path.join_in(flavor, up, "share"), core.SLUG), PI_FILES), std.path.join_in(flavor, "ai", PI_FILES)]
+}
+
+/// The first of them that holds both files.
+pub fn find_pi_files(folders: [str]) -> Option<str> needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    for f in folders {
+        let both = (std.sys.Fs.exists(std.path.join_in(flavor, f, "package.json")) ?? false) && (std.sys.Fs.exists(std.path.join_in(flavor, f, "package-lock.json")) ?? false)
+        if both { return .Some(f.clone()) }
+    }
+    .None
+}
+
+/// Orlok's copies in `ai/`, and what is left of earlier ones.
+pub fn ai_copies(ai: str) -> core.Copies needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let folders: Vec<(str, bool)> = []
+    for e in std.sys.Fs.list(ai) ?? [] {
+        if e.kind != .Dir { continue }
+        folders.push((e.name.clone(), std.sys.Fs.exists(std.path.join_in(flavor, std.path.join_in(flavor, ai, e.name), READY)) ?? false))
+    }
+    core.copies_of(folders)
+}
+
+/// What a step is doing while its child runs.
+priv enum Doing {
+    /// Finished without a child.
+    Done { event: Option<core.SetupEvent> }
+    Looking { found: str, node: str, choice: core.PiChoice }
+    Fetching { file: str, of: u64 }
+    Checking { want: str }
+    Unpacking { folder: str }
+    Installing
+    Verifying
+}
+
+/// One step of the set-up, under way.
+pub struct AiStep {
+    priv doing: platform.Doing
+    priv child: Option<std.sys.IoChild> = .None
+    priv out: std.bytes.Bytes
+    priv places: core.AiPlaces
+    priv told: u64 = 0
+}
+
+/// Starts the step that `work` asks for. `Choose` is not one: the settings keep it. Settle and Clear are done at once.
+pub fn begin_step(work: core.SetupWork, places: core.AiPlaces, machine: core.Machine, choice: core.PiChoice, pi_files: str) -> platform.AiStep needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let part = places.join([core.part_name()])
+    let sep = places.sep()
+    let (doing, child): (platform.Doing, Option<std.sys.IoChild>) = match work {
+        .Nothing | .Choose { .. } => (.Done { event: .None }, .None)
+        .Look => platform.look(places, choice)
+        .Fetch { url, of } => {
+            platform.clear_part(places)
+            let file = platform.archive(places)
+            if (try std.sys.Fs.make_dir_all(part)).is_err() { (.Done { event: .Some(.Trouble { why: .NoSpace }) }, .None) } else {
+                platform.started(.Fetching { file: file.clone(), of }, platform.run(platform.curl_command(url, file), ""), .Trouble { why: .Download })
+            }
+        }
+        .Check { sha256 } => platform.started(.Checking { want: sha256.clone() }, platform.run(platform.hash_command(platform.archive(places)), ""), .Checked { ok: false })
+        .Unpack => {
+            let b = core.node_build(machine) ?? core.NodeBuild { platform: "", zip: false, sha256: "", bytes: 0 }
+            platform.started(.Unpacking { folder: b.folder() }, platform.run(platform.tar_command(platform.archive(places), part), ""), .Unpacked { ok: false })
+        }
+        .Install => {
+            let pi = "$part${sep}pi"
+            if (try platform.put_pi_files(pi_files, pi)).is_err() { (.Done { event: .Some(.Installed { ok: false }) }, .None) } else {
+                let npm = std.sys.command(places.node(core.part_name()))
+                for a in [places.npm_cli(core.part_name()), "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--omit=dev", "--registry=https://registry.npmjs.org/", "--cache", "$part${sep}npm-cache"] { std.sys.arg(mut npm, a) }
+                platform.started(.Installing, platform.run(npm, pi), .Installed { ok: false })
+            }
+        }
+        .Verify => {
+            let cmd = std.sys.command(places.node(core.part_name()))
+            std.sys.arg(mut cmd, places.pi_cli(core.part_name()))
+            std.sys.arg(mut cmd, "--version")
+            platform.started(.Verifying, platform.run(cmd, part), .Answered { version: .None })
+        }
+        .Settle { copy } => { platform.settle(places, copy); (.Done { event: .None }, .None) }
+        .Clear => { platform.clear_part(places); (.Done { event: .None }, .None) }
+    }
+    platform.AiStep { doing, child: move child, out: std.bytes.Bytes.new(), places: places.clone() }
+}
+
+/// A step whose child started, or one that ends at once with `failed` when it could not.
+priv fn started(move doing: platform.Doing, move child: Option<std.sys.IoChild>, move failed: core.SetupEvent) -> (platform.Doing, Option<std.sys.IoChild>) {
+    match move child {
+        .Some(c) => (doing, .Some(move c))
+        .None => (.Done { event: .Some(failed) }, .None)
+    }
+}
+
+/// What happened since the last look: progress while fetching, then how the step ended. None while it runs on.
+pub fn AiStep.poll(mut s: platform.AiStep) -> Option<core.SetupEvent> needs { std.sys.Process, std.sys.Fs } {
+    if s.doing is .Done { event } { let e = event.clone(); s.doing = .Done { event: .None }; return e }
+    let .Some(child) = move s.child else { s.child = .None; return .None }
+    // What it prints is read as it comes, so that a full pipe never stops it.
+    let more = std.bytes.Bytes.new()
+    for _ in 0..64 {
+        more.clear()
+        let read: u64 = if (try child.read_stdout_within(mut more, 0)) is .Ok(n) { n } else { 0 }
+        if read == 0 { break }
+        for b in more.view_of() { s.out.push_byte(b) }
+    }
+    let ended = !((try child.try_wait()) is .Ok(.None))
+    if !ended {
+        s.child = .Some(move child)
+        if s.doing is .Fetching { file, .. } {
+            let got = if (try std.sys.Fs.stat(file)) is .Ok(st) { st.len } else { 0 }
+            if got != s.told { s.told = got; return .Some(.Progress { got }) }
+        }
+        return .None
+    }
+    s.child = .None
+    let code: i64 = match try child.close_exit() { .Ok(.Code { code }) => code.to_i64(), _ => -1 }
+    let said = std.text.from_utf8_lossy(s.out.view_of())
+    s.finish(code, said)
+}
+
+/// Whether nothing runs for it and nothing is left to report.
+pub fn AiStep.is_idle(s: platform.AiStep) -> bool { s.child is .None && s.doing is .Done { event: .None } }
+
+/// Stops a step that is still going.
+pub fn AiStep.stop(move s: platform.AiStep) needs { std.sys.Process } {
+    let platform.AiStep { child, .. } = move s
+    if move child is .Some(c) { c.abort() }
+}
+
+priv fn AiStep.finish(mut s: platform.AiStep, code: i64, said: str) -> Option<core.SetupEvent> needs { std.sys.Fs } {
+    let ok = code == 0
+    match s.doing.clone() {
+        .Done { .. } => .None
+        .Looking { found, node, choice } => {
+            let version: Option<str> = if ok { core.pi_version_of(said) } else { .None }
+            let pi: Option<core.PiLook> = if version is .Some(v) { .Some(core.PiLook { path: found, version: v.clone(), node }) } else { .None }
+            .Some(.Looked { found: pi, copies: platform.ai_copies(s.places.ai), choice })
+        }
+        .Fetching { .. } => .Some(match code {
+            0 => .Fetched
+            5 | 6 | 7 | 28 => .Trouble { why: .Offline }
+            23 => .Trouble { why: .NoSpace }
+            _ => .Trouble { why: .Download }
+        })
+        .Checking { want } => .Some(.Checked { ok: ok && core.sha256_in(said) == .Some(want) })
+        .Unpacking { folder } => {
+            if !ok { return .Some(.Unpacked { ok: false }) }
+            let part = s.places.join([core.part_name()])
+            let sep = s.places.sep()
+            let moved = (try std.sys.Fs.rename("$part$sep$folder", "$part${sep}node")).is_ok()
+            let _ = (try std.sys.Fs.remove(platform.archive(s.places))).is_ok()
+            .Some(.Unpacked { ok: moved })
+        }
+        .Installing => .Some(.Installed { ok })
+        .Verifying => .Some(.Answered { version: if ok { core.pi_version_of(said) } else { .None } })
+    }
+}
+
+priv fn look(places: core.AiPlaces, choice: core.PiChoice) -> (platform.Doing, Option<std.sys.IoChild>) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let none = platform.Doing.Done { event: .Some(.Looked { found: .None, copies: platform.ai_copies(places.ai), choice }) }
+    let system = places.system
+    let candidates = core.pi_candidates(system, env("PATH"), env("HOME"), env("APPDATA"), env("NPM_CONFIG_PREFIX"))
+    let found = for c in candidates { if std.sys.Fs.exists(c) ?? false { break c.clone() } } else { "" }
+    if found.is_empty() { return (none, .None) }
+    // npm's batch file on Windows cannot be started by itself: its Node runs Pi's own program.
+    let (path, node) = if system == .Windows { (core.pi_cli_beside(found), platform.node_on_path(env("PATH"))) } else { (found.clone(), "") }
+    if system == .Windows && (node.is_empty() || !(std.sys.Fs.exists(path) ?? false)) { return (none, .None) }
+    let cmd = std.sys.command(if node.is_empty() { path.clone() } else { node.clone() })
+    if !node.is_empty() { std.sys.arg(mut cmd, path) }
+    std.sys.arg(mut cmd, "--version")
+    match platform.run(cmd, "") {
+        .Some(child) => (.Looking { found: path, node, choice }, .Some(move child))
+        .None => (none, .None)
+    }
+}
+
+priv fn node_on_path(path: str) -> str needs { std.sys.Fs } {
+    for f in path.split(";") {
+        let file = "${f.trim()}\\node.exe"
+        if !f.trim().is_empty() && (std.sys.Fs.exists(file) ?? false) { return file }
+    }
+    ""
+}
+
+/// Where Node.js's archive is fetched to.
+pub fn archive_in(p: core.AiPlaces) -> str { platform.archive(p) }
+
+priv fn archive(p: core.AiPlaces) -> str {
+    let part = p.join([core.part_name()])
+    let zip = "$part${p.sep()}node.zip"
+    if std.os.target_os() == WINDOWS { zip } else { "$part${p.sep()}node.tar.gz" }
+}
+
+/// Starts a child with its output captured and nothing on its input. None when it cannot be started.
+priv fn run(move cmd: std.sys.Command, folder: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    if !folder.is_empty() { std.sys.in_dir(mut cmd, folder) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(move child) } else { .None }
+}
+
+/// curl, as `platform/download.blood` uses it, but for a large file: no size limit and no time limit, only a limit
+/// on how long it may stall, a few retries that go on where they stopped, and no redirect to anything but https.
+pub fn curl_command(url: str, to: str) -> std.sys.Command needs { std.sys.Env } {
+    let cmd = std.sys.command(platform.curl_program())
+    for a in ["-q", "--silent", "--fail", "--proto-redir", "=https", "--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", STALLED_FOR, "--retry", "3", "--continue-at", "-", "--user-agent", "${core.NAME}/${core.VERSION}", "--output", to.clone(), "--url", url.clone()] { std.sys.arg(mut cmd, a) }
+    cmd
+}
+
+pub fn curl_program() -> str needs { std.sys.Env } {
+    match std.os.target_os() {
+        MACOS => "/usr/bin/curl"
+        WINDOWS => "${or_else(env("SystemRoot"), "C:\\Windows")}\\System32\\curl.exe"
+        _ => "curl"
+    }
+}
+
+/// The system's own SHA-256: `shasum` on a Mac, `certutil` on Windows, `sha256sum` on Linux.
+pub fn hash_command(file: str) -> std.sys.Command needs { std.sys.Env } {
+    match std.os.target_os() {
+        MACOS => { let c = std.sys.command("/usr/bin/shasum"); std.sys.arg(mut c, "-a"); std.sys.arg(mut c, "256"); std.sys.arg(mut c, file); c }
+        WINDOWS => { let c = std.sys.command("${or_else(env("SystemRoot"), "C:\\Windows")}\\System32\\certutil.exe"); std.sys.arg(mut c, "-hashfile"); std.sys.arg(mut c, file); std.sys.arg(mut c, "SHA256"); c }
+        _ => { let c = std.sys.command("sha256sum"); std.sys.arg(mut c, file); c }
+    }
+}
+
+/// The system's own tar, which on Windows reads zip files too.
+pub fn tar_command(file: str, into: str) -> std.sys.Command needs { std.sys.Env } {
+    let c = std.sys.command(match std.os.target_os() {
+        MACOS => "/usr/bin/tar"
+        WINDOWS => "${or_else(env("SystemRoot"), "C:\\Windows")}\\System32\\tar.exe"
+        _ => "tar"
+    })
+    for a in [if std.os.target_os() == WINDOWS { "-xf" } else { "-xzf" }, file.clone(), "-C", into.clone()] { std.sys.arg(mut c, a) }
+    c
+}
+
+priv fn put_pi_files(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let flavor = std.path.host_flavor()
+    std.sys.Fs.make_dir_all(to)?
+    for f in ["package.json", "package-lock.json"] { let _ = std.sys.Fs.copy_file(std.path.join_in(flavor, from, f), std.path.join_in(flavor, to, f))? }
+}
+
+/// Renames the part folder into place and marks it ready, then deletes older copies and leftovers. A copy whose Pi
+/// still runs cannot be deleted on Windows, and goes the next time AI starts.
+priv fn settle(places: core.AiPlaces, copy: str) needs { std.sys.Fs } {
+    let part = places.join([core.part_name()])
+    let into = places.join([copy.clone()])
+    let _ = (try std.sys.Fs.remove_tree(into)).is_ok()
+    if (try std.sys.Fs.rename(part, into)).is_err() { return }
+    let _ = (try std.sys.Fs.write("$into${places.sep()}$READY", std.bytes.of_str(core.PI_VERSION))).is_ok()
+    for old in platform.ai_copies(places.ai).leftovers { let _ = (try std.sys.Fs.remove_tree(places.join([old.clone()]))).is_ok() }
+}
+
+/// Deletes the part folder, with what a cancelled or failed set-up left in it.
+pub fn clear_part(places: core.AiPlaces) needs { std.sys.Fs } {
+    let _ = (try std.sys.Fs.remove_tree(places.join([core.part_name()]))).is_ok()
+}
+
+/// Remove AI: deletes all of `ai/`, chats and sign-ins included. Pi must have ended first.
+pub fn remove_ai(places: core.AiPlaces) -> bool needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(places.ai) ?? false) { return true }
+    (try std.sys.Fs.remove_tree(places.ai)).is_ok()
+}

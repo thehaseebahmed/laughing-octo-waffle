@@ -1,0 +1,97 @@
+namespace platform
+
+const MADE_UP: str = "made-up node\n"
+const MADE_UP_SHA: str = "af1f363157c9602ebffaed63948dbe572025e8d0e0aa4be68a099b7e050b46d0"
+
+fn scratch(name: str) -> str needs { std.sys.Env, std.sys.Process } { "${or_else(env("TMPDIR"), or_else(env("TEMP"), "/tmp"))}/orlok-$name-${std.sys.Process.pid()}" }
+
+fn as_url(path: str) -> str {
+    let slashes = path.replace("\\", "/")
+    if slashes.starts_with("/") { "file://$slashes" } else { "file:///$slashes" }
+}
+
+/// Runs one step to its end, as the window's loop would look at it now and then.
+fn finished(work: core.SetupWork, places: core.AiPlaces, choice: core.PiChoice) -> Vec<core.SetupEvent> needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let step = platform.begin_step(work, places, core.Machine { system: places.system, cpu: .X64 }, choice, "ai/pi")
+    let out: Vec<core.SetupEvent> = []
+    for _ in 0..2000 {
+        if step.poll() is .Some(e) {
+            let last = !(e is .Progress)
+            out.push(e)
+            if last { break }
+        } else { std.sys.Clock.sleep(std.time.millis(5)) }
+    }
+    step.stop()
+    out
+}
+
+fn last_of(events: [core.SetupEvent]) -> Option<core.SetupEvent> { if events.is_empty() { .None } else { .Some(events[events.len() - 1].clone()) } }
+
+/// Runs the real curl and the system's own SHA-256 tool on files, so it needs no network.
+test "Node.js is fetched into a part folder and checked by its hash, which the system's own tool computes" {
+    provide { std.sys.Host } {
+        let root = scratch("ai")
+        defer { let _ = (try std.sys.Fs.remove_tree(root)).is_ok() }
+        std.sys.Fs.make_dir_all("$root/src")?
+        std.sys.Fs.write("$root/src/node", std.bytes.of_str(MADE_UP))?
+        let places = core.AiPlaces { ai: "$root/ai", system: platform.this_system() }
+        let fetched = finished(.Fetch { url: as_url("$root/src/node"), of: 13 }, places, .Ask)
+        assert last_of(fetched) == .Some(.Fetched)
+        assert finished(.Check { sha256: MADE_UP_SHA }, places, .Ask) == [.Checked { ok: true }]
+        assert finished(.Check { sha256: "0000000000000000000000000000000000000000000000000000000000000000" }, places, .Ask) == [.Checked { ok: false }]
+        // Nothing there to fetch is a failed download, and the part folder goes on Clear.
+        assert last_of(finished(.Fetch { url: as_url("$root/src/nothing"), of: 13 }, places, .Ask)) == .Some(.Trouble { why: .Download })
+        assert std.sys.Fs.exists(places.join([core.part_name()]))?
+        assert finished(.Clear, places, .Ask).is_empty()
+        assert !std.sys.Fs.exists(places.join([core.part_name()]))?
+    }
+}
+
+/// Shell scripts stand in for a Pi, so this runs where there is a shell.
+test "a Pi on PATH is found with its version, and the system's tar unpacks Node.js into place" {
+    if std.os.target_os() == WINDOWS { return }
+    provide { std.sys.Host } {
+        let root = scratch("look")
+        defer { let _ = (try std.sys.Fs.remove_tree(root)).is_ok() }
+        std.sys.Fs.make_dir_all("$root/bin")?
+        std.sys.Fs.write("$root/bin/pi", std.bytes.of_str("#!/bin/sh\necho 1.12.4\n"))?
+        let chmod = std.sys.command("chmod")
+        std.sys.arg(mut chmod, "+x")
+        std.sys.arg(mut chmod, "$root/bin/pi")
+        let _ = std.sys.Process.run(chmod)?
+        let places = core.AiPlaces { ai: "$root/ai", system: platform.this_system() }
+        provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("PATH", "$root/bin"), ("HOME", root.clone())])?) } {
+            let looked = finished(.Look, places, .Ask)
+            assert looked == [.Looked { found: .Some(core.PiLook { path: "$root/bin/pi", version: "1.12.4" }), copies: core.Copies {}, choice: .Ask }]
+        }
+        provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("PATH", "$root/nothing"), ("HOME", root.clone())])?) } {
+            assert finished(.Look, places, .Linked) == [.Looked { found: .None, copies: core.Copies {}, choice: .Linked }]
+        }
+        // An archive laid out as nodejs.org's, for this machine.
+        let folder = (core.node_build(core.Machine { system: places.system, cpu: .X64 }) ?? return).folder()
+        std.sys.Fs.make_dir_all("$root/make/$folder/bin")?
+        std.sys.Fs.write("$root/make/$folder/bin/node", std.bytes.of_str(MADE_UP))?
+        std.sys.Fs.make_dir_all(places.join([core.part_name()]))?
+        let tar = std.sys.command("tar")
+        for a in ["-czf", platform.archive_in(places), "-C", "$root/make", folder] { std.sys.arg(mut tar, a) }
+        let _ = std.sys.Process.run(tar)?
+        assert finished(.Unpack, places, .Ask) == [.Unpacked { ok: true }]
+        assert std.sys.Fs.read_text(places.join([core.part_name(), "node", "bin", "node"]))? == MADE_UP
+        assert !std.sys.Fs.exists(platform.archive_in(places))?
+        // Settling renames it into place, marks it ready, and the copies say so.
+        assert finished(.Settle { copy: core.copy_name() }, places, .Ask).is_empty()
+        assert platform.ai_copies(places.ai).current == .Some(core.copy_name())
+        assert platform.remove_ai(places) && !std.sys.Fs.exists(places.ai)?
+    }
+}
+
+test "the environment of a child keeps this one's and puts Orlok's over it" {
+    let env = platform.child_environment([("PATH", "/bin"), ("HOME", "/h"), ("PI_CODING_AGENT_DIR", "/elsewhere")], [("PI_CODING_AGENT_DIR", "/ai/agent"), ("ANTHROPIC_API_KEY", "k")])
+    assert env == ["PATH=/bin", "HOME=/h", "PI_CODING_AGENT_DIR=/ai/agent", "ANTHROPIC_API_KEY=k"]
+}
+
+test "Pi's lock files are found beside the program, in an app, under share, or in the source tree" {
+    let folders = platform.pi_files_folders("/opt/orlok/bin/orlok")
+    assert folders.len() == 4 && folders[0] == "/opt/orlok/bin/pi" && folders[3] == "ai/pi"
+    provide { std.sys.Host } { assert platform.find_pi_files(folders) == .Some("ai/pi") }
+}

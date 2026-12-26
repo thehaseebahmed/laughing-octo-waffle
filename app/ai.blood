@@ -1,0 +1,67 @@
+/// AI from the command line: `orlok ai-setup` runs the whole set-up of Orlok's own Pi, as the window would.
+namespace app
+
+/// Sets up Orlok's own copy and prints its Pi's version. 0 when it answered, 1 when a step failed, 2 when this
+/// computer has no Node.js build or the install is not complete.
+pub fn set_up_ai(folder: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let places = core.AiPlaces { ai: if folder.is_empty() { platform.ai_folder() } else { folder.clone() }, system: platform.this_system() }
+    let .Some(pi_files) = platform.find_pi_files(platform.pi_files_folders(std.sys.Process.self_path() ?? "")) else {
+        std.sys.Stdio.eprintln("${core.SLUG}: Pi's lock files are missing, so the install is not complete")
+        return 2
+    }
+    let machine = platform.this_machine()
+    let s = core.Setup.new(machine)
+    let work = s.on(.TurnedOn)
+    let shown: u64 = 0
+    for _ in 0..64 {
+        if work == .Nothing {
+            match s.stage {
+                .Found { .. } | .TooOld { .. } | .Offer => {
+                    std.sys.Stdio.eprintln("setting up Node.js ${core.NODE_VERSION} and Pi ${core.PI_VERSION}, about ${s.megabytes()} MB, in ${places.ai}")
+                    work = s.on(.SetUp)
+                    std.sys.Stdio.eprintln(app.stage_said(s.stage))
+                    continue
+                }
+                .Ready => {
+                    let version = match s.using { .Own { version, .. } => version.clone(), _ => "" }
+                    std.sys.Stdio.eprintln("ready: Pi $version")
+                    return 0
+                }
+                .Failed { why } => { std.sys.Stdio.eprintln("${core.SLUG}: ${why.said()}"); return 1 }
+                .Unsupported => { std.sys.Stdio.eprintln("${core.SLUG}: Node.js has no build for this computer"); return 2 }
+                _ => return 1
+            }
+        }
+        let step = platform.begin_step(work, places, machine, .Own, pi_files)
+        let event: Option<core.SetupEvent> = .None
+        while event is .None {
+            match step.poll() {
+                .Some(.Progress { got }) => {
+                    let _ = s.on(.Progress { got })
+                    let tenth = if s.stage is .Fetching { of, .. } && of > 0 { got * 10 / of } else { 0 }
+                    if tenth > shown { shown = tenth; std.sys.Stdio.eprintln("  ${tenth * 10}%") }
+                }
+                .Some(.Looked { copies, choice, .. }) => event = .Some(.Looked { found: .None, copies, choice })
+                .Some(e) => event = .Some(e)
+                .None => if step.is_idle() { break } else { std.sys.Clock.sleep(std.time.millis(20)) }
+            }
+        }
+        step.stop()
+        let stage_before = s.stage.clone()
+        work = if event is .Some(e) { s.on(e) } else { .Nothing }
+        if s.stage != stage_before && !app.stage_said(s.stage).is_empty() { std.sys.Stdio.eprintln(app.stage_said(s.stage)) }
+    }
+    1
+}
+
+priv fn stage_said(st: core.Stage) -> str {
+    match st {
+        .Fetching { .. } => "fetching Node.js"
+        .Checking => "checking its hash"
+        .Unpacking => "unpacking it"
+        .Installing => "installing Pi's packages"
+        .Verifying => "asking Pi for its version"
+        .Ready => "settled"
+        _ => ""
+    }
+}

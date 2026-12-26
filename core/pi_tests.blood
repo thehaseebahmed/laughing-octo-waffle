@@ -104,3 +104,39 @@ test "retries and every reason to stop are read" {
     }
     assert read == reasons.len()
 }
+
+const MAC_AI: core.AiPlaces = core.AiPlaces { ai: "/Users/sam/Library/Application Support/Orlok/ai", system: .Mac }
+
+test "Orlok's own Pi runs with its Node.js, its own folder, no tools and no update check" {
+    let using = core.PiInUse.Own { copy: "runtime-24.24.0-1.12.0", version: "1.12.0" }
+    let start = core.pi_start(using, MAC_AI, [("ANTHROPIC_API_KEY", "sk-test"), ("OPENAI_API_KEY", "")], true) ?? return
+    let ai = MAC_AI.ai.clone()
+    assert start.program == "$ai/runtime-24.24.0-1.12.0/node/bin/node"
+    assert start.args[0] == "$ai/runtime-24.24.0-1.12.0/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+    assert start.args.contains("--no-tools") && start.args.contains("--no-mcp") && start.args.contains("--no-extensions") && start.args.contains("--no-context-files")
+    assert start.args.contains("--session-dir") && start.args.contains("$ai/sessions") && !start.args.contains("--no-session")
+    assert start.folder == ai
+    // A key goes in the environment and nowhere else, and an empty one not at all.
+    assert start.env == [("PI_CODING_AGENT_DIR", "$ai/agent"), ("PI_SKIP_VERSION_CHECK", "1"), ("ANTHROPIC_API_KEY", "sk-test")]
+    let line: u64 = 0
+    for a in start.args { if a.contains("sk-test") { line += 1 } }
+    assert line == 0
+}
+
+test "a linked Pi keeps its own folder and sign-ins, and still has no tools" {
+    let linked = core.PiInUse.Linked { pi: core.PiLook { path: "/usr/local/bin/pi", version: "1.12.0" } }
+    let start = core.pi_start(linked, MAC_AI, [], false) ?? return
+    assert start.program == "/usr/local/bin/pi" && start.args[0] == "--mode" && start.args.contains("--no-tools") && start.args.contains("--no-session")
+    assert start.env.is_empty()
+    let win = core.PiInUse.Linked { pi: core.PiLook { path: "C:\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js", version: "1.12.0", node: "C:\\nodejs\\node.exe" } }
+    let w = core.pi_start(win, core.AiPlaces { ai: "C:\\Users\\sam\\AppData\\Local\\Orlok\\ai", system: .Windows }, [], true) ?? return
+    assert w.program == "C:\\nodejs\\node.exe" && w.args[0].ends_with("cli.js") && w.args.contains("C:\\Users\\sam\\AppData\\Local\\Orlok\\ai\\sessions")
+    assert core.pi_start(.None, MAC_AI, [], true) == .None
+}
+
+test "each system's Node.js and npm are where their archives put them" {
+    let win = core.AiPlaces { ai: "C:\\ai", system: .Windows }
+    assert win.node("r") == "C:\\ai\\r\\node\\node.exe" && win.npm_cli("r") == "C:\\ai\\r\\node\\node_modules\\npm\\bin\\npm-cli.js"
+    let linux = core.AiPlaces { ai: "/h/.local/share/orlok/ai", system: .Linux }
+    assert linux.node("r") == "/h/.local/share/orlok/ai/r/node/bin/node" && linux.npm_cli("r") == "/h/.local/share/orlok/ai/r/node/lib/node_modules/npm/bin/npm-cli.js"
+}

@@ -12,6 +12,8 @@ Linux) # copy its contents into /usr/local or ~/.local
     cp "$bin" "$out/bin/orlok"
     cp assets/fonts/* "$out/share/orlok/fonts/"
     cp LICENSE NOTICE.md "$out/share/orlok/"
+    # The lock files that Orlok's own copy of Pi is installed from, when somebody turns AI on.
+    cp -r ai/pi "$out/share/orlok/pi"
     cp -r assets/icon/linux/hicolor "$out/share/icons/"
     # No Linux system brings this library, so the app does, and looks for it beside itself.
     mkdir -p "$out/lib/orlok"
@@ -37,6 +39,7 @@ Darwin)
     cp "$bin" "$app/MacOS/orlok"
     cp assets/fonts/* "$app/Resources/fonts/"
     cp LICENSE NOTICE.md assets/icon/macos/* "$app/Resources/"
+    cp -r ai/pi "$app/Resources/pi"
     # Blood builds for the macOS it runs on. The app has to say so, or an older Mac would start it and fail.
     oldest=$(otool -l "$app/MacOS/orlok" | sed -n 's/^ *minos //p' | head -1)
     # LSUIElement: like Tinycast, it lives in the menu bar, not in the Dock.
@@ -68,6 +71,7 @@ END
     cp "$bin" "$out/orlok.exe"
     cp assets/fonts/* "$out/fonts/"
     cp LICENSE NOTICE.md "$out/"
+    cp -r ai/pi "$out/pi"
     pwsh -NoProfile -File scripts/set-icon.ps1 -Program "$out/orlok.exe" -Icon assets/icon/windows/orlok.ico >&2
     echo "$out/orlok.exe"
     ;;

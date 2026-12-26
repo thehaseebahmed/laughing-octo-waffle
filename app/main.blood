@@ -1624,6 +1624,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Ask { call } => return ask(call)
         .Picture { from, folder, answer } => return make_picture(from, folder, answer)
         .Preview { from, to } => return if platform.make_preview(from, to) { 0 } else { 1 }
+        .AiSetup { folder } => return app.set_up_ai(folder)
         .Open | .Start | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {

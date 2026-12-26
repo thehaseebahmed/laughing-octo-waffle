@@ -1,0 +1,78 @@
+/// Pi, running as a child process in RPC mode: lines go in on its standard input and come back on its output.
+/// What it writes to its error output is read so that it never blocks, and thrown away: it is never an answer.
+namespace platform
+
+pub struct Pi {
+    priv child: std.sys.IoChild
+    priv lines: core.PiLines
+    /// Whether Pi ever wrote a line. A Pi that ends before that did not start.
+    priv spoke: bool = false
+}
+
+/// How long Pi gets to end by itself after its input is closed, before it is stopped.
+const PI_GRACE_NS: u64 = 3000000000
+
+/// Starts Pi. None when the program is not there or cannot be started.
+pub fn start_pi(how: core.PiStart) -> Option<platform.Pi> needs { std.sys.Process, std.sys.Env } {
+    let cmd = std.sys.command(how.program)
+    for a in how.args { std.sys.arg(mut cmd, a) }
+    std.sys.in_dir(mut cmd, how.folder)
+    cmd.env = .Some(platform.child_environment(std.sys.Env.vars(), how.env))
+    if (try std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())) is .Ok(child) { .Some(platform.Pi { child: move child, lines: core.PiLines.new() }) } else { .None }
+}
+
+/// This process's environment with `extra` put over it, as `KEY=VALUE`. A key set in `extra` is never there twice.
+pub fn child_environment(own: [(str, str)], extra: [(str, str)]) -> Vec<str> {
+    let out: Vec<str> = []
+    for (k, v) in own {
+        let replaced = for (x, _) in extra { if platform.same_key(x, k) { break true } } else { false }
+        if !replaced && !k.is_empty() { out.push("$k=$v") }
+    }
+    for (k, v) in extra { out.push("$k=$v") }
+    out
+}
+
+/// Windows does not tell `Path` from `PATH`.
+priv fn same_key(a: str, b: str) -> bool {
+    if std.os.target_os() == WINDOWS { a.eq_ignore_ascii_case(b) } else { a == b }
+}
+
+/// Writes one line that `core.PiAsk.line` made. False when Pi has gone.
+pub fn Pi.send(mut p: platform.Pi, line: str) -> bool {
+    (try p.child.write_all(std.bytes.of_str(line).view_of())) is .Ok
+}
+
+/// The whole lines that Pi wrote since the last look. It never waits.
+pub fn Pi.take(mut p: platform.Pi) -> Vec<str> {
+    let out: Vec<str> = []
+    let got = std.bytes.Bytes.new()
+    for _ in 0..64 {
+        got.clear()
+        let read: u64 = if (try p.child.read_stdout_within(mut got, 0)) is .Ok(n) { n } else { 0 }
+        if read == 0 { break }
+        for l in p.lines.feed(got.view_of()) { out.push(l.clone()) }
+    }
+    // Its error output is read only so that a full pipe never stops it.
+    let thrown = std.bytes.Bytes.new()
+    for _ in 0..16 {
+        thrown.clear()
+        let read: u64 = if (try p.child.read_stderr_within(mut thrown, 0)) is .Ok(n) { n } else { 0 }
+        if read == 0 { break }
+    }
+    if !out.is_empty() { p.spoke = true }
+    out
+}
+
+/// Whether it has ended. It never waits.
+pub fn Pi.has_ended(mut p: platform.Pi) -> bool { !((try p.child.try_wait()) is .Ok(.None)) }
+
+/// Whether it ever wrote a line.
+pub fn Pi.spoke(p: platform.Pi) -> bool { p.spoke }
+
+/// Ends it: closes its input, which asks Pi to finish, and stops it if it has not after a few seconds.
+pub fn Pi.end(move p: platform.Pi) needs { std.sys.Process } {
+    let platform.Pi { child, .. } = move p
+    child.close_stdin()
+    if (try child.wait_within(PI_GRACE_NS)) is .Ok(.Some(_)) { let _ = (try child.close_exit()).is_ok(); return }
+    child.abort()
+}
