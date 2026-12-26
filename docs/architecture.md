@@ -429,6 +429,17 @@ Windows, and where no program does it, `platform/native/acts_*` asks the system.
   walks Notification Center's accessibility tree, which changes with each macOS version, and nobody here could see it
   run.
 
+## Tiling: Hyprland and Sway
+
+On Wayland one app cannot see or place the windows of others, but Hyprland and Sway tile windows themselves and take
+commands over a socket of their own. When one of them runs (Hyprland's socket under `$XDG_RUNTIME_DIR/hypr/`, or
+`$SWAYSOCK`), "Tile windows" says that it tiles the windows itself, and switching it on only adds the tiling rows.
+`core/compositor.blood` turns each row into the compositor's own command, such as `dispatch movefocus l` for Hyprland
+or `focus left` for Sway, and `native/compositor_linux.c` sends it: as words for Hyprland, in i3's frame for Sway. Orlok
+does no tiling of its own there: no rounds, no ledger, no border and no keys, since the compositor has its own. Sway
+has neither layout, so those two rows are not shown there. The Wayland drive runs Sway, and checks that the row "Go to
+Workspace 2" takes Sway to workspace 2.
+
 ## Tiling: gliding
 
 `core/glide.blood` lets windows slide into the places a round or a command gave them, in 120 ms, quick at first and

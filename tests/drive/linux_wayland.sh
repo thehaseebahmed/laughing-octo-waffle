@@ -17,6 +17,9 @@ printf 'output * resolution 1280x800 background #3a6ea5 solid_color\ndefault_bor
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$run/sway.conf" > "$out/sway.txt" 2>&1 & kids="$kids $!"
 until_true 50 sh -c "ls '$run' | grep -q '^wayland-[0-9]*$'" || fail "no Wayland session"
 WAYLAND_DISPLAY=$(ls "$run" | grep '^wayland-[0-9]*$' | head -1); export WAYLAND_DISPLAY
+# The program finds Sway by its socket, as on a real desktop, and only this session's own.
+until_true 50 sh -c "ls '$run'/sway-ipc.*.sock" || fail "no Sway socket"
+SWAYSOCK=$(ls "$run"/sway-ipc.*.sock); export SWAYSOCK
 # bus NAME: a session bus of its own, which starts no other programs, so a real portal on this machine stays out.
 bus() {
     printf '<busconfig><type>session</type><listen>unix:path=%s</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>\n' "$run/$1" > "$run/$1.conf"
@@ -87,6 +90,17 @@ def walk(n):
 walk(json.load(sys.stdin))'; }
 n=30; until [ "$(focused)" = alpha-notes ]; do n=$((n - 1)); [ $n -gt 0 ] || fail "Return did not switch to the window that was found, $(focused) has the keyboard"; sleep 0.1; done
 
+# On Sway, Orlok does no tiling of its own: once tiling is on, its tiling rows are Sway's own commands, sent over Sway's socket.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s.setdefault("tiling", {})["enabled"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+workspace() { swaymsg -t get_workspaces | python3 -c 'import json, sys; print([w["name"] for w in json.load(sys.stdin) if w["focused"]][0])'; }
+sleep 1
+"$bin" toggle; until_true 50 on_screen || fail "it did not open for a tiling row"
+wtype 'go to workspace 2'; sleep 0.5; shot 57-wayland-sway-tiling; key Return
+# Workspace 2 is empty, so the desktop's own colour shows where the launcher was: that it went is seen back on 1.
+n=30; until [ "$(workspace)" = 2 ]; do n=$((n - 1)); [ $n -gt 0 ] || fail "Sway did not go to workspace 2, it shows $(workspace)"; sleep 0.1; done
+swaymsg workspace number 1 > /dev/null; until_true 30 gone || fail "it stayed after a tiling row"
+said "did not take" && fail "it says that Sway did not take the command"
+
 # The settings are an ordinary window.
 "$bin" toggle; until_true 50 on_screen; wtype -M ctrl -k comma -m ctrl; sleep 1; shot 53-wayland-settings
 swaymsg -s "$(ls "$run"/sway-ipc.*.sock)" -t get_tree | grep -q '"app_id": "orlok-settings"' || fail "the settings did not open"
@@ -106,4 +120,4 @@ press; until_true 50 on_screen || fail "the desktop's shortcut did not open it"
 press; until_true 30 gone || fail "the desktop's shortcut did not close it"
 press; until_true 50 on_screen; wtype -M ctrl -k comma -m ctrl; sleep 1; shot 54-wayland-portal
 key Escape; "$bin" quit; until_true 30 sh -c "! kill -0 $app" || fail "it did not quit"; app=
-echo "drove the real window on Wayland: opens over other apps by command and by the desktop's shortcut, takes keys, pastes into a terminal, keeps what is copied"
+echo "drove the real window on Wayland: opens over other apps by command and by the desktop's shortcut, takes keys, pastes into a terminal, keeps what is copied, and sends Sway its own tiling commands"

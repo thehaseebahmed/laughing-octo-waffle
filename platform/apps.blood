@@ -54,6 +54,11 @@ pub extern service Apps {
     fn tiling_watch(on: u32) -> u32 = "orlok_tiling_watch"
     /// Draws Orlok's red border inside this frame, `width` thick, over every window; a width of 0 takes it away.
     fn tiling_border(x: i64, y: i64, w: i64, h: i64, width: u32, rgb: u32) -> u32 = "orlok_tiling_border"
+    /// Wayland: 1 when Hyprland runs, 2 when Sway does, as `core.compositor_numbered` reads it. 0 elsewhere.
+    fn compositor() -> u32 = "orlok_compositor"
+    /// Sends one command to that compositor and answers how many bytes it said back, as `facts` does; 0 when it could not be
+    /// reached.
+    fn compositor_send(kind: u32, command: [u8], mut out: [u8]) -> u64 = "orlok_compositor_send"
 }
 
 const MACOS: u8 = 1
@@ -359,6 +364,17 @@ pub fn tiling_report() -> Option<core.TilingReport> needs { platform.Apps } {
         out = Vec.filled(used + 4096, 0)
     }
     .None
+}
+
+/// Hyprland or Sway, when one of them runs this Wayland desktop and tiles it itself.
+pub fn compositor() -> Option<core.Compositor> needs { platform.Apps } { core.compositor_numbered(platform.Apps.compositor()) }
+
+/// Sends a row's command to the compositor, and answers whether it took it.
+pub fn tell_compositor(comp: core.Compositor, command: str) -> bool needs { platform.Apps } {
+    let kind: u32 = match comp { .Hyprland => 1, .Sway => 2 }
+    let out: Vec<u8> = Vec.filled(4096, 0)
+    let used = platform.Apps.compositor_send(kind, std.bytes.of_str(command), mut out)
+    used > 0 && used <= out.len() && core.compositor_took(comp, std.text.from_utf8_lossy(out[0..used]))
 }
 
 // ---- Open windows ----

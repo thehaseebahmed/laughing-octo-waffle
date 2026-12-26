@@ -342,3 +342,10 @@ uint32_t orlok_tiling_border(int64_t x, int64_t y, int64_t w, int64_t h, uint32_
     SetThreadDpiAwarenessContext(was);
     return 1;
 }
+
+// Hyprland and Sway are Linux's alone.
+uint32_t orlok_compositor(void) { return 0; }
+uint64_t orlok_compositor_send(uint32_t kind, const uint8_t *command, uint64_t length, uint8_t *out, uint64_t room) {
+    (void)kind; (void)command; (void)length; (void)out; (void)room;
+    return 0;
+}

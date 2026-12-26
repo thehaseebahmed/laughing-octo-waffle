@@ -1,0 +1,81 @@
+// Hyprland and Sway tile windows themselves (#65, step 9). On them the launcher's tiling rows become the compositor's own
+// commands, sent over its socket, and Orlok does no tiling of its own.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Compositor { Hyprland, Sway }
+
+/// The compositor the system names: 1 Hyprland, 2 Sway, anything else none.
+pub fn compositor_numbered(n: u32) -> Option<core.Compositor> { match n { 1 => .Some(.Hyprland), 2 => .Some(.Sway), _ => .None } }
+
+pub fn Compositor.name(c: core.Compositor) -> str { match c { .Hyprland => "Hyprland", .Sway => "Sway" } }
+
+/// How far one Grow command moves a window's edge on Hyprland, in points; Sway counts in parts of the display.
+pub const HYPR_GROW: i64 = 60
+pub const SWAY_GROW_PPT: i64 = 5
+
+priv fn hypr_way(way: core.Toward) -> str { match way { .Left => "l", .Right => "r", .Up => "u", .Down => "d" } }
+priv fn sway_way(way: core.Toward) -> str { match way { .Left => "left", .Right => "right", .Up => "up", .Down => "down" } }
+
+/// What to send the compositor for a row, as it reads it. None for a row it has nothing for.
+pub fn TilingCommand.on(c: core.TilingCommand, comp: core.Compositor) -> Option<str> {
+    match comp {
+        .Hyprland => .Some(match c {
+            .Focus { way } => "dispatch movefocus ${hypr_way(way)}"
+            .Move { way } => "dispatch movewindow ${hypr_way(way)}"
+            .Grow { way } => match way {
+                .Right => "dispatch resizeactive ${core.HYPR_GROW} 0"
+                .Left => "dispatch resizeactive -${core.HYPR_GROW} 0"
+                .Down => "dispatch resizeactive 0 ${core.HYPR_GROW}"
+                .Up => "dispatch resizeactive 0 -${core.HYPR_GROW}"
+            }
+            .Go { space } => "dispatch workspace $space"
+            .Send { space } => "dispatch movetoworkspacesilent $space"
+            .Float => "dispatch togglefloating"
+            .Fill => "dispatch fullscreen 1"
+            .Scratchpad => "dispatch togglespecialworkspace"
+            .ToScratchpad => "dispatch movetoworkspacesilent special"
+            .Dwindle => "keyword general:layout dwindle"
+            .Master => "keyword general:layout master"
+        })
+        .Sway => match c {
+            .Focus { way } => .Some("focus ${sway_way(way)}")
+            .Move { way } => .Some("move ${sway_way(way)}")
+            .Grow { way } => .Some(match way {
+                .Right => "resize grow width ${core.SWAY_GROW_PPT} ppt"
+                .Left => "resize shrink width ${core.SWAY_GROW_PPT} ppt"
+                .Down => "resize grow height ${core.SWAY_GROW_PPT} ppt"
+                .Up => "resize shrink height ${core.SWAY_GROW_PPT} ppt"
+            })
+            .Go { space } => .Some("workspace number $space")
+            .Send { space } => .Some("move container to workspace number $space")
+            .Float => .Some("floating toggle")
+            .Fill => .Some("fullscreen toggle")
+            .Scratchpad => .Some("scratchpad show")
+            .ToScratchpad => .Some("move scratchpad")
+            // Sway has neither layout.
+            .Dwindle | .Master => .None
+        }
+    }
+}
+
+/// Whether the compositor took the command, from what it said back: Hyprland says "ok", Sway a list of results.
+pub fn compositor_took(comp: core.Compositor, said: str) -> bool {
+    match comp {
+        .Hyprland => said.trim() == "ok"
+        .Sway => {
+            let bare = said.replace(" ", "").replace("\n", "")
+            bare.contains("\"success\":true") && !bare.contains("\"success\":false")
+        }
+    }
+}
+
+/// The compositor by the name `Compositor.name` gives it.
+pub fn compositor_named(name: str) -> Option<core.Compositor> { if name == "Hyprland" { .Some(.Hyprland) } else if name == "Sway" { .Some(.Sway) } else { .None } }
+
+/// Whether a tiling row has something to do on the compositor named `by`. Without one, every row does.
+pub fn tiling_row_fits(id: str, by: str) -> bool {
+    let .Some(comp) = core.compositor_named(by) else { return true }
+    let .Some(c) = core.TilingCommand.of_id(id) else { return true }
+    c.on(comp) is .Some
+}
