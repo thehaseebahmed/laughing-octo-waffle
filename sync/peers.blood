@@ -1,0 +1,79 @@
+/// The devices this one is paired with, and its own id. They live in `peers.json`, which only its owner can read: a pair
+/// key there is what lets a device in.
+namespace sync
+
+@derive(Eq, Show, std.Json)
+pub struct Peer {
+    pub id: str
+    pub name: str = ""
+    pub system: str = ""
+    /// The pair key, as hex.
+    pub key: str
+    /// Where it was last reached.
+    pub address: str = ""
+    pub dns: str = ""
+    pub seen: u64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Peers {
+    /// This device's id, made once.
+    pub id: str = ""
+    pub peers: Vec<sync.Peer> = []
+}
+
+/// None when the text is not a peers file. A file that is there and cannot be read is kept aside by the caller, never
+/// written over.
+pub fn Peers.read(text: str) -> Option<sync.Peers> {
+    let .Ok(p) = try std.json.decode<sync.Peers>(text) else { return .None }
+    .Some(p)
+}
+
+pub fn Peers.written(p: sync.Peers) -> str { "${std.json.encode(p)}\n" }
+
+pub fn Peers.find(p: sync.Peers, id: str) -> Option<sync.Peer> {
+    for e in p.peers { if e.id == id { return .Some(e.clone()) } }
+    .None
+}
+
+/// Keeps a peer, or its new key, name and place.
+pub fn Peers.keep(mut p: sync.Peers, peer: sync.Peer) {
+    for i in 0..p.peers.len() {
+        if p.peers[i].id == peer.id { p.peers[i] = peer.clone(); return }
+    }
+    p.peers.push(peer.clone())
+}
+
+pub fn Peers.forget(mut p: sync.Peers, id: str) {
+    p.peers = [e.clone() for e in p.peers if e.id != id]
+}
+
+/// It was reached at `address` just now.
+pub fn Peers.reached(mut p: sync.Peers, id: str, address: str, now_ms: u64) {
+    for i in 0..p.peers.len() {
+        if p.peers[i].id == id {
+            if !address.is_empty() { p.peers[i].address = address.clone() }
+            p.peers[i].seen = now_ms
+        }
+    }
+}
+
+/// What a peer told about the others. Only devices that are paired here are taken, and only a newer place.
+pub fn Peers.heard_of(mut p: sync.Peers, spots: [sync.Spot]) -> bool {
+    let changed = false
+    for s in spots {
+        for i in 0..p.peers.len() {
+            if p.peers[i].id != s.id || s.seen <= p.peers[i].seen || !sync.is_tailnet(s.address) { continue }
+            p.peers[i].address = s.address.clone()
+            if !s.dns.is_empty() { p.peers[i].dns = s.dns.clone() }
+            p.peers[i].seen = s.seen
+            changed = true
+        }
+    }
+    changed
+}
+
+/// What this device tells a peer about the others: everything but the pair keys.
+pub fn Peers.spots(p: sync.Peers) -> Vec<sync.Spot> {
+    [sync.Spot { id: e.id.clone(), name: e.name.clone(), address: e.address.clone(), dns: e.dns.clone(), seen: e.seen } for e in p.peers]
+}

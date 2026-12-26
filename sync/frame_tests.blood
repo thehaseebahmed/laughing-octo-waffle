@@ -1,0 +1,32 @@
+namespace sync
+
+test "a body comes back whole, however the bytes arrive" {
+    let bytes = sync.framed("{\"kind\":\"ping\"}")
+    assert bytes.len() == 19
+    assert bytes[3] == 15u8
+    let f = sync.Frames.new()
+    f.add(bytes[0..2])
+    assert f.next() == .More
+    f.add(bytes[2..10])
+    assert f.next() == .More
+    f.add(bytes[10..19])
+    assert f.next() == .Body { text: "{\"kind\":\"ping\"}" }
+    assert f.next() == .More
+}
+
+test "two frames in one read are two bodies" {
+    let both = sync.framed("a")
+    for b in sync.framed("bé") { both.push(b) }
+    let f = sync.Frames.new()
+    f.add(both)
+    assert f.next() == .Body { text: "a" }
+    assert f.next() == .Body { text: "bé" }
+    assert f.next() == .More
+}
+
+test "a frame longer than any may be ends it" {
+    let f = sync.Frames.new()
+    let big: [u8; 4] = [0x7Fu8, 0u8, 0u8, 0u8]
+    f.add(big)
+    assert f.next() == .TooLarge
+}

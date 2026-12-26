@@ -1,0 +1,7 @@
+/// Clipboard sync between Orlok's devices: what goes over, who is who, and which copy wins. No network, no files and
+/// no clock: the launcher and the phone app hand it every fact.
+Package {
+    name: "sync"
+    src: "."
+    caps: []
+}

@@ -1,0 +1,59 @@
+/// A frame is four bytes of length, most significant first, and that many bytes of one JSON object.
+namespace sync
+
+/// What every device listens on, unless its settings say otherwise.
+pub const PORT: u16 = 47800
+/// The protocol's version. A device that speaks another one is told so and let go.
+pub const VERSION: u64 = 1
+/// The largest frame: a text of 256 KB, written out as JSON, and what is said about it.
+pub const FRAME_MOST: u64 = 2097152
+
+/// One body as it goes over.
+pub fn framed(body: str) -> Vec<u8> {
+    let bytes = std.bytes.of_str(body)
+    let n = bytes.len()
+    let out: Vec<u8> = []
+    out.push(((n >> 24) & 0xFF).to_u8())
+    out.push(((n >> 16) & 0xFF).to_u8())
+    out.push(((n >> 8) & 0xFF).to_u8())
+    out.push((n & 0xFF).to_u8())
+    for b in bytes.view_of() { out.push(b) }
+    out
+}
+
+/// What came of looking for the next frame.
+@derive(Eq, Show)
+pub enum Taken {
+    Body { text: str }
+    /// Not all of it is here yet.
+    More
+    /// Longer than any frame may be. The connection ends.
+    TooLarge
+}
+
+/// The bytes that arrived and are not a whole frame yet.
+pub struct Frames {
+    priv held: Vec<u8> = []
+    priv from: u64 = 0
+}
+
+pub fn Frames.new() -> sync.Frames { sync.Frames {} }
+
+pub fn Frames.add(mut f: sync.Frames, bytes: [u8]) { for b in bytes { f.held.push(b) } }
+
+pub fn Frames.next(mut f: sync.Frames) -> sync.Taken {
+    let left = f.held.len() - f.from
+    if left < 4 { return .More }
+    let at = f.from
+    let n = (f.held[at].to_u64() << 24) | (f.held[at + 1].to_u64() << 16) | (f.held[at + 2].to_u64() << 8) | f.held[at + 3].to_u64()
+    if n > sync.FRAME_MOST { return .TooLarge }
+    if left < 4 + n { return .More }
+    let text = std.text.from_utf8_lossy(f.held[at + 4..at + 4 + n])
+    f.from = at + 4 + n
+    // Once most of what is held was read, keep only the rest.
+    if f.from == f.held.len() { f.held = []; f.from = 0 } else if f.from > 65536 && f.from * 2 > f.held.len() {
+        f.held = [f.held[i] for i in f.from..f.held.len()]
+        f.from = 0
+    }
+    .Body { text }
+}

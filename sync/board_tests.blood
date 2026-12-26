@@ -1,0 +1,76 @@
+namespace sync
+
+priv fn clip_from(origin: str, seq: u64, ms: u64, text: str) -> sync.Clip {
+    sync.Clip { origin: origin.clone(), seq, at: sync.Stamp { ms, n: 0 }, text: text.clone() }
+}
+
+test "a copy here gets the next count and a stamp" {
+    let b = sync.Board.new("aa", "Laptop")
+    let first = b.copied("hello", 1000) ?? sync.clip_from("", 0, 0, "")
+    assert first.origin == "aa"
+    assert first.seq == 1
+    assert first.device == "Laptop"
+    assert first.at == sync.Stamp { ms: 1000, n: 0 }
+    let second = b.copied("there", 1000) ?? sync.clip_from("", 0, 0, "")
+    assert second.seq == 2
+    assert second.at == sync.Stamp { ms: 1000, n: 1 }
+}
+
+test "an empty, long or repeated copy is not sent" {
+    let b = sync.Board.new("aa", "")
+    assert b.copied("  \n", 1000) is .None
+    let long = ""
+    while long.len() <= sync.TEXT_MOST { long.push("0123456789abcdef") }
+    assert b.copied(long, 1000) is .None
+    assert b.copied("x", 1000) is .Some
+    assert b.copied("x", 2000) is .None
+    assert b.seq == 1
+}
+
+test "what a peer sent and was put on the clipboard is not sent back" {
+    let b = sync.Board.new("aa", "")
+    assert b.arrived(sync.clip_from("bb", 1, 5000, "from the phone"), 1000) == .Use
+    assert b.copied("from the phone", 1001) is .None
+    assert b.seq == 0
+    assert b.copied("mine", 1002) is .Some
+}
+
+test "when the clipboard could not take it, copying it later counts" {
+    let b = sync.Board.new("aa", "")
+    assert b.arrived(sync.clip_from("bb", 1, 500, "from the phone"), 1000) == .Use
+    b.not_used()
+    b.current = .None
+    assert b.copied("from the phone", 1001) is .Some
+}
+
+test "a copy heard twice is taken once, and our own never" {
+    let b = sync.Board.new("aa", "")
+    assert b.arrived(sync.clip_from("bb", 3, 100, "x"), 1000) == .Use
+    assert b.arrived(sync.clip_from("bb", 3, 100, "x"), 1000) == .Drop
+    assert b.arrived(sync.clip_from("bb", 2, 90, "older"), 1000) == .Drop
+    assert b.arrived(sync.clip_from("aa", 9, 100, "mine"), 1000) == .Drop
+    assert b.heard_from("bb") == 3
+}
+
+test "the newer copy wins the clipboard, and the older one is still kept" {
+    let b = sync.Board.new("aa", "")
+    assert b.arrived(sync.clip_from("bb", 1, 2000, "newer"), 1000) == .Use
+    assert b.arrived(sync.clip_from("cc", 1, 1500, "older"), 1000) == .Keep
+    let current = b.current ?? sync.clip_from("", 0, 0, "")
+    assert current.text == "newer"
+    assert b.arrived(sync.clip_from("cc", 2, 2000, "same moment, larger origin"), 1000) == .Use
+}
+
+test "a copy here after hearing of a later one comes after it" {
+    let b = sync.Board.new("aa", "")
+    assert b.arrived(sync.clip_from("bb", 1, 9000, "from a clock ahead"), 1000) == .Use
+    let mine = b.copied("mine", 1001) ?? sync.clip_from("", 0, 0, "")
+    let theirs = sync.clip_from("bb", 1, 9000, "")
+    assert mine.newer(theirs)
+}
+
+test "a new run counts on from the clock" {
+    let b = sync.Board.starting("aa", "", 1700000000000)
+    let clip = b.copied("x", 1700000000000) ?? sync.clip_from("", 0, 0, "")
+    assert clip.seq == 1700000000001
+}

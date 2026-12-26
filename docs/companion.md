@@ -1,6 +1,6 @@
 # The companion app
 
-A design, not built yet. Orlok on a phone, for one thing at first: what is copied on one device can be pasted on the others.
+Being built. Orlok on a phone, for one thing at first: what is copied on one device can be pasted on the others.
 Android and the launcher on macOS, Windows and Linux. Every device is a peer, and there is no server. The devices are on
 one [Tailscale](https://tailscale.com) network, so they can reach each other wherever they are.
 
@@ -39,7 +39,7 @@ Other limits:
 
 ## In Blood
 
-The app is Blood, as the launcher is: the screen, the protocol, the crypto and the network.
+The app is Blood, as the launcher is: the screen, the protocol and the network.
 
 - **The screen** is Blood's `ui.android`: `BloodView`, its Vulkan renderer and Android's own text, from API 28
   (Android 9). The same `view.Colors`, sizes and JetBrains Mono as the launcher.
@@ -49,9 +49,10 @@ The app is Blood, as the launcher is: the screen, the protocol, the crypto and t
   have to be Java classes named in the manifest, and so do `ui.android`'s own `BloodView` and editor. Orlok keeps that
   shell small: each class hands what happened to Blood and does what Blood answers. `ClipboardManager` is called from
   Blood through Blood's `jni` package, or from the shell where Android wants it on its main thread.
-- **std.crypto** has X25519, Ed25519, ChaCha20-Poly1305 and BLAKE2b, and says itself that it is pre-alpha and not
-  audited. Tailscale's WireGuard already encrypts and authenticates every packet between the devices, so Orlok's own layer
-  is a second lock and the check of who is who, not the only one.
+- **No cryptography of Blood's own.** `std.crypto` says that it is pre-alpha and not audited, and this repository uses
+  each system's instead. Tailscale's WireGuard already encrypts every packet between the devices and knows which device
+  sent it, so Orlok adds only what it lacks: which of the devices on the tailnet were paired. That takes an HMAC, from the
+  system: the kernel's on Linux, CommonCrypto on a Mac, CNG on Windows and `javax.crypto` on Android.
 
 ## The protocol
 
@@ -67,26 +68,28 @@ The app is Blood, as the launcher is: the screen, the protocol, the crypto and t
 
 ### Who is who
 
-- Each device makes one X25519 key the first time. Its id is the first 16 bytes of the key's BLAKE2b hash. Keys and the
-  list of paired devices are in `peers.json`, which only its owner can read, beside `memory.json`.
-- **Pairing** is a Noise XX handshake with a short code. The two devices swap their keys and fresh ones, and both work out
-  the same hash of everything that was said. Six digits of it are the code. A device in the middle would have to put its
-  own keys in, and the codes would differ. The first device sends only a hash of its fresh key until it has seen the
-  other's, so nobody can try keys until the codes happen to match. When a person presses Pair on both, each keeps the other's key.
-- **Every later connection** is a Noise KK handshake: each side must prove it holds a key the other has paired with. A
-  connection from any other key ends at once. New keys each time, so a key that leaks later does not open old traffic.
-- After the handshake every frame is sealed with ChaCha20-Poly1305, a key per direction and a counter as the nonce.
+- Each device makes a random id the first time. The id and the paired devices, each with its pair key, are in
+  `peers.json`, which only its owner can read, beside `memory.json`.
+- **Pairing.** The device that is asked shows a six-digit code, and the person types it on the device that asked. Three
+  wrong codes end it. A right one gets a random 32-byte pair key back, which both keep. It goes over WireGuard, which
+  nobody between the two can read.
+- **Every later connection.** Both send a fresh nonce, and each proves that it holds the pair key with an HMAC-SHA256 of
+  both ids and both nonces. A device whose proof is wrong, or that is not paired, is let go. Nothing is sent before that.
 
 ### What goes over
 
-A frame is a 4-byte length and a sealed body. A body is one JSON line, and for a picture its bytes after it.
+A frame is a 4-byte length and one JSON object. Every message is the same object, and a field that a kind does not use
+stays empty, so an older device skips what a newer one adds.
 
 | Message | Says |
 |---|---|
-| `hello` | the protocol's version, the device's name and system, what kinds it takes |
+| `hello` | the protocol's version, the device's id, name and system, and a fresh nonce |
+| `proof` | the HMAC that shows it holds the pair key |
+| `pair`, `ready`, `code`, `key`, `refused` | pairing |
 | `clip` | `origin` (a device id), `seq` (that device's count), `at` (a hybrid logical clock), `kind`, `size`, `hash`, the text or the bytes |
-| `peers` | the paired devices it knows and where each was last reached, so a phone finds the computers |
+| `spots` | the paired devices it knows and where each was last reached, so a phone finds the computers |
 | `ping` | every 30 seconds, so a dead connection is noticed |
+| `bye` | why it ends |
 
 Kinds:
 
@@ -96,7 +99,8 @@ Kinds:
 
 ### No echo, no loop
 
-1. A clip is known by `(origin, seq)`. Each device keeps the last ones it saw from each origin and drops a repeat.
+1. A clip is known by `(origin, seq)`. Each device keeps the highest count it heard from each origin and drops anything at
+   or below it. A run starts counting at the clock in milliseconds, so it needs nothing written down to never repeat one.
 2. A device that puts a synced clip on its own clipboard notes its hash, as the launcher already notes its own copies. When
    its watcher sees that same text, it is not a new copy, and it is not sent.
 3. A device sends what was copied on it, and passes on what came from a peer to its other peers. With rule 1 that is
@@ -110,7 +114,7 @@ nothing is lost. After being apart, two devices send each other their current cl
 
 ## In the launcher
 
-- `orlok sync`, a child process like `orlok index`, does the network and the crypto, so the window never waits on it.
+- `orlok sync`, a child process like `orlok index`, does the network, so the window never waits on it.
   It starts when Sync is on. It sends a clip that came to the window the way a second launch sends a command now, and the
   window hands it what was copied here.
 - `core/` gets the decisions, pure as ever: which clip wins, what is a repeat, which peers to try.
@@ -122,7 +126,7 @@ nothing is lost. After being apart, two devices send each other their current cl
 In this repository:
 
 ```text
-sync/      the protocol: frames, handshakes, clocks, repeats, the six digits. Pure, caps: [], tested everywhere
+sync/      the protocol: frames, the talk between two devices, clocks, repeats, peers, Tailscale's status. Pure, caps: []
 android/   the app: its Blood package, the Java shell, the manifest, the icon, and a script that builds the APK
 ```
 
@@ -131,7 +135,7 @@ systems with the rest.
 
 ## Order of work
 
-1. `sync/`: frames, the two handshakes, clocks and repeats, with tests that run two peers against each other in memory.
+1. `sync/`: frames, the talk between two devices, clocks and repeats, with tests that run two of them against each other.
 2. `orlok sync` and the Sync settings in the launcher, text only.
 3. The Android app: the screen, the service, reading and writing the clipboard, pairing.
 4. Pictures, once #30 has them.

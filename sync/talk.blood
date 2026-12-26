@@ -1,0 +1,193 @@
+/// One connection between two devices, from the first hello to the last bye. It decides and says what to send; the
+/// caller does the network, the randomness and the HMAC.
+///
+/// 1. Both send `hello` with a fresh nonce.
+/// 2. A device that knows the other's id works out both proofs and calls `prove`. Both send `proof`, and each checks the
+///    other's. Then the connection is open.
+/// 3. A device that does not know it, and whose person pressed Pair, calls `ask_pairing`. The other shows a code and
+///    says `ready`; the person types the code on the first; a right code gets the pair key back. Then 2.
+namespace sync
+
+/// The person's side of a talk, as this device has it.
+@derive(Eq, Show)
+pub struct Hello {
+    pub id: str
+    pub name: str = ""
+    pub system: str = ""
+}
+
+@derive(Copy, Eq, Show)
+priv enum Stage {
+    Greeting
+    /// Waiting to be told what to do with the peer: prove, pair, or end.
+    Greeted
+    Asking
+    WaitingForCode
+    Showing
+    Proving
+    Open
+    Closed
+}
+
+/// What happened, for the caller to act on.
+@derive(Eq, Show)
+pub enum Event {
+    /// The peer said who it is. Call `prove` for a device that was paired, `ask_pairing` to pair it, or `end`.
+    Greeted { id: str, name: str, system: str }
+    /// The peer asks to pair. Call `show_code` with a code and a key, or `end`.
+    PairingAsked
+    /// The peer shows a code. Ask the person for it, then call `give_code`.
+    CodeWanted
+    /// The code was wrong. The person may try `left` times more.
+    CodeWrong { left: u64 }
+    /// Paired: keep the peer with this key, then work out the proofs and call `prove`.
+    Paired { key: str }
+    Opened
+    Arrived { clip: sync.Clip }
+    Spotted { spots: Vec<sync.Spot> }
+    Closed { reason: str }
+}
+
+pub struct Talk {
+    pub me: sync.Hello
+    pub nonce: str
+    /// Who the peer said it is, once it did.
+    pub peer: Option<sync.Hello> = .None
+    pub their_nonce: str = ""
+    priv stage: sync.Stage = .Greeting
+    priv expected: str = ""
+    priv proof_heard: str = ""
+    priv code: str = ""
+    priv key: str = ""
+    priv tries: u64 = 0
+    /// Bodies to send, in order. The caller sends them and empties it.
+    pub out: Vec<str> = []
+}
+
+/// Starts a talk and says hello. `nonce` is fresh randomness, as hex.
+pub fn Talk.new(me: sync.Hello, nonce: str) -> sync.Talk {
+    let t = sync.Talk { me: me.clone(), nonce: nonce.clone() }
+    t.say(sync.Wire { kind: "hello", version: sync.VERSION, id: me.id.clone(), name: me.name.clone(), system: me.system.clone(), nonce: nonce.clone() })
+    t
+}
+
+priv fn Talk.say(mut t: sync.Talk, w: sync.Wire) { t.out.push(w.body()) }
+
+pub fn Talk.is_open(t: sync.Talk) -> bool { t.stage == .Open }
+
+pub fn Talk.is_closed(t: sync.Talk) -> bool { t.stage == .Closed }
+
+/// Ends it, telling the peer why.
+pub fn Talk.end(mut t: sync.Talk, reason: str) -> sync.Event {
+    if t.stage != .Closed { t.say(sync.Wire { kind: "bye", reason: reason.clone() }) }
+    t.stage = .Closed
+    .Closed { reason: reason.clone() }
+}
+
+/// Sends this device's proof and remembers the one the peer has to send.
+pub fn Talk.prove(mut t: sync.Talk, mine: str, theirs: str) -> Vec<sync.Event> {
+    if t.stage != .Greeted && t.stage != .Proving { return [] }
+    t.say(sync.Wire { kind: "proof", proof: mine.clone() })
+    t.expected = theirs.clone()
+    t.stage = .Proving
+    if t.proof_heard.is_empty() { return [] }
+    let heard = t.proof_heard.clone()
+    [t.check(heard)]
+}
+
+priv fn Talk.check(mut t: sync.Talk, proof: str) -> sync.Event {
+    if !sync.same(proof, t.expected) { return t.end("proof") }
+    t.stage = .Open
+    .Opened
+}
+
+/// The person here asked to pair with the peer.
+pub fn Talk.ask_pairing(mut t: sync.Talk) {
+    if t.stage != .Greeted { return }
+    t.say(sync.Wire.of("pair"))
+    t.stage = .Asking
+}
+
+/// Shows `code` to the person here, and hands over `key` when the peer types it.
+pub fn Talk.show_code(mut t: sync.Talk, code: str, key: str) {
+    if t.stage != .Showing { return }
+    t.code = code.clone()
+    t.key = key.clone()
+    t.say(sync.Wire.of("ready"))
+}
+
+/// The code that the person typed here.
+pub fn Talk.give_code(mut t: sync.Talk, code: str) {
+    if t.stage != .WaitingForCode { return }
+    t.say(sync.Wire { kind: "code", code: sync.typed_code(code) })
+}
+
+pub fn Talk.send_clip(mut t: sync.Talk, clip: sync.Clip) { if t.stage == .Open { t.say(sync.Wire { kind: "clip", clip: .Some(clip.clone()) }) } }
+
+pub fn Talk.send_spots(mut t: sync.Talk, spots: [sync.Spot]) {
+    if t.stage == .Open { t.say(sync.Wire { kind: "spots", spots: [s.clone() for s in spots] }) }
+}
+
+pub fn Talk.ping(mut t: sync.Talk) { if t.stage == .Open { t.say(sync.Wire.of("ping")) } }
+
+/// One body that arrived.
+pub fn Talk.heard(mut t: sync.Talk, body: str) -> Vec<sync.Event> {
+    if t.stage == .Closed { return [] }
+    let w = sync.Wire.read(body) ?? return [t.end("unreadable")]
+    if w.kind == "bye" {
+        t.stage = .Closed
+        return [.Closed { reason: if w.reason.is_empty() { "bye" } else { w.reason.clone() } }]
+    }
+    match t.stage {
+        .Greeting => {
+            if w.kind != "hello" { return [t.end("order")] }
+            if w.version != sync.VERSION { return [t.end("version")] }
+            if w.id.is_empty() || w.id == t.me.id || w.nonce.len() < 2 * sync.NONCE_BYTES { return [t.end("hello")] }
+            t.peer = .Some(sync.Hello { id: w.id.clone(), name: w.name.clone(), system: w.system.clone() })
+            t.their_nonce = w.nonce.clone()
+            t.stage = .Greeted
+            [.Greeted { id: w.id.clone(), name: w.name.clone(), system: w.system.clone() }]
+        }
+        .Greeted => {
+            // The peer may be quicker than the person or the caller here.
+            if w.kind == "proof" { t.proof_heard = w.proof.clone(); return [] }
+            if w.kind == "pair" { t.stage = .Showing; return [.PairingAsked] }
+            [t.end("order")]
+        }
+        .Asking => {
+            if w.kind != "ready" { return [t.end("order")] }
+            t.stage = .WaitingForCode
+            [.CodeWanted]
+        }
+        .WaitingForCode => {
+            if w.kind == "refused" { return [.CodeWrong { left: w.left }] }
+            if w.kind != "key" || sync.unhex(w.key) is .None || w.key.len() != 2 * sync.KEY_BYTES { return [t.end("order")] }
+            t.stage = .Greeted
+            [.Paired { key: w.key.clone() }]
+        }
+        .Showing => {
+            if w.kind != "code" || t.code.is_empty() { return [t.end("order")] }
+            if !sync.same(w.code, t.code) {
+                t.tries += 1
+                if t.tries >= sync.CODE_TRIES { return [t.end("code")] }
+                t.say(sync.Wire { kind: "refused", reason: "code", left: sync.CODE_TRIES - t.tries })
+                return []
+            }
+            t.say(sync.Wire { kind: "key", key: t.key.clone() })
+            t.stage = .Greeted
+            [.Paired { key: t.key.clone() }]
+        }
+        .Proving => {
+            if w.kind != "proof" { return [t.end("order")] }
+            if t.expected.is_empty() { t.proof_heard = w.proof.clone(); return [] }
+            [t.check(w.proof)]
+        }
+        .Open => {
+            if w.kind == "clip" { if w.clip is .Some(c) { return [.Arrived { clip: c.clone() }] } else { return [] } }
+            if w.kind == "spots" { return [.Spotted { spots: w.spots.clone() }] }
+            // A ping, or a kind this version does not know.
+            []
+        }
+        .Closed => []
+    }
+}
