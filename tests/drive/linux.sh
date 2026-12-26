@@ -72,6 +72,8 @@ grep -qx app.Calendar "$out/log.txt" || { cat "$out/log.txt"; fail "Return did n
 
 # Real apps: one that this machine does not have otherwise, which leaves a file behind when it opens.
 export XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" XDG_CONFIG_HOME="$out/config"
+# The calendar comes from a stand-in .ics file, written only when the calendar steps begin.
+export ORLOK_CALENDAR="$out/calendar.ics"; rm -f "$ORLOK_CALENDAR"
 rm -rf "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"; mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/orlok" "$out/bin"
 # As if it had run before, so that the launcher opens and not the welcome.
 echo "{}" > "$XDG_CONFIG_HOME/orlok/settings.json"
@@ -408,7 +410,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 40 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 43 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -775,6 +777,23 @@ xdotool key ctrl+x; sleep 0.3; xdotool key Tab Return
 until_true 30 [ ! -e "$notes/Untitled.md" ] || fail "the note did not go to the trash"
 [ -e "$XDG_DATA_HOME/Trash/files/Untitled.md" ] || fail "the note is gone, and not in the trash"
 [ -e "$notes/Other.md" ] || fail "another note went too"
+# Escape steps back out of the notes, then clears what was typed, then hides the launcher.
+for _ in 1 2 3 4; do gone && break; xdotool key Escape; sleep 0.4; done
+gone || fail "Escape did not hide the launcher after the notes"
+# Calendar: a meeting in three minutes leads the empty launcher, Return opens its link, and My Schedule lists it with
+# one that has no link. The events come from the stand-in file.
+from=$(date -u -d '+3 minutes' +%Y%m%dT%H%M00Z); till=$(date -u -d '+33 minutes' +%Y%m%dT%H%M00Z)
+later=$(date -u -d '+3 hours' +%Y%m%dT%H%M00Z); later_end=$(date -u -d '+4 hours' +%Y%m%dT%H%M00Z)
+printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:drive-1\r\nSUMMARY:Design review\r\nDTSTART:%s\r\nDTEND:%s\r\nURL:https://meet.example.com/design\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:drive-2\r\nSUMMARY:Lunch\r\nDTSTART:%s\r\nDTEND:%s\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' "$from" "$till" "$later" "$later_end" > "$ORLOK_CALENDAR"
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s.setdefault("calendar", {})["enabled"] = True; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+sleep 1; rm -f "$out/xdg.txt"
+xdotool key ctrl+shift+k; until_true 30 on_screen || fail "the launcher did not open for the meeting card"; until_true 20 front Orlok; sleep 1.2; shot 81-meeting-card
+xdotool key Return; until_true 30 gone || fail "joining the meeting did not hide the launcher"
+until_true 30 grep -qx "https://meet.example.com/design" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "Return on the card did not open the meeting's link"; }
+xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'my schedule'; sleep 0.3; xdotool key Return; sleep 0.8; shot 82-schedule
+for _ in 1 2 3 4; do gone && break; xdotool key Escape; sleep 0.4; done
+gone || fail "Escape did not hide the launcher after the schedule"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

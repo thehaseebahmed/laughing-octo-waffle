@@ -277,7 +277,18 @@ other web address, a named one winning over a bare link found earlier, a known h
 the app's own address for Zoom and Teams, Google Meet opened as the calendar's account, which events count (with a
 time, not declined, not over), when the card shows (`start - lead` to `min(start + lead, end)`), which meeting the
 shortcut joins, countdowns and the days of the schedule. `core/meeting_clock.blood` says when the card changes next,
-so that one timer is enough. Reading a calendar, the card and the schedule come in the next pull requests.
+so that one timer is enough. 
+`core/ics.blood` reads iCalendar, which an `.ics` file holds and Evolution Data Server answers on Linux: the events
+between two moments, with every time a repeating one happens worked out (daily, weekly, monthly and yearly, with
+`INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` and `BYMONTHDAY`), skipped and moved times, cancelled and declined events. A
+repeat it does not know shows its first time only, never a wrong one.
+
+`core/calendar_screen.blood` puts it in the launcher: the card is one more kind of card, which only an empty search
+shows, as the calculator's only a typed one, so the flat selection still has one card at most. Join Meeting and My
+Schedule, one section a day. `platform/calendar.blood` says where the events come from: on Windows an `.ics` address
+from the settings file, which the app fetches with curl every 15 minutes into the cache, and `ORLOK_CALENDAR` on any
+system. The app reads them at the start, when the launcher opens and a minute on, and while it is open one tick a
+second looks whether the card's time came, from `core.next_card_change`.
 
 ## Moving windows
 

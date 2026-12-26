@@ -81,11 +81,18 @@ pub struct Settings {
     /// Whether notes can be found and made, and their folder: empty for the one beside the other files.
     pub notes: bool = false
     pub notes_folder: str = ""
+    /// Whether meetings come from the calendar, how many minutes before and after a start the card stands, and on
+    /// Windows, which has no calendar an app can read, the address of an `.ics` file to read every 15 minutes.
+    pub calendar: bool = false
+    pub join_minutes: i64 = 5
+    pub ics_address: str = ""
+    /// Whether a calendar can be read here. Not in the file.
+    pub calendar_able: bool = true
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 40] = [
+const KEYS: [(str, str); 43] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -93,8 +100,11 @@ const KEYS: [(str, str); 40] = [
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
-    ("notes", "enabled"), ("notes", "folder")
+    ("notes", "enabled"), ("notes", "folder"), ("calendar", "enabled"), ("calendar", "joinWindowMinutes"), ("calendar", "icsAddress")
 ]
+
+/// The minutes before and after a start that the meeting card stands, as Tinycast offers them.
+pub const JOIN_WINDOWS: [i64; 5] = [1, 2, 5, 10, 15]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
 const WAITS: [i64; 6] = [0, 5, 15, 30, 60, 90]
@@ -226,6 +236,13 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "emoji.enabled" => s.emoji = v.as_bool() ?? return .Useless
         "windows.enabled" => s.windows = v.as_bool() ?? return .Useless
         "notes.enabled" => s.notes = v.as_bool() ?? return .Useless
+        "calendar.enabled" => s.calendar = v.as_bool() ?? return .Useless
+        "calendar.joinWindowMinutes" => {
+            let m = v.as_i64() ?? return .Useless
+            if !core.JOIN_WINDOWS.any({ n => n == m }) { return .Useless }
+            s.join_minutes = m
+        }
+        "calendar.icsAddress" => s.ics_address = if v is .Null { "" } else { (v.as_str() ?? return .Useless).trim().clone() }
         "notes.folder" => s.notes_folder = if v is .Null { "" } else { (v.as_str() ?? return .Useless).trim().clone() }
         "windowManagement.enabled" => s.window_moves = v.as_bool() ?? return .Useless
         "windowManagement.gap" => {
@@ -327,6 +344,9 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "emoji.enabled" => "${s.emoji}"
         "windows.enabled" => "${s.windows}"
         "notes.enabled" => "${s.notes}"
+        "calendar.enabled" => "${s.calendar}"
+        "calendar.joinWindowMinutes" => "${s.join_minutes}"
+        "calendar.icsAddress" => if s.ics_address.is_empty() { "null" } else { std.json.encode(s.ics_address) }
         "notes.folder" => if s.notes_folder.is_empty() { "null" } else { std.json.encode(s.notes_folder) }
         "windowManagement.enabled" => "${s.window_moves}"
         "windowManagement.gap" => "${s.window_gap}"
@@ -358,7 +378,7 @@ pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool { s.allows(e) && 
 
 /// Whether its feature is on, hidden from the search or not. A row's own shortcut needs no more.
 pub fn Settings.allows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings, .Window => s.window_moves && s.window_moves_able && (s.window_full_able || e.id != core.WindowCommand.ToggleFullscreen.entry_id()) }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.windows && s.windows_able || e.id != core.SWITCH_WINDOWS && e.id != core.SWITCH_WINDOWS_BACK) && (s.notes || !core.is_note_command(e.id)) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK && e.id != core.IMPORT_QUICKLINKS && e.id != core.EXPORT_QUICKLINKS)
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings, .Window => s.window_moves && s.window_moves_able && (s.window_full_able || e.id != core.WindowCommand.ToggleFullscreen.entry_id()) }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.windows && s.windows_able || e.id != core.SWITCH_WINDOWS && e.id != core.SWITCH_WINDOWS_BACK) && (s.notes || !core.is_note_command(e.id)) && (s.calendar && s.calendar_able || !core.is_calendar_command(e.id)) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK && e.id != core.IMPORT_QUICKLINKS && e.id != core.EXPORT_QUICKLINKS)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }

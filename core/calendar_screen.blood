@@ -1,0 +1,99 @@
+// Follows Tinycast's calendar.md: the card, the shortcut and My Schedule, without the menu bar, auto join and the camera.
+/// Meetings in the launcher: a card above an empty search shortly before a meeting, Join Meeting, and the screen of the
+/// coming days. The events come from the app; nothing here reads a calendar or a clock.
+namespace core
+
+pub const JOIN_MEETING: str = "orlok.join-meeting"
+pub const MY_SCHEDULE: str = "orlok.my-schedule"
+
+/// Whether a command belongs to the calendar, which its own switch decides.
+pub fn is_calendar_command(id: str) -> bool { id == core.JOIN_MEETING || id == core.MY_SCHEDULE }
+
+/// The meeting whose card leads an empty launcher now.
+pub fn Palette.meeting_card(p: core.Palette) -> Option<core.Meeting> {
+    if !p.settings.calendar || p.mode != .Launcher || !p.query.trim().is_empty() { return .None }
+    core.carded(p.meetings, p.now, p.settings.join_minutes)
+}
+
+/// The meeting Return acts on: the card, or the selected row of My Schedule.
+pub fn Palette.chosen_meeting(p: core.Palette) -> Option<core.Meeting> {
+    if p.mode == .Launcher { return if p.selected == 0 && p.cards() > 0 { p.meeting.clone() } else { .None } }
+    if p.mode != .Schedule { return .None }
+    .Some(p.schedule[p.index_at(p.selected)?].clone())
+}
+
+/// One section a day, in the order of the agenda.
+fn Palette.schedule_sections(mut p: core.Palette) -> Vec<core.Section> {
+    p.schedule = core.agenda(p.meetings, p.now)
+    let out: Vec<core.Section> = []
+    let words = core.fold(p.query.trim())
+    let at: u64 = 0
+    for d in core.meeting_days(p.schedule, p.now, p.place) {
+        let entries: Vec<u64> = []
+        for m in d.meetings {
+            if words.is_empty() || core.fold(m.title).contains(words) || core.fold(m.calendar_name).contains(words) { entries.push(at) }
+            at += 1
+        }
+        if !entries.is_empty() { out.push(core.Section { title: d.title(), entries }) }
+    }
+    out
+}
+
+/// Opens a meeting's link, in its app when the service has one. A meeting without a link says so.
+pub fn Palette.join(p: core.Palette, m: core.Meeting) -> core.Outcome {
+    let .Some(link) = m.link.clone() else { return .Say { words: "“${core.short(m.title, 40)}” has no link to join", failed: true } }
+    .JoinMeeting { app: link.app_url(), web: link.web_url() }
+}
+
+/// Join Meeting: what the card shows, else a meeting that runs now, else the next one with a link.
+pub fn Palette.join_next(p: core.Palette) -> core.Outcome {
+    if !p.settings.calendar { return .None }
+    match core.joinable(p.meetings, p.now, p.settings.join_minutes) {
+        .Some(m) => p.join(m)
+        .None => .Say { words: "Nothing to join right now", failed: false }
+    }
+}
+
+/// The actions of a meeting.
+fn Palette.meeting_menu(p: core.Palette) -> Option<core.Menu> {
+    let m = p.chosen_meeting() ?? return .None
+    let items: Vec<core.MenuItem> = []
+    if m.link is .Some(_) {
+        items.push(core.MenuItem { title: "Join", action: .Run, chord: .Some(Chord.enter()) })
+        items.push(core.MenuItem { title: "Copy Meeting Link", action: .CopyPath, chord: .Some(Chord.main("⏎")) })
+    }
+    if p.mode == .Launcher { items.push(core.MenuItem { title: "My Schedule", action: .Schedule, chord: .None, starts_section: !items.is_empty() }) }
+    if items.is_empty() { return .None }
+    .Some(core.Menu { header: core.short(m.title, 34), items })
+}
+
+/// The link as written, for copying.
+pub fn Palette.meeting_link_text(p: core.Palette) -> Option<str> { .Some((p.chosen_meeting()?.link?).url.clone()) }
+
+/// Takes the events of the coming days from the app. The card and the schedule follow at once.
+pub fn Palette.set_meetings(mut p: core.Palette, move meetings: Vec<core.Meeting>) {
+    p.meetings = meetings
+    p.meetings_due = false
+    if p.mode != .Launcher && p.mode != .Schedule { return }
+    let row = p.selected
+    p.arrange()
+    p.selected = std.num.min<u64>(row, p.row_count().saturating_sub(1))
+    p.follow()
+}
+
+/// What an empty schedule says.
+pub fn Palette.no_meetings(p: core.Palette) -> str {
+    if !p.calendar_problem.is_empty() { return p.calendar_problem.clone() }
+    if p.meetings_due { return "Reading the calendar…" }
+    if !p.query.trim().is_empty() { return "No matching meetings" }
+    if core.CALENDAR_DAYS == 1 { "Nothing scheduled today" } else { "Nothing scheduled in the next ${core.CALENDAR_DAYS} days" }
+}
+
+/// How many days, from today's midnight, the calendar is read for.
+pub const CALENDAR_DAYS: i64 = 7
+
+/// The moments the calendar is read between: today's midnight there, and seven midnights on.
+pub fn calendar_span(now: f64, place: calc.Place) -> (f64, f64) {
+    let today = place.day(now)
+    (place.moment(today, 0.0), place.moment(today + core.CALENDAR_DAYS, 0.0))
+}

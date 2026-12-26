@@ -1,0 +1,20 @@
+/// Where the events of the coming days come from. On Windows, which has no calendar an app can read, an `.ics` address
+/// from the settings file, fetched by the app every 15 minutes into the cache. `ORLOK_CALENDAR` names an `.ics` file to
+/// read in its place, for the drives and for anybody who keeps one.
+namespace platform
+
+const ICS_FILE: str = "calendar.ics"
+
+/// The file the `.ics` address is fetched into.
+pub fn calendar_cache(cache: str) -> str { in_folder(cache, ICS_FILE) }
+
+/// Whether this system has a calendar that can be read here.
+pub fn calendar_able() -> bool needs { std.sys.Env } { !env("ORLOK_CALENDAR").is_empty() || std.os.target_os() == WINDOWS }
+
+/// The calendar data, or None when there is none to read yet.
+pub fn calendar_text(cache: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let stand_in = env("ORLOK_CALENDAR")
+    let path = if !stand_in.is_empty() { stand_in } else if std.os.target_os() == WINDOWS { platform.calendar_cache(cache) } else { return .None }
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    text
+}

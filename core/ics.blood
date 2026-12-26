@@ -1,0 +1,324 @@
+/// Calendar data as iCalendar (RFC 5545) writes it, which Evolution Data Server answers on Linux and an `.ics` file holds:
+/// its events, with every time a repeating one happens worked out between two moments. Only what a meeting needs is read.
+/// A repeat this reader does not know shows its first time only, and never a wrong one.
+namespace core
+
+const DAY_SECONDS: f64 = 86400.0
+/// No series is followed further than this, whatever it says.
+const MOST_REPEATS: u64 = 2000
+
+/// One VEVENT as written: its lines unfolded, each a name, its parameters and its value.
+@derive(Eq, Show)
+pub struct IcsLine {
+    pub name: str
+    pub params: Vec<(str, str)> = []
+    pub value: str
+}
+
+/// Lines put back together: one that starts with a space or a tab goes on the one before.
+pub fn ics_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in text.replace("\r\n", "\n").split("\n") {
+        if (raw.starts_with(" ") || raw.starts_with("\t")) && out.len() > 0 {
+            let n = out.len()
+            out[n - 1].push(raw[1..raw.len()])
+            continue
+        }
+        if !raw.is_empty() { out.push(raw.clone()) }
+    }
+    out
+}
+
+/// `DTSTART;TZID=Europe/Berlin:20261226T090000` as its name, parameters and value. Quoted parameters keep their colons.
+pub fn ics_line(line: str) -> core.IcsLine {
+    let quoted = false
+    let colon = line.len()
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == '"' { quoted = !quoted }
+        if b == ':' && !quoted { colon = i; break }
+    }
+    let head = line[0..colon].clone()
+    let value = if colon < line.len() { line[colon + 1..line.len()].clone() } else { "" }
+    let parts = head.split(";")
+    let params: Vec<(str, str)> = []
+    for i in 1..parts.len() {
+        let eq = parts[i].find("=") ?? parts[i].len()
+        let v = if eq < parts[i].len() { parts[i][eq + 1..parts[i].len()].clone() } else { "" }
+        params.push((core.lower_ascii(parts[i][0..eq].clone()).replace("-", "_"), v.replace("\"", "")))
+    }
+    core.IcsLine { name: core.lower_ascii(if parts.len() > 0 { parts[0].clone() } else { "" }), params, value }
+}
+
+pub fn IcsLine.param(l: core.IcsLine, name: str) -> str {
+    for (k, v) in l.params { if k == name { return v.clone() } }
+    ""
+}
+
+/// A text value with its escapes undone: `\n`, `\,`, `\;` and `\\`.
+pub fn ics_text(value: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < value.len() {
+        if value.byte(i) == '\\' && i + 1 < value.len() {
+            let next = value.byte(i + 1)
+            out.push(if next == 'n' || next == 'N' { "\n" } else { value[i + 1..i + 2] })
+            i += 2
+            continue
+        }
+        let j = i + 1
+        while j < value.len() && !value.is_char_boundary(j) { j += 1 }
+        out.push(value[i..j])
+        i = j
+    }
+    out
+}
+
+/// A moment as written: the day it is on there, the seconds into that day, and how to read it.
+@derive(Copy, Eq, Show)
+pub struct IcsTime {
+    pub day: i64
+    pub seconds: f64 = 0.0
+    /// A date without a time: the event lasts whole days.
+    pub date_only: bool = false
+    /// Written with Z: the day and seconds are UTC's.
+    pub utc: bool = false
+}
+
+/// `20261226`, `20261226T090000` or `20261226T090000Z`. None when it is none of them.
+pub fn ics_time(value: str) -> Option<core.IcsTime> {
+    let v = value.trim().clone()
+    if v.len() < 8 { return .None }
+    let y = core.digits(v, 0, 4) ?? return .None
+    let m = core.digits(v, 4, 2) ?? return .None
+    let d = core.digits(v, 6, 2) ?? return .None
+    if m < 1 || m > 12 || d < 1 || d > 31 { return .None }
+    let day = core.days_from_ymd(y, m, d)
+    if v.len() == 8 { return .Some(core.IcsTime { day, date_only: true }) }
+    if v.len() < 15 || v.byte(8) != 'T' { return .None }
+    let h = core.digits(v, 9, 2) ?? return .None
+    let mi = core.digits(v, 11, 2) ?? return .None
+    let s = core.digits(v, 13, 2) ?? return .None
+    .Some(core.IcsTime { day, seconds: (h * 3600 + mi * 60 + s).to_f64(), utc: v.len() > 15 && v.byte(15) == 'Z' })
+}
+
+priv fn digits(text: str, at: u64, n: u64) -> Option<i64> {
+    if at + n > text.len() { return .None }
+    let out: i64 = 0
+    for i in at..at + n {
+        let b = text.byte(i)
+        if b < '0' || b > '9' { return .None }
+        out = out * 10 + (b - '0').to_i64()
+    }
+    .Some(out)
+}
+
+/// The day number, as `calc.Place.day` counts, of a date.
+pub fn days_from_ymd(y: i64, m: i64, d: i64) -> i64 {
+    let year = if m <= 2 { y - 1 } else { y }
+    let era = (if year >= 0 { year } else { year - 399 }) / 400
+    let yoe = year - era * 400
+    let mp = (m + 9) % 12
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+/// Monday is 0, as BYDAY's MO.
+pub fn weekday_of(day: i64) -> i64 { ((day + 3) % 7 + 7) % 7 }
+
+/// The moment a written time stands for, in seconds since 1970: in UTC, in its own zone, or where this computer is.
+pub fn IcsTime.moment(t: core.IcsTime, zone: Option<calc.Zone>, place: calc.Place) -> f64 {
+    let local = t.day.to_f64() * DAY_SECONDS + t.seconds
+    if t.utc { return local }
+    match zone { .Some(z) => z.moment(local), .None => place.zone.moment(local) }
+}
+
+/// A repeat as RRULE says it, in the parts this reader follows.
+@derive(Eq, Show)
+pub struct Repeat {
+    pub freq: str
+    pub interval: i64 = 1
+    pub count: Option<u64> = .None
+    pub until: Option<core.IcsTime> = .None
+    /// BYDAY: the weekday, Monday 0, and which one in the month, 0 for every one.
+    pub days: Vec<(i64, i64)> = []
+    pub month_days: Vec<i64> = []
+    /// A part it does not follow: then only the first time is shown.
+    pub unknown: bool = false
+}
+
+pub fn repeat_of(rule: str) -> core.Repeat {
+    let r = core.Repeat { freq: "" }
+    for part in rule.split(";") {
+        let eq = part.find("=") ?? continue
+        let key = core.lower_ascii(part[0..eq].clone())
+        let value = part[eq + 1..part.len()].clone()
+        if key == "freq" { r.freq = core.lower_ascii(value) } else if key == "interval" { r.interval = std.num.max<i64>(1, std.num.parse_i64(value) ?? 1) } else if key == "count" { r.count = .Some(std.num.max<i64>(1, std.num.parse_i64(value) ?? 1).to_u64()) } else if key == "until" { r.until = core.ics_time(value) } else if key == "byday" {
+            for d in value.split(",") {
+                let w = d.trim().clone()
+                if w.len() < 2 { r.unknown = true; continue }
+                let name = core.lower_ascii(w[w.len() - 2..w.len()].clone())
+                let at: i64 = -1
+                let names = ["mo", "tu", "we", "th", "fr", "sa", "su"]
+                for i in 0..7 { if names[i] == name { at = i.to_i64() } }
+                if at < 0 { r.unknown = true; continue }
+                let sign_part = if w.len() > 2 { w[0..w.len() - 2].clone().replace("+", "") } else { "0" }
+                let which = std.num.parse_i64(sign_part) ?? 0
+                r.days.push((at, which))
+            }
+        } else if key == "bymonthday" { for d in value.split(",") { r.month_days.push(std.num.parse_i64(d.trim()) ?? 0) } } else if key != "wkst" { r.unknown = true }
+    }
+    if r.freq != "daily" && r.freq != "weekly" && r.freq != "monthly" && r.freq != "yearly" { r.unknown = true }
+    r
+}
+
+/// The days a series happens on, from its first, in order, until `last_day` or its end. Each is a day number in the
+/// series' own zone. The first time is always the first day.
+pub fn repeat_days(r: core.Repeat, first: i64, last_day: i64) -> Vec<i64> {
+    let out: Vec<i64> = [first].to_vec()
+    if r.unknown { return out }
+    let until = match r.until { .Some(u) => u.day, .None => last_day }
+    let end = std.num.min<i64>(until, last_day)
+    let wanted = r.count ?? MOST_REPEATS
+    let step: i64 = 0
+    while out.len() < wanted && out.len() < MOST_REPEATS && step < 100000 {
+        step += 1
+        let found: Vec<i64> = []
+        if r.freq == "daily" { found.push(first + step * r.interval) } else if r.freq == "weekly" {
+                let monday = first - core.weekday_of(first) + step * 7 * r.interval
+                if r.days.is_empty() { found.push(first + step * 7 * r.interval) } else { for (w, _) in r.days { found.push(monday + w) } }
+                if step == 1 { for (w, _) in r.days { let d = first - core.weekday_of(first) + w; if d > first { found.push(d) } } }
+        } else if r.freq == "monthly" {
+                let base = calc.civil(first)
+                let months = base.month.to_u64().to_i64() - 1 + step * r.interval
+                let y = base.year.to_i64() + months / 12
+                let m = months % 12 + 1
+                if step == 1 { for d in core.month_days(r, base.year.to_i64(), base.month.to_u64().to_i64(), first) { if d > first { found.push(d) } } }
+                for d in core.month_days(r, y, m, first) { found.push(d) }
+        } else {
+                let base = calc.civil(first)
+                let y = base.year.to_i64() + step * r.interval
+                let md = base.day.to_i64()
+                let mo = base.month.to_u64().to_i64()
+                if md <= core.month_length(y, mo) { found.push(core.days_from_ymd(y, mo, md)) }
+        }
+        found.sort()
+        let past = false
+        for d in found {
+            if d > end { past = true; break }
+            if d <= out[out.len() - 1] || out.len() >= wanted { continue }
+            out.push(d)
+        }
+        if past { break }
+    }
+    out
+}
+
+/// The days of one month a monthly series has: BYMONTHDAY, BYDAY such as 1MO or -1FR, or the day of its first time.
+priv fn month_days(r: core.Repeat, y: i64, m: i64, first: i64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let length = core.month_length(y, m)
+    let start = core.days_from_ymd(y, m, 1)
+    for md in r.month_days {
+        let d = if md < 0 { length + md + 1 } else { md }
+        if d >= 1 && d <= length { out.push(start + d - 1) }
+    }
+    for (w, which) in r.days {
+        let all: Vec<i64> = []
+        for i in 0..length { if core.weekday_of(start + i) == w { all.push(start + i) } }
+        if which == 0 { for d in all { out.push(d) } } else if which > 0 && which.to_u64() <= all.len() { out.push(all[(which - 1).to_u64()]) } else if which < 0 && (-which).to_u64() <= all.len() { out.push(all[(all.len().to_i64() + which).to_u64()]) }
+    }
+    if r.month_days.is_empty() && r.days.is_empty() {
+        let md = calc.civil(first).day.to_i64()
+        if md <= length { out.push(start + md - 1) }
+    }
+    out.sort()
+    out
+}
+
+pub fn month_length(y: i64, m: i64) -> i64 {
+    if m == 2 { return if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { 29 } else { 28 } }
+    if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
+}
+
+/// What one VEVENT says.
+priv struct IcsEvent {
+    uid: str = ""
+    title: str = ""
+    start: Option<core.IcsTime> = .None
+    zone: Option<calc.Zone> = .None
+    end: Option<core.IcsTime> = .None
+    length: Option<f64> = .None
+    fields: Vec<str> = []
+    rule: Option<core.Repeat> = .None
+    skipped: Vec<f64> = []
+    replaces: Option<f64> = .None
+    cancelled: bool = false
+    declined: bool = false
+}
+
+/// `PT1H30M`, `P1D` and the like, in seconds.
+pub fn ics_duration(value: str) -> Option<f64> {
+    let v = value.trim().clone()
+    let sign = if v.starts_with("-") { -1.0 } else { 1.0 }
+    let rest = v.replace("-", "").replace("+", "")
+    if !rest.starts_with("P") { return .None }
+    let total = 0.0
+    let number: f64 = 0.0
+    let any = false
+    for c in rest[1..rest.len()].chars() {
+        let k: u32 = c
+        if k >= '0' && k <= '9' { number = number * 10.0 + (k - '0').to_f64(); any = true; continue }
+        let unit = if k == 'W' { 604800.0 } else if k == 'D' { DAY_SECONDS } else if k == 'H' { 3600.0 } else if k == 'M' { 60.0 } else if k == 'S' { 1.0 } else if k == 'T' { 0.0 } else { return .None }
+        total += number * unit
+        number = 0.0
+    }
+    if any { .Some(sign * total) } else { .None }
+}
+
+/// Every time an event happens between `from` and `to`, from calendar data. `me` holds the person's own addresses: an
+/// event one of them declined says so. Cancelled ones are left out, and so is a time a series skips or moves.
+pub fn ics_meetings(text: str, from: f64, to: f64, place: calc.Place, me: [str], calendar: str) -> Vec<core.Meeting> {
+    let events: Vec<IcsEvent> = []
+    let open: Option<IcsEvent> = .None
+    for raw in core.ics_lines(text) {
+        let l = core.ics_line(raw)
+        if l.name == "begin" && core.lower_ascii(l.value) == "vevent" { open = .Some(IcsEvent {}); continue }
+        if l.name == "end" && core.lower_ascii(l.value) == "vevent" { if open.take() is .Some(e) { events.push(e) }; continue }
+        let e = open.take() ?? continue
+        let n = l.name.clone()
+        if n == "uid" { e.uid = l.value.clone() } else if n == "summary" { e.title = core.ics_text(l.value) } else if n == "dtstart" { e.start = core.ics_time(l.value); e.zone = calc.zone(l.param("tzid")) } else if n == "dtend" { e.end = core.ics_time(l.value) } else if n == "duration" { e.length = core.ics_duration(l.value) } else if n == "url" || n == "location" || n == "description" { e.fields.push(core.ics_text(l.value)) } else if n == "rrule" { e.rule = .Some(core.repeat_of(l.value)) } else if n == "exdate" {
+            for v in l.value.split(",") { if core.ics_time(v) is .Some(t) { e.skipped.push(t.moment(calc.zone(l.param("tzid")), place)) } }
+        } else if n == "recurrence-id" { if core.ics_time(l.value) is .Some(t) { e.replaces = .Some(t.moment(calc.zone(l.param("tzid")), place)) } } else if n == "status" { e.cancelled = core.lower_ascii(l.value) == "cancelled" } else if n == "attendee" {
+            let address = core.participant_address(l.value) ?? ""
+            let mine = false
+            for m in me { if core.lower_ascii(m) == core.lower_ascii(address) { mine = true } }
+            if !address.is_empty() && mine && core.lower_ascii(l.param("partstat")) == "declined" { e.declined = true }
+        }
+        open = .Some(e)
+    }
+    // A time of a series that is written again on its own.
+    let moved: Vec<(str, f64)> = []
+    for e in events { if e.replaces is .Some(at) { moved.push((e.uid.clone(), at)) } }
+    let out: Vec<core.Meeting> = []
+    for e in events {
+        let start = e.start ?? continue
+        let begins = start.moment(e.zone, place)
+        let length = match e.end { .Some(end) => end.moment(e.zone, place) - begins, .None => e.length ?? (if start.date_only { DAY_SECONDS } else { 0.0 }) }
+        let link = core.meeting_link(e.fields, .None)
+        let days: Vec<i64> = if e.replaces is .None && e.rule.clone() is .Some(r) { core.repeat_days(r, start.day, std.f64.floor(to / DAY_SECONDS).to_i64() + 2) } else { [start.day].to_vec() }
+        for day in days {
+            let at = core.IcsTime { day, ..start }.moment(e.zone, place)
+            if at + length <= from || at >= to || e.cancelled { continue }
+            if e.replaces is .None {
+                let gone = false
+                for sk in e.skipped { if sk == at { gone = true } }
+                for (uid, when) in moved { if uid == e.uid && when == at { gone = true } }
+                if gone { continue }
+            }
+            out.push(core.Meeting { id: "${e.uid}@${at.to_i64()}", title: if e.title.is_empty() { "Untitled event" } else { e.title.clone() }, start: at, end: at + std.num.max<f64>(length, 0.0), all_day: start.date_only, declined: e.declined, calendar_id: calendar.clone(), calendar_name: calendar.clone(), link: link.clone() })
+        }
+    }
+    out
+}

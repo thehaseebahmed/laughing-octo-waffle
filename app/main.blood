@@ -49,6 +49,14 @@ struct State {
     window_wish: Option<(u64, u64, core.WindowAsk)> = .None
     /// Create Note was asked for: a new note is made once the loop can write.
     note_wish: bool = false
+    /// A meeting to open, in its app or on the web, and something to say for a moment.
+    joining: Option<(Option<str>, str)> = .None
+    saying: Option<(str, bool)> = .None
+    /// When the calendar was last read, when the card changes next, and the `.ics` address being fetched on Windows.
+    calendar_read_at: f64 = 0.0
+    card_change_at: f64 = 0.0
+    ics_busy: bool = false
+    ics_fetched_at: f64 = 0.0
     /// The row whose shortcut stepped through the windows, until its modifiers are looked at.
     arm_due: Option<str> = .None
     /// The modifiers of that shortcut while they are held, as `platform.Apps.mods_held` counts them. Letting go switches.
@@ -274,6 +282,8 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
             s.turn = .Hide { give_back: false }
         }
         .Trash { path } => s.file_wish = .Trash { path }
+        .JoinMeeting { app, web } => if s.demo { s.picked = .Some(web); s.turn = .Quit } else { s.joining = .Some((app, web)) }
+        .Say { words, failed } => if s.demo { s.picked = .Some(words); s.turn = .Quit } else { s.saying = .Some((words, failed)) }
         .CreateNote => if s.demo { s.picked = .Some("create note"); s.turn = .Quit } else { s.note_wish = true }
         .OpenLink { link, values } => if s.demo { s.picked = .Some(link); s.turn = .Quit } else { s.file_wish = .OpenLink { link, values } }
         .Act { act } => if s.demo { s.picked = .Some(act.done()); s.turn = .Quit } else { s.acting = .Some(act); s.turn = .Hide { give_back: true } }
@@ -1100,6 +1110,58 @@ priv fn State.read_windows(mut s: State) needs { platform.Apps, std.sys.Stdio } 
     s.palette.set_windows(move out)
 }
 
+/// Meetings: the calendar is read at the start and each time the launcher opens, and again a minute on while it is
+/// open. On Windows the `.ics` address is fetched every 15 minutes, even while hidden, as the issue asks. While the
+/// launcher is open, one tick a second looks whether the card's time came.
+priv fn State.tend_calendar(mut s: State, move fetch: Option<platform.Download>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.Download> needs { std.sys.Fs, std.sys.Env, std.sys.Process, platform.Chrome, platform.Apps, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+    if s.demo { return fetch }
+    if s.saying.take() is .Some((words, failed)) { s.tell(words, if failed { .Failed } else { .Done }, mut r) }
+    if s.joining.take() is .Some((app, web)) {
+        let opened = if app is .Some(a) { platform.open_app(.Address { to: a }) } else { false }
+        if opened || platform.open_app(.Address { to: web }) { s.turn = .Hide { give_back: false } } else { s.tell("The meeting could not be opened", .Failed, mut r) }
+    }
+    s.palette.settings.calendar_able = platform.calendar_able()
+    if !(s.palette.settings.calendar && s.palette.settings.calendar_able) { s.card_change_at = 0.0; return fetch }
+    let at = now()
+    let cache = platform.calendar_cache(s.cache)
+    let still: Option<platform.Download> = match move fetch {
+        .Some(d) => if !d.has_ended() { .Some(d) } else {
+            if d.end() == .Ok {
+                let moved: Option<()> = try std.sys.Fs.rename("$cache.new", cache)
+                if moved is .Some(_) { s.calendar_read_at = 0.0 }
+            }
+            .None
+        }
+        .None => if system() == .Windows && !s.palette.settings.ics_address.is_empty() && at - s.ics_fetched_at >= 900.0 {
+            s.ics_fetched_at = at
+            platform.download(s.palette.settings.ics_address, "$cache.new")
+        } else { .None }
+    }
+    s.ics_busy = still is .Some
+    let stale = s.calendar_read_at == 0.0 || s.panel.shown && (s.palette.meetings_due || at - s.calendar_read_at >= 60.0)
+    if stale {
+        s.calendar_read_at = at
+        s.palette.now = at
+        let (from, to) = core.calendar_span(at, s.palette.place)
+        s.palette.calendar_problem = ""
+        match platform.calendar_text(s.cache) {
+            .Some(text) => s.palette.set_meetings(core.ics_meetings(text, from, to, s.palette.place, [], "Calendar"))
+            .None => {
+                if system() == .Windows && s.palette.settings.ics_address.is_empty() { s.palette.calendar_problem = "Put the address of an .ics file under calendar.icsAddress in the settings file" }
+                s.palette.set_meetings([])
+            }
+        }
+        s.card_change_at = core.next_card_change(s.palette.meetings, at, s.palette.settings.join_minutes) ?? 0.0
+        r.invalidate(.Launcher)
+    } else if s.panel.shown && s.card_change_at > 0.0 && at >= s.card_change_at {
+        s.palette.now = at
+        s.palette.set_meetings(s.palette.meetings.clone())
+        s.card_change_at = core.next_card_change(s.palette.meetings, at, s.palette.settings.join_minutes) ?? 0.0
+        r.invalidate(.Launcher)
+    }
+    still
+}
+
 /// The screen of notes reads the folder each time it opens, and Create Note makes an empty note and opens it in the
 /// system's own app for Markdown: Blood's editor takes no typing on a desktop yet, so there is no note window.
 priv fn State.tend_notes(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
@@ -1344,6 +1406,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move download is .Some(d) { d.stop() }
     let making: Option<platform.Indexing> = .None
     defer if move making is .Some(m) { m.stop() }
+    let ics: Option<platform.Download> = .None
+    defer if move ics is .Some(d) { d.stop() }
     let readying: Option<Readying> = .None
     defer if move readying is .Some(b) { b.stop() }
     let previewing: Option<platform.Previewing> = .None
@@ -1378,6 +1442,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
+        if s.panel.shown && s.card_change_at > 0.0 { shell.every("meeting", std.time.millis(1000), .Tick) }
+        if s.ics_busy || s.palette.settings.calendar && !s.palette.settings.ics_address.is_empty() { shell.every("calendar", std.time.millis(if s.ics_busy { 200 } else { 60000 }), .Tick) }
         if s.armed != 0 || s.windows_again_at > 0.0 { shell.every("windows", std.time.millis(20), .Tick) }
         if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
@@ -1493,6 +1559,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         s.write_down(mut r)
         s.tend_windows(mut r)
         s.tend_notes(mut r)
+        ics = s.tend_calendar(move ics, mut r)
         let turn = s.turn
         s.turn = .Stay
         if s.panel.shown || turn is .Show {

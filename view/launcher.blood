@@ -223,11 +223,12 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .Head { section } if p.mode == .Emoji => view.grid_heading(mut v, i, p.sections[section], section == 0, p, c)
                 .Cells { .. } => view.cells(mut v, i, lines[i], p, glyphs, c)
                 .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { c.heading(p.sections[section].title) }, section == 0, c)
-                .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) }
+                .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) } else if p.meeting.clone() is .Some(m) { view.meeting_card(mut v, i, m, p, look) }
                 .File { row, at } => view.found_row(mut v, i, p.found[at], row, p, c)
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Windows => view.window_row(mut v, i, p.windows[entry], row, p, icons, c)
                 .Row { row, entry } if p.mode == .Notes => view.note_row(mut v, i, p.notes[entry], row, p, c)
+                .Row { row, entry } if p.mode == .Schedule => view.meeting_row(mut v, i, p.schedule[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)

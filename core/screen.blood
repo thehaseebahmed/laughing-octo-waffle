@@ -3,7 +3,7 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji, Windows, Notes }
+pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji, Windows, Notes, Schedule }
 
 /// What the empty search field says.
 pub fn Mode.prompt(m: core.Mode) -> str {
@@ -17,6 +17,7 @@ pub fn Mode.prompt(m: core.Mode) -> str {
         .Emoji => "Search emoji and symbols…"
         .Windows => "Search windows…"
         .Notes => "Search notes…"
+        .Schedule => "Search meetings…"
     }
 }
 
@@ -31,6 +32,7 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
         .Emoji => "No emoji found"
         .Windows => if searching { "No matching windows" } else { "No open windows" }
         .Notes => if searching { "No matching notes" } else { "No notes yet" }
+        .Schedule => if searching { "No matching meetings" } else { "Nothing scheduled" }
     }
 }
 
@@ -40,6 +42,7 @@ pub fn Palette.nothing(p: core.Palette) -> str {
     if p.mode == .Files { return p.no_files() }
     if p.mode == .Windows { return p.no_windows() }
     if p.mode == .Notes { return p.no_notes() }
+    if p.mode == .Schedule { return p.no_meetings() }
     if p.mode == .Quicklinks && p.quicklinks.locked { return "quicklinks.json cannot be read, so it is left as it is" }
     if p.mode == .Clipboard { if p.blind && p.clips.all.is_empty() { "Copies cannot be seen on this desktop" } else if searching { "No matching entries" } else { p.clip_filter.nothing() } } else { p.mode.nothing(searching) }
 }
@@ -49,7 +52,7 @@ pub fn Palette.has_pane(p: core.Palette) -> bool { p.mode == .Clipboard || p.mod
 
 /// The screen that a command opens inside the launcher, when it opens one.
 pub fn Mode.of(command: str) -> Option<core.Mode> {
-    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else if command == core.EMOJI_SEARCH { .Some(.Emoji) } else if command == core.SWITCH_WINDOWS || command == core.SWITCH_WINDOWS_BACK { .Some(.Windows) } else if command == core.SEARCH_NOTES { .Some(.Notes) } else { .None }
+    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else if command == core.EMOJI_SEARCH { .Some(.Emoji) } else if command == core.SWITCH_WINDOWS || command == core.SWITCH_WINDOWS_BACK { .Some(.Windows) } else if command == core.SEARCH_NOTES { .Some(.Notes) } else if command == core.MY_SCHEDULE { .Some(.Schedule) } else { .None }
 }
 
 /// A screen that waits under the one that is open.

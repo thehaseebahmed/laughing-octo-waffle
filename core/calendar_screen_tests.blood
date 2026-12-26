@@ -1,0 +1,92 @@
+namespace core
+
+priv fn cal_palette(now: f64) -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.calendar = true
+    p.now = now
+    p
+}
+
+priv fn soon_meeting(id: str, now: f64, minutes: f64, link: str) -> core.Meeting {
+    core.Meeting { id: id.clone(), title: id.clone(), start: now + minutes * 60.0, end: now + minutes * 60.0 + 1800.0, calendar_name: "Work", link: core.meeting_link([link.clone()], .None) }
+}
+
+test "the calendar's commands are there only when it is switched on, and where it can be read" {
+    let p = core.Palette.new(core.own_commands(), [])
+    let .Some(at) = p.place_of(core.MY_SCHEDULE) else { assert false; return }
+    assert !p.settings.shows(p.entries[at])
+    p.settings.calendar = true
+    assert p.settings.shows(p.entries[at])
+    p.settings.calendar_able = false
+    assert !p.settings.shows(p.entries[at])
+}
+
+test "a card leads an empty launcher shortly before a meeting, and Return joins it in its app" {
+    let now = 1800000000.0
+    let p = cal_palette(now)
+    p.set_meetings([soon_meeting("Design review", now, 4.0, "https://us02web.zoom.us/j/89")])
+    assert p.meeting is .Some(m) && m.title == "Design review"
+    assert p.selected == 0 && p.chosen_meeting() is .Some(_) && p.verb() == .Some("Join")
+    assert p.on(.Activate) == .JoinMeeting { app: .Some("zoommtg://zoom.us/join?confno=89"), web: "https://us02web.zoom.us/j/89" }
+}
+
+test "typing takes the card away, and it is gone when the calendar is off" {
+    let now = 1800000000.0
+    let p = cal_palette(now)
+    p.set_meetings([soon_meeting("Design review", now, 4.0, "https://meet.google.com/abc-defg-hij")])
+    let _ = p.on(.Query { text: "set" })
+    assert p.meeting is .None
+    let q = cal_palette(now)
+    q.settings.calendar = false
+    q.set_meetings([soon_meeting("Design review", now, 4.0, "https://meet.google.com/abc-defg-hij")])
+    assert q.meeting is .None
+}
+
+test "Join Meeting joins the next meeting with a link, or says there is none" {
+    let now = 1800000000.0
+    let p = cal_palette(now)
+    p.set_meetings([soon_meeting("Later", now, 120.0, "https://meet.google.com/abc-defg-hij")])
+    assert p.meeting is .None
+    assert p.join_next() == .JoinMeeting { app: .None, web: "https://meet.google.com/abc-defg-hij" }
+    p.set_meetings([])
+    assert p.join_next() == .Say { words: "Nothing to join right now", failed: false }
+}
+
+test "My Schedule lists the coming days, one section a day, and a meeting without a link says so" {
+    let now = 1787479200.0 // 2026-08-23 10:00 UTC
+    let p = cal_palette(now)
+    p.set_meetings([soon_meeting("Standup", now, 30.0, "https://meet.google.com/abc"), soon_meeting("Lunch", now, 120.0, ""), soon_meeting("Kickoff", now, 24.0 * 60.0, "https://zoom.us/j/1")])
+    let _ = p.on(.Shortcut { id: core.MY_SCHEDULE.clone(), shown: false })
+    assert p.mode == .Schedule
+    assert [s.title.clone() for s in p.sections] == ["Today, 23 August", "Tomorrow, 24 August"]
+    assert p.row_count() == 3
+    let _ = p.on(.Move { down: true })
+    assert p.chosen_meeting() is .Some(m) && m.title == "Lunch" && p.verb() == .Some("No Link")
+    assert p.on(.Activate) == .Say { words: "“Lunch” has no link to join", failed: true }
+    let _ = p.on(.Query { text: "kick" })
+    assert p.row_count() == 1
+}
+
+test "the link of a meeting can be copied as written" {
+    let now = 1800000000.0
+    let p = cal_palette(now)
+    p.set_meetings([soon_meeting("Design review", now, 4.0, "https://meet.google.com/abc-defg-hij")])
+    assert p.on(.UseAnswer) == .Copy { text: "https://meet.google.com/abc-defg-hij" }
+}
+
+test "an empty schedule says why" {
+    let p = cal_palette(1800000000.0)
+    let _ = p.on(.Shortcut { id: core.MY_SCHEDULE.clone(), shown: false })
+    p.set_meetings([])
+    assert p.nothing() == "Nothing scheduled in the next 7 days"
+    p.calendar_problem = "Put the address of an .ics file under calendar.icsAddress in the settings file"
+    assert p.nothing() == p.calendar_problem
+}
+
+test "the calendar is read from today's midnight for a week, whatever the place's own clock says" {
+    let now = 1800000000.0
+    let place = calc.Place {}
+    let (from, to) = core.calendar_span(now, place)
+    assert from <= now && now < from + 86400.0
+    assert to == from + 7.0 * 86400.0
+}

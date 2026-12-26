@@ -1,0 +1,56 @@
+/// Meetings: the card above an empty launcher shortly before one, and the rows of My Schedule.
+namespace view
+
+/// The meeting's title, when it starts and ends, its service, and a countdown in the corner.
+fn meeting_card(mut v: ui.View<core.Event>, i: u64, m: core.Meeting, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let selected = p.selected == 0
+    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: c.skin.card, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    let soon = v.style(ui.Style { font: c.font(.Medium, 13.0), color: .Some(view.solid(c.accent)) })
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - 160.0
+    let service = if m.link.clone() is .Some(l) { l.provider.title() } else { "" }
+    let when = "${p.place.wall(m.start)} – ${p.place.wall(m.end)}${if service.is_empty() { "" } else { " · $service" }}"
+    v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
+        v.row("sides", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.col("what", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+                let size = fitted(mut v, m.title, .Bold, most - 2.0 * view.MARKER_PAD_X, c)
+                if selected && p.menu is .None {
+                    view.marker(mut v, "marker", m.title, size, most, view.Colors { ink: c.accent, ..c })
+                } else {
+                    let ink = v.style(ui.Style { font: c.font(.Bold, size), color: .Some(view.solid(c.ink)) })
+                    one_line(mut v, m.title, most, ink, c)
+                }
+                v.text("when", when, dim)
+            }
+            v.space()
+            v.text("countdown", core.countdown(m.start, p.now), soon)
+        }
+    }
+    row_input(mut v, 0)
+}
+
+/// One meeting of My Schedule: its start and end, its title, and a countdown or its day at the end.
+fn meeting_row(mut v: ui.View<core.Event>, i: u64, m: core.Meeting, row: u64, p: core.Palette, c: view.Colors) {
+    let selected = row == p.selected
+    let k = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    let times = "${p.place.wall(m.start)} – ${p.place.wall(m.end)}"
+    let pill = if core.row_pill(m, p.now, p.place) is .Some((t, _)) { t } else { "" }
+    let times_w = std.num.min<f32>(std.f32.ceil(v.measure_text(times, c.font(.Regular, 12.0))), 200.0) + view.ROW_GAP
+    let pill_w = std.num.min<f32>(std.f32.ceil(v.measure_text(pill, c.font(.Regular, 12.0))), 160.0) + view.ROW_GAP
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 3.0 * view.ROW_GAP - times_w - pill_w
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        view.bar(mut v, selected && p.menu is .None, c)
+        view.tile(mut v, core.Entry { id: core.MY_SCHEDULE.clone(), title: "Calendar", kind: .Command }, c)
+        title_text(mut v, times, 200.0, dim)
+        if selected && p.menu is .None { view.marker(mut v, "marker", m.title, 13.0, most, k) } else { title_text(mut v, m.title, most, title) }
+        v.space()
+        title_text(mut v, pill, 160.0, dim)
+    }
+    row_input(mut v, row)
+}

@@ -155,6 +155,13 @@ pub struct Palette {
     pub notes_due: bool = false
     pub notes_problem: str = ""
     pub notes_folder: str = ""
+    /// The events of the coming days, the one on the card, and the agenda My Schedule lists. `meetings_due` until the
+    /// calendar was read, and `calendar_problem` says why it could not be.
+    pub meetings: Vec<core.Meeting> = []
+    pub meeting: Option<core.Meeting> = .None
+    pub schedule: Vec<core.Meeting> = []
+    pub meetings_due: bool = true
+    pub calendar_problem: str = ""
 }
 
 pub enum Event {
@@ -266,6 +273,10 @@ pub enum Outcome {
     SizeWindow { size: core.WindowSize }
     /// Make a new note with the next free name in the notes folder, and open it.
     CreateNote
+    /// Open a meeting: in its service's app where there is an address for it, else on the web.
+    JoinMeeting { app: Option<str>, web: str }
+    /// Say something for a moment, and nothing else.
+    Say { words: str, failed: bool }
     Quit
 }
 
@@ -361,7 +372,7 @@ pub fn Palette.row_count(p: core.Palette) -> u64 {
 }
 
 /// How many rows are cards. They come first.
-fn Palette.cards(p: core.Palette) -> u64 { if p.answer is .Some || p.colour is .Some { 1 } else { 0 } }
+fn Palette.cards(p: core.Palette) -> u64 { if p.answer is .Some || p.colour is .Some || p.meeting is .Some { 1 } else { 0 } }
 
 /// The answer, when its card is what Return acts on. A card that says what is wrong has nothing to copy.
 priv fn Palette.chosen_answer(p: core.Palette) -> Option<calc.Answer> { if p.selected == 0 && p.answer.clone() is .Some(a) && a.problem.is_empty() { .Some(a) } else { .None } }
@@ -372,6 +383,7 @@ pub fn Palette.chosen_colour(p: core.Palette) -> Option<core.Colour> { if p.sele
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_colour() is .Some { return .Some("Copy Color") }
+    if p.chosen_meeting() is .Some(m) { return .Some(if m.link is .Some(_) { "Join" } else { "No Link" }) }
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     if p.files_are_off() { return .Some("Turn On File Search") }
@@ -509,6 +521,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.mode == .Quicklinks || p.mode == .LinkForm { return p.link_menu() }
             if p.mode == .Windows { return p.window_menu() }
             if p.mode == .Notes { return p.note_menu(std.os.target_os() == 1) }
+            if p.chosen_meeting() is .Some { return p.meeting_menu() }
             let e = p.entry_at(p.selected) ?? return .None
             // A fallback is not the row it opens: nothing about it is learned, pinned or hidden here.
             if p.takes_words(p.selected) { return .Some(core.Menu { header: e.title.clone(), items: [core.MenuItem { title: core.fallback_verb(e.id), action: .Run, chord: .Some(Chord.enter()) }] }) }
@@ -565,7 +578,9 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Notes { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Notes || p.mode == .Schedule { p.answer = .None; p.colour = .None }
+    p.meeting = p.meeting_card()
+    if p.mode == .Schedule { p.sections = p.schedule_sections(); return }
     if p.mode == .Windows { p.sections = p.window_sections(); return }
     if p.mode == .Notes { p.sections = p.note_sections(); return }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
@@ -574,6 +589,7 @@ fn Palette.arrange(mut p: core.Palette) {
     if p.mode == .Emoji { p.sections = p.emoji_sections(); return }
     p.calculate()
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
+    if p.meeting is .Some { sections.push(core.Section { title: "Meeting", entries: [] }) }
     if p.colour is .Some { sections.push(core.Section { title: "Color", entries: [] }) }
     if p.mode == .CalculatorHistory {
         for s in p.past_sections() { sections.push(s.clone()) }
@@ -709,6 +725,8 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
     if p.mode == .Emoji { return p.use_chosen_emoji(.PasteClip) }
+    if p.chosen_meeting() is .Some(m) { return p.join(m) }
+    if p.mode == .Schedule { return .None }
     if p.mode == .Windows { return p.window_outcome(.Switch) }
     if p.mode == .Notes { return if p.chosen_note() is .Some(n) { .OpenFile { path: p.note_path(n.file) } } else if p.notes_due { .None } else { .CreateNote } }
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
@@ -736,6 +754,7 @@ fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
     }
     if e.id == core.NEW_QUICKLINK { p.open_form(false); return .None }
     if e.id == core.CREATE_NOTE { return .CreateNote }
+    if e.id == core.JOIN_MEETING { return p.join_next() }
     .Launch { id: e.id }
 }
 
@@ -842,7 +861,8 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .PastePath => if p.chosen_file() is .Some(f) { return .Paste { text: f.path.clone(), stay: false } }
         .CopyFile => if p.chosen_file() is .Some(f) { return .CopyFile { path: f.path.clone() } }
         .NewNote => return .CreateNote
-        .CopyPath => if p.chosen_note() is .Some(n) { return .Copy { text: p.note_path(n.file) } } else if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
+        .Schedule => { p.push(.Schedule); return .None }
+        .CopyPath => if p.meeting_link_text() is .Some(t) { return .Copy { text: t } } else if p.chosen_note() is .Some(n) { return .Copy { text: p.note_path(n.file) } } else if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
         .ShowKind { filter } => p.show_files(filter)
         .TogglePin => if p.mode == .Quicklinks { p.pin_link() } else if p.mode == .Emoji { p.toggle_emoji_pin() } else { p.toggle_pin() }
         .EditLink => if p.form is .None { p.open_form(true) }
@@ -857,6 +877,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .Choose { at } => { let field = p.caret() ?? return .None; p.set_value(field, p.arguments()[field].options[at].clone()) }
         .ShowOnly { filter } => p.show_only(filter)
         .UseAnswer => {
+            if p.chosen_meeting() is .Some { return p.do_action(.CopyPath) }
             if p.chosen_file() is .Some || p.chosen_app() is .Some || p.chosen_note() is .Some { return p.do_action(.ShowFile) }
             if p.mode == .LinkForm { return p.run() }
             if p.mode == .Emoji { return p.use_chosen_emoji(.CopyClip) }
