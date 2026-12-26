@@ -78,11 +78,15 @@ pub struct Settings {
     /// Whether windows here have a full screen of the system's own, from the platform. Not in the file.
     pub window_full_able: bool = true
     pub window_moves_able: bool = true
+    /// Whether AI is on, whether Pi keeps the chats, and which Pi the person chose when one was found.
+    pub ai: bool = false
+    pub ai_keeps_chats: bool = true
+    pub ai_pi: core.PiChoice = .Ask
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 38] = [
+const KEYS: [(str, str); 41] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -90,6 +94,7 @@ const KEYS: [(str, str); 38] = [
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
+    ("ai", "enabled"), ("ai", "keepsChats"), ("ai", "pi")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -234,6 +239,9 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
             s.emoji_columns = columns
         }
         "emoji.skinTone" => s.emoji_tone = SkinTone.of(v.as_str() ?? "") ?? return .Useless
+        "ai.enabled" => s.ai = v.as_bool() ?? return .Useless
+        "ai.keepsChats" => s.ai_keeps_chats = v.as_bool() ?? return .Useless
+        "ai.pi" => s.ai_pi = match v.as_str() ?? "" { "ask" => .Ask, "own" => .Own, "linked" => .Linked, _ => return .Useless }
         _ => return .Unknown
     }
     .Taken
@@ -324,6 +332,9 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "windowManagement.gap" => "${s.window_gap}"
         "windowManagement.cycle" => std.json.encode(s.window_cycle.word())
         "windowManagement.customSizes" => core.window_sizes_word(s.window_sizes)
+        "ai.enabled" => "${s.ai}"
+        "ai.keepsChats" => "${s.ai_keeps_chats}"
+        "ai.pi" => match s.ai_pi { .Ask => "\"ask\"", .Own => "\"own\"", .Linked => "\"linked\"" }
         "emoji.columns" => "${s.emoji_columns}"
         "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {

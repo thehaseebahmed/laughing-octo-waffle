@@ -65,3 +65,110 @@ priv fn stage_said(st: core.Stage) -> str {
         _ => ""
     }
 }
+
+/// AI's set-up while the window runs. The step under way is the loop's own, since a child process cannot be copied.
+struct Ai {
+    setup: core.Setup = core.Setup.new(core.Machine { system: .Linux, cpu: .Other })
+    places: core.AiPlaces = core.AiPlaces { ai: "", system: .Linux }
+    pi_files: str = ""
+    known: bool = false
+    /// What the settings said when they were last followed.
+    on: bool = false
+    due: core.SetupWork = .Nothing
+    /// Whether a step is under way, for the loop's timer.
+    running: bool = false
+    removing: bool = false
+    /// A press in the AI tab, for the loop to carry out.
+    asked: Option<core.AiAsk> = .None
+}
+
+/// Learns the computer and the folders once, when AI is first wanted.
+fn State.know_ai(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if s.ai.known { return }
+    s.ai.known = true
+    s.ai.setup = core.Setup.new(platform.this_machine())
+    s.ai.places = platform.ai_places()
+    s.ai.pi_files = platform.find_pi_files(platform.pi_files_folders(std.sys.Process.self_path() ?? "")) ?? ""
+}
+
+/// Turning AI on looks for a Pi, and nothing more. Turning it off stops what the set-up runs.
+fn State.follow_ai(mut s: State, on: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if on == s.ai.on || s.demo { return }
+    s.ai.on = on
+    s.know_ai()
+    let work = s.ai.setup.on(if on { .TurnedOn } else { .TurnedOff })
+    s.queue_ai(work)
+}
+
+/// What a press in the AI tab asks for.
+fn State.ai_ask(mut s: State, ask: core.AiAsk) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    s.know_ai()
+    match ask {
+        .UseFound => { let work = s.ai.setup.on(.UseFound); s.queue_ai(work) }
+        .SetUp | .Update => { let work = s.ai.setup.on(.SetUp); s.queue_ai(work) }
+        .Cancel => { let work = s.ai.setup.on(.Cancel); s.queue_ai(work) }
+        .Remove => s.ai.removing = true
+        .DeleteChats => { let _ = (try std.sys.Fs.remove_tree(s.ai.places.join(["sessions"]))).is_ok() }
+        .OpenSite => s.opening = .Some(.Address { to: "https://pi.dev/" })
+    }
+}
+
+/// The settings keep a choice, and every other step waits for the loop.
+fn State.queue_ai(mut s: State, move work: core.SetupWork) {
+    match move work {
+        .Nothing => {}
+        .Choose { choice } => {
+            let next = s.palette.settings.clone()
+            next.ai_pi = choice
+            s.wanted = .Some(next)
+        }
+        other => s.ai.due = other
+    }
+}
+
+/// Looks at the step under way, carries what it reports to the set-up, and starts the next one.
+fn State.tend_ai(mut s: State, move step: Option<platform.AiStep>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.AiStep> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let before = s.window.ai.clone()
+    if s.ai.asked.take() is .Some(ask) { s.ai_ask(ask) }
+    let current: Option<platform.AiStep> = match move step {
+        .Some(st) => if s.ai.removing { st.stop(); .None } else { s.look_at_step(move st) }
+        .None => .None
+    }
+    if s.ai.removing { s.remove_ai() }
+    let next: Option<platform.AiStep> = match move current {
+        .Some(st) => .Some(move st)
+        .None => if s.ai.due != .Nothing {
+            let work = s.ai.due.clone()
+            s.ai.due = .Nothing
+            .Some(platform.begin_step(work, s.ai.places, s.ai.setup.machine, s.palette.settings.ai_pi, s.ai.pi_files))
+        } else { .None }
+    }
+    s.ai.running = next is .Some || s.ai.due != .Nothing
+    s.window.ai = s.ai.setup.view(s.ai.places)
+    if s.window.ai != before { r.invalidate(.Settings) }
+    next
+}
+
+/// What the step reported since the last look. None once it has ended, or when the set-up wants another step.
+fn State.look_at_step(mut s: State, move st: platform.AiStep) -> Option<platform.AiStep> needs { std.sys.Fs, std.sys.Process } {
+    for _ in 0..16 {
+        let event = st.poll() ?? break
+        let work = s.ai.setup.on(event)
+        if work != .Nothing { s.queue_ai(work); st.stop(); return .None }
+    }
+    if st.is_idle() { st.stop(); return .None }
+    .Some(move st)
+}
+
+/// Remove AI: forgets the set-up, deletes `ai/`, and turns AI off in the settings.
+fn State.remove_ai(mut s: State) needs { std.sys.Fs } {
+    s.ai.removing = false
+    s.ai.due = .Nothing
+    let _ = s.ai.setup.on(.TurnedOff)
+    s.ai.on = false
+    let _ = platform.remove_ai(s.ai.places)
+    let next = s.palette.settings.clone()
+    next.ai = false
+    next.ai_pi = .Ask
+    s.wanted = .Some(next)
+}

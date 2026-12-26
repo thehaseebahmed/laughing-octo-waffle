@@ -76,6 +76,16 @@ priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Col
         .Files => view.file_sign(mut v, key, .Folder, 14.0, ink)
         .Fallbacks => view.kind_sign(mut v, key, .Quicklink, ink)
         .Windows => view.kind_sign(mut v, key, .Window, ink)
+        // A spark of four points.
+        .Ai => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
+            let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+            let points = [(7.0f32, 1.0f32), (8.6, 5.4), (13.0, 7.0), (8.6, 8.6), (7.0, 13.0), (5.4, 8.6), (1.0, 7.0), (5.4, 5.4)]
+            for i in 0..8 {
+                let (ax, ay) = points[i]
+                let (bx, by) = points[(i + 1) % 8]
+                ctx.line(ui.canvas.Pt.new(ax, ay), ui.canvas.Pt.new(bx, by), line)
+            }
+        }
         .Applications => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
             let line = ui.canvas.StrokeStyle { width: 1.5, ink }
             for (x, y) in [(1.5f32, 1.5f32), (8.5, 1.5), (1.5, 8.5), (8.5, 8.5)] {
@@ -161,7 +171,7 @@ priv fn setting(mut v: ui.View<core.Wish>, i: u64, r: core.Row, p: core.Preferen
             .Switch { on } => switch(mut v, on, .Flip { setting: r.setting }, c)
             .Pick { options, at } => pick(mut v, r.setting, options, at, c)
             .Keys { caps } => keys_of(mut v, caps, p.recording && p.for_row.is_empty(), .Record, look)
-            .Press { label, able } => press(mut v, label, able, p.sure && (r.setting == .Ranking || r.setting == .ClearClips), .Press { setting: r.setting }, c)
+            .Press { label, able } => press(mut v, label, able, p.sure && (r.setting == .Ranking || r.setting == .ClearClips || r.setting == .AiRemove || r.setting == .AiDeleteChats), .Press { setting: r.setting }, c)
         }
     }
 }

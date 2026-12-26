@@ -410,9 +410,9 @@ const SAMPLE_WINDOWS: [core.OpenWindow; 6] = [
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing }
+pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing, AiFound, AiOffer, AiProgress, AiFailed, Ai }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 16] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 21] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing, .AiFound, .AiOffer, .AiProgress, .AiFailed, .Ai]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -432,6 +432,11 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .FindNothing => "settings-find-nothing"
         .Emoji => "settings-emoji"
         .Welcome => "welcome"
+        .AiFound => "ai-setup-found"
+        .AiOffer => "ai-setup-download"
+        .AiProgress => "ai-setup-progress"
+        .AiFailed => "ai-setup-failed"
+        .Ai => "settings-ai"
     }
 }
 
@@ -458,6 +463,7 @@ pub fn SettingsSample.palette(s: view.SettingsSample) -> core.Palette {
         w.window_sizes = [core.WindowSize { name: "Writing", width: core.SizeLength.of(1200.0, .Points), height: core.SizeLength.of(90.0, .Percent) }, core.WindowSize { name: "Side Notes", width: core.SizeLength.of(25.0, .Percent), height: core.SizeLength.of(100.0, .Percent), spot: .Right }]
         p.apply(w, [], false)
     }
+    if s == .AiFound || s == .AiOffer || s == .AiProgress || s == .AiFailed || s == .Ai { p.settings.ai = true }
     if s != .Fallbacks { return p }
     p.settings.files = true
     p.set_quicklinks(core.Quicklinks.first())
@@ -486,6 +492,18 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Welcome => p.tab = .Welcome
         .Find => p.search = "keep"
         .FindNothing => p.search = "zzz"
+        .AiFound => { p.tab = .Ai; p.ai = core.AiView { stage: .Found { pi: core.PiLook { path: "/usr/local/bin/pi", version: "1.12.3" } }, megabytes: 86 } }
+        .AiOffer => { p.tab = .Ai; p.ai = core.AiView { stage: .Offer, megabytes: 86 } }
+        .AiProgress => { p.tab = .Ai; p.ai = core.AiView { stage: .Fetching { got: 25000000, of: 58536341 }, megabytes: 86 } }
+        .AiFailed => { p.tab = .Ai; p.ai = core.AiView { stage: .Failed { why: .WrongHash }, megabytes: 86 } }
+        .Ai => {
+            p.tab = .Ai
+            let places = core.AiPlaces { ai: "/home/sam/.local/share/orlok/ai", system: .Linux }
+            let setup = core.Setup.new(core.Machine { system: .Linux, cpu: .X64 })
+            let _ = setup.on(.TurnedOn)
+            let _ = setup.on(.Looked { found: .None, copies: core.copies_of([(core.copy_name(), true)]), choice: .Own })
+            p.ai = setup.view(places)
+        }
     }
     p
 }

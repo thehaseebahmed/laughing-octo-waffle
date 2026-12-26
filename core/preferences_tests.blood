@@ -41,8 +41,9 @@ test "every setting of the file is in the window, and changing it there changes 
             }
         }
     }
-    // Three keys are in the lists of rows, and four only in the file. Four rows are buttons without a key.
-    assert seen.len() + 7 == KEYS.len() + 4
+    // Three keys are in the lists of rows, and six only in the file, two of them AI's until it is set up. Five rows are
+    // buttons without a key.
+    assert seen.len() + 9 == KEYS.len() + 5
 }
 
 test "a new shortcut is recorded, or not" {
@@ -235,4 +236,58 @@ test "a tab, Escape and Close leave the search, and recording the launcher's key
     assert p.search == "" && p.tab == .General && p.recording
     let _ = p.on(mut s, .Search { text: "files" })
     assert p.search == "files" && !p.recording
+}
+
+fn ai_rows(s: core.Settings, view: core.AiView) -> Vec<core.Row> {
+    let out: Vec<core.Row> = []
+    for g in s.groups(core.Preferences { tab: .Ai, ai: view.clone() }, true, 0, .Linux) { for r in g.rows { out.push(r.clone()) } }
+    out
+}
+
+test "with AI off, its tab has the switch and the credit, and nothing of the set-up" {
+    let rows = ai_rows(core.Settings {}, core.AiView {})
+    assert rows.len() == 2 && rows[0].setting == .Ai && rows[1].setting == .AiCredit
+}
+
+test "the AI tab follows the set-up, and each press asks the app for its step" {
+    let on = core.Settings { ai: true }
+    let found = ai_rows(on, core.AiView { stage: .Found { pi: core.PiLook { path: "/usr/bin/pi", version: "1.12.3" } }, megabytes: 86 })
+    assert found[1].setting == .AiUse && found[1].note.contains("1.12.3") && found[2].setting == .AiSetUp && found[2].note.contains("86 MB")
+    let progress = ai_rows(on, core.AiView { stage: .Fetching { got: 29268171, of: 58536341 } })
+    assert progress[1].setting == .AiCancel && progress[1].note == "50% of 59 MB"
+    let failed = ai_rows(on, core.AiView { stage: .Failed { why: .Offline } })
+    assert failed[1].note == "There is no connection to the internet." && failed[1].control == .Press { label: "Retry", able: true }
+    let none = ai_rows(on, core.AiView { stage: .Unsupported })
+    assert none[1].control == .Press { label: "Set Up", able: false }
+    let p = core.Preferences { open: true, tab: .Ai }
+    let s = core.Settings { ai: true }
+    assert p.on(mut s, .Press { setting: .AiUse }) == .Ai { ask: .UseFound }
+    assert p.on(mut s, .Press { setting: .AiSetUp }) == .Ai { ask: .SetUp }
+    assert p.on(mut s, .Press { setting: .AiCancel }) == .Ai { ask: .Cancel }
+    assert p.on(mut s, .Press { setting: .AiCredit }) == .Ai { ask: .OpenSite }
+    assert p.on(mut s, .Flip { setting: .Ai }) == .Changed && !s.ai
+}
+
+test "once ready it says which Pi, and removing AI or its chats takes two presses" {
+    let mine = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Own { copy: "runtime-24.24.0-1.12.0", version: "1.12.0" }, command: "'/ai/node' '/ai/cli.js'" })
+    assert mine[1].title == "Pi 1.12.0, Orlok's own copy" && mine[1].note.contains("'/ai/node'") && mine[1].control == .Press { label: "Update", able: false }
+    assert mine[2].setting == .AiRemove && mine[3].setting == .AiKeepsChats && mine[4].setting == .AiDeleteChats
+    let waiting = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Own { copy: "c", version: "1.10.0" }, update_waiting: true })
+    assert waiting[1].control == .Press { label: "Update", able: true }
+    let linked = ai_rows(core.Settings { ai: true }, core.AiView { stage: .Ready, using: .Linked { pi: core.PiLook { path: "/usr/bin/pi", version: "1.13.0" } } })
+    assert linked[1].title == "Pi 1.13.0, already on this computer" && linked[1].note == "/usr/bin/pi"
+    let p = core.Preferences { open: true, tab: .Ai }
+    let s = core.Settings { ai: true }
+    assert p.on(mut s, .Press { setting: .AiRemove }) == .Nothing && p.sure
+    assert p.on(mut s, .Press { setting: .AiRemove }) == .Ai { ask: .Remove }
+    assert p.on(mut s, .Press { setting: .AiDeleteChats }) == .Nothing
+    assert p.on(mut s, .Press { setting: .AiDeleteChats }) == .Ai { ask: .DeleteChats }
+    assert p.on(mut s, .Flip { setting: .AiKeepsChats }) == .Changed && !s.ai_keeps_chats
+}
+
+test "the AI settings are written and read back with Tinycast's key for the switch" {
+    let s = core.Settings { ai: true, ai_keeps_chats: false, ai_pi: .Linked }
+    let text = s.written()
+    assert text.contains("\"enabled\": true") && text.contains("\"keepsChats\": false") && text.contains("\"pi\": \"linked\"")
+    assert core.Settings {}.read(text).settings == s
 }

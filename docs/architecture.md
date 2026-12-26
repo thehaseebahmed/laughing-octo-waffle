@@ -367,8 +367,8 @@ to rely on it yet. The question itself never leaves the machine.
 ## AI, through Pi
 
 Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child process and speaks Pi's RPC protocol: one
-JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions and the
-system's part are there, and `orlok ai-setup` runs the set-up from a terminal, but nothing is wired to the window:
+JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions, the system's
+part and the set-up in Settings ▸ AI are there, and `orlok ai-setup` runs the set-up from a terminal. The chat is not:
 
 - `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
   Only a line feed ends a line, since U+2028 is text inside a JSON string.
@@ -390,6 +390,10 @@ system's part are there, and `orlok ai-setup` runs the set-up from a terminal, b
   after three seconds. `core.pi_start` says how: `--mode rpc` with no tools, no MCP, no extensions, skills, templates
   or project files, a launcher's system prompt instead of Pi's coding one, and for Orlok's own copy
   `PI_CODING_AGENT_DIR=ai/agent` and `PI_SKIP_VERSION_CHECK=1`. API keys go in its environment only.
+- Settings ▸ AI (`core/ai_settings.blood`) shows where the set-up stands, from a `core.AiView` that the app keeps up to
+  date, and asks the app for each step with `core.Then.Ai`. `app/ai.blood` holds the set-up while the window runs: the
+  switch turns it on or off, the loop starts each step and looks at it ten times a second while one runs, and Remove AI
+  stops it and deletes `ai/`. The settings file has `ai.enabled`, Tinycast's key, and `ai.keepsChats` and `ai.pi`.
 - `ai/` is `ai` in the memory folder on macOS and Linux, and `%LOCALAPPDATA%\Orlok\ai` on Windows, because it is large:
   about 360 MB once set up. The package carries `ai/pi/package.json` and its lock file, which npm installs from.
 
