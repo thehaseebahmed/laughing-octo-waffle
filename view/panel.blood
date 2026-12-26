@@ -12,7 +12,8 @@ pub struct Look {
 }
 
 pub fn Look.colors(l: view.Look) -> view.Colors {
-    if l.glass && l.style == .Fluent && l.theme is .Dark { view.FLUENT_ACRYLIC } else { Colors.of(l.style, l.theme) }
+    if !l.glass || l.style != .Fluent { return Colors.of(l.style, l.theme) }
+    match l.theme { .Dark => view.FLUENT_ACRYLIC_DARK, .Light => view.FLUENT_ACRYLIC_LIGHT }
 }
 
 /// The panel's own colour. The system adds a see-through window to what is behind it as numbers and Blood thins it as light, which
