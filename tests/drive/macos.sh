@@ -187,6 +187,12 @@ for part in "monthly payment on " "200000 over 30 " "years at 4%"; do press "key
 shot 19-loan
 press 'key code 36'; sleep 0.5
 [ "$(pbpaste)" = "954.8305909" ] || fail "the clipboard has '$(pbpaste)' and not the payment"
+# A colour that is typed: a card with its swatch, and its actions copy it in another notation.
+summon; sees "shown Orlok" "the shortcut did not open it for a colour"
+press 'keystroke "#FF5733"'; sleep 0.3
+shot 46-colour
+press 'keystroke "k" using command down'; press 'keystroke "hsl"'; press 'key code 36'; sleep 0.5
+[ "$(pbpaste)" = "hsl(10.6deg, 100%, 60%)" ] || fail "the clipboard has '$(pbpaste)' and not the colour as hsl()"
 # The history of answers is a screen of its own, with a way back.
 history() { summon; sees "shown Orlok" "it did not open for the history"; for part in "calculator h" istory; do press "keystroke \"$part\""; done; press 'key code 36'; sleep 0.5; sees "shown Orlok" "the history did not open inside the launcher"; }
 summon; sees "shown Orlok" "it did not open for a sum"
@@ -273,11 +279,25 @@ wait_for "the theme picked in the window is not in the file" grep -q '"theme": "
 click 60 148; click 480 155; press 'keystroke "calcu"'; sleep 0.5; shot 24-settings-search
 click 740 195; press 'keystroke "a" using command down'; press 'keystroke "qq"'; press 'key code 36'
 wait_for "the name given in the window is not in the file" grep -q '"alias": "qq"' "$set"
+# A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.
+click 600 195; press 'key code 38 using {control down, shift down}'
+wait_for "the row's own shortcut is not in the file" grep -q '"shortcut": "ctrl+shift+j"' "$set"
+click 600 195; press 'key code 38 using {control down, option down}'; sleep 0.4; shot 50-row-shortcut-conflict
+grep -q '"shortcut": "ctrl+option+j"' "$set" && fail "a row took the launcher's own keys without asking"
+press 'key code 53'
 press 'key code 53'; press 'key code 53'; sleep 0.5
 see | grep -q "^hidden Orlok" && { shot failed; fail "Escape did not close the settings window and give the keyboard back"; }
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "the recorded shortcut did not open it"
 press 'keystroke "qq"'; press 'key code 36'; sees "hidden Calculator" "the name given in the window did not open its app"
 pkill -x Calculator || true
+# The row's own keys open the app from anywhere, and the launcher stays hidden.
+sleep 1; press 'key code 38 using {control down, shift down}'; sees "hidden Calculator" "the app's own shortcut did not open it"
+pkill -x Calculator || true
+# A screen's shortcut opens it, and pressed again it closes it.
+edit 's["commands"]["builtIn"]["orlok.calculator-history"] = {"shortcut": "ctrl+shift+u"}'
+sleep 1; press 'key code 32 using {control down, shift down}'; sees "shown Orlok" "a screen's shortcut did not open it"
+shot 51-row-shortcut-screen
+press 'key code 32 using {control down, shift down}'; sleep 0.5; see | grep -q "^hidden" || { see; fail "pressed again, a screen's shortcut did not close it"; }
 # The settings file opens in whatever this Mac has for such files.
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the settings file"
 press 'keystroke "settings file"'; press 'key code 36'; sleep 4
@@ -337,6 +357,41 @@ emoji; shot 63-emoji-pinned
 press 'key code 36'; arrived 🚀🚀
 grep -q '"emoji_pins":\["🚀"\]' "$memory" || { cat "$memory"; fail "the pin is gone after a restart"; }
 pkill -x TextEdit || true
+# A picture: kept with a small copy, and put back on the clipboard byte for byte.
+python3 - "$out/copied.png" <<'END'
+import struct, sys, zlib
+w, h = 900, 500
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (59 + (232 - 59) * x // w, 111 + (116 - 111) * x // w, 224 - (224 - 59) * x // w)) for _ in range(h))
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+END
+osascript -e "set the clipboard to (read (POSIX file \"$out/copied.png\") as «class PNGf»)"
+# Another copy of the program makes it small, which takes longer than a text. What is in the folder says how far it got.
+n=0; until grep -q '"picture":"[0-9a-f]' "$clips"; do n=$((n + 1)); [ $n -lt 150 ] || { ls -la "$(dirname "$clips")/clips" 2>&1; tail -3 "$clips"; fail "a copied picture was not kept"; }; sleep 0.1; done
+pictures="$home/Library/Application Support/Orlok/clips"
+wait_for "the picture has no small copy" sh -c "ls '$pictures'/*-small.png > /dev/null 2>&1"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the picture"
+press 'key code 48'; sleep 0.6; shot 47-clipboard-image
+press 'key code 36 using command down'; sleep 0.8
+osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write permission" -e 'write (the clipboard as «class PNGf») to f' -e 'close access f'
+cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
+# A file, as the Finder copies it: kept by its path, put back as a file, and when it is gone that is said.
+mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Report.txt"
+# AppleScript puts a file on the clipboard as the Finder's Copy does, with its file URL.
+copy_file() { osascript -e "set the clipboard to (POSIX file \"$1\")" > /dev/null || echo "osascript could not set the clipboard"; }
+copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
+# The picture's own step put things on the clipboard a moment ago, so this waits until the watcher has looked once more.
+sleep 1; copy_file "$home/Documents/Quarterly Report.txt"
+# What the clipboard holds says why, when the file is not kept.
+n=0; until grep -q 'Quarterly Report.txt' "$clips"; do n=$((n + 1)); [ $n -lt 80 ] || { echo "the clipboard holds: $(osascript -e 'clipboard info' 2>&1)"; tail -2 "$clips"; fail "the copied file is not in the clipboard history"; }; sleep 0.1; done
+grep -q quarterly "$clips" && fail "what is in a copied file was kept"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the file"
+press 'key code 48'; sleep 0.5; shot 48-clipboard-file
+press 'key code 36 using command down'; sleep 0.8
+[ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the clipboard has '$(copied_file)' and not the file"
+rm "$home/Documents/Quarterly Report.txt"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the file that is gone"
+press 'key code 48'; sleep 0.3; press 'key code 36 using command down'; sleep 0.4; shot 49-file-gone
 # Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 finder() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the files"; press 'keystroke "search files"'; press 'key code 36'; }
 mkdir -p "$home/Documents/letters"; for i in 1 2 3 4 5 6 7 8 9; do echo "$i" > "$home/Documents/letters/letter $i.txt"; done

@@ -41,6 +41,10 @@ uint32_t orlok_bare_windows(void) { return 0; }
 uint32_t orlok_stage_panel(float from_top, float from_bottom) { (void)from_top; (void)from_bottom; return 1; }
 void orlok_release_keys(void) { }
 uint32_t orlok_key_presses(void) { return 0; }
+int32_t orlok_grab_row(uint32_t slot, uint32_t keysym, uint32_t mods) { (void)slot; (void)keysym; (void)mods; return -2; }
+void orlok_release_rows(void) { }
+uint64_t orlok_row_presses(void) { return 0; }
+int32_t orlok_keys_fd(void) { return -1; }
 
 // The room that the menu bar and the Dock leave on the main display, in points.
 uint32_t orlok_main_display(int32_t out[5], uint64_t room) {

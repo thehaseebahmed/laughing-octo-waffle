@@ -96,8 +96,13 @@ pub struct Preferences {
     pub tab: core.Tab = .General
     /// What the list of apps or commands is searched for.
     pub filter: str = ""
-    /// Waiting for the keys of a new shortcut.
+    /// Waiting for the keys of a new shortcut: the launcher's, or with `for_row` the one of that row.
     pub recording: bool = false
+    pub for_row: str = ""
+    /// Keys that were pressed for one row or the launcher ("") and that another has, until they are moved or not.
+    pub clash: Option<core.Clash> = .None
+    /// Rows whose keys another program has. The app says so.
+    pub refused: Vec<str> = []
     /// The row whose other name is being typed, and what is typed so far.
     pub naming: Option<(str, str)> = .None
     /// The second press on Reset is the one that counts.
@@ -112,14 +117,26 @@ pub struct Preferences {
     pub bare: bool = false
 }
 
+/// Keys that `id` wants and `holder` has. Either is "" for the launcher's own shortcut.
+@derive(Eq, Show)
+pub struct Clash {
+    pub id: str
+    pub keys: str
+    pub holder: str
+}
+
 @derive(Eq, Show)
 pub enum Wish {
     Go { tab: core.Tab }
     Flip { setting: core.Setting }
     Pick { setting: core.Setting, at: u64 }
     Press { setting: core.Setting }
-    /// Starts to wait for new keys, or stops.
+    /// Starts to wait for new keys for the launcher, or stops.
     Record
+    /// The same for one row.
+    RecordRow { id: str }
+    /// Takes the keys of a clash from the one that has them.
+    Move
     /// Keys pressed while it waits, as `core.Shortcut` reads them.
     Keys { keys: str }
     NoKeys
@@ -272,8 +289,10 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
     let before = s.clone()
     // Doing anything else keeps the name that was being typed.
     if !(wish is .Rename) && !(wish is .Escape) { p.finish_naming(mut s) }
+    // A clash waits for Move, and anything else lets it go.
+    let clash = p.clash.take()
     match move wish {
-        .Go { tab } => { p.tab = tab; p.filter = ""; p.recording = false }
+        .Go { tab } => { p.tab = tab; p.filter = ""; p.recording = false; p.for_row = "" }
         .Flip { setting } => s.flip(setting)
         .Pick { setting, at } => if setting == .Shortcut { p.planned = .Some(at); if p.tab != .Welcome { return .AskGnome } } else { s.pick(setting, at) }
         .Press { setting } => match setting {
@@ -284,16 +303,22 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
             .Shortcut => return .CopyCommand
             _ => {}
         }
-        .Record => p.recording = !p.recording
-        .Keys { keys } => if p.recording && core.Shortcut.parse(keys) is .Some(k) { s.shortcut = k.text(); p.recording = false }
-        .NoKeys => { s.shortcut = ""; p.recording = false }
+        .Record => { p.recording = !p.recording || !p.for_row.is_empty(); p.for_row = "" }
+        .RecordRow { id } => if core.bindable(id) { p.recording = !p.recording || p.for_row != id; p.for_row = id }
+        .Move => if clash is .Some(c) { s.give_keys(c.id, c.keys) }
+        .Keys { keys } => if p.recording && core.Shortcut.parse(keys) is .Some(k) {
+            p.recording = false
+            let text = k.text()
+            if s.holder(text, p.for_row) is .Some(holder) { p.clash = .Some(core.Clash { id: p.for_row.clone(), keys: text, holder }) } else if p.for_row.is_empty() { s.shortcut = text } else { s.set_shortcut(p.for_row, text) }
+        }
+        .NoKeys => { if p.for_row.is_empty() { s.shortcut = "" } else { s.set_shortcut(p.for_row, "") }; p.recording = false }
         .Filter { text } => p.filter = text
         .Show { id } => s.set_shown(id, !s.choice(id).shown)
         .Name { id } => p.naming = .Some((id.clone(), s.choice(id).alias))
         .Rename { text } => if p.naming.clone() is .Some((id, _)) { p.naming = .Some((id, text)) }
         .Named => {}
-        .Escape => if p.recording { p.recording = false } else if p.naming is .Some { p.naming = .None } else if !p.filter.is_empty() { p.filter = "" } else { p.open = false }
-        .Close => { p.open = false; p.recording = false; p.filter = "" }
+        .Escape => if p.recording { p.recording = false } else if clash is .Some { } else if p.naming is .Some { p.naming = .None } else if !p.filter.is_empty() { p.filter = "" } else { p.open = false }
+        .Close => { p.open = false; p.recording = false; p.for_row = ""; p.filter = "" }
     }
     if s == before { .Nothing } else { .Changed }
 }

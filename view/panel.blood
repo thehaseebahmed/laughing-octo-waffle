@@ -9,7 +9,12 @@ pub struct Look {
     pub glass: bool = false
     /// Whether to write shortcuts as a Mac does.
     pub mac: bool = false
+    /// Whether the Windows key is called that.
+    pub windows: bool = false
 }
+
+/// The system whose names the keycaps take.
+pub fn system_of(l: view.Look) -> core.System { if l.mac { .Mac } else if l.windows { .Windows } else { .Linux } }
 
 pub fn Look.colors(l: view.Look) -> view.Colors {
     if !l.glass || l.style != .Fluent { return Colors.of(l.style, l.theme) }

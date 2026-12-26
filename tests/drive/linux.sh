@@ -264,6 +264,12 @@ until_true 30 gone || fail "copying the payment did not hide it"
 until_true 10 copied "954.8305909" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the payment"
 # The history of answers is a screen of its own, with a way back.
 summon() { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
+# A colour that is typed: a card with its swatch, and its actions copy it in another notation.
+summon; xdotool type --delay 30 '#FF5733'; sleep 0.3
+shot 50-colour
+xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 hsl; sleep 0.2; xdotool key Return
+until_true 30 gone || fail "copying the colour did not hide it"
+until_true 10 copied "hsl(10.6deg, 100%, 60%)" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the colour as hsl()"
 summon; xdotool type --delay 30 '6 * 7'; sleep 0.2; xdotool key Return
 until_true 30 gone; until_true 10 copied 42 || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not 42"
 # A notice says so for a moment, and leaves the keyboard where it is.
@@ -342,6 +348,29 @@ xdotool key alt+Return; until_true 30 pasted 'first from outsidehttps://example.
 until_true 30 front Orlok || fail "the launcher did not come back after pasting"
 sleep 0.3; shot 35-clipboard-stays
 kill $paper; xdotool key Escape Escape Escape; until_true 30 gone || fail "it did not hide after the clipboard history"
+# A picture: kept with a small copy, and put back on the clipboard byte for byte, in parts since it is large.
+convert -size 900x500 gradient:'#3B6FE0'-'#E8743B' "$out/copied.png"
+xclip -i -selection clipboard -t image/png "$out/copied.png"
+until_true 100 grep -q '"picture":"[0-9a-f]' "$clips" || { cat "$clips"; fail "a copied picture was not kept"; }
+pictures="$XDG_DATA_HOME/orlok/clips"
+until_true 50 sh -c "ls '$pictures'/*-small.png" || fail "the picture has no small copy"
+[ "$(stat -c %a "$(ls "$pictures"/*.png | grep -v small | head -1)")" = 600 ] || fail "others can read a copied picture"
+summon; xdotool key Tab; sleep 0.6; shot 51-clipboard-image
+xdotool key ctrl+Return; until_true 30 gone || fail "copying the picture did not hide it"
+until_true 30 sh -c "timeout 2 xclip -o -selection clipboard -t image/png > '$out/pasted.png' && cmp -s '$out/copied.png' '$out/pasted.png'" || fail "the clipboard does not have the picture that was copied"
+# A file, as a file manager copies it: kept by its path, put back as a link, and when it is gone that is said.
+printf 'quarterly\n' > "$out/Quarterly Report.txt"
+printf 'file://%s\r\n' "$(printf '%s' "$out/Quarterly Report.txt" | sed 's/ /%20/g')" | xclip -i -selection clipboard -t text/uri-list
+until_true 100 grep -q 'Quarterly Report.txt' "$clips" || { cat "$clips"; fail "a copied file was not kept"; }
+grep -q 'quarterly' "$clips" && fail "what is in a copied file was kept"
+summon; xdotool key Tab; sleep 0.5; shot 52-clipboard-file
+xdotool key ctrl+Return; until_true 30 gone || fail "copying the file did not hide it"
+until_true 30 sh -c "timeout 2 xclip -o -selection clipboard -t text/uri-list | grep -q 'Quarterly%20Report.txt'" || fail "the clipboard has no link to the file"
+rm "$out/Quarterly Report.txt"
+summon; xdotool key Tab; sleep 0.3; xdotool key ctrl+Return; until_true 30 gone || fail "it did not hide for a file that is gone"
+until_true 20 notice || fail "nothing said that the file is gone"
+shot 53-file-gone
+[ -e "$out/copied.png" ] || fail "a file of the person's own went"
 "$bin" quit; ended 0 quit; "$bin" > "$out/log.txt" 2>&1 & app=$!
 until_true 100 on_screen; until_true 20 front Orlok; sleep 0.5
 xdotool key Tab; sleep 0.3; shot 36-clipboard-next-run
@@ -523,11 +552,26 @@ shot 25-settings-general
 press 60 120
 press 480 155; xdotool type --delay 30 quite; sleep 0.4; shot 26-settings-search
 press 740 195; xdotool type --delay 30 zz; xdotool key Return; sleep 0.3
+# A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.
+press 600 195; xdotool key ctrl+shift+j
+until_true 50 grep -q '"shortcut": "ctrl+shift+j"' "$set" || { cat "$set"; fail "the row's own shortcut is not in the file"; }
+press 600 195; xdotool key ctrl+shift+k; sleep 0.4; shot 54-row-shortcut-conflict
+grep -q '"shortcut": "ctrl+shift+k"' "$set" && fail "a row took the launcher's own keys without asking"
+xdotool key Escape
 xdotool key Escape Escape
 until_true 30 sh -c "! xdotool search --onlyvisible --name 'Orlok Settings'" || fail "Escape did not close the settings window"
 xdotool key ctrl+shift+k; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 rm "$out/opened.txt"; xdotool type --delay 30 zz; xdotool key Return
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the name given in the window did not open its app"
+# The row's own keys open the app from anywhere, and the launcher stays hidden.
+sleep 0.5; rm "$out/opened.txt"; xdotool key ctrl+shift+j
+until_true 30 grep -q "still here" "$out/opened.txt" || fail "the app's own shortcut did not open it"
+gone || fail "the app's own shortcut showed the launcher"
+# A screen's shortcut opens it, and pressed again it closes it.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["commands"]["builtIn"]["orlok.calculator-history"] = {"shortcut": "ctrl+shift+u"}; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+sleep 1; xdotool key ctrl+shift+u; until_true 30 on_screen || fail "a screen's shortcut did not open it"
+until_true 20 front Orlok; sleep 0.3; shot 55-row-shortcut-screen
+xdotool key ctrl+shift+u; until_true 30 gone || fail "pressed again, a screen's shortcut did not close it"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

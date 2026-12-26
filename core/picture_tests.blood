@@ -1,0 +1,81 @@
+// Pictures in the clipboard history: kept once, filtered, pasted as pictures, and deleted with their entry.
+namespace core
+
+priv fn picture_palette() -> core.Palette {
+    let p = Palette.new([core.Entry { id: "app.Firefox", title: "Firefox", kind: .Application }], [])
+    p.settings.clipboard = true
+    p.reset()
+    p
+}
+
+test "a picture is kept once, says how large it is, and has its own type" {
+    let p = picture_palette()
+    p.now = 10.0
+    p.copied_picture("5a1e0c3f9b2d7e41.png", 1600, 900, "Firefox")
+    let _ = p.clips.add("words", "", 11.0)
+    p.now = 12.0
+    p.copied_picture("5a1e0c3f9b2d7e41.png", 1600, 900, "GIMP")
+    assert p.clips.all.len() == 2 && p.clips.all[0].picture == "5a1e0c3f9b2d7e41.png" && p.clips.all[0].app == "GIMP"
+    assert p.clips.all[0].line() == "Image 1600×900" && p.clips.all[0].form() == .Picture
+    p.push(.Clipboard)
+    p.show_only(.Images)
+    assert p.row_count() == 1
+    let facts = p.clip_facts(p.chosen_clip() ?? return)
+    assert [f.0.clone() for f in facts] == ["Source", "Type", "Dimensions", "Copied"] && facts[1].1 == "Image" && facts[2].1 == "1,600 × 900"
+    p.show_only(.Text)
+    assert p.row_count() == 1
+    // A search for words never finds a picture.
+    p.show_only(.All)
+    let _ = p.on(.Query { text: "image" })
+    assert p.row_count() == 0
+}
+
+test "Return pastes a picture as a picture, and the main key copies it" {
+    let p = picture_palette()
+    p.copied_picture("5a1e0c3f9b2d7e41.png", 10, 10, "")
+    p.push(.Clipboard)
+    assert p.on(.Activate) == .PastePicture { name: "5a1e0c3f9b2d7e41.png", stay: false }
+    assert p.on(.UseAnswer) == .CopyPicture { name: "5a1e0c3f9b2d7e41.png" }
+}
+
+test "deleting an entry gives up its picture, and only its own" {
+    let p = picture_palette()
+    p.copied_picture("1111111111111111.png", 10, 10, "")
+    p.copied_picture("2222222222222222.png", 10, 10, "")
+    let _ = p.clips.add("words", "", 5.0)
+    p.push(.Clipboard)
+    p.show_only(.Images)
+    let _ = p.on(.DropRow)
+    assert p.clips.dropped == ["2222222222222222.png"]
+    p.clips.dropped = []
+    p.clear_clips()
+    assert p.clips.dropped == ["1111111111111111.png"] && p.clips.all.is_empty()
+}
+
+test "clearing the history is counted, so that a picture copied before it is not kept" {
+    let p = picture_palette()
+    let before = p.clears
+    p.clear_clips()
+    p.push(.Clipboard)
+    let _ = p.on(.DropAll)
+    let _ = p.on(.Answer { yes: true })
+    assert p.clears == before + 2
+}
+
+test "a picture in the file is read back, and one that is gone stays gone" {
+    let c = core.Clips.new()
+    let _ = c.add_picture("5a1e0c3f9b2d7e41.png", 3, 4, "GIMP", 1.0)
+    let _ = c.add("words", "", 2.0)
+    let back = core.Clips.read(c.written())
+    assert back.all.len() == 2 && back.all[1].picture == "5a1e0c3f9b2d7e41.png" && back.all[1].width == 3 && back.all[1].height == 4
+    back.remove(back.all[1].id)
+    let lines = c.written()
+    for l in back.news { lines.push("$l\n") }
+    assert core.Clips.read(lines).all.len() == 1
+}
+
+test "a picture cannot be edited into words" {
+    let c = core.Clips.new()
+    let _ = c.add_picture("5a1e0c3f9b2d7e41.png", 3, 4, "", 1.0)
+    assert !c.edit(c.all[0].id, "words") && c.all[0].text.is_empty()
+}

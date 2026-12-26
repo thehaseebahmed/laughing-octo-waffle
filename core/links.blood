@@ -75,7 +75,7 @@ fn Palette.words_section(p: core.Palette) -> Option<core.Section> {
 pub fn Palette.takes_words(p: core.Palette, row: u64) -> bool {
     if p.mode != .Launcher { return false }
     let left = row
-    if p.answer is .Some { if row == 0 { return false }; left -= 1 }
+    if p.cards() > 0 { if row == 0 { return false }; left -= 1 }
     for s in p.sections { if left < s.entries.len() { return s.takes_words }; left -= s.entries.len() }
     false
 }
