@@ -152,6 +152,10 @@ pub struct Palette {
     pub lookup: core.WordLookup = core.WordLookup {}
     /// The menu items of the app in front, while their screen is open.
     pub bar: core.BarScreen = core.BarScreen {}
+    /// The screen of an app's files, on a Mac.
+    pub uninstall: core.UninstallScreen = core.UninstallScreen {}
+    /// The uninstaller that waits for the answer to its question, on Windows and Linux.
+    pub uninstaller: Option<core.Uninstaller> = .None
 }
 
 pub enum Event {
@@ -213,6 +217,8 @@ pub enum Event {
     RefreshRates
     CloseMenu
     PickRow { row: u64 }
+    /// A click on a row's box, on the screen of an app's files.
+    TickRow { row: u64 }
     /// A right click selects the row and opens its actions.
     RowActions { row: u64 }
     PickMenuItem { item: u64 }
@@ -260,6 +266,12 @@ pub enum Outcome {
     PressMenuItem { handle: u64, path: Vec<str>, title: str, command: u64 }
     /// A Mac's: the system asks for Accessibility, which reading menus needs.
     AllowMenus
+    /// Move these to the trash, the bundle last, once the app has quit.
+    Uninstall { id: str, items: Vec<core.UninstallCandidate> }
+    /// Find the system's uninstaller for this app, and ask with `ask_uninstaller`.
+    FindUninstaller { id: str }
+    /// Start it as the system wrote it.
+    StartUninstaller { command: str }
     /// Hide, and move or size the window that comes to the front.
     MoveWindow { command: core.WindowCommand }
     /// The same with a size of one's own.
@@ -374,6 +386,7 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     if p.files_are_off() { return .Some("Turn On File Search") }
     if p.mode == .LinkForm { return .Some("Save") }
+    if p.mode == .Uninstall { return if p.uninstall.selection.checked.is_empty() || p.uninstall.busy { .None } else { .Some("Uninstall") } }
     if p.mode == .MenuItems { return if p.bar.locked { .Some("Allow") } else if p.chosen_bar_item() is .Some { .Some("Activate Menu Item") } else { .None } }
     if p.mode == .Dictionary { return if p.chosen_meaning() is .Some { .Some("Copy Definition") } else { .None } }
     if p.mode == .Windows { return if p.windows_locked { .Some("Allow") } else if p.chosen_window() is .Some { .Some("Switch to Window") } else { .None } }
@@ -512,6 +525,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.mode == .Dictionary { return p.meaning_menu() }
             // Tinycast's menu items have no actions of their own.
             if p.mode == .MenuItems { return .None }
+            if p.mode == .Uninstall { return p.uninstall_menu(std.os.target_os() == 1) }
             let e = p.entry_at(p.selected) ?? return .None
             // A fallback is not the row it opens: nothing about it is learned, pinned or hidden here.
             if p.takes_words(p.selected) { return .Some(core.Menu { header: e.title.clone(), items: [core.MenuItem { title: core.fallback_verb(e.id), action: .Run, chord: .Some(Chord.enter()) }] }) }
@@ -520,6 +534,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
                 core.MenuItem { title: e.kind.verb(), action: .Run, chord: .Some(Chord.enter()) }
             ]
             if p.show_item(e, std.os.target_os() == 1) is .Some(item) { items.push(item) }
+            let uninstall = p.uninstall_item(e)
             items.push(core.MenuItem { title: favorite, action: .ToggleFavorite, chord: .Some(core.Chord { key: "F", main: true, shift: true }), starts_section: true })
             if e.kind == .Quicklink { items.push(core.MenuItem { title: "Edit Quicklink…", action: .EditLink, chord: .Some(Chord.main("E")) }) }
             let at = p.favorite_row()
@@ -530,6 +545,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             let ranked = items.len()
             if !core.is_settings(e.id) { items.push(core.MenuItem { title: "Hide from Search", action: .HideEntry, chord: .Some(core.Chord { key: "H", main: true, shift: true }), starts_section: items[ranked - 1].action == .ToggleFavorite }) }
             for item in p.ending_items(e, core.this_system()) { items.push(item.clone()) }
+            if move uninstall is .Some(item) { items.push(move item) }
             .Some(core.Menu { header: e.title.clone(), items })
         }
         .Filter => .Some(p.filter_menu())
@@ -568,8 +584,9 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Dictionary || p.mode == .MenuItems { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Dictionary || p.mode == .MenuItems || p.mode == .Uninstall { p.answer = .None; p.colour = .None }
     if p.mode == .MenuItems { p.sections = p.menu_sections(); return }
+    if p.mode == .Uninstall { p.sections = p.uninstall_sections(); return }
     if p.mode == .Windows { p.sections = p.window_sections(); return }
     if p.mode == .Dictionary { p.sections = []; if p.word().is_empty() { p.lookup = core.WordLookup {} }; return }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
@@ -716,6 +733,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.mode == .Windows { return p.window_outcome(.Switch) }
     if p.mode == .Dictionary { return if p.chosen_meaning() is .Some(m) { .Copy { text: m.text() } } else { .None } }
     if p.mode == .MenuItems { return p.menu_outcome() }
+    if p.mode == .Uninstall { if p.uninstall_question() is .Some(q) { let _ = p.ask(move q) }; return .None }
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
     if p.chosen_file() is .Some(f) { return .OpenFile { path: f.path.clone() } }
     if p.mode == .LinkForm { p.save_form(); return .None }
@@ -840,12 +858,15 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
             return if p.carry_out(.CopyAnswer) is .Copy { text } { .Paste { text, stay: false } } else { .None }
         }
         .PasteClip | .CopyClip | .PasteKeep => return if p.mode == .Emoji { p.use_chosen_emoji(action) } else { p.use_clip(action) }
-        .ShowFile => if p.chosen_file() is .Some(f) { return .ShowFile { path: f.path.clone() } } else { return p.app_outcome(action) }
+        .ShowFile => if p.chosen_file() is .Some(f) { return .ShowFile { path: f.path.clone() } } else if p.chosen_candidate() is .Some(c) { return .ShowFile { path: c.path.clone() } } else { return p.app_outcome(action) }
+        .Uninstall => return p.begin_uninstall(core.this_system())
+        .ConfirmUninstall => return p.uninstall_outcome()
+        .RunUninstaller => if p.uninstaller.take() is .Some(u) { return .StartUninstaller { command: u.command.clone() } }
         .QuitApp | .ForceQuitApp | .RestartApp => return if p.mode == .Windows && action == .QuitApp { p.window_outcome(.Quit) } else { p.app_outcome(action) }
         .WindowAsk { ask } => return p.window_outcome(ask)
         .PastePath => if p.chosen_file() is .Some(f) { return .Paste { text: f.path.clone(), stay: false } }
         .CopyFile => if p.chosen_file() is .Some(f) { return .CopyFile { path: f.path.clone() } }
-        .CopyPath => if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
+        .CopyPath => if p.chosen_candidate() is .Some(c) { return .Copy { text: c.path.clone() } } else if p.chosen_link() is .Some(q) { return .Copy { text: q.link.clone() } } else if p.chosen_file() is .Some(f) { return .Copy { text: f.path.clone() } }
         .ShowKind { filter } => p.show_files(filter)
         .TogglePin => if p.mode == .Quicklinks { p.pin_link() } else if p.mode == .Emoji { p.toggle_emoji_pin() } else { p.toggle_pin() }
         .EditLink => if p.form is .None { p.open_form(true) }
@@ -860,6 +881,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .Choose { at } => { let field = p.caret() ?? return .None; p.set_value(field, p.arguments()[field].options[at].clone()) }
         .ShowOnly { filter } => p.show_only(filter)
         .UseAnswer => {
+            if p.mode == .Uninstall { p.toggle_tick(); return .None }
             if p.chosen_file() is .Some || p.chosen_app() is .Some { return p.do_action(.ShowFile) }
             if p.mode == .LinkForm { return p.run() }
             if p.mode == .Dictionary { return p.open_meaning() }
@@ -982,6 +1004,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             p.selected = row
             return p.run()
         }
+        .TickRow { row } => if row < p.row_count() && p.mode == .Uninstall { p.selected = row; p.toggle_tick() }
         .RowActions { row } => {
             if row >= p.row_count() { return .None }
             p.selected = row

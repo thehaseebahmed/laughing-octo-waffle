@@ -452,6 +452,28 @@ $null = Shot "79-menu-items"
 [System.Windows.Forms.SendKeys]::SendWait("stamp"); Start-Sleep -Milliseconds 400; Press 0x0D
 Until-True { $menuPaper.Refresh(); $menuPaper.MainWindowTitle -eq "menu-stamped" } "File > Stamp was not pressed: the window is called '$($menuPaper.MainWindowTitle)'"
 $menuPaper.Kill()
+# Uninstalling: a made-up app in the Start menu, with an uninstaller registered for this user that only writes a file.
+# Its question shows the command, and after the answer it has run as it is written.
+& $Bin quit; Ended "quit"
+$fixture = "$Out\fixture"; $null = New-Item -ItemType Directory -Force $fixture
+Copy-Item "$env:WINDIR\System32\where.exe" "$fixture\Orlok Fixture.exe"
+$lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Orlok Fixture.lnk"
+$sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $sc.TargetPath = "$fixture\Orlok Fixture.exe"; $sc.Save()
+$key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OrlokFixture"
+$null = New-Item -Force $key
+Set-ItemProperty $key DisplayName "Orlok Fixture"
+Set-ItemProperty $key InstallLocation $fixture
+Set-ItemProperty $key UninstallString "cmd.exe /c echo uninstalled> `"$fixture\uninstalled.txt`""
+Open-To-Type
+[System.Windows.Forms.SendKeys]::SendWait("orlok fixture"); Start-Sleep -Milliseconds 500
+Chord 0x11 0x4B; [System.Windows.Forms.SendKeys]::SendWait("uninstall"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 800
+$null = Shot "80-uninstaller-question"
+# The question starts on Cancel. Tab moves to Uninstall.
+Press 0x09; Press 0x0D
+Until-True { Test-Path "$fixture\uninstalled.txt" } "the registered uninstaller did not run"
+& $Bin quit; Ended "quit"
+Remove-Item -Force $key, $lnk
+Open-To-Type; Press 0x1B
 # A picture: kept with a small copy, and put back on the clipboard byte for byte.
 $bitmap = New-Object System.Drawing.Bitmap 900, 500
 $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush ((New-Object System.Drawing.Point 0, 0), (New-Object System.Drawing.Point 900, 0), [System.Drawing.Color]::FromArgb(59, 111, 224), [System.Drawing.Color]::FromArgb(232, 116, 59))

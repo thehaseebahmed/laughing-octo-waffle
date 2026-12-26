@@ -1,0 +1,157 @@
+// Follows Tinycast's Features/Uninstall/UI: UninstallScreen.swift, UninstallCoordinator.swift and
+// UninstallOperation.swift, and Service/UninstallSession.swift.
+/// The screen of what belongs to an app. A Mac lists the app's files, each with a tick, and moves the ticked ones to
+/// the trash after a question. Windows and Linux have their own uninstallers, so there the same action asks once and
+/// starts the system's, as it is written.
+namespace core
+
+pub const UNINSTALL_ID: str = "orlok.uninstall"
+
+@derive(Eq, Show)
+pub struct UninstallScreen {
+    /// The launcher's entry for the app.
+    pub app_id: str = ""
+    pub name: str = ""
+    pub plan: Option<core.UninstallPlan> = .None
+    pub selection: core.UninstallSelection = core.UninstallSelection {}
+    /// The app has to start looking.
+    pub due: bool = false
+    pub scanning: bool = false
+    /// Why nothing can be uninstalled, when that is so.
+    pub refused: str = ""
+    /// The files are being moved.
+    pub busy: bool = false
+}
+
+/// A Windows or Linux uninstaller that waits for the answer to its question.
+@derive(Eq, Show)
+pub struct Uninstaller {
+    pub app_id: str
+    pub name: str
+    /// What is started, as the system wrote it.
+    pub command: str
+    /// What the question says it is, like the package that owns it.
+    pub about: str
+}
+
+/// What the app's actions offer: on a Mac the list, elsewhere the system's own uninstaller.
+pub fn Palette.uninstall_item(p: core.Palette, e: core.Entry) -> Option<core.MenuItem> {
+    if e.kind != .Application || p.app_file(e.id) is .None { return .None }
+    .Some(core.MenuItem { title: "Uninstall Application…", action: .Uninstall, starts_section: true, danger: true })
+}
+
+/// Opens the list for the app on the selected row, or has the app find its uninstaller.
+fn Palette.begin_uninstall(mut p: core.Palette, system: core.System) -> core.Outcome {
+    let e = p.chosen_app() ?? return .None
+    if system != .Mac { return .FindUninstaller { id: e.id.clone() } }
+    p.push(.Uninstall)
+    p.uninstall = core.UninstallScreen { app_id: e.id.clone(), name: e.title.clone(), due: true }
+    p.arrange()
+    .None
+}
+
+/// The plan as the app read it, or why there is none.
+pub fn Palette.take_plan(mut p: core.Palette, app_id: str, move found: Option<core.UninstallPlan>, refused: str) -> bool {
+    if p.mode != .Uninstall || app_id != p.uninstall.app_id { return false }
+    p.uninstall.scanning = false
+    p.uninstall.due = false
+    p.uninstall.refused = refused.clone()
+    match move found {
+        .Some(plan) => { p.uninstall.selection = plan.default_selection(); p.uninstall.plan = .Some(move plan) }
+        .None => { p.uninstall.plan = .None; p.uninstall.selection = core.UninstallSelection {} }
+    }
+    p.arrange()
+    p.land()
+    true
+}
+
+/// A size that a walk found lands on its row only.
+pub fn Palette.take_size(mut p: core.Palette, app_id: str, path: str, size: core.MeasuredSize) -> bool {
+    if p.mode != .Uninstall || app_id != p.uninstall.app_id { return false }
+    let plan = p.uninstall.plan.take() ?? return false
+    plan.set_size(size, path)
+    p.uninstall.plan = .Some(move plan)
+    true
+}
+
+/// The rows: those whose name or folder holds what is typed.
+fn Palette.uninstall_sections(p: core.Palette) -> Vec<core.Section> {
+    let plan = p.uninstall.plan.clone() ?? return []
+    let q = core.fold(p.query.trim())
+    let rows: Vec<u64> = []
+    for i in 0..plan.candidates.len() {
+        let c = plan.candidates[i]
+        if q.is_empty() || core.fold(c.name).contains(q) || core.fold(c.place).contains(q) { rows.push(i) }
+    }
+    if rows.is_empty() { [] } else { [core.Section { title: p.uninstall.name.clone(), entries: rows }] }
+}
+
+pub fn Palette.chosen_candidate(p: core.Palette) -> Option<core.UninstallCandidate> {
+    if p.mode != .Uninstall { return .None }
+    let plan = p.uninstall.plan.clone() ?? return .None
+    .Some(plan.candidates[p.index_at(p.selected)?].clone())
+}
+
+/// The main key with Return, a click on the box, or the menu.
+pub fn Palette.toggle_tick(mut p: core.Palette) {
+    let c = p.chosen_candidate() ?? return
+    let plan = p.uninstall.plan.clone() ?? return
+    p.uninstall.selection.toggle(c.path, plan)
+}
+
+pub fn Palette.is_ticked(p: core.Palette, path: str) -> bool { p.uninstall.selection.is_checked(path) }
+
+/// Return asks first: nothing goes to the trash without the question.
+fn Palette.uninstall_question(p: core.Palette) -> Option<core.Question> {
+    let plan = p.uninstall.plan.clone() ?? return .None
+    let n = p.uninstall.selection.checked.len()
+    if n == 0 || p.uninstall.busy { return .None }
+    .Some(core.Question { title: "Uninstall “${core.short(p.uninstall.name, 40)}”?", text: core.uninstall_question_text(n, p.uninstall.selection.bytes(plan)), confirm: "Move to Trash", danger: true, then: .ConfirmUninstall })
+}
+
+/// After the question: what the app moves, the bundle last.
+fn Palette.uninstall_outcome(mut p: core.Palette) -> core.Outcome {
+    let plan = p.uninstall.plan.clone() ?? return .None
+    let items = p.uninstall.selection.candidates(plan)
+    if items.is_empty() { return .None }
+    p.uninstall.busy = true
+    .Uninstall { id: p.uninstall.app_id.clone(), items: move items }
+}
+
+/// The actions of a row.
+fn Palette.uninstall_menu(p: core.Palette, mac: bool) -> Option<core.Menu> {
+    let c = p.chosen_candidate() ?? return .None
+    let items: Vec<core.MenuItem> = [core.MenuItem { title: "Uninstall", action: .Run, chord: .Some(core.Chord.enter()), danger: true }]
+    if !c.locked() { items.push(core.MenuItem { title: if p.is_ticked(c.path) { "Unselect File" } else { "Select File" }, action: .UseAnswer, chord: .Some(core.Chord.main("⏎")) }) }
+    items.push(core.MenuItem { title: "Copy Path", action: .CopyPath, chord: .Some(core.Chord { key: "C", main: true, shift: true }), starts_section: true })
+    items.push(core.MenuItem { title: if mac { "Show in Finder" } else { "Show in Folder" }, action: .ShowFile })
+    // A locked row says why in full here, where there is room.
+    .Some(core.Menu { header: if c.locked() { c.lock.reason() } else { c.name.clone() }, items })
+}
+
+/// What the screen says when it has no rows.
+pub fn Palette.no_uninstall(p: core.Palette) -> str {
+    if !p.uninstall.refused.is_empty() { return p.uninstall.refused.clone() }
+    if p.uninstall.due || p.uninstall.scanning { return "Looking for files…" }
+    if !p.query.trim().is_empty() { return "No matching files" }
+    "Nothing of ${p.uninstall.name} was found"
+}
+
+/// The question before a Windows or Linux uninstaller, which shows what is started.
+pub fn Palette.ask_uninstaller(mut p: core.Palette, u: core.Uninstaller) -> bool {
+    let text = if u.about.is_empty() { "This starts: ${core.short(u.command, 160)}" } else { "${u.about} This starts: ${core.short(u.command, 160)}" }
+    let asked = p.ask(core.Question { title: "Uninstall “${core.short(u.name, 40)}”?", text, confirm: "Uninstall", danger: true, then: .RunUninstaller })
+    if asked { p.uninstaller = .Some(u.clone()) }
+    asked
+}
+
+/// The report once the files were moved, or why nothing was. An app that is still open writes its settings back
+/// behind the trash, so then nothing moves at all.
+pub fn uninstall_report(quit: bool, moved: [core.UninstallCandidate], failed: [core.UninstallCandidate]) -> (str, core.Tone) {
+    if !quit { return ("Nothing was moved: the app is still open", .Failed) }
+    let bytes: u64 = 0
+    for c in moved { if c.size.clone() is .Some(s) { bytes += s.bytes } }
+    if failed.is_empty() { return (core.uninstall_done_text(moved.len(), bytes), .Done) }
+    let names = std.text.join([core.short(c.name, 30) for c in failed], ", ")
+    ("${if failed.len() == 1 { "1 item" } else { "${failed.len()} items" }} stayed: $names", .Failed)
+}

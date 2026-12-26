@@ -226,6 +226,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .Row { row, entry } if p.mode == .Windows => view.window_row(mut v, i, p.windows[entry], row, p, icons, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
+                .Row { row, entry } if p.mode == .Uninstall => if p.uninstall.plan.clone() is .Some(plan) { view.gone_row(mut v, i, plan.candidates[entry], row, p, c) }
                 .Row { row, entry } if p.mode == .MenuItems => view.bar_item_row(mut v, i, p.bar.items[entry], row, p, icons, look)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
                 .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, look)
