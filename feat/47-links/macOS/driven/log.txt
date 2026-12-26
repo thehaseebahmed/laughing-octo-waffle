@@ -1,0 +1,2 @@
+orlok: ready, press option+space
+orlok: ready, press ctrl+option+k
