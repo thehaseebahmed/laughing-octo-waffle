@@ -46,6 +46,8 @@ pub enum Event {
     Paired { key: str }
     Opened
     Arrived { clip: sync.Clip }
+    /// A notification from the peer's phone.
+    Noted { note: sync.Note }
     Spotted { spots: Vec<sync.Spot> }
     Closed { reason: str }
 }
@@ -132,6 +134,8 @@ pub fn Talk.give_code(mut t: sync.Talk, code: str) {
 
 pub fn Talk.send_clip(mut t: sync.Talk, clip: sync.Clip) { if t.stage == .Open { t.say(sync.Wire { kind: "clip", clip: .Some(clip.clone()) }) } }
 
+pub fn Talk.send_note(mut t: sync.Talk, note: sync.Note) { if t.stage == .Open { t.say(sync.Wire { kind: "note", note: .Some(note.clone()) }) } }
+
 pub fn Talk.send_spots(mut t: sync.Talk, spots: [sync.Spot]) {
     if t.stage == .Open { t.say(sync.Wire { kind: "spots", spots: [s.clone() for s in spots] }) }
 }
@@ -192,6 +196,7 @@ pub fn Talk.heard(mut t: sync.Talk, body: str) -> Vec<sync.Event> {
         }
         .Open => {
             if w.kind == "clip" { if w.clip is .Some(c) { return [.Arrived { clip: c.clone() }] } else { return [] } }
+            if w.kind == "note" { if w.note is .Some(n) { if n.trimmed() is .Some(kept) { return [.Noted { note: kept }] } }; return [] }
             if w.kind == "spots" { return [.Spotted { spots: w.spots.clone() }] }
             // A ping, or a kind this version does not know.
             []

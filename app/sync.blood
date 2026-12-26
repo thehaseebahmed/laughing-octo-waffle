@@ -29,7 +29,7 @@ priv fn system_word() -> str {
 }
 
 /// Starts the node when sync is turned on, ends it when it is turned off, and does what can be done now.
-fn State.tend_sync(mut s: State, move node: Option<link.Node>, mut r: ui.app.Runner<Win, Msg>) -> Option<link.Node> needs { std.sys.Net, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio, link.Mac, ui.WindowHost } {
+fn State.tend_sync(mut s: State, move node: Option<link.Node>, mut r: ui.app.Runner<Win, Msg>) -> Option<link.Node> needs { std.sys.Net, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process, link.Mac, platform.Notifier, ui.WindowHost } {
     let wanted = s.palette.settings.sync && !s.demo && !s.folder.is_empty()
     let held = move node
     if !wanted {
@@ -46,6 +46,8 @@ fn State.tend_sync(mut s: State, move node: Option<link.Node>, mut r: ui.app.Run
         .Some(n) => n
         .None => {
             s.tail_wanted = true
+            // A Mac asks once whether Orlok may show a paired phone's notifications.
+            platform.Notifier.ask()
             link.Node.open(link.Setup { folder: s.folder.clone(), name: platform.device_name(), system: app.system_word() }, app.now_ms())
         }
     }
@@ -67,7 +69,7 @@ fn State.tend_sync(mut s: State, move node: Option<link.Node>, mut r: ui.app.Run
     .Some(live)
 }
 
-priv fn State.hear_sync(mut s: State, news: link.News, mut live: link.Node, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
+priv fn State.hear_sync(mut s: State, news: link.News, mut live: link.Node, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio, std.sys.Process, platform.Notifier } {
     s.palette.now = now()
     match news {
         .Use { text, device } => {
@@ -91,6 +93,7 @@ priv fn State.hear_sync(mut s: State, news: link.News, mut live: link.Node, mut 
         .Peers { peers } => s.palette.heard(.Paired { devices: [core.Paired { id: p.id.clone(), name: p.name.clone(), system: p.system.clone(), online: p.online } for p in peers] })
         .Listening { address } => if address.is_empty() { say("${core.SLUG}: not on a tailnet now, so the clipboard is not synced") } else { say("${core.SLUG}: syncing the clipboard on $address") }
         .Unreadable { path } => say("${core.SLUG}: $path cannot be read, so the clipboard is not synced. Fix it, or remove it to pair again")
+        .Note { note, device } => s.show_note(note, device)
     }
     r.invalidate(.Launcher)
 }
@@ -118,4 +121,10 @@ fn State.tend_tailnet(mut s: State, move asking: Option<platform.Tailnet>, mut r
     if answer is .Some(text) { s.sync_orders.push(.Online { addresses: [d.address.clone() for d in sync.online(text)] }) }
     r.invalidate(.Launcher)
     .None
+}
+
+/// A notification from a paired phone, through the system's own notifications.
+fn State.show_note(mut s: State, note: sync.Note, device: str) needs { std.sys.Process, std.sys.Stdio, platform.Notifier } {
+    let _ = s
+    if !platform.show_note(note, device) { say("${core.SLUG}: a notification from $device could not be shown") }
 }

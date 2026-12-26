@@ -25,10 +25,14 @@ final class Hub {
     static final int POSTED_NEWS = 1;
     static final int POSTED_THEME = 2;
     static final int POSTED_SENT = 3;
+    static final int POSTED_NOTES = 4;
     static final int ASK_SEND = 1;
     static final int ASK_COPY = 2;
     static final int ASK_FORGET = 3;
     static final int ASK_STOP_PAIRING = 4;
+    static final int ASK_NOTES_MODE = 5;
+    static final int ASK_NOTES_ACCESS = 6;
+    static final int ASK_NOTES_APP = 7;
     private static final int RECENT_MOST = 20;
 
     static Context app;
@@ -92,6 +96,11 @@ final class Hub {
                 case ASK_STOP_PAIRING:
                     order("stop-pairing", "", "");
                     SyncService.hideCode(app);
+                    break;
+                case ASK_NOTES_MODE: Notes.setMode(app, text); break;
+                case ASK_NOTES_ACCESS: Notes.openAccess(front != null ? front : app); break;
+                case ASK_NOTES_APP:
+                    if (text.length() > 2) Notes.setApp(app, text.substring(2), text.startsWith("1"));
                     break;
                 default: break;
             }
@@ -158,6 +167,28 @@ final class Hub {
         ORDERS.execute(() -> Native.order(bytes));
     }
 
+    /** A notification from this phone, for the paired computers. */
+    static void note(String appName, String title, String text, String key, long when) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("do", "note");
+            o.put("app", appName);
+            o.put("title", title);
+            o.put("text", text);
+            o.put("id", key);
+            o.put("when", when);
+        } catch (JSONException e) {
+            return;
+        }
+        byte[] bytes = o.toString().getBytes(StandardCharsets.UTF_8);
+        ORDERS.execute(() -> Native.order(bytes));
+    }
+
+    /** Which notifications go, for the screen, from any thread. */
+    static void notes(byte[] state) {
+        post(POSTED_NOTES, state);
+    }
+
     /** A screen came: it is told everything that is kept. Main thread only. */
     static void attach(MainActivity activity, BloodView v, boolean dark) {
         front = activity;
@@ -171,6 +202,7 @@ final class Hub {
             if (code != null) all.add(code);
         }
         for (byte[] line : all) v.postEvent(POSTED_NEWS, line);
+        Notes.changed(activity);
     }
 
     static void detach(MainActivity activity) {

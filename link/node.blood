@@ -41,6 +41,8 @@ pub enum News {
     Listening { address: str }
     /// `peers.json` could not be read. It was left as it is, and nothing is synced until it is fixed or removed.
     Unreadable { path: str }
+    /// A notification from a paired phone, for this device to show.
+    Note { note: sync.Note, device: str }
 }
 
 @derive(Eq, Show)
@@ -166,6 +168,13 @@ pub fn Node.due(n: link.Node, now_ms: u64) -> u64 {
 /// The news since the last time it was asked.
 pub fn Node.take_news(mut n: link.Node) -> Vec<link.News> {
     std.mem.take(mut n.news)
+}
+
+/// A notification came on this device, a phone, and its person wants it shown on the paired devices. It goes only to
+/// the ones connected now: a notification that comes late is no use.
+pub fn Node.noted(mut n: link.Node, note: sync.Note) {
+    let kept = note.trimmed() ?? return
+    for c in mut n.conns { c.talk.send_note(kept) }
 }
 
 /// Something was copied on this device.
@@ -449,6 +458,7 @@ priv fn Node.act(mut n: link.Node, i: u64, event: sync.Event, now_ms: u64) needs
         }
         .Opened => n.opened(i, now_ms)
         .Arrived { clip } => n.arrived(i, clip, now_ms)
+        .Noted { note } => n.news.push(.Note { note: note.clone(), device: n.device_of(i) })
         .Spotted { spots } => if n.peers.heard_of(spots) { let _ = link.keep_peers(n.setup.folder, n.peers) }
         .Closed { reason } => if n.conns[i].asks_pair || reason == "code" { n.news.push(.NotPaired { reason: reason.clone() }) }
     }

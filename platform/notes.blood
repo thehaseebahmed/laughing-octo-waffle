@@ -1,0 +1,42 @@
+/// Shows a paired phone's notifications through the system's own: Notification Center on a Mac, the taskbar corner's
+/// notifications on Windows and the desktop's notification service on Linux.
+namespace platform
+
+/// Answers 1 when the system took it. On Linux there is nothing to call: the desktop is asked over D-Bus.
+pub extern service Notifier {
+    /// Asks once whether Orlok may show notifications, where the system asks that. Nothing happens where it does not.
+    fn ask() = "orlok_notes_ask"
+    /// `key` names the notification, so that a newer one with the same key replaces it where the system can.
+    fn show(title: [u8], subtitle: [u8], body: [u8], key: [u8]) -> u32 = "orlok_notes_show"
+}
+
+/// What a notification from `device` says, in the three parts the systems show: a title, a line under it, and the text.
+pub fn note_parts(note: sync.Note, device: str) -> (str, str, str) {
+    let title = if note.title.is_empty() { note.app.clone() } else { note.title.clone() }
+    let from = if note.app.is_empty() || note.app == title { device.clone() } else if device.is_empty() { note.app.clone() } else { "${note.app} · $device" }
+    (title, from, note.text.clone())
+}
+
+/// Shows one. False when the system would not.
+pub fn show_note(note: sync.Note, device: str) -> bool needs { platform.Notifier, std.sys.Process } {
+    let (title, from, text) = platform.note_parts(note, device)
+    if std.os.target_os() != MACOS && std.os.target_os() != WINDOWS {
+        // The text can hold the desktop's markup, so its own characters go as entities.
+        let body = platform.unmarked(if text.is_empty() { from } else if from.is_empty() { text } else { "$text\n$from" })
+        return runs(["gdbus", "call", "--session", "--timeout", "2", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", core.NAME.clone(), "uint32 0", core.SLUG.clone(), platform.quoted(title), platform.quoted(body), "@as []", "@a{sv} {}", "int32 -1"])
+    }
+    platform.Notifier.show(std.bytes.of_str(title).view_of(), std.bytes.of_str(from).view_of(), std.bytes.of_str(text).view_of(), std.bytes.of_str(note.key).view_of()) == 1
+}
+
+/// A text as a GVariant string, for `gdbus`.
+pub fn quoted(s: str) -> str {
+    let plain = s.replace("\\", "\\\\").clone()
+    "'${plain.replace("'", "\\'")}'"
+}
+
+/// A text with the characters that notification markup reads written as entities.
+pub fn unmarked(s: str) -> str {
+    let a = s.replace("&", "&amp;").clone()
+    let b = a.replace("<", "&lt;").clone()
+    b.replace(">", "&gt;").clone()
+}

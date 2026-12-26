@@ -1,0 +1,20 @@
+namespace sync
+
+test "a note that says nothing is not sent" {
+    assert sync.Note { app: "Mail", title: "  ", text: "\n" }.trimmed() is .None
+}
+
+test "a long note is cut between two letters" {
+    let long = "é".repeat(3000)
+    let n = sync.Note { app: "Chat", title: "Hi", text: long }.trimmed() ?? sync.Note {}
+    assert n.text.len() <= sync.NOTE_TEXT_MOST
+    assert n.text.len() % 2 == 0
+    assert n.title == "Hi"
+}
+
+test "a note goes through a frame and back unchanged" {
+    let n = sync.Note { app: "Signal", title: "Ayesha", text: "On my way", key: "0|org.thoughtcrime|1", when: 1700000000000 }
+    let w = sync.Wire { kind: "note", note: .Some(n.clone()) }
+    let back = sync.Wire.read(w.body()) ?? sync.Wire.of("")
+    assert back.note == .Some(n)
+}

@@ -87,6 +87,7 @@ stays empty, so an older device skips what a newer one adds.
 | `proof` | the HMAC that shows it holds the pair key |
 | `pair`, `ready`, `code`, `key`, `refused` | pairing |
 | `clip` | `origin` (a device id), `seq` (that device's count), `at` (a hybrid logical clock), `kind`, `size`, `hash`, the text or the bytes |
+| `note` | a notification from the phone: the app's name, its title and text, Android's key for it and when it came |
 | `spots` | the paired devices it knows and where each was last reached, so a phone finds the computers |
 | `ping` | every 30 seconds, so a dead connection is noticed |
 | `bye` | why it ends |
@@ -158,6 +159,28 @@ arm64 code, so the app itself is tried on a phone.
 - **The sync** runs in `SyncService`, on a thread that calls `orlok_node_main` and stays in it. Orders come to it through a
   pipe, its news goes to `Hub`, which writes the clipboard for `use` and hands every line to the screen.
 - **The HMAC** is `javax.crypto`'s, through JNI.
+
+## Notification mirroring
+
+The phone can show its notifications on the paired computers. It is off until the person turns it on, on the phone,
+for all apps or only the apps they choose.
+
+- **Android's permission.** Orlok reads notifications through a `NotificationListenerService`, which Android lets it use
+  only after the person allows it on Android's own settings page. Choosing All apps or Chosen apps opens that page.
+- **What goes.** The app's name, the title and the text, cut to 512 bytes and 4 KB. No pictures, no buttons. Ongoing
+  notifications (music, navigation, downloads), group summaries and the quietest ones (importance MIN) stay on the
+  phone. An app's notification that it hides on the lock screen goes only as "New notification". An update that says
+  the same again is not sent.
+- **Who gets them.** Every paired computer that is connected at that moment. A notification is not kept for a computer
+  that comes later, and computers do not pass notifications on to each other.
+- **One direction.** Phone to computers only. Clearing a notification on the phone does not clear it on the computer
+  yet: `key` is in the message so that a later version can.
+- **On the computer** they are the system's own notifications, so they stay in its list: Notification Center on a Mac,
+  which asks once whether Orlok may show them, the notification list on Windows, through an icon of Orlok's own in the
+  taskbar's corner that goes a minute after the last one, and the desktop's notification service on Linux, over D-Bus.
+  The title is the notification's, the line under it the app and the phone, then the text. `platform/notes.blood`.
+- **Choosing apps.** The list is the apps on the phone's home screen, by name. The choices live in Java's
+  `SharedPreferences`; the screen shows them and asks Java to change them.
 
 ## Order of work
 

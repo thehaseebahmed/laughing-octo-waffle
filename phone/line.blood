@@ -12,7 +12,7 @@ pub struct Device {
 
 @derive(Eq, Show, std.Json)
 pub struct Line {
-    /// use, keep, code, ask, wrong, paired, unpaired, peers, listening or broken.
+    /// use, keep, code, ask, wrong, paired, unpaired, peers, listening, broken or note.
     pub news: str
     pub text: str = ""
     pub device: str = ""
@@ -35,6 +35,8 @@ pub fn Line.of(n: link.News) -> phone.Line {
         .Peers { peers } => phone.Line { news: "peers", devices: [phone.Device { id: p.id.clone(), name: p.name.clone(), system: p.system.clone(), online: p.online } for p in peers] }
         .Listening { address } => phone.Line { news: "listening", address: address.clone() }
         .Unreadable { path } => phone.Line { news: "broken", address: path.clone() }
+        // Only a phone sends these, so one comes to a phone only from another phone. The screen leaves it out.
+        .Note { note, device } => phone.Line { news: "note", text: note.text.clone(), device: device.clone() }
     }
 }
 
@@ -45,12 +47,46 @@ pub fn Line.read(text: str) -> Option<phone.Line> {
     .Some(l)
 }
 
-/// What the rest of the app tells the sync: copied, forget, stop or name.
+/// What the rest of the app tells the sync: copied, note, forget, stop-pairing, name, not-used or stop.
 @derive(Eq, Show, std.Json)
 pub struct Order {
     @std.Json(rename: "do") pub act: str
     pub text: str = ""
     pub id: str = ""
+    /// A note's app and title.
+    pub app: str = ""
+    pub title: str = ""
+    pub when: u64 = 0
+}
+
+/// One app that may post notifications, as the phone's settings list it.
+@derive(Eq, Show, std.Json)
+pub struct App {
+    pub id: str
+    pub name: str = ""
+    /// Whether its notifications go to the computers when only chosen apps' do.
+    pub on: bool = false
+}
+
+/// Which notifications go to the paired computers. Java keeps it and tells the screen.
+@derive(Eq, Show, std.Json)
+pub struct Notes {
+    /// off, all or chosen.
+    pub mode: str = "off"
+    /// Whether Android lets Orlok read notifications, which the person allows in Android's settings.
+    pub access: bool = false
+    pub apps: Vec<phone.App> = []
+}
+
+pub fn Notes.read(text: str) -> Option<phone.Notes> {
+    let .Ok(n) = try std.json.decode<phone.Notes>(text) else { return .None }
+    .Some(n)
+}
+
+pub fn Notes.chosen(n: phone.Notes) -> u64 {
+    let k: u64 = 0
+    for a in n.apps { if a.on { k += 1 } }
+    k
 }
 
 pub fn Order.read(text: str) -> Option<phone.Order> {

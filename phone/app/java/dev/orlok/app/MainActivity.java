@@ -29,6 +29,12 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** Back from Android's settings, where the person may have let Orlok read notifications. */
+    @Override protected void onResume() {
+        super.onResume();
+        if (view != null) Notes.changed(this);
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         // Android hands over the clipboard only now, and the sync leaves out what it sent or got already.
