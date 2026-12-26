@@ -335,7 +335,8 @@ osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write
 cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
 # A file, as the Finder copies it: kept by its path, put back as a file, and when it is gone that is said.
 mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Report.txt"
-copy_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(argv) { const b = $.NSPasteboard.generalPasteboard; b.clearContents; b.writeObjects($([$.NSURL.fileURLWithPath(argv[0])])) }' "$1" > /dev/null; }
+# AppleScript puts a file on the clipboard as the Finder's Copy does, with its file URL.
+copy_file() { osascript -e "set the clipboard to (POSIX file \"$1\")" > /dev/null; }
 copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
 copy_file "$home/Documents/Quarterly Report.txt"
 # What the pasteboard holds says why, when the file is not kept.
@@ -382,7 +383,7 @@ press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it di
 press 'keystroke "quarterly"'; sleep 0.7; shot 52-launcher-files
 press 'key code 36'; wait_for "a file in the launcher did not open" pgrep -qx TextEdit; pkill -x TextEdit || true
 # An app that runs: its actions quit it.
-sleep 1; open -a TextEdit; wait_for "TextEdit did not open" pgrep -qx TextEdit; sleep 1.5
+sleep 1; /usr/bin/open -a TextEdit; wait_for "TextEdit did not open" pgrep -qx TextEdit; sleep 1.5
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open to quit an app"
 press 'keystroke "textedit"'; sleep 0.5; press 'keystroke "k" using command down'; sleep 0.4; shot 54-app-actions
 press 'key code 53'; press 'key code 12 using {control down, shift down}'
