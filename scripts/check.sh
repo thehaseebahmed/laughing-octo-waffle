@@ -14,12 +14,16 @@ case "$(uname -s)" in
     *) os=windows ;;
 esac
 ours="core calc sync link phone view platform app pictures"
+# One run takes at most 500 tests, so the sync packages, which never touch a window, go in a run of their own.
+launcher="core calc view platform app pictures"
+synced="sync link phone"
 step() { printf '\n== %s\n' "$*"; "$@"; }
 
 step blood pkg fetch # the packages in package.lock, checked against their hashes
 step blood check
 step blood lint $ours
-step blood test $ours
+step blood test $launcher
+step blood test $synced
 [ "${1:-}" != quick ] || exit 0
 
 rm -rf out
