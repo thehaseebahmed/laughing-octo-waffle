@@ -21,6 +21,7 @@ mkdir -p "$work/lib/arm64-v8a" "$work/res/mipmap-mdpi" "$work/res/mipmap-xxxhdpi
 
 step() { printf '\n== %s\n' "$*"; "$@"; }
 
+step blood pkg fetch # the packages in package.lock, checked against their hashes
 step blood build phone.app.main --emit cdylib --target android-arm64 -o "$work/lib/arm64-v8a/liborlok.so"
 
 # The launcher's own icon and type.
