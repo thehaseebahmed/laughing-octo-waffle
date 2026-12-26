@@ -39,6 +39,9 @@ pub struct NodeBuild {
 pub struct PiLook {
     pub path: str
     pub version: str
+    /// On Windows npm installs Pi as a batch file, so `path` is then Pi's own `cli.js` and this is the `node.exe` that
+    /// runs it. Empty where `path` runs by itself.
+    pub node: str = ""
 }
 
 /// What the person chose when a Pi was found. Kept in the settings.
@@ -383,3 +386,58 @@ pub fn SetupProblem.said(p: core.SetupProblem) -> str {
         .Silent => "The new Pi did not answer."
     }
 }
+
+/// The processor that `uname -m`, `/proc/sys/kernel/arch` or Windows' `PROCESSOR_ARCHITECTURE` names.
+pub fn cpu_named(name: str) -> core.Cpu {
+    let n = name.trim()
+    if n.eq_ignore_ascii_case("x86_64") || n.eq_ignore_ascii_case("amd64") || n.eq_ignore_ascii_case("x64") { return .X64 }
+    if n.eq_ignore_ascii_case("aarch64") || n.eq_ignore_ascii_case("arm64") { return .Arm64 }
+    .Other
+}
+
+/// The SHA-256 in what `shasum`, `sha256sum` or `certutil` printed: the first 64 hex digits on one line, spaces
+/// left out, in lower case.
+pub fn sha256_in(said: str) -> Option<str> {
+    for line in said.split("\n") {
+        let digits: Vec<u8> = []
+        for b in std.bytes.of_str(line).view_of() {
+            if b == 32 || b == 9 || b == 13 { if digits.len() == 64 { break } else { continue } }
+            let hex = (b >= 48 && b <= 57) || (b >= 97 && b <= 102)
+            if hex { digits.push(b) } else if b >= 65 && b <= 70 { digits.push(b + 32) } else { break }
+        }
+        if digits.len() == 64 { return .Some(std.text.from_utf8_lossy(digits)) }
+    }
+    .None
+}
+
+/// Where a Pi installed with npm can be, in the order to look: each folder of `PATH`, then npm's global folder.
+pub fn pi_candidates(system: core.System, path: str, home: str, appdata: str, npm_prefix: str) -> Vec<str> {
+    let windows = system == .Windows
+    let sep = if windows { ";" } else { ":" }
+    let slash = if windows { "\\" } else { "/" }
+    let name = if windows { "pi.cmd" } else { "pi" }
+    let folders: Vec<str> = []
+    for f in path.split(sep) { if !f.trim().is_empty() { folders.push(core.without_end(f.trim(), slash)) } }
+    if windows {
+        if !appdata.is_empty() { folders.push("$appdata\\npm") }
+    } else {
+        if !npm_prefix.is_empty() { folders.push("$npm_prefix/bin") }
+        if !home.is_empty() { folders.push("$home/.npm-global/bin") }
+        folders.push("/usr/local/bin")
+        if system == .Mac { folders.push("/opt/homebrew/bin") }
+    }
+    let out: Vec<str> = []
+    for f in folders {
+        let file = "$f$slash$name"
+        if !out.contains(file) { out.push(file) }
+    }
+    out
+}
+
+/// Pi's own program beside the batch file that npm makes on Windows.
+pub fn pi_cli_beside(cmd_file: str) -> str {
+    let folder = if (try cmd_file.rfind("\\")) is .Ok(i) { cmd_file[0..i].clone() } else { "." }
+    "$folder\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"
+}
+
+priv fn without_end(s: str, end: str) -> str { if s.len() > end.len() && s.ends_with(end) { s[0..s.len() - end.len()].clone() } else { s.clone() } }

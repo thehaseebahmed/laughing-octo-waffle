@@ -367,8 +367,8 @@ to rely on it yet. The question itself never leaves the machine.
 ## AI, through Pi
 
 Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child process and speaks Pi's RPC protocol: one
-JSON object per line on Pi's standard input and output. Issue #60 builds it in parts, and so far only the decisions are
-there, with nothing wired to the window:
+JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions and the
+system's part are there, and `orlok ai-setup` runs the set-up from a terminal, but nothing is wired to the window:
 
 - `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
   Only a line feed ends a line, since U+2028 is text inside a JSON string.
@@ -378,6 +378,20 @@ there, with nothing wired to the window:
   check, unpack, install and verify Orlok's own copy of Node.js and Pi, each a step that the platform reports back on.
   Node.js's archive is checked against a SHA-256 written in that file, and Pi's packages against `ai/pi/package-lock.json`.
   An update of that copy is set up beside the old one, which keeps working until the new one answers.
+
+- `platform/ai_setup.blood` carries out each step. Every slow one is a child process that is looked at now and then:
+  `pi --version` for a Pi on `PATH` or in npm's global folder, curl for the download (no time limit, only a limit on
+  stalling, and retries that go on where they stopped), `shasum`, `certutil` or `sha256sum` for the hash, the system's
+  own `tar` for the archive, which on Windows reads zip files, and `npm ci --ignore-scripts` run by that Node.js itself,
+  so that nothing depends on a shell or on `PATH`. A copy is put together in `ai/.part-runtime-…` and renamed into
+  place only after its Pi answered, so a cancel, a failure or a crash leaves what was there.
+- `platform/pi.blood` starts Pi with `std.sys.spawn_io`, writes lines, takes the whole lines it wrote since the last
+  look, reads its error output only so that a full pipe never stops it, and ends it by closing its input, stopping it
+  after three seconds. `core.pi_start` says how: `--mode rpc` with no tools, no MCP, no extensions, skills, templates
+  or project files, a launcher's system prompt instead of Pi's coding one, and for Orlok's own copy
+  `PI_CODING_AGENT_DIR=ai/agent` and `PI_SKIP_VERSION_CHECK=1`. API keys go in its environment only.
+- `ai/` is `ai` in the memory folder on macOS and Linux, and `%LOCALAPPDATA%\Orlok\ai` on Windows, because it is large:
+  about 360 MB once set up. The package carries `ai/pi/package.json` and its lock file, which npm installs from.
 
 `tests/fixtures/pi-rpc.jsonl` is what a real Pi 1.12 wrote, and its README says how it was recorded.
 

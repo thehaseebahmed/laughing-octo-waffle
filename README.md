@@ -118,6 +118,9 @@ orlok unhook                   # end starting with the computer, and give GNOME 
 `orlok files report 2026` prints the best matching files, and `orlok rates` prints the exchange rates. `--rates URL` takes those from a
 server or a file of your own.
 
+`orlok ai-setup` downloads Node.js and [Pi](https://pi.dev/), about 60 to 90 MB, and sets up Orlok's own copy of Pi for the AI
+features that are on their way. Nothing uses it yet, and nothing downloads it unless you run this.
+
 ## Work on it
 
 - [How to build a feature](CONTRIBUTING.md), and [the open issues](https://github.com/thehaseebahmed/laughing-octo-waffle/issues)

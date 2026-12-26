@@ -242,3 +242,70 @@ priv fn pi_field(v: std.json.Value, key: str) -> Option<std.json.Value> {
 priv fn pi_word(v: std.json.Value, key: str) -> str { if pi_field(v, key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 priv fn pi_flag(v: std.json.Value, key: str) -> bool { if pi_field(v, key) is .Some(x) { x.as_bool() ?? false } else { false } }
 priv fn pi_whole(v: std.json.Value, key: str) -> i64 { if pi_field(v, key) is .Some(x) { x.as_i64() ?? 0 } else { 0 } }
+
+/// What Pi is told it is. Pi's own prompt calls it a coding assistant.
+pub const PI_PROMPT: str = "You answer questions inside Orlok, a keyboard launcher. Answer briefly and directly, in plain text. You cannot see the person's screen, files or apps, and you cannot act on them."
+
+/// Which program to start for Pi, how, where and with what added to its environment.
+@derive(Eq, Show)
+pub struct PiStart {
+    pub program: str
+    pub args: Vec<str>
+    pub folder: str
+    pub env: Vec<(str, str)>
+}
+
+/// Where AI's files are, and on which system.
+@derive(Eq, Show)
+pub struct AiPlaces {
+    /// `ai/` in Orlok's own folder for large data.
+    pub ai: str
+    pub system: core.System
+}
+
+/// The system's path separator.
+pub fn AiPlaces.sep(p: core.AiPlaces) -> str { if p.system == .Windows { "\\" } else { "/" } }
+
+pub fn AiPlaces.join(p: core.AiPlaces, parts: [str]) -> str {
+    let sep = p.sep()
+    let out = p.ai.clone()
+    for part in parts { out = "$out$sep$part" }
+    out
+}
+
+/// Node.js in a copy, once unpacked and renamed to `node`.
+pub fn AiPlaces.node(p: core.AiPlaces, copy: str) -> str {
+    if p.system == .Windows { p.join([copy.clone(), "node", "node.exe"]) } else { p.join([copy.clone(), "node", "bin", "node"]) }
+}
+
+/// npm's own program in a copy, which its Node.js runs, so that nothing depends on a shell or on `PATH`.
+pub fn AiPlaces.npm_cli(p: core.AiPlaces, copy: str) -> str {
+    if p.system == .Windows { p.join([copy.clone(), "node", "node_modules", "npm", "bin", "npm-cli.js"]) } else { p.join([copy.clone(), "node", "lib", "node_modules", "npm", "bin", "npm-cli.js"]) }
+}
+
+/// Pi's program in a copy, which its Node.js runs.
+pub fn AiPlaces.pi_cli(p: core.AiPlaces, copy: str) -> str {
+    p.join([copy.clone(), "pi", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js"])
+}
+
+/// How Orlok starts Pi for a chat: RPC, no tools of any kind, and nothing of a project or of Pi's extensions loaded.
+/// `keys` are the API keys from the system's own store, as the environment variables Pi reads. None when no Pi is set up.
+pub fn pi_start(using: core.PiInUse, places: core.AiPlaces, keys: [(str, str)], keep_chats: bool) -> Option<core.PiStart> {
+    let args: Vec<str> = []
+    let env: Vec<(str, str)> = []
+    let program = match using {
+        .None => return .None
+        .Linked { pi } => if pi.node.is_empty() { pi.path.clone() } else { args.push(pi.path.clone()); pi.node.clone() }
+        .Own { copy, .. } => {
+            args.push(places.pi_cli(copy))
+            // Orlok's copy never touches ~/.pi and never updates itself.
+            env.push(("PI_CODING_AGENT_DIR", places.join(["agent"])))
+            env.push(("PI_SKIP_VERSION_CHECK", "1"))
+            places.node(copy)
+        }
+    }
+    for a in ["--mode", "rpc", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-approve", "--system-prompt", core.PI_PROMPT] { args.push(a.clone()) }
+    if keep_chats { args.push("--session-dir"); args.push(places.join(["sessions"])) } else { args.push("--no-session") }
+    for (k, v) in keys { if !k.is_empty() && !v.is_empty() { env.push((k.clone(), v.clone())) } }
+    .Some(core.PiStart { program, args, folder: places.ai.clone(), env })
+}

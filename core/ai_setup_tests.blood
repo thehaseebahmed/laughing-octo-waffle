@@ -213,3 +213,24 @@ test "versions compare part by part, as numbers" {
     assert core.pi_version_of("1.12.0\n") == .Some("1.12.0") && core.pi_version_of("pi v1.13.2") == .Some("1.13.2")
     assert core.pi_version_of("") == .None && core.pi_version_of("command not found") == .None
 }
+
+test "the processor's name, however the system writes it" {
+    assert core.cpu_named("x86_64\n") == .X64 && core.cpu_named("AMD64") == .X64 && core.cpu_named("aarch64") == .Arm64 && core.cpu_named("ARM64") == .Arm64
+    assert core.cpu_named("") == .Other && core.cpu_named("riscv64") == .Other && core.cpu_named("x86") == .Other
+}
+
+test "the hash is read from what each system's tool prints" {
+    let h = "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+    assert core.sha256_in("$h  /tmp/node.tar.gz\n") == .Some(h.clone())
+    assert core.sha256_in("SHA256 hash of C:\\x\\node.zip:\r\nDDE10A3A9DC4B3A942ECD0AEF322DD9ED3AD869EEBE7988CFBA8101EFD6EA937\r\nCertUtil: -hashfile command completed successfully.\r\n") == .Some(h.clone())
+    // An older certutil puts a space between the bytes.
+    assert core.sha256_in("SHA256 hash of x:\r\ndd e1 0a 3a 9d c4 b3 a9 42 ec d0 ae f3 22 dd 9e d3 ad 86 9e eb e7 98 8c fb a8 10 1e fd 6e a9 37\r\n") == .Some(h.clone())
+    assert core.sha256_in("") == .None && core.sha256_in("sha256sum: x: No such file or directory\n") == .None && core.sha256_in("${h}0\n") == .None
+}
+
+test "a Pi is looked for on PATH first, then in npm's global folder" {
+    assert core.pi_candidates(.Linux, "/usr/bin:/home/sam/bin/::/usr/local/bin", "/home/sam", "", "") == ["/usr/bin/pi", "/home/sam/bin/pi", "/usr/local/bin/pi", "/home/sam/.npm-global/bin/pi"]
+    assert core.pi_candidates(.Mac, "/usr/bin", "/Users/sam", "", "/opt/npm") == ["/usr/bin/pi", "/opt/npm/bin/pi", "/Users/sam/.npm-global/bin/pi", "/usr/local/bin/pi", "/opt/homebrew/bin/pi"]
+    assert core.pi_candidates(.Windows, "C:\\Windows;C:\\Program Files\\nodejs\\", "", "C:\\Users\\sam\\AppData\\Roaming", "") == ["C:\\Windows\\pi.cmd", "C:\\Program Files\\nodejs\\pi.cmd", "C:\\Users\\sam\\AppData\\Roaming\\npm\\pi.cmd"]
+    assert core.pi_cli_beside("C:\\Users\\sam\\AppData\\Roaming\\npm\\pi.cmd") == "C:\\Users\\sam\\AppData\\Roaming\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"
+}
