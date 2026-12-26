@@ -9,7 +9,8 @@ on:
 permissions:
   contents: write # only to publish pictures to the screenshots branch
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  # An edit that keeps the base runs nothing, so it gets a group of its own rather than cancel the checks under way.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && '-edit' || '' }}
   cancel-in-progress: true
 jobs:
   check:
