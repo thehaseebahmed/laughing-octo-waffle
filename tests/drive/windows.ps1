@@ -434,6 +434,24 @@ if ($LASTEXITCODE -ne 0) { Fail "the command line found no page for bank" }
 Press 0x0D; Start-Sleep -Milliseconds 500
 if (((Get-Clipboard) -join "`n") -ne $page) { Fail "the clipboard has '$((Get-Clipboard) | Select-Object -First 3)' and not the page for bank" }
 function Until-True($test, $why) { for ($i = 0; $i -lt 100; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; $null = Shot "failed"; Fail $why }
+# Menu items: a small program with a classic menu, as older programs have it. Return on File > Stamp renames its window,
+# which only that item's command does.
+@'
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object System.Windows.Forms.Form; $f.Text = 'menu-paper'
+$menu = New-Object System.Windows.Forms.MainMenu; $file = $menu.MenuItems.Add('&File')
+$stamp = New-Object System.Windows.Forms.MenuItem '&Stamp'; $stamp.Shortcut = 'CtrlS'; $stamp.add_Click({ $f.Text = 'menu-stamped' })
+$null = $file.MenuItems.Add($stamp); $null = $file.MenuItems.Add('&Close'); $null = $menu.MenuItems.Add('&Help').MenuItems.Add('&About')
+$f.Menu = $menu; [System.Windows.Forms.Application]::Run($f)
+'@ | Set-Content -Encoding utf8 "$Out\menu-paper.ps1"
+$menuPaper = Start-Process powershell -PassThru -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$Out\menu-paper.ps1"
+Until-True { $menuPaper.Refresh(); $menuPaper.MainWindowHandle -ne [IntPtr]::Zero } "the program with a classic menu did not open"
+$null = [Win]::SetForegroundWindow($menuPaper.MainWindowHandle); Until-True { [Win]::GetForegroundWindow() -eq $menuPaper.MainWindowHandle } "the program with a classic menu did not come in front"
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("search menu bar items"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 1500
+$null = Shot "79-menu-items"
+[System.Windows.Forms.SendKeys]::SendWait("stamp"); Start-Sleep -Milliseconds 400; Press 0x0D
+Until-True { $menuPaper.Refresh(); $menuPaper.MainWindowTitle -eq "menu-stamped" } "File > Stamp was not pressed: the window is called '$($menuPaper.MainWindowTitle)'"
+$menuPaper.Kill()
 # A picture: kept with a small copy, and put back on the clipboard byte for byte.
 $bitmap = New-Object System.Drawing.Bitmap 900, 500
 $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush ((New-Object System.Drawing.Point 0, 0), (New-Object System.Drawing.Point 900, 0), [System.Drawing.Color]::FromArgb(59, 111, 224), [System.Drawing.Color]::FromArgb(232, 116, 59))

@@ -1,0 +1,84 @@
+// Follows MenuSearchSession.swift, MenuSearchScreen.swift and MenuSearchCoordinator.swift in Tinycast's
+// Features/MenuSearch.
+/// The screen of menu items. The app in front is fixed when the screen opens, and it is the one that gets the press.
+/// Its menus are read anew each time, away from the window, and what was read is let go when the screen closes.
+namespace core
+
+@derive(Eq, Show)
+pub struct BarScreen {
+    pub target: core.MenuTarget = .NoApplication
+    /// The app's own number, as the system gave it when the screen opened: a process on a Mac, a window elsewhere.
+    pub handle: u64 = 0
+    /// The launcher's entry for the app, for its icon on every row. Empty when there is none.
+    pub app_id: str = ""
+    pub items: Vec<core.BarItem> = []
+    /// The app has to sort out the target and read its menus.
+    pub due: bool = false
+    pub reading: bool = false
+    /// A Mac's, while Orlok may not use Accessibility.
+    pub locked: bool = false
+}
+
+/// What the app found out about the app in front, and starts reading if it can be searched.
+pub fn Palette.aim_menus(mut p: core.Palette, target: core.MenuTarget, handle: u64, app_id: str, locked: bool) {
+    if p.mode != .MenuItems { return }
+    let reading = target is .Searchable && !locked
+    p.bar = core.BarScreen { target: target.clone(), handle, app_id: app_id.clone(), reading, locked }
+    p.arrange()
+    p.land()
+}
+
+/// Takes what was read. Items for another app, or for a screen that closed, are dropped.
+pub fn Palette.take_menus(mut p: core.Palette, handle: u64, move items: Vec<core.BarItem>) -> bool {
+    if p.mode != .MenuItems || !p.bar.reading || handle != p.bar.handle { return false }
+    p.bar.items = move items
+    p.bar.reading = false
+    p.arrange()
+    p.land()
+    true
+}
+
+/// While browsing, a section per menu of the bar, as the walk found them one after the other. A search ranks across
+/// menus, so it is one section. Either way the rows stay in the order Return counts them in.
+fn Palette.menu_sections(p: core.Palette) -> Vec<core.Section> {
+    if p.bar.reading { return [] }
+    if !p.query.trim().is_empty() {
+        let found = core.bar_items_found(p.bar.items, p.query)
+        return if found.is_empty() { [] } else { [core.Section { title: "Results", entries: found }] }
+    }
+    let out: Vec<core.Section> = []
+    for i in 0..p.bar.items.len() {
+        let menu = p.bar.items[i].menu()
+        let n = out.len()
+        if n > 0 && out[n - 1].title == menu { out[n - 1].entries.push(i) } else { out.push(core.Section { title: menu, entries: [i] }) }
+    }
+    out
+}
+
+/// The item that is selected on its screen.
+pub fn Palette.chosen_bar_item(p: core.Palette) -> Option<core.BarItem> {
+    if p.mode != .MenuItems { return .None }
+    .Some(p.bar.items[p.index_at(p.selected)?].clone())
+}
+
+/// What a row says under its name: the way to it below the section's menu while browsing, and all of it in a search,
+/// since then there is one section. Never the name itself, which the row already says.
+pub fn Palette.bar_item_way(p: core.Palette, i: core.BarItem) -> str { if p.query.trim().is_empty() { i.submenu_path() } else { i.menu_path() } }
+
+/// What Return does: press the item in the app the screen was opened for, or ask for Accessibility.
+fn Palette.menu_outcome(p: core.Palette) -> core.Outcome {
+    if p.bar.locked { return .AllowMenus }
+    let i = p.chosen_bar_item() ?? return .None
+    .PressMenuItem { handle: p.bar.handle, path: i.parents.clone(), title: i.title.clone(), command: i.command }
+}
+
+/// What the screen says when it has no rows.
+pub fn Palette.no_menu_items(p: core.Palette) -> str {
+    match p.bar.target {
+        .Searchable { name } => if p.bar.locked { "Searching menus needs Accessibility. Press Return to allow it" } else if p.bar.reading || p.bar.due { "Reading menu…" } else if !p.query.trim().is_empty() { "No matching menu items" } else { "No menu items found in $name" }
+        .Excluded { name } => "Menu search is turned off for $name"
+        .Itself => "${core.NAME} has no menu to search"
+        .MenuLess { name } => "$name has no menu that ${core.NAME} can read"
+        .NoApplication => if p.bar.due { "Reading menu…" } else { "No application to search" }
+    }
+}

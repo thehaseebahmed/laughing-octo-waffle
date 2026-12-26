@@ -57,7 +57,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Window management | Native | Native | Native | No | Off until switched on. Halves, quarters, three fourths, thirds, sizes, nudges, edges and other displays, a gap and two kinds of repeat, as Tinycast places them. Restore goes back to before the first move. Sizes of one's own, in points or parts of the display, at one of nine places, from the settings file. Toggle Fullscreen on a Mac and on X11, where a command on a window in full screen takes it out first. A Mac needs Accessibility. Switching spaces with a swipe is left out. Wayland apps cannot move other apps' windows |
 | Window layouts, rooms | Native | Native | Native | No | Same |
 | Automatic tiling | Native | Native | Native | Partly | Not in Tinycast, see #65. Wayland: only on Hyprland and Sway, through their own commands |
-| Menu bar search | Native | Partly | No | No | Windows: only apps with classic menus |
+| Menu bar search | Native | Partly | No | No | The app in front when the screen opens, read in another copy of the program with one second for all of it, never opening a menu. A section per menu, and one ranked list once something is typed. Return looks again and presses the item only if it is still there and enabled. A Mac needs Accessibility, and leaves out the Apple menu. Windows: only programs with a classic menu, pressed with `WM_COMMAND`. Linux has no common way, so the command is hidden. Apps in `navigation.menuSearchDisabledApps` are not read |
 | Uninstall an app | Native | Partly | Partly | Partly | Elsewhere, hand over to the system's uninstaller |
 
 ## Larger features

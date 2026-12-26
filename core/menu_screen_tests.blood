@@ -1,0 +1,129 @@
+// The screen of menu items, as MenuSearchSessionTests.swift and Tinycast's menu-search.md describe it.
+namespace core
+
+priv fn bar_palette() -> core.Palette {
+    let entries = core.own_commands()
+    entries.push(core.Entry { id: "TextEdit.app", title: "TextEdit", kind: .Application })
+    let p = core.Palette.new(move entries, [])
+    p.settings.menus_able = true
+    p.in_front = "TextEdit"
+    p.arrange()
+    let _ = p.on(.Shortcut { id: core.SEARCH_MENU_ITEMS.clone(), shown: false })
+    p
+}
+
+priv fn bar_read() -> Vec<core.BarItem> {
+    [
+        core.BarItem { title: "New", parents: ["File"], shortcut: core.menu_shortcut("N", 0) },
+        core.BarItem { title: "Save", parents: ["File"], shortcut: core.menu_shortcut("S", 0) },
+        core.BarItem { title: "Copy", parents: ["Edit"] },
+        core.BarItem { title: "Show Fonts", parents: ["Format", "Font"] },
+    ]
+}
+
+priv fn bar_aimed() -> core.Palette {
+    let p = bar_palette()
+    p.aim_menus(.Searchable { name: "TextEdit" }, 42, "TextEdit.app", false)
+    p
+}
+
+priv fn bar_rows(p: core.Palette) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in p.sections { for i in s.entries { out.push(p.bar.items[i].title.clone()) } }
+    out
+}
+
+test "the screen opens waiting for the app, reading, and then shows a section per menu" {
+    let p = bar_palette()
+    assert p.mode == .MenuItems && p.bar.due && p.nothing() == "Reading menu…"
+    p.aim_menus(.Searchable { name: "TextEdit" }, 42, "TextEdit.app", false)
+    assert !p.bar.due && p.bar.reading && p.row_count() == 0 && p.nothing() == "Reading menu…"
+    assert p.take_menus(42, bar_read())
+    assert [s.title.clone() for s in p.sections] == ["File", "Edit", "Format"]
+    assert bar_rows(p) == ["New", "Save", "Copy", "Show Fonts"]
+    assert p.bar_item_way(p.bar.items[3]) == "Font"
+}
+
+test "typing ranks across menus in one section, and clearing it brings the menus back" {
+    let p = bar_aimed()
+    let _ = p.take_menus(42, bar_read())
+    let _ = p.on(.Query { text: "fon" })
+    assert p.sections.len() == 1 && p.sections[0].title == "Results" && bar_rows(p)[0] == "Show Fonts"
+    assert p.bar_item_way(p.bar.items[3]) == "Format → Font"
+    let _ = p.on(.Query { text: "zzzz" })
+    assert p.row_count() == 0 && p.nothing() == "No matching menu items"
+    let _ = p.on(.Query { text: "" })
+    assert p.sections.len() == 3
+}
+
+test "Return presses the chosen item in the app the screen was opened for" {
+    let p = bar_aimed()
+    let _ = p.take_menus(42, bar_read())
+    let _ = p.on(.Move { down: true })
+    assert p.verb() == .Some("Activate Menu Item")
+    assert p.on(.Activate) == .PressMenuItem { handle: 42, path: ["File"], title: "Save", command: 0 }
+}
+
+test "what was read for another app, or after the screen closed, is dropped" {
+    let p = bar_aimed()
+    assert !p.take_menus(7, bar_read()) && p.bar.reading
+    // A newer app takes over: what the older one gives back counts for nothing.
+    p.aim_menus(.Searchable { name: "Notes" }, 9, "", false)
+    assert !p.take_menus(42, bar_read()) && p.take_menus(9, bar_read())
+    // Opened from the launcher, Escape goes back to it.
+    let q = core.Palette.new(core.own_commands(), [])
+    q.settings.menus_able = true
+    q.push(.MenuItems)
+    q.aim_menus(.Searchable { name: "TextEdit" }, 42, "", false)
+    let _ = q.on(.Escape)
+    assert q.mode == .Launcher && !q.take_menus(42, bar_read())
+}
+
+test "without Accessibility the screen says so, and Return asks for it" {
+    let p = bar_palette()
+    p.aim_menus(.Searchable { name: "TextEdit" }, 42, "TextEdit.app", true)
+    assert !p.bar.reading && p.nothing() == "Searching menus needs Accessibility. Press Return to allow it"
+    assert p.verb() == .Some("Allow") && p.on(.Activate) == .AllowMenus
+}
+
+test "apps that cannot be searched say why" {
+    let p = bar_palette()
+    p.aim_menus(.Excluded { name: "Terminal" }, 3, "", false)
+    assert !p.bar.reading && p.nothing() == "Menu search is turned off for Terminal"
+    p.aim_menus(.MenuLess { name: "Dock" }, 3, "", false)
+    assert p.nothing() == "Dock has no menu that Orlok can read"
+    p.aim_menus(.NoApplication, 0, "", false)
+    assert p.nothing() == "No application to search" && p.on(.Activate) == .None
+}
+
+test "the app's own entry is wanted for its icon once there are rows" {
+    let p = bar_aimed()
+    assert p.entries_in_view().is_empty()
+    let _ = p.take_menus(42, bar_read())
+    assert p.place_of("TextEdit.app") is .Some(at) && p.entries_in_view() == [at]
+}
+
+test "the command is there only where menus can be read, and the screen starts fresh each time" {
+    let p = core.Palette.new(core.own_commands(), [])
+    let at = p.place_of(core.SEARCH_MENU_ITEMS) ?? return
+    assert !p.settings.shows(p.entries[at])
+    p.settings.menus_able = true
+    assert p.settings.shows(p.entries[at]) && Mode.of(core.SEARCH_MENU_ITEMS) == .Some(.MenuItems)
+    let q = bar_aimed()
+    let _ = q.take_menus(42, bar_read())
+    let _ = q.on(.Escape)
+    let _ = q.on(.Shortcut { id: core.SEARCH_MENU_ITEMS.clone(), shown: false })
+    assert q.bar.due && q.bar.items.is_empty()
+}
+
+test "menus takes a file to answer in and an app's number" {
+    assert Command.parse(["menus", "--into", "/cache/menus.txt", "42"]) == .Menus { target: 42, into: "/cache/menus.txt" }
+    assert Command.parse(["menus", "--into", "/cache/menus.txt", "x"]) is .Refused
+    assert Command.parse(["menus"]) is .Refused
+}
+
+test "losing Accessibility while reading drops what the walk gives back" {
+    let p = bar_aimed()
+    p.aim_menus(.Searchable { name: "TextEdit" }, 42, "TextEdit.app", true)
+    assert !p.take_menus(42, bar_read()) && p.bar.items.is_empty() && p.on(.Activate) == .AllowMenus
+}

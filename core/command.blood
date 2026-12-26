@@ -38,6 +38,9 @@ pub enum Command {
     /// Print what the system's dictionaries say a word means, or with `into` write their answer there for the running
     /// copy, which starts this so that a look-up never runs on the window's thread. A Mac's.
     Define { term: str, into: str }
+    /// Read the menu bar of an app, by the number the system gives it, into `into`, for the running copy, which starts
+    /// this so that reading never holds the window up.
+    Menus { target: u64, into: str }
     /// Print why the arguments make no sense, and fail.
     Refused { why: str }
 }
@@ -82,6 +85,8 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "define" && args.len() > 3 && args[1] == "--into" { return .Define { term: joined_words(args[3..args.len()]), into: args[2].clone() } }
     if args[0] == "define" && args.len() > 1 && args[1] != "--into" { return .Define { term: joined_words(args[1..args.len()]), into: "" } }
     if args[0] == "define" { return .Refused { why: "define needs a word" } }
+    if args[0] == "menus" && args.len() == 4 && args[1] == "--into" { let target = std.num.parse_u64(args[3]) ?? return .Refused { why: "menus needs an app's number" }; return .Menus { target, into: args[2].clone() } }
+    if args[0] == "menus" { return .Refused { why: "menus needs --into, a file and an app's number" } }
     if args[0] == "preview" { return if args.len() == 3 { .Preview { from: args[1].clone(), to: args[2].clone() } } else { .Refused { why: "preview needs a picture and a file to write" } } }
     if args[0] == "picture" { return if args.len() == 4 { .Picture { from: args[1].clone(), folder: args[2].clone(), answer: args[3].clone() } } else { .Refused { why: "picture needs a file, a folder and a file to answer in" } } }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }

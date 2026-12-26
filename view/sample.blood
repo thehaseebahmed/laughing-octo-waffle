@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, Dictionary, DictionaryNothing }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, Dictionary, DictionaryNothing, MenuItems, MenuItemsNone }
 
-pub const SAMPLES: [view.Sample; 69] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .Dictionary, .DictionaryNothing]
+pub const SAMPLES: [view.Sample; 71] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .Dictionary, .DictionaryNothing, .MenuItems, .MenuItemsNone]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -77,6 +77,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .EmojiTones => "emoji-tones"
         .Dictionary => "dictionary"
         .DictionaryNothing => "dictionary-nothing"
+        .MenuItems => "menu-items"
+        .MenuItemsNone => "menu-items-none"
         .HistoryEmpty => "history-empty"
         .Question => "question"
     }
@@ -320,6 +322,14 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             let _ = p.on(.Query { text: word.clone() })
             let _ = p.take_meaning(word, if s == .Dictionary { core.meaning_of_answer(word, SAMPLE_PAGE) } else { .None })
         }
+        .MenuItems | .MenuItemsNone => {
+            p.settings.menus_able = true
+            p.in_front = if s == .MenuItems { "Firefox" } else { "Calculator" }
+            let _ = p.on(.Shortcut { id: core.SEARCH_MENU_ITEMS.clone(), shown: false })
+            if s == .MenuItemsNone { p.aim_menus(.MenuLess { name: "Calculator" }, 12, "app.Calculator", false); return p }
+            p.aim_menus(.Searchable { name: "Firefox" }, 11, "app.Firefox", false)
+            let _ = p.take_menus(11, sample_menu_items())
+        }
         .LongSum => { let _ = p.on(.Query { text: "average of 12.5, 18.25, 31.75, 44.125 and 1200000 / 7" }) }
         .ColourCard | .ColourActions => {
             let _ = p.on(.Query { text: "#FF5733" })
@@ -411,6 +421,21 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 }
 
 /// Open windows: two of Firefox, one of a terminal, a minimised one and one of an app the launcher does not know.
+/// A made-up menu bar, as a browser might have it.
+priv fn sample_menu_items() -> Vec<core.BarItem> {
+    let out: Vec<core.BarItem> = []
+    for (title, parents, key, mods) in [
+        ("New Tab", "File", "T", 0u64), ("New Window", "File", "N", 0u64), ("New Private Window", "File", "P", 1u64), ("Close Tab", "File", "W", 0u64)
+        ("Undo", "Edit", "Z", 0u64), ("Find in Page…", "Edit", "F", 0u64)
+        ("Zoom In", "View>Zoom", "+", 0u64), ("Reload Page", "View", "R", 0u64), ("Show All Tabs", "View", "", 0u64)
+        ("Show All History", "History", "H", 1u64), ("Reopen Closed Tab", "History", "T", 1u64), ("Bookmark Current Tab…", "Bookmarks", "D", 0u64)
+    ] {
+        let menus: Vec<str> = [part.clone() for part in std.text.split(parents, ">")]
+        out.push(core.BarItem { title: title.clone(), parents: move menus, shortcut: if key.is_empty() { .None } else { core.menu_shortcut(key, mods) } })
+    }
+    out
+}
+
 const SAMPLE_WINDOWS: [core.OpenWindow; 6] = [
     core.OpenWindow { handle: 1, pid: 11, app: "Firefox", app_id: "app.Firefox", title: "Orlok · GitHub", rank: 0 }
     core.OpenWindow { handle: 2, pid: 12, app: "Ghostty", app_id: "app.Ghostty", title: "~/orlok — blood test", rank: 1 }

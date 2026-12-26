@@ -1,0 +1,241 @@
+// Follows MenuTreeNode, MenuSearchItem, MenuSearchShortcut, MenuSnapshotPolicy, MenuSearchQuery and MenuSearchTarget in
+// Tinycast's Features/MenuSearch/Model.
+/// The items of the menu bar of the app in front, for the screen that finds one and presses it. The system reads the
+/// menus as a tree. This decides which items count, within which limits, in which order, and how a search ranks them.
+namespace core
+
+pub const SEARCH_MENU_ITEMS: str = "orlok.search-menu-items"
+
+/// The walk goes this deep at most, keeps this many items in all, and this many straight under one menu, so that a
+/// History menu cannot eat the rest. A search shows at most `MENU_FOUND_MOST` rows.
+pub const MENU_DEPTH_MOST: u64 = 20
+pub const MENU_ITEMS_MOST: u64 = 4000
+pub const MENU_ONE_MOST: u64 = 200
+pub const MENU_FOUND_MOST: u64 = 200
+
+/// The keys of a menu item, as a Mac's menus draw them.
+@derive(Eq, Show)
+pub struct MenuShortcut {
+    pub character: str
+    pub command: bool = true
+    pub shift: bool = false
+    pub option: bool = false
+    pub control: bool = false
+}
+
+/// A shortcut from what Accessibility says: bit 0 is Shift, 1 Option, 2 Control, and 3 takes away the Command that is
+/// otherwise there. A higher bit cannot be drawn, so then there is none.
+pub fn menu_shortcut(character: str, modifiers: u64) -> Option<core.MenuShortcut> {
+    if character.is_empty() || modifiers & ~0b1111u64 != 0 { return .None }
+    .Some(core.MenuShortcut { character: character.clone(), command: modifiers & 0b1000 == 0, shift: modifiers & 0b001 != 0, option: modifiers & 0b010 != 0, control: modifiers & 0b100 != 0 })
+}
+
+/// The keycaps from left to right, in the order a Mac's menus use.
+pub fn MenuShortcut.keycaps(k: core.MenuShortcut) -> Vec<str> { k.keycaps_on(.Mac) }
+
+/// The same in the words of another system. A Windows menu gives its shortcut as text, like `Ctrl+Shift+N`, which
+/// stands as one cap for each part.
+pub fn MenuShortcut.keycaps_on(k: core.MenuShortcut, on: core.System) -> Vec<str> {
+    if k.character.is_empty() { return [] }
+    let bare = !k.command && !k.shift && !k.option && !k.control
+    if bare && on == .Windows && k.character.len() > 1 && k.character.contains("+") {
+        let parts: Vec<str> = [part.trim().clone() for part in std.text.split(k.character, "+") if !part.trim().is_empty()]
+        // The plus key itself leaves an empty part at the end.
+        if k.character.ends_with("++") { parts.push("+") }
+        return parts
+    }
+    let out: Vec<str> = []
+    let mac = on == .Mac
+    if k.control || k.command && !mac { out.push(if mac { "⌃" } else { "Ctrl" }) }
+    if k.option { out.push(if mac { "⌥" } else { "Alt" }) }
+    if k.shift { out.push(if mac { "⇧" } else { "Shift" }) }
+    if k.command && mac { out.push("⌘") }
+    out.push(menu_key_name(k.character))
+    out
+}
+
+/// A key that no font draws, which Accessibility gives as a control or private character, by its sign or name.
+priv fn menu_key_name(character: str) -> str {
+    let all = [c for c in character.chars()]
+    if all.len() != 1 { return character.upper() }
+    let c: u32 = all[0]
+    for (code, name) in MENU_KEY_NAMES { if code == c { return name.clone() } }
+    if c >= 0xF704 && c <= 0xF726 { return "F${c - 0xF704 + 1}" }
+    character.upper()
+}
+
+priv const MENU_KEY_NAMES: [(u32, str); 19] = [
+    (0x03, "⌤"), (0x08, "⌫"), (0x09, "⇥"), (0x0D, "↩"), (0x19, "⇤"), (0x1B, "esc"), (0x20, "␣"), (0x7F, "⌫"), (0xF700, "↑"), (0xF701, "↓")
+    (0xF702, "←"), (0xF703, "→"), (0xF728, "⌦"), (0xF729, "↖"), (0xF72B, "↘"), (0xF72C, "⇞"), (0xF72D, "⇟"), (0xF739, "⌧"), (0xF746, "?")
+]
+
+/// One item of the menus as the system read it. A menu that the system has not built yet has no children and
+/// `has_submenu`, and gives no rows: reading never opens a menu.
+@derive(Eq, Show)
+pub struct MenuNode {
+    pub title: str
+    pub enabled: bool = true
+    pub hidden: bool = false
+    pub separator: bool = false
+    pub can_press: bool = true
+    pub has_submenu: bool = false
+    pub shortcut: Option<core.MenuShortcut> = .None
+    /// The number Windows sends with `WM_COMMAND`. A Mac's items have none.
+    pub command: u64 = 0
+    pub children: Vec<core.MenuNode> = []
+}
+
+/// One item that can be pressed, with the menus above it.
+@derive(Eq, Show)
+pub struct BarItem {
+    pub title: str
+    pub parents: Vec<str>
+    pub shortcut: Option<core.MenuShortcut> = .None
+    pub command: u64 = 0
+}
+
+/// What tells two items apart: the whole path, so that two Copy items in two menus are two rows.
+pub fn BarItem.id(i: core.BarItem) -> str { core.bar_joined(i.title, i.parents, "\u{1f}") }
+
+/// The whole way to it: `File → Export as → PDF`.
+pub fn BarItem.display_path(i: core.BarItem) -> str { core.bar_joined(i.title, i.parents, MENU_ARROW) }
+
+/// The menu of the bar it is in.
+pub fn BarItem.menu(i: core.BarItem) -> str { if i.parents.is_empty() { "" } else { i.parents[0].clone() } }
+
+/// The menus above it, and those below the bar's menu.
+pub fn BarItem.menu_path(i: core.BarItem) -> str { std.text.join(i.parents, MENU_ARROW) }
+pub fn BarItem.submenu_path(i: core.BarItem) -> str { std.text.join([i.parents[n].clone() for n in 1..i.parents.len()], MENU_ARROW) }
+
+priv const MENU_ARROW: str = " → "
+
+pub fn bar_joined(title: str, parents: [str], between: str) -> str {
+    let all = parents.to_vec()
+    all.push(title.clone())
+    std.text.join(all, between)
+}
+
+/// What can be offered: shown, enabled, no line between items, pressable, and with a name.
+pub struct MenuFlags { pub enabled: bool = true, pub hidden: bool = false, pub separator: bool = false, pub can_press: bool = true }
+
+pub fn bar_item_eligible(title: str, f: core.MenuFlags) -> bool { f.enabled && !f.hidden && !f.separator && f.can_press && !title.trim().is_empty() }
+
+/// The Apple menu is always the bar's first item, which is surer than a name in some language.
+pub fn without_apple_menu(roots: [core.MenuNode]) -> Vec<core.MenuNode> { [roots[i].clone() for i in 1..roots.len()] }
+
+/// Every item that can be pressed, in the menus' own order, within the limits. `visits` stands in for the time the walk
+/// may take: after that many items it stops, and what it has is the start of the whole.
+pub fn bar_items(roots: [core.MenuNode], visits: u64) -> Vec<core.BarItem> {
+    let out: Vec<core.BarItem> = []
+    let seen: Vec<str> = []
+    let left = visits
+    bar_items_into(roots, [], 0, mut left, mut out, mut seen)
+    out
+}
+
+priv fn bar_items_into(nodes: [core.MenuNode], trail: [str], depth: u64, mut left: u64, mut out: Vec<core.BarItem>, mut seen: Vec<str>) {
+    if depth >= core.MENU_DEPTH_MOST { return }
+    let direct: u64 = 0
+    for node in nodes {
+        if left == 0 || out.len() >= core.MENU_ITEMS_MOST { return }
+        left -= 1
+        if node.children.is_empty() {
+            // Only items straight under a menu count, never those further down, and the bar is no menu.
+            if depth > 0 && direct >= core.MENU_ONE_MOST { continue }
+            if node.has_submenu || !core.bar_item_eligible(node.title, core.MenuFlags { enabled: node.enabled, hidden: node.hidden, separator: node.separator, can_press: node.can_press }) { continue }
+            let item = core.BarItem { title: node.title.clone(), parents: trail.to_vec(), shortcut: node.shortcut.clone(), command: node.command }
+            // Real menus repeat a path. The screen needs one row per path.
+            if !seen.contains(item.id()) {
+                seen.push(item.id())
+                out.push(item)
+                direct += 1
+            }
+            continue
+        }
+        let below = trail.to_vec()
+        if !node.title.trim().is_empty() { below.push(node.title.clone()) }
+        bar_items_into(node.children, below, depth + 1, mut left, mut out, mut seen)
+    }
+}
+
+/// The places in `items` that a search finds, best first, at most `MENU_FOUND_MOST`. The name matches in every way a
+/// launcher row does. The menus above it count only word for word and below any name, since every item under them
+/// shares them. Each word on its own decides between those that match no better.
+pub fn bar_items_found(items: [core.BarItem], query: str) -> Vec<u64> {
+    let whole = core.fold_letters(query.trim())
+    if whole.is_empty() { return [] }
+    let words = [core.fold_letters(w) for w in query.split(" ") if !w.trim().is_empty()]
+    let scored: Vec<(u64, Option<i64>, i64)> = []
+    for i in 0..items.len() {
+        let name = core.fold_letters(items[i].title)
+        let quality: Option<i64> = if core.Fuzzy.find(whole, name) is .Some(m) { .Some(m.score()) } else if core.Fuzzy.find(whole, core.fold_letters(items[i].display_path())) is .Some(m) && m.tier != .Subsequence { .Some(m.score() - 200_000) } else { .None }
+        let each: i64 = 0
+        for w in words { if core.Fuzzy.find(w, name) is .Some(m) { each += std.num.max<i64>(m.score(), 1) } }
+        if quality is .Some || each > 0 { scored.push((i, quality, each)) }
+    }
+    scored.sort_by({ a, b => bar_found_order(a, b, items) })
+    [scored[n].0 for n in 0..std.num.min<u64>(scored.len(), core.MENU_FOUND_MOST)]
+}
+
+priv fn bar_found_order(a: (u64, Option<i64>, i64), b: (u64, Option<i64>, i64), items: [core.BarItem]) -> std.Ordering {
+    match (a.1, b.1) {
+        (.Some(x), .Some(y)) => if x != y { return y.cmp(x) }
+        (.Some(_), .None) => return .Less
+        (.None, .Some(_)) => return .Greater
+        _ => {}
+    }
+    if a.2 != b.2 { return b.2.cmp(a.2) }
+    let (x, y) = (core.fold(items[a.0].display_path()), core.fold(items[b.0].display_path()))
+    if x != y { return x.cmp(y) }
+    core.fold(items[a.0].title).cmp(core.fold(items[b.0].title))
+}
+
+/// Where a summon landed, so that each case says its own sentence instead of showing an empty list.
+@derive(Eq, Show)
+pub enum MenuTarget {
+    Searchable { name: str }
+    Excluded { name: str }
+    /// Orlok itself, which has no menu bar.
+    Itself
+    MenuLess { name: str }
+    NoApplication
+}
+
+/// Orlok itself comes before the test for a menu bar, since it has none, and an app on the list of exceptions comes
+/// next, so that it reads as excluded and is never read.
+pub fn menu_target(app: Option<str>, itself: bool, has_menu_bar: bool, excluded: bool) -> core.MenuTarget {
+    let name = app.clone() ?? return .NoApplication
+    if itself { return .Itself }
+    if excluded { return .Excluded { name } }
+    if !has_menu_bar { return .MenuLess { name } }
+    .Searchable { name }
+}
+
+/// The menus as the system wrote them, one item a line: how deep it is, its flags, its Windows command number, its
+/// key, the bits of its modifiers and its name, apart by tabs. Flags: 1 disabled, 2 hidden, 4 a line between items,
+/// 8 cannot be pressed, 16 a menu not built yet. A line that is not that ends the reading.
+pub fn menu_tree_in(text: str) -> Vec<core.MenuNode> {
+    let lines = [l.clone() for l in text.split("\n") if !l.is_empty()]
+    let at: u64 = 0
+    menu_nodes_at(lines, mut at, 0)
+}
+
+priv fn menu_nodes_at(lines: [str], mut at: u64, depth: u64) -> Vec<core.MenuNode> {
+    let out: Vec<core.MenuNode> = []
+    while at < lines.len() {
+        let parts = lines[at].split("\t")
+        if parts.len() < 6 { at = lines.len(); return out }
+        let level = std.num.parse_u64(parts[0]) ?? { at = lines.len(); return out }
+        if level < depth { return out }
+        if level > depth { at += 1; continue }
+        let flags = std.num.parse_u64(parts[1]) ?? 0
+        let command = std.num.parse_u64(parts[2]) ?? 0
+        let modifiers = std.num.parse_u64(parts[4]) ?? 0
+        let title = parts[5].clone()
+        for i in 6..parts.len() { title.push(" "); title.push(parts[i]) }
+        at += 1
+        let children = menu_nodes_at(lines, mut at, depth + 1)
+        out.push(core.MenuNode { title, enabled: flags & 1 == 0, hidden: flags & 2 != 0, separator: flags & 4 != 0, can_press: flags & 8 == 0, has_submenu: flags & 16 != 0, shortcut: core.menu_shortcut(parts[3], modifiers), command, children })
+    }
+    out
+}
