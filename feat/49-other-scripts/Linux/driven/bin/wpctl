@@ -1,2 +1,2 @@
 #!/bin/sh
-echo "wpctl $*" >> "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/acts.txt"
+echo "wpctl $*" >> "/home/runner/work/orlok/orlok/out/driven/acts.txt"
