@@ -114,8 +114,9 @@ Read on 25 December 2026. Where a number is ours and not theirs, the table says 
 | Titles, small print | 13, 11 (Tinycast's) | 14, 12, semibold for emphasis | 14, 12 |
 | Under a question | black, 35% and 50% (ours) | black, 40% and 50% | black, 32% (ours) |
 
-- **What is behind.** On a Mac, Glass lies on `NSGlassEffectView`, or on a blur before macOS 26, and the ground is 60% solid (ours). On
+- **What is behind.** On a Mac, Glass lies on `NSGlassEffectView`, or on a blur before macOS 26, and the ground is 75% solid (ours). On
   Windows 11, Fluent lies on acrylic in the same way. Everywhere else both are solid: no blur is there on every Linux desktop.
+  Fluent's dark side is lighter over acrylic: its ground is `#2C2C2C`, Microsoft's grey for where acrylic cannot be.
 - **Blue for Glass** is Apple's blue for increased contrast, `#1E6EF4`, because small white words are read on it. The blue and red words
   on a light ground are a little darker than Apple's, to meet 4.5:1.
 - **Type** is the system's own face: San Francisco, Segoe UI, or what the Linux desktop uses. Those of Apple and Microsoft may not be

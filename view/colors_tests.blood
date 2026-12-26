@@ -1,6 +1,6 @@
 namespace view
 
-const ALL: [view.Colors; 8] = [view.DARK, view.LIGHT, view.GLASS_DARK, view.GLASS_LIGHT, view.FLUENT_DARK, view.FLUENT_LIGHT, view.MATERIAL_DARK, view.MATERIAL_LIGHT]
+const ALL: [view.Colors; 9] = [view.DARK, view.LIGHT, view.GLASS_DARK, view.GLASS_LIGHT, view.FLUENT_DARK, view.FLUENT_LIGHT, view.MATERIAL_DARK, view.MATERIAL_LIGHT, view.FLUENT_ACRYLIC]
 
 /// WCAG 2.1 AA: 4.5 for text, 3.0 for bold or large text.
 priv fn reads(ink: u32, paper: u32, least: f32) -> bool { ui.tokens.contrast_ratio(ink, paper) >= least }

@@ -27,3 +27,10 @@ test "every weight has its own slot and file" {
         for g in view.FACES { assert f == g || (f.slot() != g.slot() && f.file() != g.file()) }
     }
 }
+
+test "the ground over glass is a thinner and darker one, and grey stays grey" {
+    let solid = view.Look { style: .Fluent }.surface()
+    let glass = view.Look { style: .Fluent, glass: true }.surface()
+    assert solid == ui.Color.from_rgb(view.FLUENT_DARK.ground, view.GROUND_ALPHA)
+    assert glass == ui.Color.from_rgb(0x252525, view.GLASS_ALPHA)
+}

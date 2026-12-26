@@ -37,7 +37,7 @@ pub struct Colors {
 pub const GROUND_ALPHA: f32 = 0.98
 
 /// The same over the system's own glass, which blurs what is behind it.
-pub const GLASS_ALPHA: f32 = 0.6
+pub const GLASS_ALPHA: f32 = 0.75
 
 pub const DARK: view.Colors = view.Colors {
     ground: 0x0D0D0D
@@ -141,6 +141,21 @@ pub const FLUENT_DARK: view.Colors = view.Colors {
     dim: 0x000000
     dimmed: 0.5
     skin: view.FLUENT
+}
+
+/// Fluent's dark side over acrylic. Its ground is the grey that Microsoft names for where acrylic cannot be, and all that lies on
+/// it is lighter than in `FLUENT_DARK`, because the desktop shines through.
+pub const FLUENT_ACRYLIC: view.Colors = view.Colors {
+    ground: 0x2C2C2C
+    slab: 0x4D4D4D
+    slab_hover: 0x3A3A3A
+    line: 0x666666
+    ink_dim: 0xC8C8C8
+    ink_faint: 0xADADAD
+    blood_text: 0xEE9DA0
+    accent: 0x62ABF5
+    picked: 0x4D4D4D
+    ..view.FLUENT_DARK
 }
 
 pub const FLUENT_LIGHT: view.Colors = view.Colors {

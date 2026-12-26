@@ -29,7 +29,10 @@ step blood build app.main -o out/orlok.exe
 step blood build pictures.main -o out/pictures.exe
 mkdir -p out/fonts && cp assets/fonts/*.ttf out/fonts/
 
+# One typeface for the pictures, whichever this computer has for its own.
+[ $os != linux ] || export FONTCONFIG_FILE="$PWD/tests/pictures/linux.conf"
 step ./out/orlok.exe pictures out/drawn
+unset FONTCONFIG_FILE
 bad=0
 step ./out/pictures.exe "tests/pictures/$os" out/drawn || bad=1
 
