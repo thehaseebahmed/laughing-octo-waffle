@@ -8,9 +8,12 @@ pub struct Saved {
     pub favorites: Vec<str> = []
     pub visits: Vec<core.Visit> = []
     pub history: Vec<core.Past> = []
+    /// The fallbacks' order and those switched off. They stay on this machine and are not for a backup.
+    pub fallbacks: Vec<str> = []
+    pub fallbacks_off: Vec<str> = []
 }
 
-pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now), history: p.history.clone() } }
+pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now), history: p.history.clone(), fallbacks: p.fallback_order.clone(), fallbacks_off: p.fallbacks_off.clone() } }
 
 /// Starts from what was remembered.
 pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
@@ -18,5 +21,7 @@ pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
     p.visits = core.live_visits(saved.visits, now)
     p.favorites = saved.favorites
     p.history = saved.history
+    p.fallback_order = saved.fallbacks
+    p.fallbacks_off = saved.fallbacks_off
     p.reset()
 }

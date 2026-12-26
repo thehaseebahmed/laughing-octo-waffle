@@ -22,7 +22,7 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
             written += 1
         }
         for s in view.SETTINGS_SAMPLES {
-            let p = view.settings_palette()
+            let p = s.palette()
             let sh = blank(view.SETTINGS_W, view.SETTINGS_H, theme, fonts) ?? return .None
             defer sh.close()
             let scene = ui.Scene.open<core.Wish>(1024, view.SETTINGS_W, view.SETTINGS_H)

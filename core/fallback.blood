@@ -1,0 +1,103 @@
+// Follows Tinycast's Fallback.swift, FallbackStore.swift and FallbackCoordinator.swift.
+/// Fallbacks: what takes the words when nothing was found for them, or something was. They stand under every result,
+/// in an order of the person's own, and each can be switched off. A fallback is the launcher row it opens, by that
+/// row's id, so that a stored order still names it after a rename. Nothing about one is learned or pinned.
+namespace core
+
+/// The section's title says at most this many letters of the words, cut in the middle.
+pub const FALLBACK_TITLE_MOST: u64 = 50
+
+/// The fallbacks that come with the launcher, by their commands' ids. A quicklink is one by its own id.
+pub const BUILTIN_FALLBACKS: [str; 1] = [core.SEARCH_FILES]
+
+/// `Use “…” with…`, with the middle of long words left out.
+pub fn fallback_title(query: str, most: u64) -> str {
+    let letters = [c for c in query.chars()]
+    if letters.len() <= most { return "Use “$query” with…" }
+    let keep = most.saturating_sub(1)
+    let head = keep / 2
+    let tail = keep - head
+    let short = ""
+    for i in 0..head { std.text.push_char(mut short, letters[i]) }
+    short.push("…")
+    for i in letters.len() - tail..letters.len() { std.text.push_char(mut short, letters[i]) }
+    "Use “$short” with…"
+}
+
+/// What Return does on a fallback's row.
+pub fn fallback_verb(id: str) -> str { if id == core.SEARCH_FILES { "Search Files" } else { "Open Quicklink" } }
+
+/// The ones on offer, in the stored order: stored ones first, then those that it has never seen, in the order they are
+/// offered. A stored id with nothing behind it, as a deleted quicklink, is skipped.
+pub fn ordered_fallbacks(offered: Vec<str>, stored: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in stored { if offered.contains(id) && !out.contains(id) { out.push(id.clone()) } }
+    for id in offered { if !out.contains(id) { out.push(id.clone()) } }
+    out
+}
+
+/// Whether a quicklink can take the words: what it asks for first that has no value of its own is free text.
+pub fn Quicklink.is_fallback(q: core.Quicklink) -> bool {
+    let all = core.arguments_of(q.link)
+    q.enabled && !all.is_empty() && all[q.words_go()].options.is_empty()
+}
+
+/// Every fallback that can be had now, as entries, in the person's order, switched off or not.
+pub fn Palette.fallbacks(p: core.Palette) -> Vec<u64> {
+    let offered: Vec<str> = []
+    if p.settings.files && p.place_of(core.SEARCH_FILES) is .Some(at) && p.settings.shows(p.entries[at]) { offered.push(core.SEARCH_FILES.clone()) }
+    if p.settings.quicklinks {
+        for e in p.entries { if e.kind == .Quicklink && p.settings.shows(e) && p.quicklinks.find(e.id) is .Some(q) && q.is_fallback() { offered.push(e.id.clone()) } }
+    }
+    let out: Vec<u64> = []
+    for id in core.ordered_fallbacks(offered, p.fallback_order) { if p.place_of(id) is .Some(at) { out.push(at) } }
+    out
+}
+
+/// The section under every search: the fallbacks that are switched on.
+fn Palette.fallback_section(p: core.Palette) -> Option<core.Section> {
+    let entries = [at for at in p.fallbacks() if !p.fallbacks_off.contains(p.entries[at].id)]
+    if entries.is_empty() { return .None }
+    .Some(core.Section { title: core.fallback_title(p.query.trim(), core.FALLBACK_TITLE_MOST), entries, takes_words: true })
+}
+
+/// Whether a fallback is switched on.
+pub fn Palette.fallback_on(p: core.Palette, id: str) -> bool { !p.fallbacks_off.contains(id) }
+
+/// Switches one on or off.
+pub fn Palette.flip_fallback(mut p: core.Palette, id: str) {
+    if p.fallbacks_off.contains(id) { p.fallbacks_off = [i.clone() for i in p.fallbacks_off if i != id] } else { p.fallbacks_off.push(id.clone()) }
+    p.changes += 1
+    p.arrange()
+}
+
+/// Swaps one with its neighbour, as the settings' ↑ and ↓ do. The whole order on offer is stored from then on.
+pub fn Palette.move_fallback(mut p: core.Palette, id: str, up: bool) {
+    let all = [p.entries[at].id.clone() for at in p.fallbacks()]
+    let found: Option<u64> = .None
+    for i in 0..all.len() { if all[i] == id { found = .Some(i) } }
+    let from = found ?? return
+    if if up { from == 0 } else { from + 1 >= all.len() } { return }
+    let to = if up { from - 1 } else { from + 1 }
+    let moved = all.clone()
+    moved[from] = all[to].clone()
+    moved[to] = all[from].clone()
+    // Those that are not on offer now keep their places after these.
+    for i in p.fallback_order { if !moved.contains(i) { moved.push(i.clone()) } }
+    p.fallback_order = move moved
+    p.changes += 1
+    p.arrange()
+}
+
+/// Runs a fallback's row with the words: a search of the files, or a quicklink with them as its first value.
+fn Palette.run_fallback(mut p: core.Palette, e: core.Entry) -> core.Outcome {
+    let words = p.query.trim().clone()
+    if e.id == core.SEARCH_FILES {
+        p.push(.Files)
+        p.query = move words
+        p.arrange()
+        p.land()
+        return .None
+    }
+    p.open_link()
+}

@@ -120,6 +120,9 @@ pub struct Palette {
     pub running: Vec<str> = []
     /// For each app the system gives a file for: its id, and the file to show in the file manager.
     pub places: Vec<(str, str)> = []
+    /// The fallbacks in the person's order, by their rows' ids, and those that are switched off.
+    pub fallback_order: Vec<str> = []
+    pub fallbacks_off: Vec<str> = []
     /// The down arrow opened the compact bar, though nothing is typed.
     pub expanded: bool = false
 }
@@ -319,7 +322,8 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.mode == .LinkForm { return .Some("Save") }
     if p.mode == .Quicklinks { return if p.chosen_link() is .Some { .Some("Open Quicklink") } else if p.quicklinks.locked { .None } else { .Some("New Quicklink") } }
     if p.chosen_file() is .Some { return .Some("Open") }
-    .Some(p.entry_at(p.selected)?.kind.verb())
+    let e = p.entry_at(p.selected)?
+    .Some(if p.takes_words(p.selected) { core.fallback_verb(e.id) } else { e.kind.verb() })
 }
 
 /// The entry a row shows, or none for a card and on other screens.
@@ -431,6 +435,8 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.chosen_file() is .Some(f) { return .Some(p.file_menu(f, std.os.target_os() == 1)) }
             if p.mode == .Quicklinks || p.mode == .LinkForm { return p.link_menu() }
             let e = p.entry_at(p.selected) ?? return .None
+            // A fallback is not the row it opens: nothing about it is learned, pinned or hidden here.
+            if p.takes_words(p.selected) { return .Some(core.Menu { header: e.title.clone(), items: [core.MenuItem { title: core.fallback_verb(e.id), action: .Run, chord: .Some(Chord.enter()) }] }) }
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
             let items: Vec<core.MenuItem> = [
                 core.MenuItem { title: e.kind.verb(), action: .Run, chord: .Some(Chord.enter()) }
@@ -524,7 +530,8 @@ fn Palette.arrange(mut p: core.Palette) {
         if !found.is_empty() { sections.push(core.Section { title: "Results", entries: move found }) }
         // Files come after what was ranked, so that Return on a typed app's name never opens a file.
         if p.launcher_files() is .Some(files) { sections.push(files) }
-        if p.words_section() is .Some(more) { sections.push(more) }
+        // What takes the words whatever was found, under everything.
+        if p.fallback_section() is .Some(more) { sections.push(more) }
     }
     p.sections = move sections
 }
@@ -575,7 +582,7 @@ priv fn Palette.pinned(p: core.Palette) -> u64 {
 /// The selected row's place among the favorites on top.
 priv fn Palette.favorite_row(p: core.Palette) -> Option<u64> { if p.selected < p.pinned() { .Some(p.selected) } else { .None } }
 
-priv fn Palette.place_of(p: core.Palette, id: str) -> Option<u64> {
+fn Palette.place_of(p: core.Palette, id: str) -> Option<u64> {
     for i in 0..p.entries.len() { if p.entries[i].id == id { return .Some(i) } }
     .None
 }
@@ -624,6 +631,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
     if p.chosen_file() is .Some(f) { return .OpenFile { path: f.path.clone() } }
     if p.mode == .LinkForm { p.save_form(); return .None }
+    if p.takes_words(p.selected) && p.entry_at(p.selected) is .Some(e) { return p.run_fallback(e) }
     if p.chosen_link() is .Some { return p.open_link() }
     if p.mode == .Quicklinks { if !p.quicklinks.locked { p.open_form(false) }; return .None }
     let e = p.entry_at(p.selected) ?? return .None

@@ -3,12 +3,12 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Tab { General, Applications, Commands, Clipboard, Files
+pub enum Tab { General, Applications, Commands, Clipboard, Files, Fallbacks
     /// Only at the very first start, and not among the others.
     Welcome
 }
 
-pub const TABS: [core.Tab; 5] = [.General, .Applications, .Commands, .Clipboard, .Files]
+pub const TABS: [core.Tab; 6] = [.General, .Applications, .Commands, .Clipboard, .Files, .Fallbacks]
 
 /// Whether a list of rows from the launcher is under the settings.
 pub fn Tab.lists(t: core.Tab) -> bool { t == .Applications || t == .Commands }
@@ -20,6 +20,7 @@ pub fn Tab.title(t: core.Tab) -> str {
         .Commands => "Commands"
         .Clipboard => "Clipboard"
         .Files => "Files"
+        .Fallbacks => "Fallbacks"
         .Welcome => "Welcome to ${core.NAME}"
     }
 }
@@ -27,7 +28,7 @@ pub fn Tab.title(t: core.Tab) -> str {
 /// Whether an entry is in a tab's list.
 pub fn Tab.has(t: core.Tab, e: core.Entry) -> bool {
     match t {
-        .General | .Clipboard | .Files | .Welcome => false
+        .General | .Clipboard | .Files | .Fallbacks | .Welcome => false
         .Applications => e.kind == .Application
         .Commands => e.kind == .Command || e.kind == .SystemAction
     }
@@ -140,6 +141,9 @@ pub enum Wish {
     Keys { keys: str }
     NoKeys
     Filter { text: str }
+    /// The ↑ and ↓ beside a fallback, and its tick.
+    MoveFallback { id: str, up: bool }
+    FlipFallback { id: str }
     /// Typed in the search field above the tabs.
     Search { text: str }
     Show { id: str }
@@ -229,6 +233,8 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
                 core.Row { setting: .ClearClips, title: "Clear the history", note: if copies == 0 { "There is nothing in it but what you pinned." } else if copies == 1 { "One entry. What you pinned stays." } else { "$copies entries. What you pinned stays." }, control: .Press { label: if p.sure { "Really clear?" } else { "Clear…" }, able: copies > 0 } }
             ] }
         ]
+        // Their list is the launcher's, under no group of settings.
+        .Fallbacks => []
     }
 }
 
@@ -302,6 +308,8 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
         }
         .NoKeys => { if p.for_row.is_empty() { s.shortcut = "" } else { s.set_shortcut(p.for_row, "") }; p.recording = false }
         .Filter { text } => p.filter = text
+        // The launcher keeps those, not the settings.
+        .MoveFallback { .. } | .FlipFallback { .. } => {}
         .Search { text } => { p.search = text; p.recording = false; p.for_row = "" }
         .Show { id } => s.set_shown(id, !s.choice(id).shown)
         .Name { id } => p.naming = .Some((id.clone(), s.choice(id).alias))

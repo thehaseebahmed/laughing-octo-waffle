@@ -172,6 +172,14 @@ that can be filled in is handed to it. What it cannot understand stays as it was
   each new one gets a new id. The file is picked in the system's own window (`orlok_choose_file`: `NSOpenPanel` and
   `NSSavePanel`, `IFileOpenDialog` and `IFileSaveDialog`), and on Linux in zenity's or kdialog's, which ask before a
   file is replaced.
+- **Fallbacks** (`core/fallback.blood`) stand under every result in a section `Use “…” with…`, the words cut in the
+  middle past 50 letters: Search Files while file search is on, and each quicklink whose first value without a
+  default of its own is free text. A fallback is the row it opens, by that row's id; nothing about it is learned,
+  pinned or hidden from it, and its actions menu has only its verb. The words fill that first value and open the link
+  at once when nothing else is owed; otherwise its own screen opens with them filled in. Settings ▸ Fallbacks orders
+  them with ↑ and ↓ and switches each off. The order and the switches are kept with what the launcher remembers
+  (`Saved.fallbacks`, `Saved.fallbacks_off`), stored ids first and new ones after them, and a backup must leave them
+  out: a list that grows can arm what runs from the launcher.
 
 ## Names in other scripts
 

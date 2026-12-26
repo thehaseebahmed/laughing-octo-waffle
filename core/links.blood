@@ -63,13 +63,6 @@ pub fn Palette.set_quicklinks(mut p: core.Palette, move links: core.Quicklinks) 
     p.select(if selected is .Some(e) { e.id } else { "" })
 }
 
-/// The section under what was found: what is typed goes to one of these.
-fn Palette.words_section(p: core.Palette) -> Option<core.Section> {
-    if !p.settings.quicklinks { return .None }
-    let entries = [i for i in 0..p.entries.len() if p.entries[i].kind == .Quicklink && p.settings.shows(p.entries[i]) && p.quicklinks.find(p.entries[i].id) is .Some(q) && q.takes_words()]
-    if entries.is_empty() { return .None }
-    .Some(core.Section { title: "Use “${core.short(p.query.trim().clone(), 30)}” with…", entries, takes_words: true })
-}
 
 /// Whether a row takes what is typed as its value.
 pub fn Palette.takes_words(p: core.Palette, row: u64) -> bool {
@@ -169,6 +162,14 @@ fn Palette.open_link(mut p: core.Palette) -> core.Outcome {
     let all = core.arguments_of(q.link)
     let values = [(a.name.clone(), p.typed(a.name)) for a in all]
     if words { values[q.words_go()] = (all[q.words_go()].name.clone(), p.query.trim().clone()) }
+    // Words that are not all it needs go to its own screen, filled in there, where the rest is asked for.
+    if words && [i for i in 0..all.len() if all[i].preset is .None && values[i].1.is_empty()].len() > 0 {
+        let typed = p.query.trim().clone()
+        p.push(.Quicklinks)
+        p.select_link(q.id)
+        p.set_value(q.words_go(), typed)
+        return p.open_link()
+    }
     for i in 0..all.len() {
         if all[i].preset is .None && values[i].1.is_empty() {
             p.asked = .Some((q.id.clone(), i))
