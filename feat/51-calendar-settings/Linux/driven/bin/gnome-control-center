@@ -1,2 +1,2 @@
 #!/bin/sh
-echo "$@" > "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/settings-page.txt"
+echo "$@" > "/home/runner/work/orlok/orlok/out/driven/settings-page.txt"
