@@ -1,0 +1,16 @@
+namespace moves
+
+test "milliseconds are written with one decimal" { assert moves.ms(12345) == "12.3" && moves.ms(999) == "0.9" }
+
+test "the median of a sorted list is its middle" { assert moves.median([1, 2, 9]) == 2 && moves.median([]) == 0 }
+
+test "six windows never overlap in a round" {
+    for r in 0..2u64 {
+        for i in 0..6u64 { for j in 0..6u64 {
+            if i == j { continue }
+            let (ax, ay, aw, ah) = moves.slot(i, r)
+            let (bx, by, bw, bh) = moves.slot(j, r)
+            assert ax + aw <= bx || bx + bw <= ax || ay + ah <= by || by + bh <= ay
+        } }
+    }
+}

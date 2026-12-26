@@ -1,0 +1,56 @@
+// Run it with a few windows open: `out/moves.exe`. It moves up to six of them ten times each, as a tiling layout would,
+// and prints how long each move took and how long a whole round of six took. It changes nothing else and keeps nothing.
+namespace moves
+
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+priv fn micros() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1000).to_u64() }
+
+/// Microseconds as milliseconds with one decimal.
+pub fn ms(us: u64) -> str { "${us / 1000}.${(us % 1000) / 100}" }
+
+/// The middle of a sorted list.
+pub fn median(sorted: [u64]) -> u64 { if sorted.is_empty() { 0 } else { sorted[sorted.len() / 2] } }
+
+/// Where window `i` of six goes in round `r`: two rows of three, shifted a little each round so that every move is real.
+pub fn slot(i: u64, r: u64) -> (i64, i64, i64, i64) {
+    let shift = if r % 2 == 0 { 0 } else { 24 }
+    ((60 + (i % 3) * 320 + shift).to_i64(), (60 + (i / 3) * 300 + shift).to_i64(), if r % 2 == 0 { 300 } else { 276 }, if r % 2 == 0 { 280 } else { 256 })
+}
+
+pub fn measure() -> u8 needs { platform.Apps, std.sys.Clock, std.sys.Stdio } {
+    let .Some(all) = platform.open_windows() else { say("moves: this system does not let the windows be listed (on a Mac: Accessibility)"); return 1 }
+    let picked: Vec<core.OpenWindow> = []
+    for w in all { if !w.minimized && picked.len() < 6 { picked.push(w.clone()) } }
+    if picked.is_empty() { say("moves: no window to move"); return 1 }
+    let rounds: u64 = 10
+    let each: Vec<Vec<u64>> = [[] for _ in picked]
+    let round_times: Vec<u64> = []
+    let refused: u64 = 0
+    let began = micros()
+    for r in 0..rounds {
+        let round_start = micros()
+        for i in 0..picked.len() {
+            let (x, y, w, h) = slot(i, r)
+            let t = micros()
+            if platform.Apps.place_listed(picked[i].handle, picked[i].pid, x, y, w, h) == 0 { refused += 1 }
+            each[i].push(micros() - t)
+        }
+        round_times.push(micros() - round_start)
+    }
+    let total = micros() - began
+    for i in 0..picked.len() {
+        let times = each[i].clone()
+        times.sort()
+        say("moves: ${picked[i].app}: median ${ms(median(times))} ms, slowest ${ms(times[times.len() - 1])} ms")
+    }
+    round_times.sort()
+    let count = rounds * picked.len()
+    say("moves: a round of ${picked.len()} windows: median ${ms(median(round_times))} ms, slowest ${ms(round_times[round_times.len() - 1])} ms")
+    say("moves: $count moves in ${ms(total)} ms, ${if total == 0 { 0 } else { count * 1000000 / total }} a second, $refused refused")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { platform.Apps, std.sys.Host } { measure() }
+}

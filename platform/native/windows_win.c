@@ -190,3 +190,6 @@ uint32_t orlok_window_place(uint64_t handle, int64_t x, int64_t y, int64_t w, in
 // Windows has no full screen of its own that one app can ask of another's window: each app makes its own.
 uint32_t orlok_window_full_able(void) { return 0; }
 uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) { (void)handle; (void)on; return 0; }
+
+// Any window of the last list, as the measuring tool in spikes/ moves them.
+uint32_t orlok_window_place_listed(uint64_t handle, uint64_t pid, int64_t x, int64_t y, int64_t w, int64_t h) { (void)pid; return orlok_window_place(handle, x, y, w, h); }

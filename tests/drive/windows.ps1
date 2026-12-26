@@ -647,6 +647,8 @@ foreach ($t in "alpha-notes", "beta-list", "gamma-log") {
 }
 function Handle($t) { $titled[$t].Refresh(); $titled[$t].MainWindowHandle }
 Until-True { @($titled.Keys | Where-Object { (Handle $_) -ne [IntPtr]::Zero }).Count -eq 3 } "the three windows did not open"
+# How fast windows move here, for tiling (#65). It only prints.
+if (Test-Path "out\moves.exe") { & ".\out\moves.exe" 2>&1 | ForEach-Object { Write-Output "$_" } }
 $null = [Shown]::ShowWindow((Handle "beta-list"), 6); Start-Sleep 1
 Chord 0x11, 0x10 0x59
 Until-True { On-Screen } "the shortcut of the windows did not open them"
