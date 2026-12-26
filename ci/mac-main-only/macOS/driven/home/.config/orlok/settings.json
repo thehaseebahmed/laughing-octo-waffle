@@ -1,0 +1,70 @@
+{
+  "general": {
+    "launcherShortcut": "ctrl+option+j",
+    "showInTray": true,
+    "launchAtLogin": false,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "dark",
+    "style": "orlok",
+    "followCursorAcrossDisplays": true
+  },
+  "calculator": {
+    "numberStyle": "system"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {
+      "/System/Applications/Calculator.app": {
+        "shortcut": "ctrl+shift+j",
+        "alias": "qq",
+        "showInLauncher": true
+      }
+    }
+  },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {
+      "orlok.calculator-history": {
+        "shortcut": "ctrl+shift+u"
+      }
+    }
+  },
+  "quicklinks": {
+    "enabled": true
+  },
+  "systemActions": {
+    "enabled": true
+  },
+  "clipboard": {
+    "enabled": true,
+    "retentionDays": 90,
+    "defaultAction": "paste",
+    "disabledApps": []
+  },
+  "fileSearch": {
+    "enabled": false,
+    "scopes": [
+      "~"
+    ],
+    "ignorePatterns": [],
+    "removedDefaultPatterns": [],
+    "includesHiddenFiles": false,
+    "showInLauncher": false
+  },
+  "emoji": {
+    "enabled": true,
+    "columns": 8,
+    "skinTone": "none"
+  }
+}
