@@ -1,2 +1,0 @@
-#!/bin/sh
-echo "systemctl $*" >> "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/acts.txt"
