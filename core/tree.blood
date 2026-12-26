@@ -1,0 +1,281 @@
+/// The layouts of tiling (#65) as plain functions: a tree of windows and splits in, a window's place on the display out.
+/// Dwindle splits the window with the focus, side by side where it is wider than tall and one above the other where
+/// not, as Hyprland's first layout does. Master keeps one large window and stacks the others beside it. Nothing here
+/// knows a real window: a window is the system's number for it.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum Layout { Dwindle, Master }
+
+@derive(Copy, Eq, Show)
+pub enum Toward { Left, Right, Up, Down }
+
+pub const TOWARDS: [core.Toward; 4] = [.Left, .Right, .Up, .Down]
+
+/// One node: a window, or a split of two nodes, the first left of or above the second.
+@derive(Copy, Eq, Show)
+pub struct TreeNode {
+    /// A window's number, or 0 for a split.
+    pub window: u64 = 0
+    pub first: u64 = 0
+    pub second: u64 = 0
+    /// The first node's part of the split.
+    pub ratio: f64 = 0.5
+}
+
+/// The smallest part of a split that resizing leaves either side.
+pub const SPLIT_LEAST: f64 = 0.1
+/// The master window's part of the display in Master.
+pub const MASTER_PART: f64 = 0.55
+
+@derive(Eq, Show)
+pub struct Tree {
+    /// Node 0 is the root once there is a window. Kept without holes, in the order a walk from the root meets them.
+    pub nodes: Vec<core.TreeNode> = []
+    pub focus: u64 = 0
+    pub layout: core.Layout = .Dwindle
+    pub master_part: f64 = core.MASTER_PART
+}
+
+/// A place as parts of the display, so that two neighbours share their edge exactly.
+@derive(Copy, Eq, Show)
+priv struct Share { x0: f64, x1: f64, y0: f64, y1: f64 }
+
+pub fn Tree.is_empty(t: core.Tree) -> bool { t.nodes.is_empty() }
+
+/// The windows from the first to the last, as a walk meets them: left before right, top before bottom.
+pub fn Tree.windows(t: core.Tree) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if t.nodes.is_empty() { return out }
+    tree_walk(t.nodes, 0, mut out)
+    out
+}
+
+priv fn tree_walk(nodes: [core.TreeNode], at: u64, mut out: Vec<u64>) {
+    let n = nodes[at]
+    if n.window != 0 { out.push(n.window); return }
+    tree_walk(nodes, n.first, mut out)
+    tree_walk(nodes, n.second, mut out)
+}
+
+pub fn Tree.has(t: core.Tree, window: u64) -> bool { t.nodes.any({ n => n.window == window }) }
+
+priv fn Tree.node_of(t: core.Tree, window: u64) -> Option<u64> {
+    for i in 0..t.nodes.len() { if t.nodes[i].window == window { return .Some(i) } }
+    .None
+}
+
+priv fn Tree.parent_of(t: core.Tree, at: u64) -> Option<u64> {
+    for i in 0..t.nodes.len() { if t.nodes[i].window == 0 && (t.nodes[i].first == at || t.nodes[i].second == at) { return .Some(i) } }
+    .None
+}
+
+/// Lays the nodes out again from the root, without holes, so that two trees with the same shape are equal.
+priv fn tree_packed(nodes: [core.TreeNode], root: u64) -> Vec<core.TreeNode> {
+    let out: Vec<core.TreeNode> = []
+    tree_copy(nodes, root, mut out)
+    out
+}
+
+priv fn tree_copy(nodes: [core.TreeNode], at: u64, mut out: Vec<core.TreeNode>) -> u64 {
+    let n = nodes[at]
+    let me = out.len()
+    out.push(n)
+    if n.window != 0 { return me }
+    let a = tree_copy(nodes, n.first, mut out)
+    let b = tree_copy(nodes, n.second, mut out)
+    out[me] = core.TreeNode { first: a, second: b, ratio: n.ratio }
+    me
+}
+
+/// A new window splits the one with the focus, and takes the focus. One already there is left as it is.
+pub fn Tree.insert(t: core.Tree, window: u64) -> core.Tree {
+    if window == 0 || t.has(window) { return t.clone() }
+    if t.nodes.is_empty() { return core.Tree { nodes: [core.TreeNode { window }], focus: window, ..t.clone() } }
+    let target = t.node_of(t.focus) ?? t.node_of(t.windows()[t.windows().len() - 1]) ?? return t.clone()
+    let nodes = t.nodes.clone()
+    let old = nodes[target]
+    let a = nodes.len()
+    nodes.push(old)
+    let b = nodes.len()
+    nodes.push(core.TreeNode { window })
+    nodes[target] = core.TreeNode { first: a, second: b }
+    core.Tree { nodes: tree_packed(nodes, 0), focus: window, ..t.clone() }
+}
+
+/// The window's sibling takes the whole of their split. The focus goes to the sibling's nearest window.
+pub fn Tree.remove(t: core.Tree, window: u64) -> core.Tree {
+    let at = t.node_of(window) ?? return t.clone()
+    let .Some(parent) = t.parent_of(at) else { return core.Tree { nodes: [], focus: 0, ..t.clone() } }
+    let sibling = if t.nodes[parent].first == at { t.nodes[parent].second } else { t.nodes[parent].first }
+    let nodes = t.nodes.clone()
+    nodes[parent] = nodes[sibling]
+    let packed = tree_packed(nodes, 0)
+    let out = core.Tree { nodes: packed, ..t.clone() }
+    if t.focus == window || !out.has(t.focus) {
+        // The nearest window of the sibling: its first one when it was second, its last when it was first.
+        let ws: Vec<u64> = []
+        tree_walk(t.nodes, sibling, mut ws)
+        out.focus = if t.nodes[parent].first == at { ws[0] } else { ws[ws.len() - 1] }
+    }
+    out
+}
+
+pub fn Tree.swap(t: core.Tree, a: u64, b: u64) -> core.Tree {
+    let (Some(i), Some(j)) = (t.node_of(a), t.node_of(b)) else { return t.clone() }
+    let nodes = t.nodes.clone()
+    nodes[i] = core.TreeNode { window: b }
+    nodes[j] = core.TreeNode { window: a }
+    core.Tree { nodes, ..t.clone() }
+}
+
+pub fn Tree.set_layout(t: core.Tree, layout: core.Layout) -> core.Tree { core.Tree { layout, ..t.clone() } }
+
+pub fn Tree.focused(t: core.Tree, window: u64) -> core.Tree { if t.has(window) { core.Tree { focus: window, ..t.clone() } } else { t.clone() } }
+
+// ---- Places ----
+
+/// Each window with its place on a display with this much free, and this gap: the whole gap at the display's edges, half
+/// of it between two windows.
+pub fn Tree.places(t: core.Tree, visible: core.Rect, gap: f64) -> Vec<(u64, core.Rect)> {
+    let parts: Vec<(u64, Share)> = []
+    if t.nodes.is_empty() { return [] }
+    let g = core.safe_gap(gap, visible)
+    match t.layout {
+        .Dwindle => tree_parts(t.nodes, 0, Share { x0: 0.0, x1: 1.0, y0: 0.0, y1: 1.0 }, visible, mut parts)
+        .Master => master_parts(t.windows(), t.master_part, visible, mut parts)
+    }
+    [(w, core.tile(visible, p.x0, p.x1, p.y0, p.y1, g)) for (w, p) in parts]
+}
+
+/// Whether a part of this display is wider than tall, in pixels.
+priv fn tree_wide(p: Share, visible: core.Rect) -> bool { (p.x1 - p.x0) * visible.w >= (p.y1 - p.y0) * visible.h }
+
+priv fn tree_parts(nodes: [core.TreeNode], at: u64, p: Share, visible: core.Rect, mut out: Vec<(u64, Share)>) {
+    let n = nodes[at]
+    if n.window != 0 { out.push((n.window, p)); return }
+    let (a, b) = tree_split(p, n.ratio, tree_wide(p, visible))
+    tree_parts(nodes, n.first, a, visible, mut out)
+    tree_parts(nodes, n.second, b, visible, mut out)
+}
+
+priv fn tree_split(p: Share, ratio: f64, across: bool) -> (Share, Share) {
+    if across {
+        let mid = p.x0 + (p.x1 - p.x0) * ratio
+        (Share { x1: mid, ..p }, Share { x0: mid, ..p })
+    } else {
+        let mid = p.y0 + (p.y1 - p.y0) * ratio
+        (Share { y1: mid, ..p }, Share { y0: mid, ..p })
+    }
+}
+
+/// The first window on the long side's start, the rest stacked evenly on the other part.
+priv fn master_parts(windows: [u64], part: f64, visible: core.Rect, mut out: Vec<(u64, Share)>) {
+    if windows.is_empty() { return }
+    let whole = Share { x0: 0.0, x1: 1.0, y0: 0.0, y1: 1.0 }
+    if windows.len() == 1 { out.push((windows[0], whole)); return }
+    let across = tree_wide(whole, visible)
+    let (main, rest) = tree_split(whole, part, across)
+    out.push((windows[0], main))
+    let n = (windows.len() - 1).to_f64()
+    for i in 1..windows.len() {
+        let k0 = (i - 1).to_f64() / n
+        let k1 = if i == windows.len() - 1 { 1.0 } else { i.to_f64() / n }
+        out.push((windows[i], if across { Share { y0: k0, y1: k1, ..rest } } else { Share { x0: k0, x1: k1, ..rest } }))
+    }
+}
+
+// ---- Focus and moves ----
+
+/// The window that way from the focus: the nearest whose place lies past the focus's edge and shares the most of its
+/// side. None at the edge of the display.
+pub fn Tree.toward(t: core.Tree, way: core.Toward, visible: core.Rect) -> Option<u64> {
+    let places = t.places(visible, 0.0)
+    let .Some((_, from)) = places.find({ wp => wp.0 == t.focus }) else { return .None }
+    core.nearest_toward(from, way, [(w, r) for (w, r) in places if w != t.focus])
+}
+
+/// Of these places, the one that way from `from`, as across displays too.
+pub fn nearest_toward(from: core.Rect, way: core.Toward, places: [(u64, core.Rect)]) -> Option<u64> {
+    let best: Option<(u64, f64, f64)> = .None
+    for (w, r) in places {
+        let (past, distance, shared) = match way {
+            .Left => (r.right() <= from.x + 1.0, from.x - r.right(), tree_shared(from.y, from.bottom(), r.y, r.bottom()))
+            .Right => (r.x >= from.right() - 1.0, r.x - from.right(), tree_shared(from.y, from.bottom(), r.y, r.bottom()))
+            .Up => (r.bottom() <= from.y + 1.0, from.y - r.bottom(), tree_shared(from.x, from.right(), r.x, r.right()))
+            .Down => (r.y >= from.bottom() - 1.0, r.y - from.bottom(), tree_shared(from.x, from.right(), r.x, r.right()))
+        }
+        if !past || shared <= 0.0 { continue }
+        let better = if best is .Some((_, d, s)) { distance < d || distance == d && shared > s } else { true }
+        if better { best = .Some((w, distance, shared)) }
+    }
+    if best is .Some((w, _, _)) { .Some(w) } else { .None }
+}
+
+priv fn tree_shared(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 { std.num.min<f64>(a1, b1) - std.num.max<f64>(a0, b0) }
+
+/// The focus moves that way, if there is a window there.
+pub fn Tree.focus_toward(t: core.Tree, way: core.Toward, visible: core.Rect) -> core.Tree {
+    if t.toward(way, visible) is .Some(w) { t.focused(w) } else { t.clone() }
+}
+
+/// The window with the focus trades places with the one that way, and keeps the focus.
+pub fn Tree.move_toward(t: core.Tree, way: core.Toward, visible: core.Rect) -> core.Tree {
+    if t.toward(way, visible) is .Some(w) { t.swap(t.focus, w) } else { t.clone() }
+}
+
+/// Moves the edge of the focused window that faces that way by this part of the display, where a split has such an edge.
+/// Both sides keep at least `SPLIT_LEAST` of their split, so nobody gets less and the sum stays the display.
+pub fn Tree.resize(t: core.Tree, way: core.Toward, by: f64, visible: core.Rect) -> core.Tree {
+    if t.layout == .Master {
+        if t.windows().len() < 2 { return t.clone() }
+        let across = tree_wide(Share { x0: 0.0, x1: 1.0, y0: 0.0, y1: 1.0 }, visible)
+        let grows = if across { way == .Right } else { way == .Down }
+        if across && (way == .Up || way == .Down) || !across && (way == .Left || way == .Right) { return t.clone() }
+        let master = t.windows()[0] == t.focus
+        let delta = if grows == master { by } else { -by }
+        return core.Tree { master_part: tree_clamp(t.master_part + delta), ..t.clone() }
+    }
+    let at = t.node_of(t.focus) ?? return t.clone()
+    let across = way == .Left || way == .Right
+    // Up the tree to the first split of that kind where the focus is on the side whose edge faces that way.
+    let child = at
+    let splits = tree_split_parts(t.nodes, visible)
+    loop {
+        let .Some(parent) = t.parent_of(child) else { return t.clone() }
+        let n = t.nodes[parent]
+        let p = splits.find({ sp => sp.0 == parent }) ?? return t.clone()
+        if tree_wide(p.1, visible) == across {
+            let first = n.first == child
+            let faces = if across { first == (way == .Right) } else { first == (way == .Down) }
+            if faces {
+                // The edge moves by `by` of the display, which is more of a small split.
+                let span = if across { p.1.x1 - p.1.x0 } else { p.1.y1 - p.1.y0 }
+                let step = if span > 0.0 { by / span } else { 0.0 }
+                let delta = if way == .Right || way == .Down { step } else { -step }
+                let nodes = t.nodes.clone()
+                nodes[parent] = core.TreeNode { ratio: tree_clamp(n.ratio + delta), ..n }
+                return core.Tree { nodes, ..t.clone() }
+            }
+        }
+        child = parent
+    }
+}
+
+priv fn tree_clamp(r: f64) -> f64 { std.num.max<f64>(core.SPLIT_LEAST, std.num.min<f64>(1.0 - core.SPLIT_LEAST, r)) }
+
+/// Every split's part of the display, by its node.
+priv fn tree_split_parts(nodes: [core.TreeNode], visible: core.Rect) -> Vec<(u64, Share)> {
+    let out: Vec<(u64, Share)> = []
+    if !nodes.is_empty() { tree_split_walk(nodes, 0, Share { x0: 0.0, x1: 1.0, y0: 0.0, y1: 1.0 }, visible, mut out) }
+    out
+}
+
+priv fn tree_split_walk(nodes: [core.TreeNode], at: u64, p: Share, visible: core.Rect, mut out: Vec<(u64, Share)>) {
+    let n = nodes[at]
+    if n.window != 0 { return }
+    out.push((at, p))
+    let (a, b) = tree_split(p, n.ratio, tree_wide(p, visible))
+    tree_split_walk(nodes, n.first, a, visible, mut out)
+    tree_split_walk(nodes, n.second, b, visible, mut out)
+}
