@@ -1,2 +1,2 @@
 #!/bin/sh
-echo "$1" >> "/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/xdg.txt"
+echo "$1" >> "/home/runner/work/orlok/orlok/out/driven/xdg.txt"
