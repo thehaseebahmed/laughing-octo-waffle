@@ -1,0 +1,81 @@
+// Follows AXMenuAccess.swift in Tinycast's Features/MenuSearch/Service.
+/// The menu bar of the app in front. A Mac reads it through Accessibility, Windows reads a window's classic menu, which
+/// only older programs have, and Linux has no common way. Reading happens in another copy of this program, with one
+/// second for all of it, and never opens a menu. Pressing looks again first.
+namespace platform
+
+pub extern service Menus {
+    /// Whether the menus of other apps can be read on this system at all.
+    fn able() -> u32 = "orlok_menus_able"
+    /// Whether the app has a menu bar of its own that can be read: a Mac's apps that are in the Dock, a window with a
+    /// classic menu on Windows.
+    fn has_bar(target: u64) -> u32 = "orlok_menu_bar"
+    /// A Mac's: whether Orlok may use Accessibility. Elsewhere always.
+    fn allowed() -> u32 = "orlok_menus_allowed"
+    /// A Mac's: the system asks the person for Accessibility.
+    fn allow() = "orlok_menus_allow"
+    /// The whole menu bar, as `core.menu_tree_in` reads it. Answers how many bytes it has to say, and writes them only
+    /// when they all fit.
+    fn read(target: u64, mut out: [u8]) -> u64 = "orlok_menu_read"
+    /// Brings the app to the front and presses the item at this path, the menus and then its name with 0x1F between
+    /// them, or by its Windows command number. Answers 1 once pressed, 0 when the item is gone or cannot be pressed now.
+    fn press(target: u64, path: [u8], command: u64) -> u32 = "orlok_menu_press"
+}
+
+/// What the system says about the menus.
+pub fn read_menus(target: u64) -> str needs { platform.Menus } {
+    let out: Vec<u8> = Vec.filled(1 << 18, 0)
+    for _ in 0..3 {
+        let used = platform.Menus.read(target, mut out)
+        if used <= out.len() { return std.text.from_utf8_lossy(out[0..used]) }
+        out = Vec.filled(used + 4096, 0)
+    }
+    ""
+}
+
+/// The other copy's work: reads the menus and writes them into `into`, beside it first and then in its place.
+pub fn write_menus(target: u64, into: str) -> bool needs { platform.Menus, std.sys.Fs } {
+    let _ = try std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(), into) ?? return false)
+    let beside = "$into.new"
+    if (try std.sys.Fs.write(beside, std.bytes.of_str(platform.read_menus(target)))).is_err() { return false }
+    (try std.sys.Fs.rename(beside, into)).is_ok()
+}
+
+pub fn menus_answer_file(cache: str) -> str { std.path.join_in(std.path.host_flavor(), cache, "menus.txt") }
+
+/// Presses an item that the screen showed.
+pub fn press_menu_item(target: u64, path: [str], title: str, command: u64) -> bool needs { platform.Menus } {
+    platform.Menus.press(target, std.bytes.of_str(core.bar_joined(title, path, "\u{1f}")), command) > 0
+}
+
+/// Another copy of this program that reads one app's menus.
+pub struct MenuReading {
+    priv child: std.sys.IoChild
+    pub target: u64
+    priv into: str
+}
+
+pub fn start_menu_reading(target: u64, into: str) -> Option<platform.MenuReading> needs { std.sys.Process, std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(into)
+    let cmd = std.sys.command(std.sys.Process.self_path() ?? return .None)
+    for a in ["menus", "--into", into.clone(), "$target"] { std.sys.arg(mut cmd, a) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.MenuReading { child: move child, target, into: into.clone() }) } else { .None }
+}
+
+pub fn MenuReading.has_ended(mut m: platform.MenuReading) -> bool { !((try m.child.try_wait()) is .Ok(.None)) }
+
+/// The items it read, as the screen offers them. A Mac's Apple menu is left out.
+pub fn MenuReading.end(move m: platform.MenuReading) -> Vec<core.BarItem> needs { std.sys.Process, std.sys.Fs } {
+    let platform.MenuReading { child, into, .. } = move m
+    let _ = try child.close_exit()
+    let text: Option<str> = try std.sys.Fs.read_text(into)
+    let _ = try std.sys.Fs.remove(into)
+    let roots = core.menu_tree_in(text ?? return [])
+    core.bar_items(if std.os.target_os() == 1 { core.without_apple_menu(roots) } else { roots }, std.u64.MAX)
+}
+
+pub fn MenuReading.stop(move m: platform.MenuReading) needs { std.sys.Process } {
+    let platform.MenuReading { child, .. } = move m
+    child.abort()
+}

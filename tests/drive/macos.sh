@@ -492,6 +492,21 @@ else
     shot 75-restored
     echo "moved TextEdit's window to the left half, the right half and back"
 fi
+# Menu items: TextEdit's menus, read through Accessibility. Return on File > New opens one more window. Without
+# Accessibility the screen asks for it, and that is all there is to check.
+osascript -e 'tell application "TextEdit" to activate'; sees "hidden TextEdit" "TextEdit did not come in front for its menus"
+windows_before=$(osascript -e 'tell application "System Events" to count windows of process "TextEdit"' 2>&1) || true
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open over TextEdit for its menus"
+press 'keystroke "search menu bar items"'; press 'key code 36'; sleep 2; shot 91-menu-items
+if grep -q "searching menus needs Accessibility" "$out/log.txt"; then
+    echo "NOT CHECKED: this Mac does not let Orlok use Accessibility, so the screen of menu items asks for it"
+    press 'key code 53'; press 'key code 53'
+else
+    press 'keystroke "new"'; sleep 0.5; shot 92-menu-items-search; press 'key code 36'; sleep 1.5
+    windows_after=$(osascript -e 'tell application "System Events" to count windows of process "TextEdit"' 2>&1) || true
+    [ "$windows_after" -gt "$windows_before" ] 2>/dev/null || { shot failed; fail "File > New did not open a window: TextEdit had $windows_before and has $windows_after"; }
+    echo "pressed File > New in TextEdit's menus"
+fi
 pkill -x TextEdit || true
 # The dictionary: Define Word, then a word. Return copies the page that the command line prints too. A Mac with no
 # dictionary turned on says so on the screen, and that is all there is to check.

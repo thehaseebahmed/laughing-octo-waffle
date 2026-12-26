@@ -1,0 +1,35 @@
+// Follows MenuSearchScreen.swift in Tinycast's Features/MenuSearch.
+/// A row of the screen of menu items: the app's icon, the item's name, the way to it in grey, and its shortcut as
+/// keycaps on the right.
+namespace view
+
+fn bar_item_row(mut v: ui.View<core.Event>, i: u64, item: core.BarItem, row: u64, p: core.Palette, icons: [ui.ImageId], look: view.Look) {
+    let c = look.colors()
+    let selected = row == p.selected
+    let k = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(k.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(k.ink_dim)) })
+    let caps: Vec<str> = if item.shortcut.clone() is .Some(s) { s.keycaps_on(view.system_of(look)) } else { [] }
+    let caps_w: f32 = 0.0
+    for cap in caps { caps_w += std.num.max<f32>(view.KEYCAP, std.f32.ceil(v.measure_text(cap, c.font(.Medium, 11.0))) + 8.0) + 2.0 }
+    if !caps.is_empty() { caps_w += view.ROW_GAP }
+    let way = p.bar_item_way(item)
+    let room = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - caps_w
+    // The way to the item gives way first, since the section already names its menu.
+    let way_w = if way.is_empty() { 0.0 } else { std.num.min<f32>(std.f32.ceil(v.measure_text(way, c.font(.Regular, 12.0))) + view.ROW_GAP, room * 0.45) }
+    let most = room - way_w
+    let at = p.place_of(p.bar.app_id)
+    let icon: ui.ImageId = if at is .Some(n) && n < icons.len() { icons[n] } else { ui.ImageId.none() }
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        view.bar(mut v, selected && p.menu is .None, c)
+        if icon.is_none() { view.tile(mut v, core.Entry { id: p.bar.app_id.clone(), title: p.in_front.clone(), kind: .Application }, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
+        if selected && p.menu is .None { view.marker(mut v, "marker", item.title, 13.0, most, k) } else { title_text(mut v, item.title, most, title) }
+        if !way.is_empty() { title_text(mut v, way, way_w, dim) }
+        v.space()
+        if !caps.is_empty() { view.caps(mut v, "keys", caps, c) }
+    }
+    row_input(mut v, row)
+}

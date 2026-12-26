@@ -1,0 +1,183 @@
+// Follows Tinycast's MenuSearchTests.swift. The three tests of its session's walks are in menu_screen_tests.blood, as the
+// screen's own: here a walk is the other copy of the program that `platform/menus.blood` starts.
+namespace core
+
+priv fn bar_branch(title: str, children: Vec<core.MenuNode>) -> core.MenuNode { core.MenuNode { title: title.clone(), children: children.clone() } }
+
+priv fn bar_leaf(title: str) -> core.MenuNode { core.MenuNode { title: title.clone() } }
+
+priv fn bar_leaves(stem: str, count: u64) -> Vec<core.MenuNode> { [bar_leaf("$stem $i") for i in 0..count] }
+
+priv fn bar_item(title: str, parents: Vec<str>) -> core.BarItem { core.BarItem { title: title.clone(), parents: parents.clone() } }
+
+priv fn bar_titles(items: [core.BarItem], found: [u64]) -> Vec<str> { [items[i].title.clone() for i in found] }
+
+priv fn bar_all(roots: [core.MenuNode]) -> Vec<core.BarItem> { core.bar_items(roots, std.u64.MAX) }
+
+test "only enabled, shown, pressable items with a name are offered" {
+    let cases: Vec<(str, core.MenuFlags, bool)> = [
+        ("Export", core.MenuFlags {}, true), ("Export", core.MenuFlags { enabled: false }, false), ("Export", core.MenuFlags { hidden: true }, false)
+        ("Export", core.MenuFlags { separator: true }, false), ("Export", core.MenuFlags { can_press: false }, false), ("", core.MenuFlags {}, false), ("   ", core.MenuFlags {}, false)
+    ]
+    let wrong = [title.clone() for (title, flags, want) in cases if core.bar_item_eligible(title, flags) != want]
+    assert wrong.is_empty()
+}
+
+test "paths keep grouping apart from searching, and tell items apart" {
+    let pdf = bar_item("PDF", ["File", "Export as"])
+    assert pdf.display_path() == "File → Export as → PDF"
+    assert pdf.id() != bar_item("PDF", ["Edit"]).id()
+    assert pdf.menu() == "File" && pdf.menu_path() == "File → Export as" && pdf.submenu_path() == "Export as"
+    assert bar_item("About", []).display_path() == "About"
+    assert bar_item("About", ["Apple"]).submenu_path().is_empty()
+}
+
+test "the name matches loosely and the menus above it only word for word" {
+    let items = [bar_item("PDF", ["File", "Export as"])]
+    for (query, want) in [("pd", true), ("exp", true), ("fxa", false)] { assert core.bar_items_found(items, query).is_empty() != want }
+}
+
+test "a hit in the name comes before one in the path" {
+    let title = bar_item("Export", ["File"])
+    let path = bar_item("PDF", ["File", "Export as"])
+    assert core.bar_items_found([path.clone(), title.clone()], "export") == [1, 0]
+    let items = [path, bar_item("Export Panel", ["View"])]
+    assert bar_titles(items, core.bar_items_found(items, "export")) == ["Export Panel", "PDF"]
+}
+
+test "keycaps follow the menus' own order" {
+    let cases: Vec<(core.MenuShortcut, Vec<str>)> = [
+        (core.MenuShortcut { character: "s", shift: true }, ["⇧", "⌘", "S"])
+        (core.MenuShortcut { character: "x", shift: true, option: true, control: true }, ["⌃", "⌥", "⇧", "⌘", "X"])
+        (core.MenuShortcut { character: "" }, [])
+        (core.MenuShortcut { character: "", shift: true }, [])
+        (core.MenuShortcut { character: "\u{F707}", command: false }, ["F4"])
+    ]
+    let wrong = [k.character.clone() for (k, want) in cases if k.keycaps() != want]
+    assert wrong.is_empty()
+}
+
+test "an item can carry only its path" {
+    assert bar_item("Save", ["File"]).shortcut is .None
+}
+
+test "exact and starting names lead, and words the other way round come last" {
+    let items = [bar_item("Report Annual", ["File"]), bar_item("My Annual Report", ["File"]), bar_item("Annual Report", ["File"]), bar_item("Annual Reporting Notes", ["File"])]
+    let titles = bar_titles(items, core.bar_items_found(items, "annual report"))
+    assert titles == ["Annual Report", "Annual Reporting Notes", "My Annual Report", "Report Annual"]
+    assert core.bar_items_found(items, "   ").is_empty()
+}
+
+test "equal names go by their paths" {
+    let items = [bar_item("Copy", ["Format"]), bar_item("Copy", ["Edit"])]
+    assert [items[i].display_path() for i in core.bar_items_found(items, "copy")] == ["Edit → Copy", "Format → Copy"]
+}
+
+test "a search shows a limited number of rows" {
+    let items = [bar_item("Report $i", ["File"]) for i in 0..205]
+    assert core.bar_items_found(items, "report").len() == core.MENU_FOUND_MOST
+}
+
+test "every item that can be pressed is walked, and a menu not built yet is skipped" {
+    let file = bar_branch("File", [
+        bar_leaf("New"), core.MenuNode { title: "Open…", enabled: false }
+        bar_branch("Export as", [bar_leaf("PDF"), core.MenuNode { title: "Hidden Draft", hidden: true }])
+        core.MenuNode { title: "Recent", has_submenu: true }, core.MenuNode { title: "", separator: true }, core.MenuNode { title: "Reload", can_press: false }
+    ])
+    let items = bar_all([bar_branch("", [file, bar_branch("Edit", [bar_leaf("Copy")])])])
+    assert [i.display_path() for i in items] == ["File → New", "File → Export as → PDF", "Edit → Copy"]
+    assert items[1].shortcut is .None
+}
+
+test "the walk keeps to its depth" {
+    for (depth, want) in [(10u64, 1u64), (25u64, 0u64)] {
+        let menu = bar_leaf("Deep")
+        for level in 0..depth { menu = bar_branch("Level ${depth - level}", [menu]) }
+        let found = bar_all([bar_branch("", [menu])])
+        assert found.len() == want && (want == 0 || found[0].title == "Deep")
+    }
+}
+
+test "the limit on all items keeps the start of the walk" {
+    let menus = [bar_branch("Menu $m", bar_leaves("Item", 200)) for m in 0..25]
+    let items = bar_all([bar_branch("", menus)])
+    assert items.len() == core.MENU_ITEMS_MOST
+    assert items[0].display_path() == "Menu 0 → Item 0" && items[items.len() - 1].display_path() == "Menu 19 → Item 199"
+}
+
+test "one menu has a limit of its own" {
+    let items = bar_all([bar_branch("", [bar_branch("History", bar_leaves("Item", 500))])])
+    assert items.len() == core.MENU_ONE_MOST && items[0].title == "Item 0" && items[items.len() - 1].title == "Item 199"
+}
+
+test "a menu inside a menu has room of its own" {
+    let file_items = bar_leaves("File", 150)
+    file_items.push(bar_branch("More", bar_leaves("Deep", 150)))
+    assert bar_all([bar_branch("", [bar_branch("File", file_items)])]).len() == 300
+    let history_items = bar_leaves("Item", 250)
+    history_items.push(bar_branch("More", [bar_leaf("Extra A"), bar_leaf("Extra B")]))
+    let items = bar_all([bar_branch("", [bar_branch("History", history_items)])])
+    assert items.len() == core.MENU_ONE_MOST + 2 && items[items.len() - 1].title == "Extra B"
+}
+
+test "a walk cut short is always the start of the whole one" {
+    for (nested, budget) in [(false, 5u64), (true, 9u64)] {
+        let nodes = if nested { [bar_branch("A", bar_leaves("A", 5)), bar_branch("B", bar_leaves("B", 5))].to_vec() } else { bar_leaves("Item", 10) }
+        let bar = [bar_branch("", nodes)]
+        let full = bar_all(bar)
+        // The bar itself is one visit.
+        let part = core.bar_items(bar, budget + 1)
+        assert !part.is_empty() && part.len() < full.len() && part == [full[i].clone() for i in 0..part.len()]
+    }
+}
+
+test "the same tree gives the same items" {
+    let bar = [bar_branch("", [bar_branch("File", [bar_leaf("New")])])]
+    assert bar_all(bar) == bar_all(bar)
+}
+
+test "the same path is one row, and other menus keep theirs" {
+    let bar = [bar_branch("", [bar_branch("File", [bar_leaf("Eject")]), bar_branch("Special", [bar_leaf("Eject")]), bar_branch("File", [bar_leaf("Eject")])])]
+    assert [i.display_path() for i in bar_all(bar)] == ["File → Eject", "Special → Eject"]
+}
+
+test "leaving out the Apple menu takes only the first one away" {
+    let bar = [bar_branch("Apple", [bar_branch("", [bar_leaf("About This Mac")])]), bar_branch("File", [bar_branch("", [bar_leaf("New")])])]
+    assert [i.title.clone() for i in bar_all(bar)] == ["About This Mac", "New"]
+    assert [i.title.clone() for i in bar_all(core.without_apple_menu(bar))] == ["New"]
+    assert core.without_apple_menu([]).is_empty()
+}
+
+test "Orlok itself and the exceptions come first when a summon is sorted out" {
+    let cases: Vec<(Option<str>, bool, bool, bool, core.MenuTarget)> = [
+        (.Some("TextEdit"), false, true, false, .Searchable { name: "TextEdit" }), (.Some("Orlok"), true, false, false, .Itself)
+        (.Some("Helper"), false, false, false, .MenuLess { name: "Helper" }), (.None, false, true, false, .NoApplication)
+        (.Some("Passwords"), false, true, true, .Excluded { name: "Passwords" }), (.Some("Helper"), false, false, true, .Excluded { name: "Helper" })
+        (.Some("Orlok"), true, true, true, .Itself)
+    ]
+    let wrong = [want.clone() for (app, itself, bar, excluded, want) in cases if core.menu_target(app, itself, bar, excluded) != want]
+    assert wrong.is_empty()
+}
+
+test "Accessibility's modifier bits and special keys become keycaps" {
+    let cases: Vec<(str, u64, Vec<str>)> = [
+        ("N", 0, ["⌘", "N"]), ("N", 0b001, ["⇧", "⌘", "N"]), ("N", 0b010, ["⌥", "⌘", "N"]), ("N", 0b100, ["⌃", "⌘", "N"])
+        ("D", 0b011, ["⌥", "⇧", "⌘", "D"]), ("\u{8}", 0b001, ["⇧", "⌘", "⌫"]), ("\u{1B}", 0b011, ["⌥", "⇧", "⌘", "esc"])
+        ("f", 0b1100, ["⌃", "F"]), ("\u{F70A}", 0b1000, ["F7"]), ("\u{F700}", 0b100, ["⌃", "⌘", "↑"])
+    ]
+    let wrong = [c.clone() for (c, bits, want) in cases if !(core.menu_shortcut(c, bits) is .Some(k) && k.keycaps() == want)]
+    assert wrong.is_empty()
+}
+
+test "no shortcut comes from a missing key or bits that cannot be drawn" {
+    assert core.menu_shortcut("", 0) is .None && core.menu_shortcut("E", 0b10000) is .None
+}
+
+test "elsewhere a shortcut has the system's words, and a Windows menu's text stands as caps" {
+    let k = core.menu_shortcut("N", 1) ?? return
+    assert k.keycaps_on(.Linux) == ["Ctrl", "Shift", "N"] && k.keycaps_on(.Mac) == ["⇧", "⌘", "N"]
+    let w = core.menu_shortcut("Ctrl+Shift+N", 8) ?? return
+    assert w.keycaps_on(.Windows) == ["Ctrl", "Shift", "N"]
+    let plus = core.menu_shortcut("Ctrl++", 8) ?? return
+    assert plus.keycaps_on(.Windows) == ["Ctrl", "+"]
+}

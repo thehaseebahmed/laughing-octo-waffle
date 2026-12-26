@@ -313,6 +313,28 @@ Where neither is there, the command is not offered, and nor is its fallback.
   own switch hides only the fallback.
 - Blood's ui draws one style per text, so each block of the page takes one colour. The copy keeps every part.
 
+## Menu items
+
+`Search Menu Bar Items` opens a screen of every item in the menus of the app that was in front when the panel came. That
+app is fixed when the screen opens, and it is the only one that gets the press.
+
+- **Another copy reads the menus.** `orlok menus --into FILE TARGET` walks the menu bar, a process on a Mac and a window
+  on Windows, and writes one line per item into `menus.txt` in the cache: depth, flags, the Windows command, the
+  shortcut's key and modifiers, and the name. `core/menu_items.blood` reads that back into a tree, so the walk's rules
+  are pure code with tests: what counts (enabled, shown, not a separator, pressable, with a name), at most 20 deep, 4000
+  in all and 200 in one menu, one row per path. A reading that is not for the app still on the screen is dropped.
+- **On a Mac** `platform/native/menus_mac.m` asks Accessibility for `kAXMenuBarAttribute` and its children, with a time
+  limit on each question and one second for all of it, so a menu that the app has not built yet is left out rather than
+  opened. The Apple menu is left out. Pressing walks the path again, checks that the item is enabled and then sends
+  `AXPress`. Without Accessibility the screen says so, and Return asks the system for it.
+- **On Windows** `platform/native/menus_win.c` reads the window's classic menu with `GetMenu` and `GetMenuItemInfoW`.
+  The text after a tab is the item's shortcut. Pressing looks for the path again, checks the command number and that it
+  is enabled, brings the window to the front and posts `WM_COMMAND`. Programs with menus of their own drawing have no
+  such menu, and the screen says that the app has no menu Orlok can read.
+- **Linux** has no common way to read another app's menus, so the command is not offered there.
+- **Ranking** takes the best of the item's name and its whole path with `core.Fuzzy`, and a path that only holds the
+  words is ranked under any name that matches. With nothing typed, the rows keep the menus' own order, a section each.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
