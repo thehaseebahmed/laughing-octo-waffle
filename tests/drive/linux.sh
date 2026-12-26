@@ -771,6 +771,18 @@ shot 78-tiled
 tiling off; sleep 1.5
 [ "$(placed)" = "$began" ] || fail "switching tiling off put the first window at $(placed), not back at $began"
 [ "$(placed_of "$second")" = "$second_began" ] || fail "switching tiling off put the second window at $(placed_of "$second"), not back at $second_began"
+# A run that ends badly leaves the way back on disk, written before any window moved, and the next start uses it first.
+tiling on; sleep 1.5
+[ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "tiling did not tile the first window again, it is at $(placed)"
+[ -f "$XDG_DATA_HOME/orlok/tiling.json" ] || fail "tiling moved windows without writing the way back first"
+kill -9 $app; wait $app 2>/dev/null || true
+tiling off
+PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
+until_true 50 grep -q "did not end properly" "$out/log.txt" || { cat "$out/log.txt"; fail "the start after a crash did not use the way back"; }
+sleep 0.5
+[ "$(placed)" = "$began" ] || fail "after a crash the first window is at $(placed), not back at $began"
+[ "$(placed_of "$second")" = "$second_began" ] || fail "after a crash the second window is at $(placed_of "$second"), not back at $second_began"
+[ -f "$XDG_DATA_HOME/orlok/tiling.json" ] && fail "the way back was kept after it was used"
 for w in $others; do xdotool windowactivate "$w" 2>/dev/null || true; done
 "$bin" quit; ended 0 quit
 rm -r "$out/config"

@@ -84,3 +84,39 @@ test "switched off, every window goes back where it was, and one that closed is 
     assert t3.before == [(2u64, wr(40.0, 40.0, 300.0, 200.0))]
     assert tl_places(t3.put_back(placed)) == [(2u64, wr(40.0, 40.0, 300.0, 200.0))]
 }
+
+priv fn tl_two_spaces() -> (core.Tiling, core.TilingReport) {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 2)
+    let (t, steps) = core.Tiling {}.round(r)
+    let placed = tl_obey(r, steps)
+    let (t2, _) = t.round(placed)
+    // Window 2 goes to workspace 2, which is out of view: tiling puts it aside.
+    (core.Tiling { desk: t2.desk.send(2, 2), ..t2.clone() }, placed)
+}
+
+test "a window on a workspace out of view is put aside, and stays known while hidden" {
+    let (t, placed) = tl_two_spaces()
+    let (t2, steps) = t.round(placed)
+    assert steps.contains(.Hide { window: 2 }) && steps.contains(.Place { window: 1, frame: wr(0.0, 0.0, 1440.0, 900.0) })
+    let hidden = core.TilingReport { windows: [placed.windows[0].clone(), core.ReportedWindow { hidden: true, ..placed.windows[1].clone() }], ..placed.clone() }
+    let (t3, again) = t2.round(hidden)
+    assert t3.desk.space_of(2) == 2
+    assert !again.any({ s => s is .Hide || s is .Show })
+}
+
+test "the way back shows what tiling hid and puts every window where it was, after a trip through the file" {
+    let (t, placed) = tl_two_spaces()
+    let hidden = core.TilingReport { windows: [placed.windows[0].clone(), core.ReportedWindow { hidden: true, ..placed.windows[1].clone() }], ..placed.clone() }
+    let .Some(read) = core.ledger_in(t.ledger().text()) else { assert false; return }
+    assert read == t.ledger() && read.entries[1].hidden
+    assert read.way_back(hidden) == [.Place { window: 1, frame: wr(10.0, 10.0, 300.0, 200.0) }, .Show { window: 2 }, .Place { window: 2, frame: wr(40.0, 40.0, 300.0, 200.0) }]
+    assert core.ledger_in("not json") is .None
+}
+
+test "the way back leaves a window the person minimised, and one that is gone" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 1)
+    let (t, steps) = core.Tiling {}.round(r)
+    let placed = tl_obey(r, steps)
+    let mine = core.TilingReport { windows: [core.ReportedWindow { hidden: true, ..placed.windows[0].clone() }], ..placed.clone() }
+    assert t.ledger().way_back(mine).is_empty()
+}

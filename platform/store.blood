@@ -74,3 +74,21 @@ pub fn take_incoming(path: str) -> str needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(path) ?? ""
     if (try std.sys.Fs.remove(path)).is_ok() { text } else { "" }
 }
+
+const LEDGER_FILE: str = "tiling.json"
+
+/// The way back that tiling wrote before it moved or hid a window, if a run ended without using it.
+pub fn recall_ledger(folder: str) -> Option<core.Ledger> needs { std.sys.Fs } {
+    let path = in_folder(folder, LEDGER_FILE)
+    if !(std.sys.Fs.exists(path) ?? false) { return .None }
+    core.ledger_in(std.sys.Fs.read_text(path) ?? "")
+}
+
+/// Written beside the old file and then in its place, before the windows move.
+pub fn remember_ledger(folder: str, l: core.Ledger) -> bool needs { std.sys.Fs } { (try put_in(folder, LEDGER_FILE, l.text())).is_ok() }
+
+/// Once every window is back, the way back is not needed.
+pub fn forget_ledger(folder: str) needs { std.sys.Fs } {
+    let path = in_folder(folder, LEDGER_FILE)
+    if std.sys.Fs.exists(path) ?? false { let _ = try std.sys.Fs.remove(path) }
+}
