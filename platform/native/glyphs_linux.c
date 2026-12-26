@@ -11,6 +11,12 @@ enum { UNIT = 1024 }; // PANGO_SCALE
 #define FUNCTIONS(X) \
     X(pangocairo, void *, pango_cairo_create_layout, void *) \
     X(pangocairo, void, pango_cairo_show_layout, void *, void *) \
+    X(pangocairo, void, pango_cairo_context_set_font_options, void *, const void *) \
+    X(pango, void *, pango_layout_get_context, void *) \
+    X(pango, void, pango_layout_context_changed, void *) \
+    X(cairo, void *, cairo_font_options_create, void) \
+    X(cairo, void, cairo_font_options_set_antialias, void *, int) \
+    X(cairo, void, cairo_font_options_destroy, void *) \
     X(pango, void, pango_layout_set_text, void *, const char *, int) \
     X(pango, void, pango_layout_set_font_description, void *, const void *) \
     X(pango, void, pango_layout_get_extents, void *, Box *, Box *) \
@@ -54,6 +60,12 @@ bool orlok_draw_glyph(const char *text, size_t length, bool picture, uint32_t in
     void *surface = cairo_image_surface_create_for_data(out, 0 /* ARGB32 */, side, side, side * 4);
     void *pen = cairo_create(surface);
     void *layout = pango_cairo_create_layout(pen);
+    // Never with coloured edges, which are for a screen whose ground is known, and here it is not.
+    void *edges = cairo_font_options_create();
+    cairo_font_options_set_antialias(edges, 2 /* gray */);
+    pango_cairo_context_set_font_options(pango_layout_get_context(layout), edges);
+    pango_layout_context_changed(layout);
+    cairo_font_options_destroy(edges);
     // "emoji" is what fontconfig calls the font with pictures, whichever it is.
     void *font = pango_font_description_from_string(picture ? "emoji" : "sans");
     pango_font_description_set_absolute_size(font, (picture ? GLYPH_PICTURE : GLYPH_LETTER) * side * UNIT);

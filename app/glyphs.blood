@@ -21,6 +21,8 @@ pub struct Glyphs {
 
 /// How many are kept, with those that are not on the panel now. Up to 96 are on it.
 const GLYPHS_KEPT: u64 = 140
+/// How many may be waiting to be drawn. A few, so that somebody who types on does not wait for what is gone already.
+const GLYPHS_ASKED: u64 = 16
 
 pub fn Glyphs.images(g: app.Glyphs) -> Vec<view.Glyph> {
     let out: Vec<view.Glyph> = []
@@ -75,6 +77,13 @@ pub fn Glyphs.retry(mut g: app.Glyphs) {
     g.kept.retain({ k => !(k.image is .Some(image) && image.is_none()) })
 }
 
+/// What to ask for now: the first few of those that are missing.
+fn Glyphs.next(g: app.Glyphs, seen: [core.Drawable]) -> Vec<core.Drawable> {
+    let asked = g.kept.count({ k => k.image is .None })
+    let missing = g.missing(seen)
+    missing[0..std.num.min<u64>(missing.len(), GLYPHS_ASKED.saturating_sub(asked))].to_vec()
+}
+
 /// Takes in what was drawn and asks for what is missing. Answers whether there is something new to show.
 pub fn Glyphs.serve(mut g: app.Glyphs, seen: [core.Drawable], ink: u32, mut sh: ui.Window) -> bool needs { ui.WindowHost, platform.Glyphs } {
     let changed = false
@@ -89,7 +98,7 @@ pub fn Glyphs.serve(mut g: app.Glyphs, seen: [core.Drawable], ink: u32, mut sh: 
         g.kept[at].image = .Some(image)
         changed = true
     }
-    for glyph in g.missing(seen) {
+    for glyph in g.next(seen) {
         let ticket = g.expect(glyph)
         if !platform.ask_glyph(glyph, ink, view.GLYPH_SIDE, ticket) { g.kept.truncate(g.kept.len() - 1); break }
     }

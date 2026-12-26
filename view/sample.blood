@@ -214,7 +214,7 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
         .Emoji | .EmojiSearch | .EmojiEmpty | .EmojiTones => {
             // One of each sort that a system can fail to draw: a flag, a family, a skin tone, a joined pair, a keycap and
             // plain symbols.
-            for glyph in ["🇩🇪", "👨‍👩‍👧‍👦", "👋", "🏳️‍🌈", "❤️", "1️⃣", "🚀", "→", "€", "〒"] { core.use_emoji(mut p.emoji_uses, glyph, p.now) }
+            for glyph in ["🇩🇪", "👨‍👩‍👧‍👦", "👋", "🏳️‍🌈", "❤️", "1️⃣", "🚀", "→", "€", "⌘"] { core.use_emoji(mut p.emoji_uses, glyph, p.now) }
             p.emoji_pins = ["👍", "🎉", "🏴‍☠️"]
             p.settings.emoji_tone = .Medium
             p.in_front = "Firefox"

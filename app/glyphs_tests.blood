@@ -65,3 +65,12 @@ test "a glyph without a picture is asked for again only when there was no room" 
     g.retry()
     assert !g.full && g.is_due(seen, 0)
 }
+
+test "only a few wait to be drawn, so that what comes next does not wait long" {
+    let g = app.Glyphs {}
+    let seen = some_glyphs(0, 40)
+    for glyph in g.next(seen) { let _ = g.expect(glyph) }
+    assert g.kept.len() == GLYPHS_ASKED && g.next(seen).is_empty() && g.is_due(seen, 0)
+    g.kept[0].image = .Some(ui.ImageId { raw: 1 })
+    assert g.next(seen) == [seen[GLYPHS_ASKED].clone()]
+}
