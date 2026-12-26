@@ -68,6 +68,12 @@ test "the Windows list is read, without web pages, manuals, folders and uninstal
     assert apps[0].run == .System { id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App" }
 }
 
+test "a Windows app has the program it starts as its place, when Windows says" {
+    let apps = platform.windows_apps("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App\tTerminal\t\n{6D809377}\\Mozilla Firefox\\firefox.exe\tFirefox\tC:\\Program Files\\Mozilla Firefox\\firefox.exe\n")
+    assert [a.entry.title.clone() for a in apps] == ["Terminal", "Firefox"]
+    assert apps[0].place == "" && apps[1].place == "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+}
+
 priv const LINUX: [(str, str); 6] = [
     ("HOME", "/home/sam"), ("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
     ("PATH", "/bin:/usr/bin"), ("LANG", "nl_NL.UTF-8"), ("XDG_DATA_HOME", "")

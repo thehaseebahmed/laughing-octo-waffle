@@ -1,27 +1,32 @@
 namespace view
 
 /// The launcher drawn with no screen, driven with the same inputs a window sends.
-struct Desk { scene: ui.Scene<core.Event>, palette: core.Palette, last: core.Outcome = core.Outcome.None }
+struct Desk { scene: ui.Scene<core.Event>, palette: core.Palette, last: core.Outcome = core.Outcome.None, look: view.Look = view.Look {} }
 
 const LOOK: view.Look = view.Look {}
 
-fn Desk.open(move palette: core.Palette) -> Desk {
-    let d = Desk { scene: ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H), palette: move palette }
+fn Desk.open(move palette: core.Palette) -> Desk { Desk.open_on(move palette, view.Look {}) }
+
+/// The launcher as one system draws it, for keys that differ between them.
+fn Desk.open_on(move palette: core.Palette, look: view.Look) -> Desk {
+    let d = Desk { scene: ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H), palette: move palette, look }
     d.scene.prefer(.Instant)
     d.draw()
     d.focus()
     d
 }
 
-fn Desk.draw(mut d: Desk) {
+priv fn Desk.draw(mut d: Desk) {
+    let look = d.look
     let sh = ui.FakeShell {}
-    let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], view.LOOK, mut v) }) })
+    let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], look, mut v) }) })
 }
 
 fn Desk.send(mut d: Desk, input: ui.Input) {
+    let look = d.look
     let before = d.palette.selected
     let state = (d.palette.clone(), core.Outcome.None)
-    d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, [], [], [], view.LOOK, mut v) }) }, { mut s, move event, move cmds =>
+    d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, [], [], [], look, mut v) }) }, { mut s, move event, move cmds =>
         let outcome = s.0.on(move event)
         if outcome != .None { s.1 = outcome }
         cmds
@@ -36,8 +41,9 @@ fn Desk.send(mut d: Desk, input: ui.Input) {
 
 /// What the app does after every event.
 priv fn Desk.focus(mut d: Desk) {
+    let look = d.look
     let state = d.palette.clone()
-    d.scene.input_with(mut state, .Focus { id: view.focus_target(state) }, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], view.LOOK, mut v) }) }, { mut _s, move _event, move cmds => cmds })
+    d.scene.input_with(mut state, .Focus { id: view.focus_target(state) }, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], look, mut v) }) }, { mut _s, move _event, move cmds => cmds })
     d.draw()
 }
 
@@ -331,4 +337,91 @@ test "a typed colour shows its card, and a click on it copies the colour" {
     assert swatch.w == view.CARD_SWATCH_W && swatch.h == view.CARD_SWATCH_H
     d.click(swatch.x + swatch.w / 2.0, swatch.y + swatch.h / 2.0)
     assert d.last == .Copy { text: "#E8743B" }
+}
+
+test "on a Mac, Control and N, J, P or K move the selection as the arrows do" {
+    let d = Desk.open_on(view.sample_palette(), view.Look { mac: true })
+    let control = ui.Mods { ctrl: true }
+    d.key(.Char { ch: 'n' }, control)
+    d.key(.Char { ch: 'j' }, control)
+    assert d.palette.selected == 2
+    d.key(.Char { ch: 'p' }, control)
+    assert d.palette.selected == 1
+    d.key(.Char { ch: 'k' }, control)
+    assert d.palette.selected == 0 && d.palette.menu is .None
+    // Command and K still opens the actions.
+    d.key(.Char { ch: 'k' }, view.MAIN)
+    assert d.palette.menu is .Some
+}
+
+test "where Control is the main key, the Emacs chords that it has already keep their own meaning" {
+    let d = Desk.open(view.sample_palette())
+    d.key(.Char { ch: 'n' }, view.MAIN)
+    d.key(.Char { ch: 'j' }, view.MAIN)
+    d.key(.Char { ch: 'p' }, view.MAIN)
+    assert d.palette.selected == 1 && d.palette.menu is .None
+    d.key(.Char { ch: 'k' }, view.MAIN)
+    assert d.palette.selected == 1 && d.palette.menu is .Some
+    d.key(.Escape, ui.Mods {})
+    // In the clipboard, Control and P is the filter.
+    d.key(.Tab, ui.Mods {})
+    assert d.palette.mode == .Clipboard
+    d.key(.Char { ch: 'p' }, view.MAIN)
+    assert (d.palette.menu ?? return).kind == .Filter
+}
+
+test "which Emacs chords the main key has already" {
+    let p = view.sample_palette()
+    assert view.main_has(p, 'k') && !view.main_has(p, 'n') && !view.main_has(p, 'p') && !view.main_has(p, 'j')
+    let _ = p.on(.SwitchScreen)
+    assert view.main_has(p, 'p') && !view.main_has(p, 'n')
+}
+
+test "text with line breaks becomes one line in the search field" {
+    let d = Desk.open(view.sample_palette())
+    d.type("first\r\nsecond\nthird")
+    assert d.palette.query == "first second third"
+}
+
+/// The sample launcher searched for Firefox, which runs.
+priv fn firefox_runs() -> core.Palette {
+    let p = view.sample_palette()
+    p.running = ["app.Firefox"]
+    p.places = [("app.Firefox", "/usr/share/applications/firefox.desktop")]
+    let _ = p.on(.Query { text: "firefox" })
+    p
+}
+
+test "on a Mac, Control Shift Q quits the selected app, with Option by force, and Command R restarts it" {
+    let d = Desk.open_on(firefox_runs(), view.Look { mac: true })
+    d.key(.Char { ch: 'q' }, ui.Mods { ctrl: true })
+    assert d.last == .None
+    d.key(.Char { ch: 'q' }, ui.Mods { ctrl: true, shift: true })
+    assert d.last == .EndApp { id: "app.Firefox", force: false }
+    d.key(.Char { ch: 'q' }, ui.Mods { ctrl: true, shift: true, opt: true })
+    assert d.last == .EndApp { id: "app.Firefox", force: true }
+    d.key(.Char { ch: 'r' }, view.MAIN)
+    assert d.last == .RestartApp { id: "app.Firefox" }
+    d.key(.Enter, view.MAIN)
+    assert d.last == .ShowFile { path: "/usr/share/applications/firefox.desktop" }
+}
+
+test "on Windows the same keys use Control as the main key, and do nothing for an app that does not run" {
+    let d = Desk.open_on(firefox_runs(), view.Look { windows: true })
+    d.key(.Char { ch: 'q' }, ui.Mods { shift: true, ..view.MAIN })
+    assert d.last == .EndApp { id: "app.Firefox", force: false }
+    let p = firefox_runs()
+    p.running = []
+    let idle = Desk.open_on(p, view.Look { windows: true })
+    idle.key(.Char { ch: 'q' }, ui.Mods { shift: true, ..view.MAIN })
+    idle.key(.Char { ch: 'r' }, view.MAIN)
+    assert idle.last == .None
+}
+
+test "on Linux, where the window keeps Control and Q for itself, only Restart has keys" {
+    let d = Desk.open(firefox_runs())
+    d.key(.Char { ch: 'q' }, ui.Mods { shift: true, ..view.MAIN })
+    assert d.last == .None
+    d.key(.Char { ch: 'r' }, view.MAIN)
+    assert d.last == .RestartApp { id: "app.Firefox" }
 }

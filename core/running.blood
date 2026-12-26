@@ -1,0 +1,81 @@
+/// Which apps run, from the system's list of programs. Kept apart from asking the system, so that it can be tested.
+namespace core
+
+/// A program that runs, as the system lists it: its process id, the path of its program, and its short name.
+@derive(Eq, Show)
+pub struct Process {
+    pub pid: u64
+    pub path: str
+    pub name: str
+}
+
+/// Reads the system's list: one line per program, its id, the path and the name, with tabs between.
+pub fn processes_in(text: str) -> Vec<core.Process> {
+    let out: Vec<core.Process> = []
+    for line in text.split("\n") {
+        let parts = [p.clone() for p in line.split("\t")]
+        if parts.len() < 3 { continue }
+        let pid = std.num.parse_u64(parts[0]) ?? continue
+        if pid == 0 { continue }
+        // Linux says so when the program was replaced while it ran, as an update does.
+        let path = if parts[1].ends_with(" (deleted)") { parts[1][0..parts[1].len() - 10].clone() } else { parts[1].clone() }
+        out.push(core.Process { pid, path, name: parts[2].clone() })
+    }
+    out
+}
+
+/// Programs that start another one, so that their name does not say which app runs.
+priv const STARTERS: [str; 16] = [
+    "env", "sh", "bash", "dash", "flatpak", "snap", "python", "python3", "perl", "java", "gjs", "node", "gtk-launch", "xdg-open"
+    "xdg-terminal-exec", "x-terminal-emulator"
+]
+
+/// The last part of a path, by either kind of slash.
+pub fn last_part(path: str) -> str {
+    let at: u64 = 0
+    let bytes = std.bytes.of_str(path)
+    for i in 0..bytes.len() { if bytes[i] == '/' || bytes[i] == '\\' { at = i + 1 } }
+    path[at..path.len()].clone()
+}
+
+/// Linux: the program that an app's line starts, past `env` and what it sets. None when that is only a starter.
+pub fn started_program(argv: [str]) -> Option<str> {
+    let at: u64 = 0
+    if at < argv.len() && core.last_part(argv[at]) == "env" {
+        at += 1
+        while at < argv.len() && (argv[at].contains("=") || argv[at].starts_with("-")) {
+            // These two name a variable to unset after them.
+            at += if argv[at] == "-u" || argv[at] == "--unset" { 2 } else { 1 }
+        }
+    }
+    if at >= argv.len() { return .None }
+    let name = core.last_part(argv[at])
+    for starter in STARTERS { if name == starter { return .None } }
+    .Some(argv[at].clone())
+}
+
+/// Whether this program is the app. Linux shortens names to 15 bytes.
+priv fn is_app(a: core.App, pr: core.Process, on: core.System) -> bool {
+    match on {
+        .Mac => !a.place.is_empty() && pr.path == a.place
+        .Windows => !a.place.is_empty() && pr.path.lower() == a.place.lower()
+        .Linux => {
+            let .Program { argv, .. } = a.run else { return false }
+            let program = core.started_program(argv) ?? return false
+            let name = core.last_part(program)
+            if name.is_empty() { return false }
+            let short = if name.len() > 15 { name[0..15].clone() } else { name.clone() }
+            pr.path == program || core.last_part(pr.path) == name || pr.name == short
+        }
+    }
+}
+
+/// For each app that runs: its id and the ids of its processes, in the order of the apps.
+pub fn running_apps(apps: [core.App], procs: [core.Process], on: core.System) -> Vec<(str, Vec<u64>)> {
+    let out: Vec<(str, Vec<u64>)> = []
+    for a in apps {
+        let pids = [pr.pid for pr in procs if is_app(a, pr, on)]
+        if !pids.is_empty() { out.push((a.entry.id.clone(), pids)) }
+    }
+    out
+}

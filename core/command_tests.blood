@@ -36,6 +36,14 @@ test "toggle and quit are for the running copy" {
     assert Command.parse(["quit"]) == .Ask { call: .Quit }
 }
 
+test "run takes one row id" {
+    assert Command.parse(["run", "orlok.clipboard-history"]) == .Run { id: "orlok.clipboard-history" }
+    assert Command.parse(["run"]) is .Refused
+    assert Command.parse(["run", ""]) is .Refused
+    assert Command.parse(["run", "a", "b"]) is .Refused
+    assert Command.parse(["run", core.QUIT]) is .Refused
+}
+
 test "flags are recognised" {
     assert Command.parse(["--version"]) == .Version
     assert Command.parse(["--help"]) == .Help
@@ -63,4 +71,9 @@ test "a mistake names the word that was wrong" {
 test "the command word is the name in lower case" {
     assert core.SLUG == core.NAME.lower()
     assert core.USAGE.contains(core.SLUG)
+}
+
+test "the preview of a picture file is drawn by another copy, from two paths" {
+    assert Command.parse(["preview", "/home/sam/a.png", "/cache/previews/preview-1.png"]) == .Preview { from: "/home/sam/a.png", to: "/cache/previews/preview-1.png" }
+    assert Command.parse(["preview", "/home/sam/a.png"]) is .Refused
 }

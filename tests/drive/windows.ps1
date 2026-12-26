@@ -400,7 +400,8 @@ if ((Get-Clipboard) -ne "hunter2") { Fail "nothing was copied as a password mana
 Start-Sleep -Milliseconds 800
 if (Select-String -Quiet "hunter2" $clips) { Fail "a password was kept" }
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("clipboard history"); Start-Sleep -Milliseconds 300; Press 0x0D; $null = Shot "33-clipboard"
-Press 0x28; Press 0x0D; Start-Sleep 1; $null = Shot "34-clipboard-pasted"
+# Control and N moves down as the down arrow does.
+Chord 0x11 0x4E; Press 0x0D; Start-Sleep 1; $null = Shot "34-clipboard-pasted"
 if ((Get-Content "$Out\paper.txt") -ne "48first from outside") { Fail "the app has '$(Get-Content "$Out\paper.txt")' and not the second newest copy too" }
 # Tab opens it too, with what is typed.
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("second"); Start-Sleep -Milliseconds 300; Press 0x09; Chord 0x11 0xBE; $null = Shot "35-clipboard-pin"
@@ -462,6 +463,7 @@ $null = Shot "49-file-gone"
 function Finder { Reopen; [System.Windows.Forms.SendKeys]::SendWait("search files"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300 }
 $docs = "$Out\docs"; New-Item -ItemType Directory -Force "$docs\letters" | Out-Null; $docs = (Resolve-Path $docs).Path
 1..9 | ForEach-Object { Set-Content "$docs\letters\letter $_.txt" $_ }; Set-Content "$docs\Quarterly Report.txt" "quarterly"
+$photo = New-Object System.Drawing.Bitmap 640, 360; [System.Drawing.Graphics]::FromImage($photo).Clear([System.Drawing.Color]::FromArgb(60, 140, 200)); $photo.Save("$docs\Holiday Photo.png", [System.Drawing.Imaging.ImageFormat]::Png)
 $file = & $Bin settings; $s = Get-Content -Raw $file | ConvertFrom-Json; $s.fileSearch.scopes = @($docs); $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $file
 Start-Sleep -Milliseconds 600
 $index = "$env:LOCALAPPDATA\Orlok\files.index"
@@ -471,6 +473,12 @@ Finder; $null = Shot "36-files-off"; Press 0x0D; Until-True { Test-Path $index }
 $found = & $Bin files quarterly; if ($found -ne "$docs\Quarterly Report.txt") { Fail "it found '$found'" }
 Press 0x0D; Until-True { Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "Quarterly Report*" } "the file did not open"
 $null = Shot "38-file-opened"; Get-Process notepad | Where-Object MainWindowTitle -like "Quarterly Report*" | Stop-Process
+# An app that runs: its actions quit it.
+Start-Sleep -Milliseconds 500; Start-Process "$env:WINDIR\System32\notepad.exe"
+Until-True { Get-Process notepad -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 } "Notepad did not open to be quit"
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("notepad"); Start-Sleep -Milliseconds 500; Chord 0x11 0x4B; Start-Sleep -Milliseconds 300; $null = Shot "54-app-actions"
+Press 0x1B; Chord 0x11, 0x10 0x51
+Until-True { -not (Get-Process notepad -ErrorAction SilentlyContinue) } "Quit did not end Notepad"
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letter 7"); Start-Sleep -Milliseconds 500; Chord 0x11 0x58; Start-Sleep -Milliseconds 300; $null = Shot "39-files-trash"
 if (-not (Test-Path "$docs\letters\letter 7.txt")) { Fail "it went to the trash without a yes" }
 Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt") } "it did not go to the trash"
@@ -479,6 +487,13 @@ Press 0x09; Press 0x0D; Until-True { -not (Test-Path "$docs\letters\letter 7.txt
 Finder; [System.Windows.Forms.SendKeys]::SendWait("letters"); Start-Sleep -Milliseconds 500; Press 0x0D
 Until-True { (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } } "the folder did not open"
 (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*/docs/letters" } | ForEach-Object { $_.Quit() }
+# A picture file shows itself in the preview, and the small copy goes when the screen closes.
+$previews = "$env:LOCALAPPDATA\Orlok\previews"
+Finder; [System.Windows.Forms.SendKeys]::SendWait("holiday")
+Until-True { (Get-ChildItem "$previews\preview-*.png" -ErrorAction SilentlyContinue).Count -gt 0 } "the picture file has no preview"
+Start-Sleep -Milliseconds 500; $null = Shot "53-file-preview"
+1..4 | ForEach-Object { Press 0x1B }
+Until-True { (Get-ChildItem "$previews\preview-*.png" -ErrorAction SilentlyContinue).Count -eq 0 } "the preview stayed after the screen closed"
 # A file is copied as itself, and with that setting on the launcher finds files too.
 Finder; [System.Windows.Forms.SendKeys]::SendWait("quarterly"); Start-Sleep -Milliseconds 700; Chord 0x11 0x43
 Until-True { $f = [System.Windows.Forms.Clipboard]::GetFileDropList(); $f.Count -eq 1 -and $f[0] -eq "$docs\Quarterly Report.txt" } "the clipboard does not have the file"

@@ -325,7 +325,8 @@ osascript -l JavaScript -e 'ObjC.import("AppKit"); const b = $.NSPasteboard.gene
 sleep 1.2; grep -q hunter2 "$clips" && fail "a password was kept"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the clipboard history"
 press 'keystroke "clipboard histo"'; press 'key code 36'; sleep 0.5; shot 33-clipboard
-press 'key code 125'; press 'key code 36'; sleep 1.5; shot 34-clipboard-pasted
+# Control and N moves down as the down arrow does.
+press 'key code 45 using control down'; press 'key code 36'; sleep 1.5; shot 34-clipboard-pasted
 if [ "$got" = 48 ]; then
     got=$(osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"' 2>&1) || true
     [ "$got" = "48first from outside" ] || fail "TextEdit has '$got' and not the second newest copy too"
@@ -377,11 +378,30 @@ osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write
 cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
 # A file, as the Finder copies it: kept by its path, put back as a file, and when it is gone that is said.
 mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Report.txt"
-# AppleScript puts a file on the clipboard as the Finder's Copy does, with its file URL.
-copy_file() { osascript -e "set the clipboard to (POSIX file \"$1\")" > /dev/null || echo "osascript could not set the clipboard"; }
-copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
+# A file goes on the clipboard as the Finder's Copy puts it there: its file URL, written at once. AppleScript's own
+# "set the clipboard to (POSIX file ...)" only promises the URL, and the promise goes with osascript when it quits, so
+# the clipboard was empty again unless the launcher happened to look in that moment.
+copy_file() {
+    script="$out/copy-file.jxa"
+    cat > "$script" <<'END'
+ObjC.import("Foundation")
+ObjC.import("AppKit")
+function run(argv) {
+  const path = argv[0]
+  const board = $.NSPasteboard.generalPasteboard
+  board.clearContents
+  const items = $.NSMutableArray.array
+  items.addObject($.NSURL.fileURLWithPath(path))
+  if (!board.writeObjects(items)) throw new Error("the clipboard did not take the file")
+  if (!board.stringForType($.NSPasteboardTypeFileURL)) throw new Error("the clipboard has no file URL after writing " + path)
+}
+END
+    osascript -l JavaScript "$script" "$1" > /dev/null || echo "osascript could not set the clipboard"
+}
+copied_file() { osascript -e 'POSIX path of (the clipboard as «class furl»)' 2>/dev/null || true; }
 # The picture's own step put things on the clipboard a moment ago, so this waits until the watcher has looked once more.
 sleep 1; copy_file "$home/Documents/Quarterly Report.txt"
+[ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the copied file did not stay on the clipboard: '$(copied_file)'"
 # What the clipboard holds says why, when the file is not kept.
 n=0; until grep -q 'Quarterly Report.txt' "$clips"; do n=$((n + 1)); [ $n -lt 80 ] || { echo "the clipboard holds: $(osascript -e 'clipboard info' 2>&1)"; tail -2 "$clips"; fail "the copied file is not in the clipboard history"; }; sleep 0.1; done
 grep -q quarterly "$clips" && fail "what is in a copied file was kept"
@@ -396,6 +416,11 @@ press 'key code 48'; sleep 0.3; press 'key code 36 using command down'; sleep 0.
 finder() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the files"; press 'keystroke "search files"'; press 'key code 36'; }
 mkdir -p "$home/Documents/letters"; for i in 1 2 3 4 5 6 7 8 9; do echo "$i" > "$home/Documents/letters/letter $i.txt"; done
 echo quarterly > "$home/Documents/Quarterly Report.txt"
+python3 -c 'import struct, sys, zlib
+w, h = 640, 360
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (40 + x * 200 // w, 90 + y * 120 // h, 200, 255)) for y in range(h))
+chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))' "$home/Documents/Holiday Photo.png"
 index="$home/Library/Caches/Orlok/files.index"; [ ! -e "$index" ] || fail "it made a list although the search is off"
 finder; shot 36-files-off; press 'key code 36'; wait_for "Return did not switch the search on" [ -e "$index" ]
 [ "$(stat -f %Lp "$index")" = 600 ] || fail "others can read the list of files"
@@ -406,6 +431,13 @@ finder; press 'keystroke "letter 7"'; press 'keystroke "x" using control down'; 
 [ -e "$home/Documents/letters/letter 7.txt" ] || fail "it went to the trash without a yes"
 press 'key code 48'; press 'key code 36'; wait_for "it did not go to the trash" [ ! -e "$home/Documents/letters/letter 7.txt" ]
 for i in 1 2 3 4; do press 'key code 53'; done; sleep 0.5
+# A picture file shows itself in the preview, and the small copy goes when the screen closes.
+previews="$home/Library/Caches/Orlok/previews"
+finder; press 'keystroke "holiday"'
+wait_for "the picture file has no preview" sh -c "ls '$previews'/preview-*.png > /dev/null 2>&1"
+sleep 0.5; shot 53-file-preview
+for i in 1 2 3 4; do press 'key code 53'; done
+wait_for "the preview stayed after the screen closed" sh -c "! ls '$previews'/preview-*.png > /dev/null 2>&1"
 # A file is copied as itself, and with that setting on the launcher finds files too.
 finder; press 'keystroke "quarterly"'; sleep 0.7; press 'keystroke "c" using command down'; sleep 0.8
 [ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the clipboard has '$(copied_file)' and not the file"
@@ -413,6 +445,12 @@ edit 's["fileSearch"]["showInLauncher"] = True'; sleep 1
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for files in the launcher"
 press 'keystroke "quarterly"'; sleep 0.7; shot 52-launcher-files
 press 'key code 36'; wait_for "a file in the launcher did not open" pgrep -qx TextEdit; pkill -x TextEdit || true
+# An app that runs: its actions quit it.
+sleep 1; /usr/bin/open -a TextEdit; wait_for "TextEdit did not open" pgrep -qx TextEdit; sleep 1.5
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open to quit an app"
+press 'keystroke "textedit"'; sleep 0.5; press 'keystroke "k" using command down'; sleep 0.4; shot 54-app-actions
+press 'key code 53'; press 'key code 12 using {control down, shift down}'
+wait_for "Quit did not end TextEdit" sh -c '! pgrep -qx TextEdit'
 # Quicklinks: a folder by name, and what is typed goes to a web search.
 links="$home/Library/Application Support/Orlok/quicklinks.json"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the quicklinks"

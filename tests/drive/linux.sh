@@ -339,7 +339,8 @@ grep -q hunter2 "$clips" && fail "a password was kept"
 "$out/copy" parts 'a long text that comes in parts' & kids="$kids $!"; until_true 30 grep -q 'a long text that comes in parts' "$clips" || fail "a copy in parts was not noticed"
 paper Editor 'Ctrl <Key>v'
 summon; xdotool type --delay 30 'clipboard history'; sleep 0.2; xdotool key Return; sleep 0.3; shot 34-clipboard
-xdotool key Down Down Return
+# Control and N or J move down as the arrows do, here where Control and P is the filter.
+xdotool key ctrl+n ctrl+j Return
 until_true 30 pasted 'first from outside' || { shot failed; fail "the app got '$(cat "$out/paper.txt")' and not the third copy"; }
 # Pinning, and pasting while the launcher stays.
 summon; xdotool key Tab; sleep 0.2; xdotool type --delay 30 second; sleep 0.2; xdotool key ctrl+period; sleep 0.3
@@ -444,6 +445,13 @@ mkdir -p "$out/bin" "$out/files/letters" "$out/files/node_modules"
 printf '#!/bin/sh\necho "$1" >> "%s"\n' "$out/xdg.txt" > "$out/bin/xdg-open"; chmod +x "$out/bin/xdg-open"; rm -f "$out/xdg.txt"
 for i in $(seq 200); do echo "$i" > "$out/files/letters/letter $i.txt"; done
 echo quarterly > "$out/files/Quarterly Report.pdf"; echo no > "$out/files/node_modules/quarterly.js"
+# A picture, drawn here so that nothing more needs installing.
+python3 -c 'import struct, sys, zlib
+w, h = 640, 360
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (40 + x * 200 // w, 90 + y * 120 // h, 200, 255)) for y in range(h))
+chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))' "$out/files/Holiday Photo.png"
+photo=$(sha256sum < "$out/files/Holiday Photo.png")
 "$bin" files quarterly 2>/dev/null && fail "it found files although the search is off"
 index="$XDG_CACHE_HOME/orlok/files.index"
 XDG_CONFIG_HOME="$out/config" "$bin" index 2>/dev/null && fail "it made a list although the search is off"
@@ -475,6 +483,16 @@ until_true 30 [ ! -e "$out/files/letters/brand new.txt" ] || fail "it did not go
 [ -e "$XDG_DATA_HOME/Trash/files/brand new.txt" ] || { find "$XDG_DATA_HOME" "$out/files" -maxdepth 3 -name '*rash*'; fail "it is gone, and not in the trash"; }
 sleep 0.3; shot 41-files-trashed
 xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the search for files"
+# A picture file shows itself in the preview, drawn small by another copy, and that copy goes when the screen closes.
+previews="$XDG_CACHE_HOME/orlok/previews"
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 'holiday'
+until_true 50 sh -c "ls '$previews'/preview-*.png > /dev/null 2>&1" || fail "the picture file has no preview"
+sleep 0.4; shot 57-file-preview
+[ "$(stat -c %a "$previews"/preview-*.png)" = 600 ] || fail "others can read the preview"
+[ "$(sha256sum < "$out/files/Holiday Photo.png")" = "$photo" ] || fail "the picture file itself changed"
+xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the preview"
+until_true 30 sh -c "! ls '$previews'/preview-*.png > /dev/null 2>&1" || fail "the preview stayed after the screen closed"
 # A file is copied as itself, and with that setting on the launcher finds files too.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 'quarterly'; sleep 0.4
@@ -493,6 +511,37 @@ opened() { until_true 30 gone || fail "opening $1 did not hide it"; until_true 3
 links="$XDG_DATA_HOME/orlok/quicklinks.json"; [ ! -e "$links" ] || fail "it wrote quicklinks before anybody changed one"
 again; xdotool type --delay 30 'zqx b&c'; sleep 0.3; shot 42-web-search; xdotool key Return
 opened 'https://www.google.com/search?q=zqx%20b%26c'
+# Several lines pasted into the search field become one.
+printf 'zqx\nlines' | xclip -i -selection clipboard; again; xdotool key ctrl+v; sleep 0.3; xdotool key Return
+opened 'https://www.google.com/search?q=zqx%20lines'
+# An app that runs: its actions show it in its folder, restart it, quit it and force it to quit.
+cat > "$XDG_DATA_HOME/applications/quitme.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Quitting Proof
+Exec=xterm -T QuitMe -e sleep 600
+END
+# Our own shell is its parent, so an ended app waits as a zombie until the shell collects it.
+ended_pid() { ! kill -0 "$1" 2>/dev/null || ps -o stat= -p "$1" | grep -q Z; }
+xterm -T QuitMe -e sleep 600 & first=$!
+until_true 50 front QuitMe || fail "the app to quit did not open"
+# The first time it opens it finds the new app, and looks again at what runs.
+again; sleep 1; xdotool key Escape Escape; until_true 30 gone
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.3; shot 58-app-actions
+xdotool key Escape; sleep 0.2; xdotool key ctrl+Return
+until_true 30 grep -qxF "$XDG_DATA_HOME/applications" "$out/xdg.txt" || { cat "$out/xdg.txt"; fail "Show in Folder did not show the desktop file's folder"; }
+until_true 30 gone || fail "showing an app did not hide it"
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+r
+until_true 60 ended_pid $first || fail "restarting did not quit the app"
+until_true 80 sh -c "xdotool search --name '^QuitMe\$' >/dev/null" || fail "restarting did not open the app again"
+# Blood's window keeps Control and Q for its own Quit, so here Quit and Force Quit are picked from the actions.
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 'quit app'; sleep 0.2; xdotool key Return
+until_true 60 sh -c "! xdotool search --name '^QuitMe\$' >/dev/null" || fail "Quit did not close the app's window"
+xterm -T QuitMe -e sleep 600 & first=$!
+until_true 50 front QuitMe || fail "the app to force to quit did not open"
+again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 'force'; sleep 0.2; xdotool key Return
+until_true 60 ended_pid $first || fail "Force Quit did not end the app"
+rm "$XDG_DATA_HOME/applications/quitme.desktop"
 again; xdotool type --delay 30 'new quicklink'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key Return; sleep 0.2; shot 43-quicklink-form-empty
 xdotool type --delay 30 'https://example.com/?q={argument}'; xdotool key Tab; xdotool type --delay 30 'Mail Archive'; sleep 0.2; shot 44-quicklink-form
 xdotool key Return; until_true 30 [ -e "$links" ] || fail "the quicklink was not written down"
