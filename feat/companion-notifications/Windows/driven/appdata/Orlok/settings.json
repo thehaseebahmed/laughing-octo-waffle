@@ -52,7 +52,8 @@
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
-    "includesHiddenFiles": false
+    "includesHiddenFiles": false,
+    "showInLauncher": false
   },
   "emoji": {
     "enabled": true,
