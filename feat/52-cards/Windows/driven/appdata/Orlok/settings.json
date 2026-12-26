@@ -1,0 +1,90 @@
+{
+  "general": {
+    "launcherShortcut": "option+space",
+    "showInTray": true,
+    "launchAtLogin": false,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "system",
+    "style": "orlok",
+    "followCursorAcrossDisplays": true,
+    "compactMode": false
+  },
+  "calculator": {
+    "numberStyle": "system"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {}
+  },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {}
+  },
+  "quicklinks": {
+    "enabled": true
+  },
+  "systemActions": {
+    "enabled": true
+  },
+  "clipboard": {
+    "enabled": true,
+    "retentionDays": 90,
+    "defaultAction": "paste",
+    "disabledApps": []
+  },
+  "fileSearch": {
+    "enabled": true,
+    "scopes": [
+      "D:\\a\\laughing-octo-waffle\\laughing-octo-waffle\\out\\driven\\docs"
+    ],
+    "ignorePatterns": [],
+    "removedDefaultPatterns": [],
+    "includesHiddenFiles": false,
+    "showInLauncher": true
+  },
+  "emoji": {
+    "enabled": true,
+    "columns": 8,
+    "skinTone": "none"
+  },
+  "windows": {
+    "enabled": false
+  },
+  "windowManagement": {
+    "enabled": false,
+    "gap": 0,
+    "cycle": "off",
+    "customSizes": []
+  },
+  "notes": {
+    "enabled": false,
+    "folder": null
+  },
+  "widgets": {
+    "layout": {
+      "cards": [],
+      "hidden": false,
+      "hideTitles": false,
+      "zones": [
+        "Europe/London",
+        "Asia/Tokyo",
+        "America/New_York"
+      ]
+    }
+  },
+  "calendar": {
+    "enabled": true,
+    "icsAddress": "http://127.0.0.1:8765/calendar.ics"
+  }
+}

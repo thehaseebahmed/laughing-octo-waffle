@@ -1,0 +1,2 @@
+orlok: ready, press alt+space
+orlok: “Quarterly Report.txt” is no longer there
