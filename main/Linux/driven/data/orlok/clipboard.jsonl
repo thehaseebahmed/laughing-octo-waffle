@@ -1,17 +1,20 @@
-{"id":1,"text":"1498.8","app":"Orlok","at":1798261483.9660785,"pinned":0.0,"gone":false}
-{"id":2,"text":"187.96 cm","app":"Orlok","at":1798261484.9736211,"pinned":0.0,"gone":false}
-{"id":3,"text":"16 January, 2027","app":"Orlok","at":1798261485.9945107,"pinned":0.0,"gone":false}
-{"id":4,"text":"02:00","app":"Orlok","at":1798261487.087755,"pinned":0.0,"gone":false}
-{"id":5,"text":"18.75 GBP","app":"Orlok","at":1798261493.4642763,"pinned":0.0,"gone":false}
-{"id":6,"text":"954.8305909","app":"Orlok","at":1798261502.2513266,"pinned":0.0,"gone":false}
-{"id":7,"text":"42","app":"Orlok","at":1798261502.9013197,"pinned":0.0,"gone":false}
-{"id":8,"text":"48","app":"Orlok","at":1798261514.7883513,"pinned":0.0,"gone":false}
-{"id":9,"text":"54","app":"Orlok","at":1798261515.7418635,"pinned":0.0,"gone":false}
-{"id":10,"text":"30","app":"Orlok","at":1798261516.5542147,"pinned":0.0,"gone":false}
-{"id":11,"text":"first from outside","app":"feh","at":1798261517.6594813,"pinned":0.0,"gone":false}
-{"id":12,"text":"https://example.com/second","app":"feh","at":1798261517.7659106,"pinned":0.0,"gone":false}
-{"id":13,"text":"a long text that comes in parts","app":"feh","at":1798261518.5614998,"pinned":0.0,"gone":false}
-{"id":11,"text":"first from outside","app":"feh","at":1798261520.3402293,"pinned":0.0,"gone":false}
-{"id":12,"text":"https://example.com/second","app":"feh","at":1798261517.7659106,"pinned":1798261521.3381941,"gone":false}
-{"id":14,"text":"🚀","app":"Orlok","at":1798261529.2299254,"pinned":0.0,"gone":false}
-{"id":15,"text":"copied after that","app":"feh","at":1798261551.5563362,"pinned":0.0,"gone":false}
+{"id":1,"text":"1498.8","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281645.0908384,"pinned":0.0,"gone":false}
+{"id":2,"text":"187.96 cm","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281646.124571,"pinned":0.0,"gone":false}
+{"id":3,"text":"16 January, 2027","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281647.1746533,"pinned":0.0,"gone":false}
+{"id":4,"text":"02:00","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281648.312567,"pinned":0.0,"gone":false}
+{"id":5,"text":"18.75 GBP","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281654.731133,"pinned":0.0,"gone":false}
+{"id":6,"text":"954.8305909","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281663.5333445,"pinned":0.0,"gone":false}
+{"id":7,"text":"hsl(10.6deg, 100%, 60%)","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281665.2205863,"pinned":0.0,"gone":false}
+{"id":8,"text":"42","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281665.9013588,"pinned":0.0,"gone":false}
+{"id":9,"text":"48","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281677.7706046,"pinned":0.0,"gone":false}
+{"id":10,"text":"54","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281678.7342093,"pinned":0.0,"gone":false}
+{"id":11,"text":"30","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281679.543096,"pinned":0.0,"gone":false}
+{"id":12,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"feh","at":1798281680.6456661,"pinned":0.0,"gone":false}
+{"id":13,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"feh","at":1798281680.6505005,"pinned":0.0,"gone":false}
+{"id":14,"text":"a long text that comes in parts","picture":"","width":0,"height":0,"file":"","app":"feh","at":1798281681.4093964,"pinned":0.0,"gone":false}
+{"id":12,"text":"first from outside","picture":"","width":0,"height":0,"file":"","app":"feh","at":1798281683.2203078,"pinned":0.0,"gone":false}
+{"id":13,"text":"https://example.com/second","picture":"","width":0,"height":0,"file":"","app":"feh","at":1798281680.6505005,"pinned":1798281684.241619,"gone":false}
+{"id":15,"text":"","picture":"5345a8c589d309c2.png","width":900,"height":500,"file":"","app":"feh","at":1798281685.7878551,"pinned":0.0,"gone":false}
+{"id":16,"text":"","picture":"","width":0,"height":0,"file":"/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/Quarterly Report.txt","app":"feh","at":1798281687.337252,"pinned":0.0,"gone":false}
+{"id":17,"text":"🚀","picture":"","width":0,"height":0,"file":"","app":"Orlok","at":1798281696.5004334,"pinned":0.0,"gone":false}
+{"id":18,"text":"copied after that","picture":"","width":0,"height":0,"file":"","app":"feh","at":1798281718.9719067,"pinned":0.0,"gone":false}
