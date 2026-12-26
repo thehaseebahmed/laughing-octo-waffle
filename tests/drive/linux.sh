@@ -768,7 +768,23 @@ tiling on; sleep 1.5
 [ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "tiling put the first window at $(placed), not $wx $wy $((mid - wx)) $wh (windows: $(windows_now))"
 [ "$(placed_of "$second")" = "$mid $wy $((wx + ww - mid)) $wh" ] || fail "tiling put the second window at $(placed_of "$second"), not $mid $wy $((wx + ww - mid)) $wh"
 shot 78-tiled
+# The launcher's rows: the window in front goes to workspace 2 and the other one fills the free area; going to
+# workspace 2 shows it alone; going back shows the other. Switching off brings both back where they were.
+hidden() { xprop -id "$1" _NET_WM_STATE | grep -q _NET_WM_STATE_HIDDEN; }
+xdotool windowactivate --sync "$mover"; until_true 30 front move-me || fail "the window to tile did not come to the front"
+move "send window to workspace 2"; sleep 0.7
+hidden "$mover" || fail "Send Window to Workspace 2 did not put the window aside"
+[ "$(placed_of "$second")" = "$wx $wy $ww $wh" ] || fail "the window left on workspace 1 is at $(placed_of "$second"), not $wx $wy $ww $wh"
+move "go to workspace 2"; sleep 0.7
+hidden "$second" || fail "Go to Workspace 2 did not put the other window aside"
+hidden "$mover" && fail "Go to Workspace 2 did not bring the window back"
+[ "$(placed)" = "$wx $wy $ww $wh" ] || fail "the window on workspace 2 is at $(placed), not $wx $wy $ww $wh"
+shot 79-workspace-2
+move "go to workspace 1"; sleep 0.7
+hidden "$second" && fail "Go to Workspace 1 did not bring the other window back"
+hidden "$mover" || fail "Go to Workspace 1 did not put the window of workspace 2 aside"
 tiling off; sleep 1.5
+hidden "$mover" && fail "switching tiling off left a window it hid out of sight"
 [ "$(placed)" = "$began" ] || fail "switching tiling off put the first window at $(placed), not back at $began"
 [ "$(placed_of "$second")" = "$second_began" ] || fail "switching tiling off put the second window at $(placed_of "$second"), not back at $second_began"
 # A run that ends badly leaves the way back on disk, written before any window moved, and the next start uses it first.

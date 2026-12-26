@@ -1,0 +1,146 @@
+/// What a person can ask of tiling (#65), as rows of the launcher and later as keys: move the focus, move a window,
+/// change a split, go to a workspace, send a window there, float, fill the display, the scratchpad and the layouts.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum TilingCommand {
+    Focus { way: core.Toward }
+    Move { way: core.Toward }
+    Grow { way: core.Toward }
+    Go { space: u64 }
+    Send { space: u64 }
+    Float
+    Fill
+    Scratchpad
+    ToScratchpad
+    Dwindle
+    Master
+}
+
+pub const TILING_ID: str = "tiling-command:"
+/// The part of the display one press of Grow moves a split by.
+pub const GROW_STEP: f64 = 0.05
+
+pub fn tiling_commands() -> Vec<core.TilingCommand> {
+    let out: Vec<core.TilingCommand> = []
+    for way in core.TOWARDS { out.push(.Focus { way }) }
+    for way in core.TOWARDS { out.push(.Move { way }) }
+    for way in core.TOWARDS { out.push(.Grow { way }) }
+    for space in 1..(core.SPACES + 1) { out.push(.Go { space }) }
+    for space in 1..(core.SPACES + 1) { out.push(.Send { space }) }
+    for c in [core.TilingCommand.Float, .Fill, .Scratchpad, .ToScratchpad, .Dwindle, .Master] { out.push(c) }
+    out
+}
+
+priv fn way_word(way: core.Toward) -> str { match way { .Left => "left", .Right => "right", .Up => "up", .Down => "down" } }
+priv fn way_arrow(way: core.Toward) -> str { match way { .Left => "←", .Right => "→", .Up => "↑", .Down => "↓" } }
+priv fn way_title(way: core.Toward) -> str { match way { .Left => "Left", .Right => "Right", .Up => "Up", .Down => "Down" } }
+
+pub fn TilingCommand.name(c: core.TilingCommand) -> str {
+    match c {
+        .Focus { way } => "Focus Window ${way_title(way)}"
+        .Move { way } => "Move Window ${way_title(way)}"
+        .Grow { way } => "Grow Window ${way_title(way)}"
+        .Go { space } => "Go to Workspace $space"
+        .Send { space } => "Send Window to Workspace $space"
+        .Float => "Float or Tile Window"
+        .Fill => "Fill the Display with Window"
+        .Scratchpad => "Show or Hide Scratchpad"
+        .ToScratchpad => "Send Window to Scratchpad"
+        .Dwindle => "Dwindle Layout"
+        .Master => "Master Layout"
+    }
+}
+
+pub fn TilingCommand.slug(c: core.TilingCommand) -> str {
+    match c {
+        .Focus { way } => "focus-${way_word(way)}"
+        .Move { way } => "move-${way_word(way)}"
+        .Grow { way } => "grow-${way_word(way)}"
+        .Go { space } => "workspace-$space"
+        .Send { space } => "send-$space"
+        .Float => "float"
+        .Fill => "fill"
+        .Scratchpad => "scratchpad"
+        .ToScratchpad => "send-scratchpad"
+        .Dwindle => "layout-dwindle"
+        .Master => "layout-master"
+    }
+}
+
+pub fn TilingCommand.entry_id(c: core.TilingCommand) -> str { "${core.TILING_ID}${c.slug()}" }
+
+pub fn TilingCommand.of_id(id: str) -> Option<core.TilingCommand> {
+    if !id.starts_with(core.TILING_ID) { return .None }
+    for c in core.tiling_commands() { if c.entry_id() == id { return .Some(c) } }
+    .None
+}
+
+pub fn tiling_entries() -> Vec<core.Entry> {
+    [core.Entry { id: c.entry_id(), title: c.name(), kind: .Window, keywords: ["tiling", "tile", "workspace"] } for c in core.tiling_commands()]
+}
+
+/// The display a workspace is shown on, and the part of it that panels leave free.
+priv fn command_visible(d: core.Desk, number: u64) -> core.Rect {
+    for (k, n) in d.shown {
+        if n != number { continue }
+        for s in d.displays { if s.id == k { return s.visible } }
+    }
+    for s in d.displays { if s.id == d.focus_display { return s.visible } }
+    core.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+/// The desk after the command. The window with the focus is the one it acts on; with none, only the commands that need
+/// no window do something.
+pub fn Desk.command(d: core.Desk, c: core.TilingCommand) -> core.Desk {
+    let w = d.focus
+    let number = if w != 0 && d.space_of(w) != 0 { d.space_of(w) } else if d.scratch_shown { core.SCRATCHPAD } else { d.showing(d.focus_display) }
+    let tree = d.space(number).tree
+    let visible = command_visible(d, number)
+    match c {
+        .Focus { way } => {
+            let moved = tree.focus_toward(way, visible)
+            if moved.focus != tree.focus { d.with_tree(number, moved) } else { d.clone() }
+        }
+        .Move { way } => if tree.has(w) { d.with_tree(number, tree.move_toward(way, visible)) } else { d.clone() }
+        .Grow { way } => if tree.has(w) { d.with_tree(number, tree.resize(way, core.GROW_STEP, visible)) } else { d.clone() }
+        .Go { space } => d.go(space)
+        .Send { space } => if w != 0 { d.send(w, space) } else { d.clone() }
+        .Float => {
+            if w == 0 { return d.clone() }
+            let at = d.arrange().find({ s => s.window == w }) ?? return d.clone()
+            d.toggle_float(w, at.frame)
+        }
+        .Fill => if w != 0 { d.toggle_full(w) } else { d.clone() }
+        .Scratchpad => d.toggle_scratch()
+        .ToScratchpad => if w != 0 { d.send(w, core.SCRATCHPAD) } else { d.clone() }
+        .Dwindle => d.with_tree(number, tree.set_layout(.Dwindle))
+        .Master => d.with_tree(number, tree.set_layout(.Master))
+    }
+}
+
+/// Runs a command against what was seen last, and gives the steps: the moves, and the focus where it changed.
+pub fn Tiling.command(t: core.Tiling, c: core.TilingCommand) -> (core.Tiling, Vec<core.Step>) {
+    if t.stood_down { return (t.clone(), []) }
+    let desk = t.desk.command(c)
+    let (steps, reconcile) = core.plan_steps(desk, t.last, t.reconcile)
+    if desk.focus != 0 && desk.focus != t.desk.focus { steps.push(.Focus { window: desk.focus }) }
+    (core.Tiling { desk, reconcile, ..t.clone() }, steps)
+}
+
+/// The small drawing on its row, as `WindowCommand.picture` gives it: a part of the screen and a sign over it.
+pub fn TilingCommand.picture(c: core.TilingCommand) -> (f32, f32, f32, f32, str) {
+    match c {
+        .Focus { way } => (0.0, 0.0, 0.0, 0.0, way_arrow(way))
+        .Move { way } => (0.0, 0.0, 1.0, 1.0, way_arrow(way))
+        .Grow { way } => match way { .Left => (0.3, 0.0, 1.0, 1.0, ""), .Right => (0.0, 0.0, 0.7, 1.0, ""), .Up => (0.0, 0.3, 1.0, 1.0, ""), .Down => (0.0, 0.0, 1.0, 0.7, "") }
+        .Go { space } => (0.0, 0.0, 0.0, 0.0, "$space")
+        .Send { space } => (0.0, 0.0, 1.0, 1.0, "$space")
+        .Float => (0.25, 0.25, 0.75, 0.75, "")
+        .Fill => (0.0, 0.0, 1.0, 1.0, "")
+        .Scratchpad => (0.0, 0.0, 0.0, 0.0, "S")
+        .ToScratchpad => (0.0, 0.0, 1.0, 1.0, "S")
+        .Dwindle => (0.5, 0.5, 1.0, 1.0, "")
+        .Master => (0.0, 0.0, 0.55, 1.0, "")
+    }
+}

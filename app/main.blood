@@ -74,6 +74,8 @@ struct State {
     /// The way back as last written, and whether a start looked for one left behind.
     ledger: core.Ledger = core.Ledger {}
     ledger_checked: bool = false
+    /// A tiling command from a row, run once the launcher is gone.
+    tiling_asked: Option<core.TilingCommand> = .None
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -282,6 +284,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         .OpenLink { link, values } => if s.demo { s.picked = .Some(link); s.turn = .Quit } else { s.file_wish = .OpenLink { link, values } }
         .Act { act } => if s.demo { s.picked = .Some(act.done()); s.turn = .Quit } else { s.acting = .Some(act); s.turn = .Hide { give_back: true } }
         .MoveWindow { command } => if s.demo { s.picked = .Some(command.name().clone()); s.turn = .Quit } else { s.moving = .Some(command); s.turn = .Hide { give_back: true } }
+        .Tile { command } => if s.demo { s.picked = .Some(command.name().clone()); s.turn = .Quit } else { s.tiling_asked = .Some(command); s.turn = .Hide { give_back: true } }
         .SizeWindow { size } => if s.demo { s.picked = .Some(size.name.clone()); s.turn = .Quit } else { s.sizing = .Some(size); s.turn = .Hide { give_back: true } }
         .Launch { id } => {
             if s.demo {
@@ -1143,6 +1146,20 @@ priv fn State.tile(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Stdi
     for step in steps { tile_step(step) }
 }
 
+/// A command from a row. The round that the launcher's going away starts has already taken in the window in front.
+priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform.Apps, std.sys.Fs, std.sys.Stdio } {
+    if s.tiling_able != .Some(true) { return }
+    if s.windows_changed { s.tile() }
+    let (t, steps) = s.tiling.command(c)
+    s.tiling = t
+    let l = s.tiling.ledger()
+    if l != s.ledger {
+        if !platform.remember_ledger(s.folder, l) { say("${core.SLUG}: cannot write in ${s.folder}, so tiling moves nothing"); return }
+        s.ledger = l
+    }
+    for step in steps { tile_step(step) }
+}
+
 /// Every window back where it was, the watch stopped and the way back thrown away: for switching off and for quitting.
 priv fn State.stop_tiling(mut s: State) needs { platform.Apps, std.sys.Fs } {
     if s.tiling_able != .Some(true) { return }
@@ -1159,6 +1176,7 @@ priv fn tile_step(step: core.Step) needs { platform.Apps } {
         .Place { window, frame } => { let _ = platform.Apps.place_listed(window, 0, frame.x.round().to_i64(), frame.y.round().to_i64(), frame.w.round().to_i64(), frame.h.round().to_i64()) }
         .Hide { window } => { let _ = platform.Apps.minimize_window(window) }
         .Show { window } => { let _ = platform.Apps.raise_window(window, 0) }
+        .Focus { window } => { let _ = platform.Apps.raise_window(window, 0) }
     }
 }
 
@@ -1249,6 +1267,7 @@ priv fn entries_of(apps: [core.App]) -> Vec<core.Entry> {
     let entries = core.own_commands()
     for e in core.system_entries(system()) { entries.push(e.clone()) }
     for e in core.window_entries() { entries.push(e.clone()) }
+    for e in core.tiling_entries() { entries.push(e.clone()) }
     for a in apps { entries.push(a.entry.clone()) }
     entries
 }
@@ -1572,6 +1591,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         s.go_on_pasting(mut r)
         if s.moving.take() is .Some(c) { s.move_front(.Some(c), .None, mut r) }
         if s.sizing.take() is .Some(size) { s.move_front(.None, .Some(size), mut r) }
+        if s.tiling_asked.take() is .Some(c) { s.tile_command(c) }
         if s.acting.take() is .Some(act) {
             let answer = if act == .QuitAll { s.quit_all() } else { platform.perform(act, system(), s.system_dark) }
             let (words, tone) = act.told(answer, system())

@@ -41,6 +41,9 @@ pub fn Kind.verb(k: core.Kind) -> str {
     }
 }
 
+/// What Return says it will do with this entry: its kind's word, but tiling's rows say that they tile.
+pub fn Entry.verb(e: core.Entry) -> str { if e.id.starts_with(core.TILING_ID) { "Tile Windows" } else { e.kind.verb() } }
+
 /// One thing the launcher can open or run. `id` never changes, so favorites and ranking hang on it.
 @derive(Eq, Show)
 pub struct Entry {
