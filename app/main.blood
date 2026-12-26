@@ -80,6 +80,8 @@ struct State {
     tiling_keys_taken: bool = false
     /// Where the border was last drawn.
     border_at: Option<core.Rect> = .None
+    /// What the tray shows beside its icon.
+    tray_label: str = ""
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -1114,7 +1116,7 @@ priv fn State.read_windows(mut s: State) needs { platform.Apps, std.sys.Stdio } 
 /// Tiling (#65). Switched on, the watch starts and each change of windows runs a round; switched off, the watch stops
 /// and every window goes back where it was. A desktop where the watch cannot run says so in the settings. The way back
 /// is on disk before any window moves, and a start that finds one left by a run that ended badly uses it first.
-priv fn State.tile(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Stdio } {
+priv fn State.tile(mut s: State) needs { platform.Apps, platform.Tray, std.sys.Fs, std.sys.Stdio } {
     if s.demo { return }
     if !s.ledger_checked {
         s.ledger_checked = true
@@ -1152,7 +1154,9 @@ priv fn State.tile(mut s: State) needs { platform.Apps, std.sys.Fs, std.sys.Stdi
 }
 
 /// Orlok's red around the window with the focus, moved only when its place changed.
-priv fn State.draw_border(mut s: State) needs { platform.Apps } {
+priv fn State.draw_border(mut s: State) needs { platform.Apps, platform.Tray } {
+    let label = if s.tiling_able == .Some(true) { s.tiling.tray_label() } else { "" }
+    if label != s.tray_label { s.tray_label = label.clone(); let _ = platform.Tray.label(std.bytes.of_str(label)) }
     let want: Option<core.Rect> = if s.tiling_able == .Some(true) { s.tiling.border() } else { .None }
     if want == s.border_at { return }
     s.border_at = want
@@ -1161,7 +1165,7 @@ priv fn State.draw_border(mut s: State) needs { platform.Apps } {
 }
 
 /// A command from a row. The round that the launcher's going away starts has already taken in the window in front.
-priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform.Apps, std.sys.Fs, std.sys.Stdio } {
+priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform.Apps, platform.Tray, std.sys.Fs, std.sys.Stdio } {
     if s.tiling_able != .Some(true) { return }
     if s.windows_changed { s.tile() }
     let (t, steps) = s.tiling.command(c)
@@ -1176,12 +1180,14 @@ priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform
 }
 
 /// Every window back where it was, the watch stopped and the way back thrown away: for switching off and for quitting.
-priv fn State.stop_tiling(mut s: State) needs { platform.Apps, std.sys.Fs } {
+priv fn State.stop_tiling(mut s: State) needs { platform.Apps, platform.Tray, std.sys.Fs } {
     if s.tiling_able != .Some(true) { return }
     if platform.tiling_report() is .Some(r) { for step in s.tiling.put_back(r) { tile_step(step) } }
     let _ = platform.Apps.tiling_watch(0)
     let _ = platform.Apps.tiling_border(0, 0, 0, 0, 0, 0)
     s.border_at = .None
+    let _ = platform.Tray.label(std.bytes.of_str(""))
+    s.tray_label = ""
     platform.forget_ledger(s.folder)
     s.tiling = core.Tiling {}
     s.ledger = core.Ledger {}

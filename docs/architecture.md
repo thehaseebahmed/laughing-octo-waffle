@@ -369,6 +369,8 @@ tiling took it in.
 - **The border** around the window with the focus is Orlok's red, 3 pixels inside its frame. On X11 it is four thin
   windows that no window manager frames and that clicks go through (an empty XFixes input shape); the watch leaves
   their own events out, so moving the border never starts another round.
+- **The tray** says which workspace is in view on the display with the focus (S for the scratchpad): beside the icon
+  where the tray shows a label (the AppIndicator property `XAyatanaLabel`), and in the icon's tooltip.
 - **Put aside means minimised**, on X11 for now. A window the person minimised leaves the tiles; one that tiling put
   aside, on a workspace out of view, stays on it.
 

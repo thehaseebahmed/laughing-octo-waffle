@@ -113,3 +113,12 @@ pub fn Tiling.border(t: core.Tiling) -> Option<core.Rect> {
     if t.reconcile.refused.any({ r => r.0 == w }) { if t.last.find({ l => l.window == w }) is .Some(seen) { return .Some(seen.frame) } }
     .Some(seat.frame)
 }
+
+/// What the tray shows beside its icon: the number of the workspace in view on the display with the focus, S for the
+/// scratchpad, nothing where tiling stands down.
+pub fn Tiling.tray_label(t: core.Tiling) -> str {
+    if t.stood_down { return "" }
+    if t.desk.scratch_shown { return "S" }
+    let n = t.desk.showing(t.desk.focus_display)
+    if n == 0 { "" } else { "$n" }
+}

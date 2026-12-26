@@ -7,6 +7,9 @@ pub extern service Tray {
     /// call as one digit and its label, or just 0 for a line. Answers 1 when there is, or will be, an icon.
     fn show(what: [u8]) -> u32 = "orlok_show_tray"
     fn hide() = "orlok_hide_tray"
+    /// A few letters beside the icon where the tray shows them, and in its tooltip: the workspace in view, for tiling.
+    /// Empty takes them away.
+    fn label(text: [u8]) -> u32 = "orlok_tray_label"
 }
 
 pub fn show_tray(pictures: str, menu: [Option<(core.Call, str)>]) -> bool needs { platform.Tray } {

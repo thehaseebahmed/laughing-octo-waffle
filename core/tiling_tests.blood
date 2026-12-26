@@ -132,3 +132,14 @@ test "the border follows the window with the focus, and goes where it is put asi
     assert t4.border() is .None
     assert core.Tiling { stood_down: true, ..t2.clone() }.border() is .None
 }
+
+test "the tray says which workspace is in view" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0))], 1)
+    let (t, _) = core.Tiling {}.round(r)
+    assert t.tray_label() == "1"
+    let (t2, _) = t.command(.Go { space: 7 })
+    assert t2.tray_label() == "7"
+    let (t3, _) = t2.command(.Scratchpad)
+    assert t3.tray_label() == "S"
+    assert core.Tiling {}.tray_label() == "" && core.Tiling { stood_down: true, ..t.clone() }.tray_label() == ""
+}
