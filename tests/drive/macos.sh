@@ -377,11 +377,22 @@ osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write
 cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
 # A file, as the Finder copies it: kept by its path, put back as a file, and when it is gone that is said.
 mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Report.txt"
-# AppleScript puts a file on the clipboard as the Finder's Copy does, with its file URL.
-copy_file() { osascript -e "set the clipboard to (POSIX file \"$1\")" > /dev/null || echo "osascript could not set the clipboard"; }
+# A file goes on the clipboard as the Finder's Copy puts it there: its file URL, written at once. AppleScript's own
+# "set the clipboard to (POSIX file ...)" only promises the URL, and the promise goes with osascript when it quits, so
+# the clipboard was empty again unless the launcher happened to look in that moment.
+copy_file() { osascript -l JavaScript - "$1" > /dev/null <<'END' || echo "osascript could not set the clipboard"
+ObjC.import("AppKit")
+function run(argv) {
+  const board = $.NSPasteboard.generalPasteboard
+  board.clearContents
+  if (!board.writeObjects($([$.NSURL.fileURLWithPath(argv[0])]))) throw new Error("the clipboard did not take the file")
+}
+END
+}
 copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
 # The picture's own step put things on the clipboard a moment ago, so this waits until the watcher has looked once more.
 sleep 1; copy_file "$home/Documents/Quarterly Report.txt"
+[ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the copied file did not stay on the clipboard: '$(copied_file)'"
 # What the clipboard holds says why, when the file is not kept.
 n=0; until grep -q 'Quarterly Report.txt' "$clips"; do n=$((n + 1)); [ $n -lt 80 ] || { echo "the clipboard holds: $(osascript -e 'clipboard info' 2>&1)"; tail -2 "$clips"; fail "the copied file is not in the clipboard history"; }; sleep 0.1; done
 grep -q quarterly "$clips" && fail "what is in a copied file was kept"
