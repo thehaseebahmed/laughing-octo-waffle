@@ -32,7 +32,9 @@
     "builtInEnabled": true,
     "builtIn": {
       "orlok.calculator-history": {
-        "shortcut": "ctrl+shift+u"
+        "shortcut": "ctrl+shift+u",
+        "alias": null,
+        "showInLauncher": true
       }
     }
   },
@@ -49,13 +51,13 @@
     "disabledApps": []
   },
   "fileSearch": {
-    "enabled": false,
+    "enabled": true,
     "scopes": [
       "~"
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
     "includesHiddenFiles": false,
-    "showInLauncher": false
+    "showInLauncher": true
   }
 }

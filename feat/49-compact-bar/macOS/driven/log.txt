@@ -1,6 +1,5 @@
-orlok: ready, press option+space
-orlok: ready, press ctrl+option+k
-orlok: settings: “appearance.theme” has a value Orlok can't use
-orlok: ready, press ctrl+option+j
-orlok: ready, press ctrl+option+j
-orlok: ready, press ctrl+option+j
+orlok: unexpected 'TextEdit'
+usage: orlok [start] [--shortcut KEYS] [--rates URL]
+                                         open it, or only get ready for the shortcut
+       orlok toggle | quit               ask the copy that is running
+       orlok --help | --version | settings | unhook | apps | files WORDS | rates [URL] | demo | pictures DIR
