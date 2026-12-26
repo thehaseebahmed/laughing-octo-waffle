@@ -556,7 +556,7 @@ Chord 0x11, 0x10 0x4B
 Said "ready, press ctrl\+shift\+k" "the recorded shortcut does not work"
 Click-Setting 857 444
 Until-True { Select-String -Quiet '"theme": "dark"' $set } "the theme picked in the window is not in the file"
-Click-Setting 60 120; Click-Setting 480 155
+Click-Setting 60 160; Click-Setting 480 155
 foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 $null = Shot "24-settings-search"
 Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D

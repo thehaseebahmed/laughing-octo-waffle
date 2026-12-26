@@ -178,3 +178,40 @@ test "the command for a shortcut is short where the shell finds the program" {
 test "ways are numbered as the desktop's part numbers them" {
     assert KeysWay.numbered(0) == .Ours && KeysWay.numbered(1) == .Asking && KeysWay.numbered(2) == .Desktop && KeysWay.numbered(3) == .ByHand
 }
+
+priv fn found_titles(p: core.Preferences) -> Vec<str> {
+    let out: Vec<str> = []
+    let groups = core.Settings {}.found(p, true, 3, .Linux)
+    for g in groups { for r in g.rows { out.push(r.title.clone()) } }
+    out
+}
+
+test "the search above the tabs finds settings in every tab, by their words and by other words for them" {
+    assert found_titles(core.Preferences { search: "theme" }) == ["Theme"]
+    assert found_titles(core.Preferences { search: "dark" }) == ["Theme"]
+    let keep = found_titles(core.Preferences { search: "keep" })
+    assert keep.contains("Keep what is copied") && keep.contains("Keep it for") && keep.contains("Find files")
+    // Every word has to be there, in any case.
+    assert found_titles(core.Preferences { search: "KEEP days" }) == ["Keep it for"]
+    assert found_titles(core.Preferences { search: "zzz" }).is_empty() && found_titles(core.Preferences {}).is_empty()
+}
+
+test "a found group says which tab it is in" {
+    let groups = core.Settings {}.found(core.Preferences { search: "hidden files" }, true, 0, .Linux)
+    assert groups.len() == 1 && groups[0].title == "Files · File search"
+}
+
+test "a tab, Escape and Close leave the search, and recording the launcher's keys goes to its tab" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, search: "theme" }
+    let _ = p.on(mut s, .Escape)
+    assert p.search == "" && p.open
+    p.search = "theme"
+    let _ = p.on(mut s, .Go { tab: .Files })
+    assert p.search == "" && p.tab == .Files
+    p.search = "shortcut"
+    let _ = p.on(mut s, .Record)
+    assert p.search == "" && p.tab == .General && p.recording
+    let _ = p.on(mut s, .Search { text: "files" })
+    assert p.search == "files" && !p.recording
+}

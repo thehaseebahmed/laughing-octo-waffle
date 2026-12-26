@@ -355,9 +355,9 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Commands, Clipboard, Files, Welcome }
+pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Commands, Clipboard, Files, Welcome, Find, FindNothing }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 10] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Commands, .Clipboard, .Files, .Welcome]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 12] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Commands, .Clipboard, .Files, .Welcome, .Find, .FindNothing]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -370,6 +370,8 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Commands => "settings-commands"
         .Clipboard => "settings-clipboard"
         .Files => "settings-files"
+        .Find => "settings-find"
+        .FindNothing => "settings-find-nothing"
         .Welcome => "welcome"
     }
 }
@@ -394,6 +396,8 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Clipboard => p.tab = .Clipboard
         .Files => p.tab = .Files
         .Welcome => p.tab = .Welcome
+        .Find => p.search = "keep"
+        .FindNothing => p.search = "zzz"
     }
     p
 }

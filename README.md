@@ -58,6 +58,7 @@ Control is the main key and already does something else with that letter: K for 
 Several lines pasted into the search become one.
 An app that runs has a dot beside its name, and its actions can restart it, quit it or force it to quit.
 An app named in Cyrillic or Japanese kana is also found by its Latin spelling: `telegram` finds Телеграм.
+The search field above the settings' tabs finds a setting in any of them.
 In the settings, Window mode can be Compact: then only the search field shows until you type or press the down arrow.
 
 <picture>
