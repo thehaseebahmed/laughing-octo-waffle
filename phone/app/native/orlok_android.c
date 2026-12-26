@@ -1,5 +1,5 @@
-// What Orlok's Blood code asks of Java on Android, and what Java hands it. Every C function starts with orlok_,
-// apart from the ones that JNI names itself.
+// What Orlok's Blood code asks of Java on Android, and what Java hands it. Every C function that Blood calls starts
+// with orlok_.
 //
 // - Java's orders reach the sync through a pipe: four bytes of length, most significant first, then a JSON object.
 // - The sync's news, and what the screen asks for, go to static methods of dev.orlok.app.Hub.
@@ -54,12 +54,31 @@ static jclass global_class(JNIEnv *env, const char *name) {
     return global;
 }
 
+static jint native_run(JNIEnv *env, jclass cls, jbyteArray folder, jbyteArray name);
+static void native_order(JNIEnv *env, jclass cls, jbyteArray json);
+
+// Blood's library exports only its own names and Android's entry points, so Java could not find a
+// Java_dev_orlok_app_Native_* function by its name. They are handed to the class here instead.
+static int register_native(JNIEnv *env) {
+    jclass cls = (*env)->FindClass(env, "dev/orlok/app/Native");
+    if (!cls) { (*env)->ExceptionClear(env); return -1; }
+    static const JNINativeMethod methods[] = {
+        {"run", "([B[B)I", (void *)native_run},
+        {"order", "([B)V", (void *)native_order},
+    };
+    int bad = (*env)->RegisterNatives(env, cls, methods, sizeof(methods) / sizeof(methods[0])) != JNI_OK;
+    (*env)->DeleteLocalRef(env, cls);
+    if (bad) { (*env)->ExceptionClear(env); return -1; }
+    return 0;
+}
+
 ORLOK_EXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     g_vm = vm;
     if (blood_android_register_view((uint64_t)(uintptr_t)vm) == JNI_ERR) return JNI_ERR;
     JNIEnv *env = env_here();
     if (!env) return JNI_ERR;
+    if (register_native(env) != 0) return JNI_ERR;
     // Found here, where the app's own class loader is: another thread would only see the system's.
     g_hub = global_class(env, "dev/orlok/app/Hub");
     g_mac = global_class(env, "javax/crypto/Mac");
@@ -78,7 +97,7 @@ ORLOK_EXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 }
 
 // Runs the sync on the calling thread until Java orders it to stop.
-ORLOK_EXPORT JNIEXPORT jint JNICALL Java_dev_orlok_app_Native_run(JNIEnv *env, jclass cls, jbyteArray folder, jbyteArray name) {
+static jint native_run(JNIEnv *env, jclass cls, jbyteArray folder, jbyteArray name) {
     (void)cls;
     jsize fl = (*env)->GetArrayLength(env, folder), nl = (*env)->GetArrayLength(env, name);
     jbyte *f = (*env)->GetByteArrayElements(env, folder, NULL);
@@ -100,7 +119,7 @@ static int write_all(int fd, const uint8_t *p, size_t n) {
 }
 
 // One order for the sync. It may wait while the sync reads a long one, so Java never calls it on its main thread.
-ORLOK_EXPORT JNIEXPORT void JNICALL Java_dev_orlok_app_Native_order(JNIEnv *env, jclass cls, jbyteArray json) {
+static void native_order(JNIEnv *env, jclass cls, jbyteArray json) {
     (void)cls;
     jsize n = (*env)->GetArrayLength(env, json);
     if (n <= 0 || (size_t)n > ORLOK_ORDER_MOST || g_orders[1] < 0) return;

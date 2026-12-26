@@ -16,6 +16,8 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Hub.app = getApplicationContext();
+        String report = Crash.take(this);
+        if (report != null) { Crash.show(this, report); return; }
         Native.load();
         SyncService.start(this);
         view = new BloodView(this);
@@ -30,16 +32,16 @@ public final class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         // Android hands over the clipboard only now, and the sync leaves out what it sent or got already.
-        if (focused) Hub.send(this, false);
+        if (focused && view != null) Hub.send(this, false);
     }
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        Hub.attach(this, view, dark());
+        if (view != null) Hub.attach(this, view, dark());
     }
 
     @Override protected void onDestroy() {
-        Hub.detach(this);
+        if (view != null) Hub.detach(this);
         super.onDestroy();
     }
 
