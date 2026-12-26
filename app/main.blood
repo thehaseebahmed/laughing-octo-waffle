@@ -63,6 +63,8 @@ struct State {
     /// The names of the calendars last read, which the settings show a switch for. A new settings file keeps them.
     calendar_names: Vec<str> = []
     ics_fetched_at: f64 = 0.0
+    /// The `.ics` address last fetched. A new one is fetched at once.
+    ics_fetched: str = ""
     /// The row whose shortcut stepped through the windows, until its modifiers are looked at.
     arm_due: Option<str> = .None
     /// The modifiers of that shortcut while they are held, as `platform.Apps.mods_held` counts them. Letting go switches.
@@ -1136,11 +1138,15 @@ priv fn State.tend_calendar(mut s: State, move fetch: Option<platform.Download>,
             if d.end() == .Ok {
                 let moved: Option<()> = try std.sys.Fs.rename("$cache.new", cache)
                 if moved is .Some(_) { s.calendar_read_at = 0.0 }
+            } else {
+                // Offline, or the server was not up yet: try again in a minute, not in 15.
+                s.ics_fetched_at = at - 840.0
             }
             .None
         }
-        .None => if system() == .Windows && !s.palette.settings.ics_address.is_empty() && at - s.ics_fetched_at >= 900.0 {
+        .None => if system() == .Windows && !s.palette.settings.ics_address.is_empty() && (at - s.ics_fetched_at >= 900.0 || s.palette.settings.ics_address != s.ics_fetched) {
             s.ics_fetched_at = at
+            s.ics_fetched = s.palette.settings.ics_address.clone()
             platform.download(s.palette.settings.ics_address, "$cache.new")
         } else { .None }
     }

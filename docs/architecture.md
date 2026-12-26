@@ -289,7 +289,7 @@ Schedule, one section a day. `platform/calendar.blood` says where the events com
 (`platform/native/calendar_mac.m`, which hands back each occurrence of a repeating event as an event of its own, and
 says when the person did not allow it); on Linux Evolution Data Server,
 whose source registry lists the calendars that are switched on and whose calendar factory opens each one; on Windows
-an `.ics` address from the settings file, which the app fetches with curl every 15 minutes into the cache; and
+an `.ics` address from the settings file, which the app fetches with curl every 15 minutes into the cache, at once when the address changes and a minute after a failed try; and
 `ORLOK_CALENDAR` on any system. `platform/native/calendar_linux.c` asks Evolution Data Server over the session bus on a
 thread of its own, since a calendar's backend can take seconds to start, and hands back each calendar's events as
 iCalendar text after a line with its name and owner, which `core.system_meetings` reads. libdbus is loaded while
