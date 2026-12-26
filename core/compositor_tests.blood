@@ -1,0 +1,45 @@
+// The launcher's tiling rows as Hyprland's and Sway's own commands (#65, step 9).
+namespace core
+
+test "every row has a Hyprland command, and Sway has all but the two layouts" {
+    for c in core.tiling_commands() {
+        assert c.on(.Hyprland) is .Some
+        let sway = c.on(.Sway)
+        if c == .Dwindle || c == .Master { assert sway is .None } else { assert sway is .Some }
+    }
+}
+
+test "the commands are the compositors' own words" {
+    assert core.TilingCommand.Focus { way: .Left }.on(.Hyprland) == .Some("dispatch movefocus l")
+    assert core.TilingCommand.Send { space: 3 }.on(.Hyprland) == .Some("dispatch movetoworkspacesilent 3")
+    assert core.TilingCommand.Grow { way: .Up }.on(.Hyprland) == .Some("dispatch resizeactive 0 -60")
+    assert core.TilingCommand.Master.on(.Hyprland) == .Some("keyword general:layout master")
+    assert core.TilingCommand.Move { way: .Down }.on(.Sway) == .Some("move down")
+    assert core.TilingCommand.Go { space: 9 }.on(.Sway) == .Some("workspace number 9")
+    assert core.TilingCommand.Grow { way: .Left }.on(.Sway) == .Some("resize shrink width 5 ppt")
+    assert core.TilingCommand.ToScratchpad.on(.Sway) == .Some("move scratchpad")
+}
+
+test "what the compositor says back tells whether it took the command" {
+    assert core.compositor_took(.Hyprland, "ok")
+    assert core.compositor_took(.Hyprland, "ok\n")
+    assert !core.compositor_took(.Hyprland, "Invalid dispatcher")
+    assert core.compositor_took(.Sway, "[{\"success\":true}]")
+    assert core.compositor_took(.Sway, "[ { \"success\": true } ]")
+    assert !core.compositor_took(.Sway, "[{\"success\":false,\"error\":\"No matching node\"}]")
+    assert !core.compositor_took(.Sway, "")
+}
+
+test "the system's number names the compositor" {
+    assert core.compositor_numbered(1) == .Some(.Hyprland)
+    assert core.compositor_numbered(2) == .Some(.Sway)
+    assert core.compositor_numbered(0) is .None
+    assert core.Compositor.Sway.name() == "Sway"
+}
+
+test "on Sway the layout rows are not shown, and without a compositor every row is" {
+    assert !core.tiling_row_fits(core.TilingCommand.Dwindle.entry_id(), "Sway")
+    assert core.tiling_row_fits(core.TilingCommand.Float.entry_id(), "Sway")
+    assert core.tiling_row_fits(core.TilingCommand.Dwindle.entry_id(), "Hyprland")
+    assert core.tiling_row_fits(core.TilingCommand.Dwindle.entry_id(), "")
+}

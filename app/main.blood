@@ -72,6 +72,9 @@ struct State {
     /// Tiling (#65): what it has taken in, whether the watch runs, and whether windows changed since the last round.
     tiling: core.Tiling = core.Tiling {}
     tiling_able: Option<bool> = .None
+    /// Hyprland or Sway, which tile by themselves and only take the rows' commands, and whether that was looked at.
+    compositor: Option<core.Compositor> = .None
+    compositor_checked: bool = false
     windows_changed: bool = false
     /// Windows sliding into their places, where each window is or is going, and how many frames were too slow for 60 a
     /// second. Enough slow frames and windows jump instead.
@@ -1140,6 +1143,12 @@ priv fn State.tile(mut s: State) needs { platform.Apps, platform.Tray, std.sys.F
         s.palette.settings.tiling_able = true
         return
     }
+    if !s.compositor_checked { s.compositor_checked = true; s.compositor = platform.compositor() }
+    if s.compositor is .Some(comp) {
+        s.palette.settings.tiling_able = true
+        s.palette.settings.tiling_by = comp.name()
+        return
+    }
     if s.tiling_able is .None {
         s.tiling_able = .Some(platform.Apps.tiling_watch(1) > 0)
         s.windows_changed = true
@@ -1212,6 +1221,10 @@ priv fn State.draw_border(mut s: State) needs { platform.Apps, platform.Tray } {
 
 /// A command from a row. The round that the launcher's going away starts has already taken in the window in front.
 priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform.Apps, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if s.compositor is .Some(comp) {
+        if c.on(comp) is .Some(command) && !platform.tell_compositor(comp, command) { say("${core.SLUG}: ${comp.name()} did not take “${command}”") }
+        return
+    }
     if s.tiling_able != .Some(true) { return }
     if s.windows_changed { s.tile() }
     let (t, steps) = s.tiling.command(c)
