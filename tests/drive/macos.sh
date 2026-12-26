@@ -337,7 +337,8 @@ mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Re
 copy_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(argv) { const b = $.NSPasteboard.generalPasteboard; b.clearContents; b.writeObjects($([$.NSURL.fileURLWithPath(argv[0])])) }' "$1" > /dev/null; }
 copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
 copy_file "$home/Documents/Quarterly Report.txt"
-kept 'Quarterly Report.txt'
+# What the pasteboard holds says why, when the file is not kept.
+n=0; until grep -q 'Quarterly Report.txt' "$clips"; do n=$((n + 1)); [ $n -lt 80 ] || { osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.deepUnwrap($.NSPasteboard.generalPasteboard.types).join(" ")'; tail -2 "$clips"; fail "the copied file is not in the clipboard history"; }; sleep 0.1; done
 grep -q quarterly "$clips" && fail "what is in a copied file was kept"
 press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the file"
 press 'key code 48'; sleep 0.5; shot 48-clipboard-file
