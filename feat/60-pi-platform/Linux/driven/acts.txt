@@ -1,0 +1,7 @@
+wpctl set-volume @DEFAULT_AUDIO_SINK@ 50%
+systemctl reboot
+wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+wpctl get-volume @DEFAULT_AUDIO_SOURCE@
+gsettings get org.gtk.gtk4.Settings.FileChooser show-hidden
+gsettings set org.gtk.gtk4.Settings.FileChooser show-hidden true
+gsettings set org.gtk.Settings.FileChooser show-hidden true
