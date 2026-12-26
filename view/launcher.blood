@@ -4,11 +4,11 @@ namespace view
 
 pub const MENU_PLACEHOLDER: str = "Search for actions…"
 
-/// `icons` has one image per entry, in the same order, or none where there is no picture for it. `glyphs` has the
-/// pictures of emoji that are there already.
-pub fn launcher(p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], look: view.Look, mut v: ui.View<core.Event>) {
+/// `icons` has one image per entry, in the same order, or none where there is no picture for it. `pictures` has the copied
+/// pictures that are drawn already, and `glyphs` the pictures of emoji.
+pub fn launcher(p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], look: view.Look, mut v: ui.View<core.Event>) {
     let panel = view.open_panel(mut v, look)
-    list(mut v, p, icons, glyphs, look)
+    list(mut v, p, icons, pictures, glyphs, look)
     fades(mut v, p, look)
     v.col("bars", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         header(mut v, p, look)
@@ -143,7 +143,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     }
 }
 
-priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], look: view.Look) {
+priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
     let lines = p.lines()
     if p.form.clone() is .Some(f) { view.link_form(mut v, p, f, look); return }
@@ -151,16 +151,16 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], g
     if p.has_pane() {
         let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, glyphs, lines, look) }
+            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, pictures, glyphs, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
-            if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, look) }
+            if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, pictures, look) }
         }
         return
     }
-    rows(mut v, p, icons, glyphs, lines, look)
+    rows(mut v, p, icons, pictures, glyphs, lines, look)
 }
 
-priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], lines: [core.Placed], look: view.Look) {
+priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], lines: [core.Placed], look: view.Look) {
     let c = look.colors()
     // Only lines that touch the panel are drawn.
     let first: u64 = 0
@@ -174,13 +174,13 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], g
                 .Head { section } if p.mode == .Emoji => view.grid_heading(mut v, i, p.sections[section], section == 0, p, c)
                 .Cells { .. } => view.cells(mut v, i, lines[i], p, glyphs, c)
                 .Head { section } => heading(mut v, i, if p.sections[section].takes_words { p.sections[section].title.clone() } else { c.heading(p.sections[section].title) }, section == 0, c)
-                .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) }
+                .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) }
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
-                .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, c)
+                .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
                 .Row { row, .. } if p.mode == .Devices => if p.device_at(row) is .Some(d) { view.device_row(mut v, i, d, row, p, c) }
-                .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
+                .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, look)
             }
         }
     }
@@ -199,7 +199,8 @@ priv fn heading(mut v: ui.View<core.Event>, i: u64, title: str, first: bool, c: 
     v.col_ix(i, ui.Box { h: .Fixed { pt: height }, justify: .End, pad }) { mut v => v.text("title", title, ink) }
 }
 
-priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, c: view.Colors) {
+priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.ImageId, row: u64, p: core.Palette, look: view.Look) {
+    let c = look.colors()
     let selected = row == p.selected
     let k = c.row(selected && p.menu is .None)
     let fill: Option<ui.Color> = if selected { .Some(view.solid(k.slab)) } else { .None }
@@ -213,10 +214,15 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
     let alias = p.settings.choice(e.id).alias
     let plate = v.style(ui.Style { bg: .Some(view.solid(c.line)), radius: c.skin.keycap, pad: ui.Insets.xy(6.0, 2.0) })
     let alias_w = if alias.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(alias, c.font(.Regular, 11.0))) + 12.0 + view.ROW_GAP }
+    // A row's own shortcut stands as keycaps beside it.
+    let caps = p.settings.caps_of(e.id, view.system_of(look))
+    let caps_w: f32 = 0.0
+    for cap in caps { caps_w += std.num.max<f32>(view.KEYCAP, std.f32.ceil(v.measure_text(cap, c.font(.Medium, 11.0))) + 8.0) + 2.0 }
+    if !caps.is_empty() { caps_w += view.ROW_GAP }
     // The row that opens the settings says what is wrong in them.
     let words = if e.id == core.SETTINGS_FILE { core.problem_line(p.problems) } else { e.subtitle.clone() }
     let note_w = if words.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(words, c.font(.Regular, 11.0))) + 2.0 * view.ROW_GAP }
-    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - view.ROW_ICON - 2.0 * view.ROW_GAP - kind_w - note_w - alias_w - caps_w
     // The gap is shorter by the marker's edge, so a title does not move when its row is selected.
     v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
         view.bar(mut v, selected && p.menu is .None, c)
@@ -226,6 +232,7 @@ priv fn row_of(mut v: ui.View<core.Event>, i: u64, e: core.Entry, icon: ui.Image
         if !words.is_empty() { v.text("subtitle", words, note) }
         if !alias.is_empty() { v.row("alias", ui.Box { w: .Hug, h: .Hug, style: plate }) { mut v => v.text("name", alias, named) } }
         v.space()
+        if !caps.is_empty() { view.caps(mut v, "keys", caps, c) }
         v.text("kind", e.kind.label(), kind)
     }
     row_input(mut v, row)
@@ -287,6 +294,36 @@ fn card(mut v: ui.View<core.Event>, i: u64, a: calc.Answer, p: core.Palette, loo
     v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
         sides(mut v, a, p, rating, half, lent, look)
         if rating is .Some(now) && now != .Fetching { rates_note(mut v, now, p, c) }
+    }
+    row_input(mut v, 0)
+}
+
+/// A colour as Return copies it on the left, and the colour itself on the right. It is built from the calculator's card,
+/// so that it is as high and moves as that one does.
+priv fn colour_card(mut v: ui.View<core.Event>, i: u64, colour: core.Colour, p: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let selected = p.selected == 0
+    let box = v.style(ui.Style { bg: .Some(view.solid(if selected { c.slab } else { c.slab_hover })), radius: c.skin.card, pad: ui.Insets.xy(view.CARD_PAD, 0.0) })
+    let half = (core.PANEL_W - 2.0 * (view.LIST_INSET + view.CARD_PAD) - view.CARD_ARROW) / 2.0
+    let primary = colour.primary()
+    let words = colour.written(primary)
+    let most = half - 2.0 * view.LIST_INSET
+    v.stack_ix(i, ui.Box { h: .Fixed { pt: core.CARD_H }, style: box }) { mut v =>
+        v.row("sides", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            side(mut v, "question", half, primary.title(), c) { mut v =>
+                let size = fitted(mut v, words, .Bold, most - 2.0 * view.MARKER_PAD_X, c)
+                if selected && p.menu is .None {
+                    view.marker(mut v, "marker", words, size, most, view.Colors { ink: c.accent, ..c })
+                } else {
+                    let ink = v.style(ui.Style { font: c.font(.Bold, size), color: .Some(view.solid(c.ink)) })
+                    one_line(mut v, words, most, ink, c)
+                }
+            }
+            view.arrow(mut v, "arrow", view.CARD_ARROW, view.solid(c.ink_faint))
+            v.row("answer", ui.Box { w: .Fixed { pt: half }, h: .Hug, align: .Center, justify: .Center }) { mut v =>
+                view.swatch(mut v, "swatch", colour, ui.Size { w: view.CARD_SWATCH_W, h: view.CARD_SWATCH_H }, c.skin.card, c)
+            }
+        }
     }
     row_input(mut v, 0)
 }
@@ -546,6 +583,10 @@ priv fn menu_row(mut v: ui.View<core.Event>, i: u64, item: core.MenuItem, select
         v.on_click(.PickMenuItem { item: i })
         if selected { view.marker(mut v, "marker", item.title, 13.0, view.MENU_W, if item.danger && c.picked == c.slab { view.Colors { ink: c.blood_text, ..k } } else { k }) } else { v.text("title", item.title, ink) }
         v.space()
+        if !item.detail.is_empty() {
+            let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)), pad: ui.Insets.xy(6.0, 0.0) })
+            v.text("detail", item.detail, dim)
+        }
         if !picture.is_empty() { view.glyph(mut v, picture, view.MENU_GLYPH, glyphs, c) }
         if item.chord.clone() is .Some(chord) { view.caps(mut v, "caps", chord.caps(look.mac), k) }
         v.spacer("end", .Fixed { pt: 5.0 }, .Fixed { pt: 1.0 })

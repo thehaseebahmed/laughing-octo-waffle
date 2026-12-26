@@ -17,7 +17,7 @@ pub enum Line {
     Row { row: u64, entry: u64 }
     /// A row of cells: `count` of a section's entries from `first` on. The first of them is the row numbered `row`.
     Cells { section: u64, first: u64, row: u64, count: u64 }
-    /// The calculator's answer. It counts as the first row.
+    /// The calculator's answer, or a colour. It counts as the first row.
     Card
 }
 
@@ -66,6 +66,8 @@ pub struct Palette {
     /// What was copied, and which kinds of it are shown.
     pub clips: core.Clips = core.Clips {}
     pub clip_filter: core.ClipFilter = .All
+    /// How often the history was cleared. A picture that was copied before then is not kept when it is ready.
+    pub clears: u64 = 0
     /// The list of files, what was found in it, and which kinds are shown.
     pub files: core.FileIndex = core.FileIndex {}
     pub found: Vec<core.FoundFile> = []
@@ -101,6 +103,8 @@ pub struct Palette {
     pub sections: Vec<core.Section> = []
     /// What the query comes to, when it is a calculation.
     pub answer: Option<calc.Answer> = .None
+    /// The colour that the query is, when it is no calculation.
+    pub colour: Option<core.Colour> = .None
     /// How the time is told here. Its clock is `now`.
     pub place: calc.Place = calc.Place {}
     pub exchange: core.Exchange = core.Exchange {}
@@ -153,6 +157,8 @@ pub enum Event {
     /// Something typed in a field beside the search, or in the form.
     Value { at: u64, text: str }
     FormText { at: u64, text: str }
+    /// A row's own shortcut was pressed in another app. `shown` says whether the launcher was open already.
+    Shortcut { id: str, shown: bool }
     /// Shift and Tab: one field back.
     FieldBack
     /// The menu of kinds in the clipboard history and among files.
@@ -203,6 +209,12 @@ pub enum Outcome {
     /// Hide, and put this into the app that was in front.
     /// With `stay` the launcher comes back afterwards, as it was.
     Paste { text: str, stay: bool }
+    /// The same with a picture of the clipboard history, by the name of its file.
+    CopyPicture { name: str }
+    PastePicture { name: str, stay: bool }
+    /// The same with a copied file of the clipboard history, by its path. A file that is gone by then says so.
+    CopyFile { path: str }
+    PasteFile { path: str, stay: bool }
     FetchRates
     /// Pair with the device at this tailnet address.
     Pair { address: str }
@@ -296,13 +308,17 @@ pub fn Palette.row_count(p: core.Palette) -> u64 {
 }
 
 /// How many rows are cards. They come first.
-priv fn Palette.cards(p: core.Palette) -> u64 { if p.answer is .Some { 1 } else { 0 } }
+fn Palette.cards(p: core.Palette) -> u64 { if p.answer is .Some || p.colour is .Some { 1 } else { 0 } }
 
 /// The answer, when its card is what Return acts on. A card that says what is wrong has nothing to copy.
 priv fn Palette.chosen_answer(p: core.Palette) -> Option<calc.Answer> { if p.selected == 0 && p.answer.clone() is .Some(a) && a.problem.is_empty() { .Some(a) } else { .None } }
 
+/// The colour, when its card is what Return acts on.
+pub fn Palette.chosen_colour(p: core.Palette) -> Option<core.Colour> { if p.selected == 0 && p.mode == .Launcher { p.colour } else { .None } }
+
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
+    if p.chosen_colour() is .Some { return .Some("Copy Color") }
     if p.chosen_answer() is .Some || p.chosen_past() is .Some { return .Some("Copy Answer") }
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     if p.files_are_off() { return .Some("Turn On File Search") }
@@ -343,7 +359,7 @@ pub fn Palette.lines(p: core.Palette) -> Vec<core.Placed> {
         let height = if i == 0 { core.FIRST_HEAD_H } else { core.HEAD_H }
         out.push(core.Placed { line: .Head { section: i }, top, height })
         top += height
-        if i == 0 && p.answer is .Some {
+        if i == 0 && p.cards() > 0 {
             out.push(core.Placed { line: .Card, top, height: core.CARD_H })
             top += core.CARD_H
             row += 1
@@ -391,6 +407,12 @@ pub fn Palette.menu_content(p: core.Palette) -> Option<core.Menu> {
 priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.Menu> {
     match kind {
         .Actions => {
+            if p.chosen_colour() is .Some(c) {
+                let primary = c.primary()
+                return .Some(core.Menu { header: "Copy Color as…", items: [
+                    core.MenuItem { title: n.title(), action: .CopyColour { notation: n }, detail: c.written(n), chord: if n == primary { .Some(Chord.enter()) } else { .None } } for n in c.offered()
+                ] })
+            }
             if p.chosen_answer() is .Some(a) {
                 let items = [core.MenuItem { title: "Copy Answer", action: .CopyAnswer, chord: .Some(Chord.enter()) }, core.paste_item()].to_vec()
                 if a.chains { items.push(core.MenuItem { title: "Put Answer in Search Bar", action: .UseAnswer, chord: .Some(Chord.main("⏎")) }) }
@@ -438,7 +460,11 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
 
 fn paste_item() -> core.MenuItem { core.MenuItem { title: "Paste Answer", action: .PasteAnswer, chord: .Some(core.Chord { key: "⏎", option: true }) } }
 
-priv fn Palette.calculate(mut p: core.Palette) { p.answer = calc.answer(p.query, calc.Place { now: p.now, rates: p.exchange.rates(p.now), ..p.place.clone() }) }
+/// A calculation wins over a colour, as with `FF5733`, which can be a number in hex. With `#` it is the colour.
+priv fn Palette.calculate(mut p: core.Palette) {
+    p.answer = calc.answer(p.query, calc.Place { now: p.now, rates: p.exchange.rates(p.now), ..p.place.clone() })
+    p.colour = if p.answer is .None && p.mode == .Launcher { core.Colour.parse(p.query) } else { .None }
+}
 
 /// What to say about the exchange rates in the answer. None when it needs none.
 pub fn Palette.rating(p: core.Palette) -> Option<core.Rating> { if p.answer.clone() is .Some(a) && a.priced { .Some(p.exchange.rating(p.now)) } else { .None } }
@@ -457,13 +483,15 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard { p.answer = .None; p.sections = p.clip_sections(); return }
-    if p.mode == .Files { p.answer = .None; p.sections = p.file_sections(); return }
-    if p.mode == .Devices { p.answer = .None; p.sections = p.device_sections(); return }
-    if p.mode == .Quicklinks || p.mode == .LinkForm { p.answer = .None; p.sections = if p.mode == .Quicklinks { p.link_sections() } else { [] }; return }
-    if p.mode == .Emoji { p.answer = .None; p.sections = p.emoji_sections(); return }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Devices { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
+    if p.mode == .Files { p.sections = p.file_sections(); return }
+    if p.mode == .Devices { p.sections = p.device_sections(); return }
+    if p.mode == .Quicklinks || p.mode == .LinkForm { p.sections = if p.mode == .Quicklinks { p.link_sections() } else { [] }; return }
+    if p.mode == .Emoji { p.sections = p.emoji_sections(); return }
     p.calculate()
     if p.answer is .Some { sections.push(core.Section { title: "Calculator", entries: [] }) }
+    if p.colour is .Some { sections.push(core.Section { title: "Color", entries: [] }) }
     if p.mode == .CalculatorHistory {
         for s in p.past_sections() { sections.push(s.clone()) }
         p.sections = move sections
@@ -591,6 +619,7 @@ priv fn Palette.open_menu(mut p: core.Palette, kind: core.MenuKind) {
 }
 
 priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
+    if p.chosen_colour() is .Some(c) { return p.do_action(.CopyColour { notation: c.primary() }) }
     if p.verb() == .Some("Copy Answer") { return p.do_action(.CopyAnswer) }
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
     if p.mode == .Devices { return p.use_device() }
@@ -601,7 +630,12 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.chosen_link() is .Some { return p.open_link() }
     if p.mode == .Quicklinks { if !p.quicklinks.locked { p.open_form(false) }; return .None }
     let e = p.entry_at(p.selected) ?? return .None
-    // Every way to run a row comes through here, so nothing is done that has to be asked.
+    p.run_entry(move e)
+}
+
+/// Runs one entry of the launcher, from its row or from its own shortcut. Every way to run a row comes through here,
+/// so nothing is done that has to be asked.
+fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
     if core.Act.of(e.id) is .Some(act) { return if act.question() is .Some(q) { let _ = p.ask(q); .None } else { p.carry_out(.Act { act }) } }
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
@@ -737,8 +771,9 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         }
         .CopyCalculation => if answer is .Some(a) { p.keep(a); return .Copy { text: "${a.question} = ${a.copied}" } }
         .CopyQuestion => if p.chosen_past() is .Some(e) { return .Copy { text: e.question.clone() } }
+        .CopyColour { notation } => if p.chosen_colour() is .Some(c) { return .Copy { text: c.written(notation) } }
         .DropRow => { if p.mode == .Devices { return p.forget_device() }; if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; if p.mode == .Quicklinks { p.drop_link() } else { p.drop_row() } }
-        .DropAll => if p.mode == .Clipboard { p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
+        .DropAll => if p.mode == .Clipboard { p.clears += 1; p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
         .HideEntry => p.hide_entry()
         .ToggleTheme => p.switch_theme()
         .OpenSettings => return .Launch { id: core.SETTINGS.clone() }
@@ -820,6 +855,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         .EditLink => return p.do_action(.EditLink)
         .NewLink => return p.do_action(.NewLink)
         .Value { at, text } => if p.menu is .None { p.type_value(at, text) }
+        .Shortcut { id, shown } => return p.press(id, shown)
         .FormText { at, text } => if p.form.clone() is .Some(f) && at < 2 { f.texts[at] = text; f.at = at; p.form = .Some(f) }
         .FieldBack => { let _ = p.step_field(true) }
         .SwitchScreen => if !p.step_field(false) { p.switch_screen() }

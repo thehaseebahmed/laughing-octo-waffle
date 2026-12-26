@@ -1,0 +1,112 @@
+// Follows Tinycast's ClipboardTests+Colors.swift.
+namespace core
+
+priv fn colour_of(text: str) -> core.Colour { core.Colour.parse(text) ?? core.Colour { red: -1.0, green: -1.0, blue: -1.0, alpha: -1.0 } }
+
+/// Whether two colours are the same to within one step of 255, alpha included or not.
+priv fn near_colour(a: core.Colour, b: core.Colour, with_alpha: bool) -> bool {
+    let step = 1.0 / 255.0
+    std.f64.abs(a.red - b.red) < step && std.f64.abs(a.green - b.green) < step && std.f64.abs(a.blue - b.blue) < step && (!with_alpha || std.f64.abs(a.alpha - b.alpha) < step)
+}
+
+priv fn rgb_of(r: f64, g: f64, b: f64, a: f64) -> core.Colour { core.Colour.new(r / 255.0, g / 255.0, b / 255.0, a) }
+
+test "every notation that is recognised comes to its colour in sRGB" {
+    let wrong = [text.clone() for (text, want) in [
+        ("#FF5733", rgb_of(255.0, 87.0, 51.0, 1.0)), ("#645075", rgb_of(100.0, 80.0, 117.0, 1.0)), ("#0f0", rgb_of(0.0, 255.0, 0.0, 1.0))
+        ("#0f08", rgb_of(0.0, 255.0, 0.0, 136.0 / 255.0)), ("rgb(255, 87, 51)", rgb_of(255.0, 87.0, 51.0, 1.0)), ("rgb(0 255 0 / 0.5)", rgb_of(0.0, 255.0, 0.0, 0.5))
+        ("rgba(255,87,51,0.5)", rgb_of(255.0, 87.0, 51.0, 0.5)), ("hsl(120, 100%, 50%)", rgb_of(0.0, 255.0, 0.0, 1.0)), ("hsl(10.6deg 100% 60%)", rgb_of(255.0, 87.0, 51.0, 1.0))
+        ("oklch(62.7955% 0.257683 29.2338)", rgb_of(255.0, 0.0, 0.0, 1.0)), ("oklch(0.627955 64.42% 29.2338deg / 0.5)", rgb_of(255.0, 0.0, 0.0, 0.5))
+    ] if !near_colour(colour_of(text), want, true)]
+    assert wrong == []
+}
+
+test "six hex digits with a letter are a colour without the hash" {
+    for (text, hex) in [("FF5733", "#FF5733"), ("abcdef", "#ABCDEF"), ("12345a", "#12345A"), (" \t0aBcD0\n", "#0ABCD0")] {
+        assert core.Colour.parse(text) == core.Colour.parse(hex) && core.Colour.parse(text) is .Some
+        assert core.Form.of(text) == .Colour && core.ClipFilter.Colours.lets(core.Form.of(text)) && !core.ClipFilter.Text.lets(core.Form.of(text))
+    }
+}
+
+test "six digits without a hash stay plain text" {
+    for text in ["645075", "127606", "859367", "123456", "000000", " \t012345\n"] {
+        assert core.Colour.parse(text) == .None
+        assert core.Form.of(text) == .Prose && core.ClipFilter.Text.lets(core.Form.of(text)) && !core.ClipFilter.Colours.lets(core.Form.of(text))
+    }
+}
+
+test "what is wrongly written, or only a part, is no colour" {
+    let long = "#"
+    for _ in 0..96 { long.push("f") }
+    let taken = [text.clone() for text in [
+        "#FF5733 and more", "rgb(255, 87, 51) plus", "(255, 87, 51)", "#", "rgb", "abc", "abcd", "abcde", "abcdef0", "FF573380", "FF5G33", "FF 733"
+        "FF5733 and more", "#GGGGGG", "#12345", "report.pdf", "rgb(1, 2)", "rgb(1, 2, 3", "hsl(1, 2, 3, 4, 5)", "cmyk(0, 1, 1, 0)", "255, 87, 51", long
+        "rgb(nan, 0, 0)", "hsl(inf, 100%, 50%)", "rgb(1e400, 0, 0)", "rgba(0, 0, 0, nan)", "hsl(120, 100, 50)", "hsl(120 100 50)", "hsla(120, 100, 50, 1)"
+        "rgb(255,,87,51)", "rgb(255,87,51,)", "rgb(255, 87)", "rgb()", "rgb(1,2,3,4,5)", "rgb(1/2, 3, 4)", "rgb(255, 87, 51 / 0.5)", "rgb(0 255 0 / 0.5 / 1)"
+        "rgb(/0.5)", "rgb(0 255 / 0.5)", "hsl(120 100% / 50%)", "rgb(0 / 255 0)", "rgb(0 255 0 0)", "rgb(0x10, 0, 0)", "rgb(1e2, 0, 0)", "rgb(+255, 0, 0)"
+        "#ｆｆｆ", "red", "645075"
+    ] if core.Colour.parse(text) is .Some]
+    assert taken == []
+}
+
+test "the other names of css take an alpha or none, and lines between the numbers" {
+    let refused = [text.clone() for text in [
+        "rgba(255, 87, 51)", "rgb(255, 87, 51, 0.5)", "hsla(120, 100%, 50%)", "hsl(120, 100%, 50%, 0.5)", "hsl(120, 100%, 50%, 50%)", "rgb(0 255 0)"
+        "rgb(255,\n87,\n51)", "rgb(0\n255\n0)"
+    ] if core.Colour.parse(text) == .None]
+    assert refused == []
+}
+
+test "almost white has a saturation, and every notation writes it" {
+    let c = colour_of("rgb(100%, 100%, 99.99999999999999%)")
+    let empty = [n for n in c.offered() if c.written(n).is_empty()]
+    assert empty == [] && c.hsl_parts().1.is_finite()
+}
+
+test "four hex digits double their alpha too" { assert colour_of("#0f0f").written(.HexAlpha) == "#00FF00FF" }
+
+test "an alpha that is opaque in hex needs no notation for alpha" { assert !colour_of("#000000FF").has_alpha() }
+
+test "to hsl and back keeps the channels" {
+    let c = core.Colour.new(0.2, 0.6, 0.9, 1.0)
+    let (h, s, l) = c.hsl_parts()
+    assert near_colour(core.Colour.hsl(h, s, l, 1.0), c, true)
+}
+
+test "each notation keeps its digits and its alpha" {
+    let wrong = [(input.clone(), want.clone()) for (input, n, want) in [
+        ("#FF5733", core.Notation.Hex, "#FF5733"), ("#FF5733", core.Notation.Rgba, "rgba(255, 87, 51, 1)"), ("#FF5733", core.Notation.Hsl, "hsl(10.6deg, 100%, 60%)")
+        ("#FF5733", core.Notation.Oklch, "oklch(68% 0.21 33.7deg)"), ("rgba(255, 87, 51, 0.5)", core.Notation.HexAlpha, "#FF573380")
+        ("#DDDDDD", core.Notation.Oklch, "oklch(89.8% 0 0deg)"), ("rgba(0, 255, 0, 0.5)", core.Notation.Oklch, "oklch(86.6% 0.295 142.5deg / 0.5)")
+    ] if colour_of(input).written(n) != want]
+    assert wrong == []
+}
+
+test "an opaque colour is hex, without the two notations for alpha" {
+    let c = colour_of("#FF5733")
+    let offered = c.offered()
+    assert !offered.contains(.HslAlpha) && offered.len() == core.NOTATIONS.len() - 2 && c.primary() == .Hex
+}
+
+test "a colour that lets light through is offered every notation and is hex with alpha" {
+    let c = colour_of("rgba(255, 87, 51, 0.5)")
+    assert c.offered() == core.NOTATIONS.to_vec() && c.primary() == .HexAlpha
+}
+
+test "every offered notation of a sweep of colours reads back as the same colour" {
+    let tried: u64 = 0
+    let wrong: Vec<str> = []
+    for red in 0..16u64 { for green in 0..9u64 { for blue in 0..6u64 { for alpha in [255.0f64, 128.0] {
+        let c = core.Colour.new((red * 17).to_f64() / 255.0, (green * 29).to_f64() / 255.0, (blue * 43).to_f64() / 255.0, alpha / 255.0)
+        for n in c.offered() {
+            // Oklch states fewer digits than a channel has.
+            if n == .Oklch { continue }
+            tried += 1
+            let text = c.written(n)
+            let back = core.Colour.parse(text)
+            let same = if back is .Some(b) { near_colour(b, c, b.has_alpha() == c.has_alpha()) } else { false }
+            if !same { wrong.push(text) }
+        }
+    } } } }
+    assert wrong == [] && tried > 500
+}

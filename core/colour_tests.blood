@@ -1,0 +1,63 @@
+// The colour card in the launcher, and colours in the clipboard history.
+namespace core
+
+priv fn colour_palette() -> core.Palette {
+    let p = Palette.new([core.Entry { id: "app.Firefox", title: "Firefox", kind: .Application }], [])
+    p.reset()
+    p
+}
+
+test "a colour that is typed is answered with a card that copies it as hex" {
+    let p = colour_palette()
+    let _ = p.on(.Query { text: "#ff5733" })
+    assert p.colour is .Some && p.answer is .None && p.sections[0].title == "Color" && p.selected == 0
+    assert p.verb() == .Some("Copy Color") && p.on(.Activate) == .Copy { text: "#FF5733" }
+}
+
+test "its actions are the notations, with the one that Return copies first" {
+    let p = colour_palette()
+    let _ = p.on(.Query { text: "rgb(255 87 51)" })
+    let _ = p.on(.ToggleActions)
+    let menu = p.menu_content() ?? return
+    assert menu.header == "Copy Color as…" && [i.title.clone() for i in menu.items] == ["Hex", "RGBA", "HSL", "Oklch"]
+    assert menu.items[0].chord == .Some(Chord.enter()) && menu.items[1].chord == .None && menu.items[2].detail == "hsl(10.6deg, 100%, 60%)"
+    assert p.on(.PickMenuItem { item: 2 }) == .Copy { text: "hsl(10.6deg, 100%, 60%)" }
+}
+
+test "a colour that lets light through is copied with its alpha" {
+    let p = colour_palette()
+    let _ = p.on(.Query { text: "rgba(255, 87, 51, 0.5)" })
+    let _ = p.on(.ToggleActions)
+    assert ((p.menu_content() ?? return).items.len()) == 6
+    let _ = p.on(.CloseMenu)
+    assert p.on(.Activate) == .Copy { text: "#FF573380" }
+}
+
+test "a calculation wins over a colour, a word is no colour, and the card is in the launcher only" {
+    let p = colour_palette()
+    let _ = p.on(.Query { text: "6*7" })
+    assert p.colour is .None && p.answer is .Some
+    let _ = p.on(.Query { text: "red" })
+    assert p.colour is .None && p.answer is .None
+    let _ = p.on(.Query { text: "645075" })
+    assert p.colour is .None
+    p.settings.clipboard = true
+    let _ = p.clips.add("#FF5733", "Inkscape", 1.0)
+    let _ = p.on(.Query { text: "" })
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.Query { text: "#FF5733" })
+    assert p.mode == .Clipboard && p.colour is .None && p.row_count() == 1
+}
+
+test "the colours of the clipboard history have their own type, and say little about themselves" {
+    let p = colour_palette()
+    p.settings.clipboard = true
+    for text in ["#FF5733", "hello", "rgb(0 255 0 / 0.5)", "645075"] { let _ = p.clips.add(text, "", 1.0) }
+    p.push(.Clipboard)
+    p.show_only(.Colours)
+    assert p.row_count() == 2
+    let facts = p.clip_facts(p.chosen_clip() ?? return)
+    assert [f.0.clone() for f in facts] == ["Type", "Copied"] && facts[0].1 == "Color"
+    p.show_only(.Text)
+    assert p.row_count() == 2
+}

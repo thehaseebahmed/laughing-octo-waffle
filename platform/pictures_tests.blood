@@ -1,0 +1,108 @@
+// Ports what applies here of Tinycast's ClipboardThumbnailTests.swift. Its tests of a helper that hangs or is cancelled
+// have no counterpart: the other copy of this program is stopped with the launcher, and nothing waits for it.
+namespace platform
+
+/// A picture of one colour, as PNG.
+priv fn plain_png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let pixels: Vec<u8> = []
+    for _ in 0..w.to_u64() * h.to_u64() { for b in rgb { pixels.push(b) }; pixels.push(255) }
+    image.png_encode(image.Image { w, h, pixels }) ?? []
+}
+
+priv fn incoming(name: str, bytes: [u8]) -> str needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.make_dir_all("/data/clips")
+    let path = "/data/clips/$name"
+    let _ = try std.sys.Fs.write(path, bytes.to_vec())
+    path
+}
+
+priv fn made_of(from: str) -> platform.Made needs { std.sys.Fs } { platform.make_picture(from, "/data/clips") ?? platform.Made { name: "", w: 0, h: 0 } }
+
+priv fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+test "a copied PNG is kept byte for byte, with a small copy, and the watcher's file is gone" {
+    provide { std.sys.MemFs } {
+        let png = plain_png(1200, 300, [200, 30, 40])
+        let from = incoming("incoming-1-1.png", png)
+        let made = platform.make_picture(from, "/data/clips") ?? platform.Made { name: "", w: 0, h: 0 }
+        assert platform.is_picture_name(made.name) && made.w == 1200 && made.h == 300 && !there(from)
+        assert std.sys.Fs.read("/data/clips/${made.name}")? == png
+        let small = platform.small_picture("/data/clips", made.name) ?? image.Image { w: 0, h: 0, pixels: [] }
+        assert small.w.to_u64() == platform.SMALL_SIDE && small.h == 130
+    }
+}
+
+test "the same picture again has the same name, and two pictures have two" {
+    provide { std.sys.MemFs } {
+        let red = plain_png(60, 40, [200, 30, 40])
+        let first = made_of(incoming("incoming-1-1.png", red))
+        let again = made_of(incoming("incoming-1-2.png", red))
+        let blue = made_of(incoming("incoming-1-3.png", plain_png(60, 40, [30, 40, 200])))
+        assert first.name == again.name && first.name != blue.name
+        // Deleting one leaves the other, small copy and all.
+        platform.drop_picture("/data/clips", first.name)
+        assert !there("/data/clips/${first.name}") && !there("/data/clips/${platform.small_name(first.name)}")
+        assert there("/data/clips/${blue.name}") && there("/data/clips/${platform.small_name(blue.name)}")
+    }
+}
+
+test "a bitmap from Windows becomes the same PNG picture" {
+    provide { std.sys.MemFs } {
+        let red = plain_png(8, 4, [200, 30, 40])
+        let as_png = made_of(incoming("incoming-1-1.png", red))
+        let pixels: Vec<u8> = []
+        for _ in 0..32 { for b in [40u8, 30, 200, 255] { pixels.push(b) } }
+        // A 32-bit BMP, from the bottom up, in BGRA.
+        let bmp: Vec<u8> = []
+        for b in [0x42u8, 0x4D] { bmp.push(b) }
+        for word in [182u32, 0, 54, 40, 8, 4] { for i in 0..4u32 { bmp.push(((word >> (8 * i)) & 255).to_u8()) } }
+        for b in [1u8, 0, 32, 0] { bmp.push(b) }
+        for word in [0u32, 128, 2835, 2835, 0, 0] { for i in 0..4u32 { bmp.push(((word >> (8 * i)) & 255).to_u8()) } }
+        for b in pixels { bmp.push(b) }
+        let as_bmp = made_of(incoming("incoming-1-2.bmp", bmp))
+        assert as_bmp.name == as_png.name && there("/data/clips/${as_bmp.name}")
+    }
+}
+
+test "something that is no picture leaves nothing behind" {
+    provide { std.sys.MemFs } {
+        let from = incoming("incoming-1-1.png", std.bytes.of_str("not a png"))
+        assert platform.make_picture(from, "/data/clips") is .None && !there(from)
+    }
+}
+
+test "a small copy that cannot be read goes, and the picture itself is drawn" {
+    provide { std.sys.MemFs } {
+        let made = made_of(incoming("incoming-1-1.png", plain_png(900, 600, [20, 200, 40])))
+        let small = "/data/clips/${platform.small_name(made.name)}"
+        std.sys.Fs.write(small, std.bytes.of_str("not a png"))?
+        let drawn = platform.small_picture("/data/clips", made.name) ?? image.Image { w: 0, h: 0, pixels: [] }
+        assert drawn.w.to_u64() == platform.SMALL_SIDE && !there(small)
+        // With the picture gone too, there is nothing to draw.
+        platform.drop_picture("/data/clips", made.name)
+        assert platform.small_picture("/data/clips", made.name) is .None
+    }
+}
+
+test "only names this program gives are ever deleted" {
+    for name in ["../notes.png", "/home/sam/photo.png", "5a1e0c3f9b2d7e4.png", "5A1E0C3F9B2D7E41.png", "5a1e0c3f9b2d7e41.jpg", ""] { assert !platform.is_picture_name(name) }
+    assert platform.is_picture_name("5a1e0c3f9b2d7e41.png")
+}
+
+test "what the other copy answers is read back" {
+    let m = platform.Made { name: "5a1e0c3f9b2d7e41.png", w: 1600, h: 900 }
+    assert platform.Made.read(platform.made_line(m)) == .Some(m)
+    for wrong in ["", "5a1e0c3f9b2d7e41.png 1600", "photo.jpg 1 2", "5a1e0c3f9b2d7e41.png x 2"] { assert platform.Made.read(wrong) is .None }
+}
+
+test "leftovers that nothing names are tidied, and nothing else" {
+    provide { std.sys.MemFs } {
+        let kept = made_of(incoming("incoming-1-1.png", plain_png(10, 10, [1, 2, 3])))
+        let lost = made_of(incoming("incoming-1-2.png", plain_png(10, 10, [4, 5, 6])))
+        let left = incoming("incoming-9-9.png", [1, 2, 3])
+        let mine = incoming("my notes.txt", [1])
+        platform.tidy_pictures("/data/clips", [kept.name.clone()])
+        assert there("/data/clips/${kept.name}") && there("/data/clips/${platform.small_name(kept.name)}")
+        assert !there("/data/clips/${lost.name}") && !there("/data/clips/${platform.small_name(lost.name)}") && !there(left) && there(mine)
+    }
+}

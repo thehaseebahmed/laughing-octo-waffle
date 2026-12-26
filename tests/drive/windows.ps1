@@ -316,6 +316,15 @@ $null = Shot "19-loan"
 Press 0x0D; Start-Sleep -Milliseconds 500
 if ((Get-Clipboard) -ne "954.8305909") { Fail "the clipboard has '$(Get-Clipboard)' and not the payment" }
 & $Bin quit; Ended "quit"
+# A colour that is typed: a card with its swatch, and its actions copy it in another notation.
+Open-To-Type
+[System.Windows.Forms.SendKeys]::SendWait("#FF5733"); Start-Sleep -Milliseconds 400
+$null = Shot "46-colour"
+[System.Windows.Forms.SendKeys]::SendWait("^k"); Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("hsl"); Start-Sleep -Milliseconds 300
+Press 0x0D; Start-Sleep -Milliseconds 500
+if ((Get-Clipboard) -ne "hsl(10.6deg, 100%, 60%)") { Fail "the clipboard has '$(Get-Clipboard)' and not the colour as hsl()" }
+& $Bin quit; Ended "quit"
 # The history of answers is a screen of its own, with a way back.
 function Chord([byte[]]$hold, [byte]$key) { foreach ($h in $hold) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }; Press $key; foreach ($h in $hold) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 200 }
 function Open-History { Open-To-Type; [System.Windows.Forms.SendKeys]::SendWait("calculator history"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300; if (-not (On-Screen)) { Fail "the history did not open inside the launcher" } }
@@ -416,8 +425,40 @@ Open-To-Type; Press 0x1B
 Open-Emoji; $null = Shot "63-emoji-pinned"
 Press 0x0D; Arrived "$rocket$rocket"; Pinned "the pin is gone after a restart"
 $paper.Kill()
-# Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 function Until-True($test, $why) { for ($i = 0; $i -lt 100; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; $null = Shot "failed"; Fail $why }
+# A picture: kept with a small copy, and put back on the clipboard byte for byte.
+$bitmap = New-Object System.Drawing.Bitmap 900, 500
+$brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush ((New-Object System.Drawing.Point 0, 0), (New-Object System.Drawing.Point 900, 0), [System.Drawing.Color]::FromArgb(59, 111, 224), [System.Drawing.Color]::FromArgb(232, 116, 59))
+[System.Drawing.Graphics]::FromImage($bitmap).FillRectangle($brush, 0, 0, 900, 500)
+$bitmap.Save("$Out\copied.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$png = [System.IO.File]::ReadAllBytes("$Out\copied.png")
+$data = New-Object System.Windows.Forms.DataObject
+$data.SetData("PNG", (New-Object System.IO.MemoryStream (, $png)))
+# The watcher may have the clipboard open for a moment, so it is tried again.
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
+Until-True { Select-String -Quiet -Pattern '"picture":"[0-9a-f]' $clips -ErrorAction SilentlyContinue } "a copied picture was not kept"
+Until-True { (Get-ChildItem "$env:APPDATA\Orlok\clips\*-small.png" -ErrorAction SilentlyContinue).Count -gt 0 } "the picture has no small copy"
+Reopen; Press 0x09; Start-Sleep -Milliseconds 600; $null = Shot "47-clipboard-image"
+Chord 0x11 0x0D; Start-Sleep -Milliseconds 800
+$back = [System.Windows.Forms.Clipboard]::GetData("PNG")
+if (-not $back -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$back.ToArray(), [byte[]]$png)) { Fail "the clipboard does not have the picture that was copied" }
+# A file, as Explorer copies it: kept by its path, put back as a file, and when it is gone that is said.
+$report = "$Out\Quarterly Report.txt"; Set-Content $report "quarterly"; $report = (Resolve-Path $report).Path
+$drop = New-Object System.Collections.Specialized.StringCollection; $null = $drop.Add($report)
+$data = New-Object System.Windows.Forms.DataObject; $data.SetFileDropList($drop)
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
+Kept "Quarterly Report.txt"
+if (Select-String -Quiet -CaseSensitive -SimpleMatch "quarterly" $clips) { Fail "what is in a copied file was kept" }
+Reopen; Press 0x09; Start-Sleep -Milliseconds 500; $null = Shot "48-clipboard-file"
+Chord 0x11 0x0D; Start-Sleep -Milliseconds 800
+$files = [System.Windows.Forms.Clipboard]::GetFileDropList()
+if ($files.Count -ne 1 -or $files[0] -ne $report) { Fail "the clipboard has '$files' and not the file" }
+Remove-Item $report
+Reopen; Press 0x09; Start-Sleep -Milliseconds 300; Chord 0x11 0x0D; Start-Sleep -Milliseconds 400
+$note = [Win]::FindWindowW("BloodUiWindowClass", "Orlok Notice")
+if ($note -eq [IntPtr]::Zero -or -not [Win]::IsWindowVisible($note)) { $null = Shot "failed"; Fail "nothing said that the file is gone" }
+$null = Shot "49-file-gone"
+# Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 function Finder { Reopen; [System.Windows.Forms.SendKeys]::SendWait("search files"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300 }
 $docs = "$Out\docs"; New-Item -ItemType Directory -Force "$docs\letters" | Out-Null; $docs = (Resolve-Path $docs).Path
 1..9 | ForEach-Object { Set-Content "$docs\letters\letter $_.txt" $_ }; Set-Content "$docs\Quarterly Report.txt" "quarterly"
@@ -544,9 +585,29 @@ foreach ($key in 0x4E, 0x4F, 0x54, 0x45, 0x50, 0x41, 0x44) { Press $key }
 $null = Shot "24-settings-search"
 Click-Setting 740 195; Chord 0x11 0x41; Press 0x51; Press 0x51; Press 0x0D
 Until-True { Select-String -Quiet '"alias": "qq"' $set } "the name given in the window is not in the file"
+# A row's own keys are recorded beside its other name. The launcher's own are refused, with a way to move them.
+Click-Setting 600 195; Chord 0x11, 0x10 0x4A
+Until-True { Select-String -Quiet '"shortcut": "ctrl\+shift\+j"' $set } "the row's own shortcut is not in the file"
+Click-Setting 600 195; Chord 0x11, 0x10 0x4B; Start-Sleep -Milliseconds 400; $null = Shot "50-row-shortcut-conflict"
+if (Select-String -Quiet '"shortcut": "ctrl\+shift\+k"' $set) { Fail "a row took the launcher's own keys without asking" }
+Press 0x1B
 Press 0x1B; Press 0x1B
 for ($i = 0; $i -lt 30 -and [Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
 if ([Win]::FindWindowW("BloodUiWindowClass", "Orlok Settings") -ne [IntPtr]::Zero) { $null = Shot "failed"; Fail "Escape did not close the settings window" }
+# The row's own keys open the app from anywhere, and the launcher stays hidden.
+Start-Sleep -Milliseconds 500; Chord 0x11, 0x10 0x4A
+Until-True { @(Get-Process notepad -ErrorAction SilentlyContinue).Count -gt 0 } "the app's own shortcut did not open it"
+if (On-Screen) { Fail "the app's own shortcut showed the launcher" }
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process
+# A screen's shortcut opens it, and pressed again it closes it.
+$s = Get-Content -Raw $set | ConvertFrom-Json
+$s.commands.builtIn | Add-Member -NotePropertyName "orlok.calculator-history" -NotePropertyValue ([pscustomobject]@{ shortcut = "ctrl+shift+u" }) -Force
+$s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $set
+Start-Sleep 1; Chord 0x11, 0x10 0x55
+Until-True { On-Screen } "a screen's shortcut did not open it"
+$null = Shot "51-row-shortcut-screen"
+Chord 0x11, 0x10 0x55
+Until-True { -not (On-Screen) } "pressed again, a screen's shortcut did not close it"
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }

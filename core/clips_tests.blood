@@ -55,12 +55,14 @@ test "a filter says so when it hides everything" {
     let p = with_clips(["just words"])
     let _ = p.on(.ToggleFilter)
     assert (p.menu ?? return).selected == 0
-    let _ = p.on(.PickMenuItem { item: 2 })
+    let links: u64 = 0
+    for i in 0..core.CLIP_FILTERS.len() { if core.CLIP_FILTERS[i] == .Links { links = i } }
+    let _ = p.on(.PickMenuItem { item: links })
     assert p.clip_filter == .Links && p.row_count() == 0 && p.nothing() == "No links in the clipboard history"
     assert p.verb() == .None && p.on(.Activate) == .None
     // The way out is still there, and it opens on what is chosen.
     let _ = p.on(.ToggleFilter)
-    assert (p.menu ?? return).selected == 2
+    assert (p.menu ?? return).selected == links
     let _ = p.on(.PickMenuItem { item: 0 })
     assert p.row_count() == 1
     let _ = p.on(.Query { text: "zzz" })

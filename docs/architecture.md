@@ -111,6 +111,27 @@ time they are drawn, so a better rule needs no new file.
 - macOS never says that something was copied, so there it looks twice a second. On Windows and X11 it sleeps until then.
 - To leave out an app, put its name under `clipboard.disabledApps` in `settings.json`, as the history shows it.
 
+A copied picture never passes through the window's thread. The watcher writes it as it came into `clips/` beside the
+history, as PNG, or as BMP from a Windows bitmap, and hands on only the file's name. Another copy of this program
+(`orlok picture`) then decodes it, names it after its pixels so that the same picture is there once, keeps a PNG byte for
+byte, and writes a small copy of at most 520 pixels for the row and the preview. Deleting an entry deletes its picture,
+and only names that this program gives are ever deleted. A picture copied before "Delete All Entries" is not kept when it
+is ready. Putting one back on the clipboard offers PNG everywhere, with TIFF on macOS and a bitmap on Windows; on X11 the
+watcher's own window hands it out, in parts when it is large. On Wayland outside GNOME only text is seen for now.
+
+Copied files are kept by their paths, never by what is in them: `text/uri-list` (and GNOME's own form) on X11, `CF_HDROP`
+on Windows, file URLs on macOS. Up to 32 files copied at once become one entry each. A file in a temporary folder is
+left out when the app that copied it also offered text or a picture, since that file is only a way to carry them.
+Putting one back offers the file itself, as Explorer and the Finder copy it, so pasting into a folder copies the file;
+when the file is gone by then, a notice says so and the clipboard is left as it was.
+
+`core/colour.blood` reads the colours that people copy (the four lengths of hex, and `rgb()`, `hsl()` and `oklch()` with
+or without alpha) into sRGB, and writes each notation from those four numbers alone. A colour is refused rather than
+guessed: `hsl(120, 100, 50)` without `%` is not one, six digits without `#` are a colour only with a letter among them,
+and no colour has a name. The clipboard history draws a copied colour as a swatch, and the launcher answers a typed one
+with a card, unless it is a calculation too. `view/colour.blood` is the one place a colour is drawn, over squares when it
+lets light through.
+
 ## Clipboard sync
 
 Off until somebody turns it on. Then what is copied here goes to the devices this computer was paired with, and theirs comes
@@ -207,6 +228,14 @@ The settings window is drawn from the same `core.Settings`. `core/preferences.bl
 what a click does, and each change goes the way of an edited file. It is a second window of the same program, with
 a frame and a place among the others, and it exists only while it is open. While it waits for a new shortcut, the
 old one is given back to the system, so that its keys reach the window.
+
+Apps, commands and system actions can each have keys of their own, kept with their other name in `settings.json` as
+`"shortcut"`. `core/row_keys.blood` says who holds which keys and moves them from one row to another; the window
+offers to move keys that another row or the launcher has, and the file refuses a second owner. The app takes them with
+numbers from 100 on, through `ui` on macOS and Windows and as more X11 grabs on Linux, and only for rows whose feature
+is on, hidden from the search or not. A press goes through the same function as Return on the row: an app opens
+without the launcher, and a screen opens in the launcher and closes when its keys are pressed again. Quit cannot have
+keys, so that nothing ends the program by mistake. While any shortcut is recorded, all of them are given back.
 
 | System | Folder |
 |---|---|
