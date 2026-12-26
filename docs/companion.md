@@ -126,12 +126,28 @@ nothing is lost. After being apart, two devices send each other their current cl
 In this repository:
 
 ```text
-sync/      the protocol: frames, the talk between two devices, clocks, repeats, peers, Tailscale's status. Pure, caps: []
-android/   the app: its Blood package, the Java shell, the manifest, the icon, and a script that builds the APK
+sync/        the protocol: frames, the talk between two devices, clocks, repeats, peers, Tailscale's status. Pure, caps: []
+link/        the protocol on TCP: listening, dialling, pairing, passing copies on. Never waits, so a window loop can drive it
+phone/       the phone's screen and what it is told. Pure, tested everywhere
+phone/app/   the Android app: the Blood library's exports, its C glue, the Java shell, the manifest
+phone/build.sh  builds and signs the APK
 ```
 
-`sync/` is used by the launcher and the app alike. CI builds the APK on Linux with the NDK, and runs the `sync/` tests on all three
-systems with the rest.
+`sync/` and `link/` are used by the launcher and the app alike. CI builds the APK on Linux with the NDK and keeps it with
+the run, and runs the tests of `sync/`, `link/` and `phone/` on all three systems with the rest. No emulator on CI runs
+arm64 code, so the app itself is tried on a phone.
+
+`phone/app/android/`, `phone/app/java/org/` and the headers beside them are Blood's Android host, copied there by
+`scripts/vendor-ui.sh`, because a package's C files must be inside it.
+
+### How the app is put together
+
+- **The screen** is a `BloodView` in `MainActivity`. Its four functions are in `phone/app/main.blood`, and keep their state
+  in a `std.hot` box. It draws `phone.draw`. A press asks Java, through C, for what only Java can do: read the clipboard,
+  write it, forget a device.
+- **The sync** runs in `SyncService`, on a thread that calls `orlok_node_main` and stays in it. Orders come to it through a
+  pipe, its news goes to `Hub`, which writes the clipboard for `use` and hands every line to the screen.
+- **The HMAC** is `javax.crypto`'s, through JNI.
 
 ## Order of work
 

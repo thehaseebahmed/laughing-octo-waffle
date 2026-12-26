@@ -1,0 +1,8 @@
+/// Orlok on a phone: its one screen and what the screen is told, with no system in it. `phone/app` puts it on
+/// Android, beside the sync.
+Package {
+    name: "phone"
+    src: "."
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "link" }, Dep { name: "view", allow_ffi: true }, Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }]
+}

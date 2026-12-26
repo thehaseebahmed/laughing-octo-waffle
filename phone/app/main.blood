@@ -1,0 +1,162 @@
+/// What Android calls: the four functions of a `BloodView`, and the sync's own loop, which the service runs on a
+/// thread of its own. Everything that only Java can do goes through `native/orlok_android.c`.
+namespace phone.app
+
+/// The C side of the app, over JNI.
+extern service Bridge {
+    /// Hands one line of news to Java, which acts on `use` and shows the rest.
+    fn news(line: [u8]) = "orlok_news"
+    /// Asks Java for what only it can do: 1 send the clipboard, 2 copy the bytes, 3 forget the device whose id they
+    /// are, 4 stop pairing.
+    fn ask(what: u32, data: [u8]) = "orlok_ask"
+    /// The next order from Java, as `platform.Clipboard.next` hands a copy over: its size, written only when it fits.
+    fn next_order(mut out: [u8]) -> u64 = "orlok_next_order"
+    /// Sleeps until an order comes, one of `fds` is ready (to write, where `writes` has a 1), or `timeout_ms` passes.
+    fn wait(fds: [i32], writes: [u8], timeout_ms: i32) -> i32 = "orlok_wait"
+    /// HMAC-SHA256 by `javax.crypto`. Answers 32 once `out` holds it.
+    fn hmac(key: [u8], msg: [u8], mut out: [u8]) -> u32 = "orlok_hmac_sha256"
+}
+
+layer link.Mac.Android: link.Mac needs { phone.app.Bridge } {
+    fn sha256(key: [u8], msg: [u8]) -> Vec<u8> {
+        let out: Vec<u8> = Vec.filled(32, 0)
+        if phone.app.Bridge.hmac(key, msg, mut out) == 32 { out } else { [] }
+    }
+}
+
+const ASK_SEND: u32 = 1
+const ASK_COPY: u32 = 2
+const ASK_FORGET: u32 = 3
+const ASK_STOP_PAIRING: u32 = 4
+
+/// What `BloodView.postEvent` sends: a line of news, the theme (1 dark, 0 light), and a text sent from here.
+const POSTED_NEWS: i32 = 1
+const POSTED_THEME: i32 = 2
+const POSTED_SENT: i32 = 3
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1000000).to_u64() }
+
+/// Runs the sync until Java orders it to stop. `folder` is the app's own files, `name` what the phone is called.
+@export("orlok_node_main")
+pub fn node_main(folder: [u8], name: [u8]) -> i32 {
+    provide { std.sys.Host, phone.app.Bridge, link.Mac.Android } {
+        phone.app.serve(std.text.from_utf8_lossy(folder), std.text.from_utf8_lossy(name))
+    }
+    0
+}
+
+priv fn serve(folder: str, name: str) needs { std.sys.Net, std.sys.Fs, std.sys.Random, std.sys.Clock, link.Mac, phone.app.Bridge } {
+    let node = link.Node.open(link.Setup { folder: folder.clone(), name: name.clone(), system: "android" }, phone.app.now_ms())
+    let going = true
+    while going {
+        loop {
+            let order = phone.app.next_order() ?? break
+            match order.act {
+                "copied" => node.copied(order.text, phone.app.now_ms())
+                "forget" => node.forget(order.id)
+                "stop-pairing" => node.stop_pairing()
+                "name" => node.rename(order.text)
+                "not-used" => node.not_used()
+                "stop" => going = false
+                _ => {}
+            }
+        }
+        if !going { break }
+        let now = phone.app.now_ms()
+        node.step(now, phone.app.local_addresses())
+        for n in node.take_news() { phone.app.Bridge.news(std.bytes.of_str(phone.Line.of(n).text_of()).view_of()) }
+        let fds: Vec<i32> = []
+        let writes: Vec<u8> = []
+        for (fd, w) in node.sockets() { fds.push(fd); writes.push(if w { 1 } else { 0 }) }
+        let due = node.due(now)
+        let wait = if due > now { std.num.min<u64>(due - now, 60000) } else { 0 }
+        let _ = phone.app.Bridge.wait(fds, writes, wait.to_i32())
+    }
+    link.Node.close(move node)
+}
+
+priv fn next_order() -> Option<phone.Order> needs { phone.app.Bridge } {
+    let nothing: [u8; 0] = []
+    let size = phone.app.Bridge.next_order(mut nothing)
+    if size == 0 { return .None }
+    let out: Vec<u8> = Vec.filled(size, 0)
+    if phone.app.Bridge.next_order(mut out) != size { return .None }
+    // An order that cannot be read is skipped: the next one may be fine.
+    .Some(phone.Order.read(std.text.from_utf8_lossy(out)) ?? phone.Order { act: "" })
+}
+
+priv fn local_addresses() -> Vec<str> needs { std.sys.Net } {
+    let found: Option<Vec<std.sys.Ipv4Addr>> = try std.sys.Net.local_addrs()
+    [a.text() for a in found ?? []]
+}
+
+/// What a `BloodView` keeps between calls.
+struct Screen {
+    model: phone.Model
+    surface: ui.android.Surface<phone.Msg>
+    fonts: bool = false
+}
+
+@export("blood_android_open")
+pub fn open(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    std.hot.box_new<phone.app.Screen>(phone.app.Screen { model: phone.Model {}, surface: ui.android.Surface.new<phone.Msg>(1024, .Dark) })
+}
+
+@export("blood_android_close")
+pub fn close(handle: u64) -> bool { std.hot.try_box_drop<phone.app.Screen>(handle) }
+
+/// Nothing is kept for a new screen: the service tells it everything again.
+@export("blood_android_snapshot")
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = handle
+    let _ = out
+    0
+}
+
+@export("blood_android_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<phone.app.Screen>(handle) else { return 0 }
+    defer { std.hot.box_put<phone.app.Screen>(handle, move s) }
+    let _ = reduce_motion
+    provide { ui.WindowHost, phone.app.Bridge } {
+        phone.app.handle(mut s, handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, text)
+    }
+}
+
+priv fn handle(mut s: phone.app.Screen, handle: u64, ev: ui.engine.HostEvent, text: [u8]) -> u32 needs { ui.WindowHost, phone.app.Bridge } {
+    if !s.fonts {
+        s.fonts = true
+        for f in view.FACES { let _ = ui.android.font(handle, f.slot(), "fonts/${f.file()}", 0, false) }
+    }
+    if ev.kind == ui.android.EV_EXTERNAL {
+        let words = std.text.from_utf8_lossy(text)
+        if ev.a == POSTED_NEWS { if phone.Line.read(words) is .Some(l) { s.model.hear(l) } }
+        if ev.a == POSTED_THEME { s.model.theme = if text.len() > 0 && text[0] == 1u8 { .Dark } else { .Light } }
+        if ev.a == POSTED_SENT { s.model.sent(words) }
+        s.surface.inner.window.invalidate()
+        return s.surface.requests(0, false) | ui.android.REQ_WANTS_FRAME
+    }
+    if ev.kind == ui.android.EV_EDGES {
+        if ui.android.Edges.decode(text) is .Some(e) {
+            let all = e.combined()
+            s.model.top = all.top
+            s.model.bottom = all.bottom
+            s.surface.inner.window.invalidate()
+        }
+        return s.surface.requests(0, false) | ui.android.REQ_WANTS_FRAME
+    }
+    ui.android.route_with(mut s.surface.inner.window, mut s.model, ev, { m, mut v => phone.draw(m, mut v) }, { mut m, move msg, move cmds => m.on(msg); cmds })
+    for ask in std.mem.take(mut s.model.asks) {
+        match ask {
+            .Send => phone.app.Bridge.ask(ASK_SEND, [])
+            .Copy { text: words } => phone.app.Bridge.ask(ASK_COPY, std.bytes.of_str(words).view_of())
+            .Forget { id } => phone.app.Bridge.ask(ASK_FORGET, std.bytes.of_str(id).view_of())
+            .StopPairing => phone.app.Bridge.ask(ASK_STOP_PAIRING, [])
+        }
+    }
+    if ev.kind == ui.engine.EV_TICK { s.surface.frame_with(s.model, handle, { m, mut v => phone.draw(m, mut v) }) }
+    s.surface.requests(0, false)
+}
+
+pub fn main() {}

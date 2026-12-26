@@ -1,0 +1,109 @@
+namespace phone
+
+const W: f32 = 400.0
+const H: f32 = 800.0
+
+/// The screen drawn with no phone, driven with the same inputs the phone sends.
+struct Hand { scene: ui.Scene<phone.Msg>, model: phone.Model }
+
+priv fn Hand.open(m: phone.Model) -> Hand {
+    let h = Hand { scene: ui.Scene.open<phone.Msg>(1024, W, H), model: m.clone() }
+    h.scene.prefer(.Instant)
+    h.draw()
+    h
+}
+
+priv fn Hand.draw(mut h: Hand) {
+    let sh = ui.FakeShell {}
+    let _ = h.scene.step_with(h.model, mut sh, ui.OutlineText {}, { m, mut v => phone.draw(m, mut v) })
+}
+
+priv fn Hand.click(mut h: Hand, id: ui.Id) {
+    let r = h.scene.rect_of(id) ?? ui.Rect.new(-1.0e6, -1.0e6, 0.0, 0.0)
+    assert r.w > 0.0
+    let x = r.x + r.w / 2.0
+    let y = r.y + r.h / 2.0
+    for input in [ui.Input.Move { x, y }, ui.Input.Down { x, y }, ui.Input.Up { x, y }] {
+        h.scene.input_with(mut h.model, input, { m, mut v => phone.draw(m, mut v) }, { mut m, move msg, move cmds => m.on(msg); cmds })
+        h.draw()
+    }
+}
+
+priv fn heard(lines: [str]) -> phone.Model {
+    let m = phone.Model {}
+    for l in lines { m.hear(phone.Line.read(l) ?? phone.Line { news: "" }) }
+    m
+}
+
+test "what the sync says goes into the screen" {
+    let m = phone.heard([
+        "{\"news\":\"listening\",\"address\":\"100.70.0.2\"}",
+        "{\"news\":\"peers\",\"devices\":[{\"id\":\"aa\",\"name\":\"Desk\",\"system\":\"linux\",\"online\":true},{\"id\":\"bb\",\"name\":\"Mac\"}]}",
+        "{\"news\":\"use\",\"text\":\"first\",\"device\":\"Desk\"}",
+        "{\"news\":\"keep\",\"text\":\"second\",\"device\":\"Mac\"}",
+        "{\"news\":\"use\",\"text\":\"first\",\"device\":\"Desk\"}",
+    ])
+    assert m.address == "100.70.0.2"
+    assert m.devices.len() == 2
+    assert m.recent.len() == 2
+    assert m.recent[0].text == "first"
+    assert phone.state_of(m) == ("1 of 2 paired devices connected", false)
+    let off = phone.heard(["{\"news\":\"listening\",\"address\":\"\"}"])
+    assert phone.state_of(off).1
+}
+
+test "only the last twenty are kept" {
+    let m = phone.Model {}
+    for i in 0..25 { m.sent("text $i") }
+    assert m.recent.len() == phone.RECENT_MOST
+    assert m.recent[0].text == "text 24"
+    assert m.recent[0].mine
+}
+
+test "a pairing shows its code until it ends" {
+    let m = phone.heard(["{\"news\":\"code\",\"code\":\"012345\",\"device\":\"Desk\"}"])
+    assert m.code == .Some(("012345", "Desk"))
+    m.hear(phone.Line { news: "paired", device: "Desk" })
+    assert m.code is .None
+    assert m.said == "Paired with Desk"
+    m.hear(phone.Line { news: "unpaired", reason: "code" })
+    assert m.said == "Not paired: the code was wrong three times"
+}
+
+test "a line the sync makes is one the screen reads" {
+    let l = phone.Line.of(link.News.Peers { peers: [link.PeerState { id: "aa", name: "Desk", system: "linux", online: true }] })
+    let back = phone.Line.read(l.text_of()) ?? phone.Line { news: "" }
+    assert back.news == "peers"
+    assert back.devices[0].online
+    assert phone.Line.of(link.News.Use { text: "x", device: "Desk" }).news == "use"
+    let o = phone.Order.read("{\"do\":\"copied\",\"text\":\"hi\"}") ?? phone.Order { act: "" }
+    assert o.act == "copied"
+}
+
+test "the buttons ask the app for what only it can do" {
+    let m = phone.heard([
+        "{\"news\":\"listening\",\"address\":\"100.70.0.2\"}",
+        "{\"news\":\"peers\",\"devices\":[{\"id\":\"aa\",\"name\":\"Desk\",\"online\":true}]}",
+        "{\"news\":\"use\",\"text\":\"from the desk\",\"device\":\"Desk\"}",
+        "{\"news\":\"code\",\"code\":\"123456\",\"device\":\"Laptop\"}",
+    ])
+    let h = Hand.open(m)
+    let screen = ui.key("screen")
+    h.click(screen.child("send"))
+    h.click(screen.child("recent").index(0))
+    h.click(screen.child("devices").index(0).child("forget"))
+    h.click(screen.child("pairing").child("stop"))
+    assert h.model.asks == [.Send, .Copy { text: "from the desk" }, .Forget { id: "aa" }, .StopPairing]
+    assert h.model.code is .None
+}
+
+test "the screen draws in both themes, with and without anything in it" {
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        let empty = Hand.open(phone.Model { theme })
+        assert empty.scene.rect_of(ui.key("screen").child("send")) is .Some
+        let full = Hand.open(phone.heard(["{\"news\":\"use\",\"text\":\"a long line\\nand a second\",\"device\":\"Desk\"}"]))
+        assert full.scene.rect_of(ui.key("screen").child("recent").index(0)) is .Some
+    }
+    assert phone.first_line("  one\ntwo", 80) == "one"
+    assert phone.first_line("abcdef", 3) == "abc…"
+}

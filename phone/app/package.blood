@@ -1,0 +1,32 @@
+/// The Android app around `phone`: the screen in a `BloodView`, and the sync on a thread of the app's service. Built
+/// only for Android, by `phone/build.sh`.
+Package {
+    name: "phone.app"
+    src: "."
+    entry: "phone.app.main"
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "link" }
+        Dep { name: "phone", allow_ffi: true }
+        Dep { name: "view", allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.android", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+    ]
+    ffi: Ffi {
+        symbols: ["blood_android_open", "blood_android_close", "blood_android_event", "blood_android_snapshot", "orlok_*"]
+        common: Link {
+            c_sources: [
+                "android/host/native_activity.c",
+                "android/host/vulkan_android.c",
+                "android/host/vulkan_text_android.c",
+                "android/host/text_android.c",
+                "android/host/text_atlas_android.c",
+                "native/orlok_android.c",
+            ]
+            include_dirs: ["android"]
+            c_flags: ["-std=c23", "-DBLOOD_ANDROID_VIEW"]
+            libs: ["android", "log", "m", "dl"]
+        }
+    }
+}

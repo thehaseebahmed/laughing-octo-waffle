@@ -1,0 +1,59 @@
+/// What the sync tells the rest of the app, one JSON line at a time. The service passes each line to Java, which acts
+/// on `use`, and to the screen, which shows all of them.
+namespace phone
+
+@derive(Eq, Show, std.Json)
+pub struct Device {
+    pub id: str
+    pub name: str = ""
+    pub system: str = ""
+    pub online: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Line {
+    /// use, keep, code, ask, wrong, paired, unpaired, peers, listening or broken.
+    pub news: str
+    pub text: str = ""
+    pub device: str = ""
+    pub code: str = ""
+    pub left: u64 = 0
+    pub reason: str = ""
+    pub address: str = ""
+    pub devices: Vec<phone.Device> = []
+}
+
+pub fn Line.of(n: link.News) -> phone.Line {
+    match n {
+        .Use { text, device } => phone.Line { news: "use", text: text.clone(), device: device.clone() }
+        .Keep { text, device } => phone.Line { news: "keep", text: text.clone(), device: device.clone() }
+        .ShowCode { code, device } => phone.Line { news: "code", code: code.clone(), device: device.clone() }
+        .AskCode { device } => phone.Line { news: "ask", device: device.clone() }
+        .CodeWrong { left } => phone.Line { news: "wrong", left }
+        .Paired { device } => phone.Line { news: "paired", device: device.clone() }
+        .NotPaired { reason } => phone.Line { news: "unpaired", reason: reason.clone() }
+        .Peers { peers } => phone.Line { news: "peers", devices: [phone.Device { id: p.id.clone(), name: p.name.clone(), system: p.system.clone(), online: p.online } for p in peers] }
+        .Listening { address } => phone.Line { news: "listening", address: address.clone() }
+        .Unreadable { path } => phone.Line { news: "broken", address: path.clone() }
+    }
+}
+
+pub fn Line.text_of(l: phone.Line) -> str { std.json.encode(l) }
+
+pub fn Line.read(text: str) -> Option<phone.Line> {
+    let .Ok(l) = try std.json.decode<phone.Line>(text) else { return .None }
+    .Some(l)
+}
+
+/// What the rest of the app tells the sync: copied, forget, stop or name.
+@derive(Eq, Show, std.Json)
+pub struct Order {
+    @std.Json(rename: "do") pub act: str
+    pub text: str = ""
+    pub id: str = ""
+}
+
+pub fn Order.read(text: str) -> Option<phone.Order> {
+    let .Ok(o) = try std.json.decode<phone.Order>(text) else { return .None }
+    .Some(o)
+}

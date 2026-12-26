@@ -1,5 +1,5 @@
 /// `pkg/` holds Blood's ui package, copied by `scripts/vendor-ui.sh`.
 Workspace {
-    members: ["core", "calc", "sync", "link", "view", "platform", "app", "tools/pictures", "pkg/**"]
+    members: ["core", "calc", "sync", "link", "phone", "phone/app", "view", "platform", "app", "tools/pictures", "pkg/**"]
     toolchain: "0.0.23"
 }
