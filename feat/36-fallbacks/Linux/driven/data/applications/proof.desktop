@@ -2,5 +2,5 @@
 Type=Application
 Name=Quite Unlikely Notes
 GenericName=Proof Keeper
-Exec=sh -c "pwd > '/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/opened.txt'; sleep 1; echo still here >> '/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/opened.txt'"
+Exec=sh -c "pwd > '/home/runner/work/orlok/orlok/out/driven/opened.txt'; sleep 1; echo still here >> '/home/runner/work/orlok/orlok/out/driven/opened.txt'"
 Path=/usr
