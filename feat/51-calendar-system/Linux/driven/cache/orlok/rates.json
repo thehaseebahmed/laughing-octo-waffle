@@ -1,1 +1,1 @@
-{"version":1,"base":"USD","quotes":[{"code":"EUR","rate":0.8},{"code":"GBP","rate":0.75},{"code":"JPY","rate":150.0}],"taken":1798194316.1557634,"retry_at":1798284380.1892185}
+{"version":1,"base":"USD","quotes":[{"code":"EUR","rate":0.8},{"code":"GBP","rate":0.75},{"code":"JPY","rate":150.0}],"taken":1798235665.333684,"retry_at":1798325729.402797}
