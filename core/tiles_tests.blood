@@ -305,3 +305,7 @@ test "a display the platform got wrong is left out, and with none there is nothi
     // A free part with no area is the whole display.
     assert core.front_in("1\t0\t0\t6\t4\n3\t0\t0\t10\t10\t0\t0\t0\t0\n") is .Some(f) && f.screens[0].visible == wr(0.0, 0.0, 10.0, 10.0)
 }
+
+test "a window command's own keys are kept with the built-in commands in the file" {
+    assert core.choice_bucket(core.WindowCommand.LeftHalf.entry_id()) == "commands.builtIn"
+}

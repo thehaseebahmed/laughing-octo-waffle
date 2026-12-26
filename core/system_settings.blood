@@ -9,7 +9,7 @@ pub fn is_setting_page(id: str) -> bool {
 
 /// Which object in settings.json stores the alias and visibility choice for `id`.
 pub fn choice_bucket(id: str) -> str {
-    if id.starts_with("${core.SLUG}.") || id.starts_with(ACT_ID) { return "commands.builtIn" }
+    if id.starts_with("${core.SLUG}.") || id.starts_with(ACT_ID) || id.starts_with(core.WINDOW_ID) { return "commands.builtIn" }
     if core.is_setting_page(id) { return "systemSettings.panes" }
     "applications.apps"
 }
