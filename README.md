@@ -49,7 +49,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Colours** | `#FF5733` or `rgb(255 87 51)`. The actions copy it as hex, `rgba()`, `hsl()` or `oklch()` |
 | **Find files** | `Search Files`. By name, and off until you switch it on. In the launcher too, if you like |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
-| **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them |
+| **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them. `Export Quicklinks` and `Import Quicklinks` take them to and from a file |
 | **System actions** | `lock`, `sleep`, `restart`, `volume 25`, `mute`, `dark`, `empty trash`. Whatever ends or deletes something asks first |
 
 Escape goes back or closes it. The main key (Command on a Mac, Control elsewhere) with K shows what else you can do with a row,

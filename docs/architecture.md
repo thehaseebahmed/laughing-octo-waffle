@@ -167,6 +167,11 @@ that can be filled in is handed to it. What it cannot understand stays as it was
 - **Values are asked for beside the search,** only for the selected row, and drawing the fields reads neither the
   clipboard nor the clock.
 - Three searches are there until somebody changes one. Nothing is sent before Return.
+- **Import and export** (`core/quicklinks_file.blood`) use the same document as `quicklinks.json`, and a bare list
+  imports too. An entry whose name, in any case, or link is there already is skipped, also within the same file, and
+  each new one gets a new id. The file is picked in the system's own window (`orlok_choose_file`: `NSOpenPanel` and
+  `NSSavePanel`, `IFileOpenDialog` and `IFileSaveDialog`), and on Linux in zenity's or kdialog's, which ask before a
+  file is replaced.
 
 ## Names in other scripts
 

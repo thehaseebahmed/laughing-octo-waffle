@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 
 // Ends in two zeros, as a list of one.
 static bool wide(const uint8_t *path, uint64_t len, WCHAR out[MAX_PATH + 2]) {
@@ -70,4 +71,42 @@ uint32_t orlok_trash_file(const uint8_t *path, uint64_t len) {
     if (work) IFileOperation_Release(work);
     if (SUCCEEDED(com)) CoUninitialize();
     return done && GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES;
+}
+
+// Explorer's own window to open a JSON file, or to save one as 'name', which asks before replacing a file.
+uint64_t orlok_choose_file(uint32_t save, const uint8_t *name, uint64_t name_len, uint8_t *out, uint64_t room) {
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    IFileDialog *dialog = NULL;
+    uint64_t used = 0;
+    if (SUCCEEDED(CoCreateInstance(save ? &CLSID_FileSaveDialog : &CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileDialog, (void **)&dialog))) {
+        COMDLG_FILTERSPEC kinds[] = { { L"Quicklinks", L"*.json" }, { L"All files", L"*.*" } };
+        IFileDialog_SetFileTypes(dialog, 2, kinds);
+        IFileDialog_SetDefaultExtension(dialog, L"json");
+        DWORD how = 0;
+        IFileDialog_GetOptions(dialog, &how);
+        IFileDialog_SetOptions(dialog, how | FOS_FORCEFILESYSTEM | (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
+        WCHAR offered[MAX_PATH] = L"";
+        if (save && name_len && name_len < 1024) {
+            int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)name, (int)name_len, offered, MAX_PATH - 1);
+            offered[n > 0 ? n : 0] = 0;
+            IFileDialog_SetFileName(dialog, offered);
+        }
+        IShellItem *picked = NULL;
+        WCHAR *path = NULL;
+        if (SUCCEEDED(IFileDialog_Show(dialog, NULL)) && SUCCEEDED(IFileDialog_GetResult(dialog, &picked)) &&
+            SUCCEEDED(IShellItem_GetDisplayName(picked, SIGDN_FILESYSPATH, &path))) {
+            int n = WideCharToMultiByte(CP_UTF8, 0, path, -1, NULL, 0, NULL, NULL);
+            if (n > 1) {
+                used = (uint64_t)(n - 1);
+                // It writes the closing zero too, so it needs one byte more than it answers.
+                if (used < room && WideCharToMultiByte(CP_UTF8, 0, path, -1, (char *)out, (int)room, NULL, NULL) == 0) used = 0;
+                else if (used >= room) used = room + 1;
+            }
+        }
+        CoTaskMemFree(path);
+        if (picked) IShellItem_Release(picked);
+        IFileDialog_Release(dialog);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    return used;
 }

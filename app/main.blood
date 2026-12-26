@@ -44,6 +44,8 @@ struct State {
     /// An app to restart once the panel is gone, and one that restarts: its id, the processes it waits for to end,
     /// and until when it waits.
     restart_wish: Option<str> = .None
+    /// Quicklinks to import from a file of the person's choosing (true), or to export to one, once the panel is gone.
+    link_file: Option<bool> = .None
     restarting: Option<(str, Vec<u64>, f64)> = .None
     /// What to put on the clipboard once the panel is gone.
     copying: Option<str> = .None
@@ -254,6 +256,10 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
                 s.palette.switch_theme()
             } else if id == core.QUIT {
                 s.turn = .Quit
+            } else if id == core.IMPORT_QUICKLINKS || id == core.EXPORT_QUICKLINKS {
+                // The system's window to pick the file comes once the panel is gone.
+                s.link_file = .Some(id == core.IMPORT_QUICKLINKS)
+                s.turn = .Hide { give_back: false }
             } else {
                 for a in s.apps { if a.entry.id == id { s.opening = .Some(a.run.clone()) } }
                 if id == core.SETTINGS { s.window.open = true; s.window_due = 100 }
@@ -940,6 +946,25 @@ priv fn State.title_of(s: State, id: str) -> str {
     "The app"
 }
 
+/// Reads quicklinks from a file the person picks and adds those that are new, or writes them all into one.
+priv fn State.transfer_links(mut s: State, import: bool, mut r: ui.app.Runner<Win, Msg>) needs { platform.FileActs, std.sys.Process, std.sys.Env, std.sys.Fs, platform.Chrome, std.sys.Clock, std.sys.Stdio, ui.WindowHost } {
+    if s.palette.quicklinks.locked { s.tell("quicklinks.json cannot be read, so it is left as it is", .Failed, mut r); return }
+    let path = platform.choose_file(!import, "Quicklinks.json") ?? return
+    if !import {
+        let done = (try std.sys.Fs.write(path, std.bytes.of_str(s.palette.quicklinks.written()))).is_ok()
+        let n = s.palette.quicklinks.all.len()
+        s.tell(if !done { "It could not be written" } else if n == 1 { "1 quicklink went out" } else { "$n quicklinks went out" }, if done { .Done } else { .Failed }, mut r)
+        return
+    }
+    let text = std.sys.Fs.read_text(path) ?? { s.tell("It could not be read", .Failed, mut r); return }
+    let incoming = core.imported_links(text) ?? { s.tell("That file has no quicklinks in it", .Failed, mut r); return }
+    let links = s.palette.quicklinks.clone()
+    let merged = links.merge(incoming, now())
+    s.palette.set_quicklinks(move links)
+    s.keep_links()
+    s.tell(merged.words(), .Done, mut r)
+}
+
 /// Restart waits this long for an app to end. One that does not is not opened again.
 const RESTART_WAIT: f64 = 5.0
 
@@ -1271,6 +1296,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.opening.take() is .Some(run) && !platform.open_app(run) { s.tell("It could not be opened", .Failed, mut r) }
         if s.ending.take() is .Some((id, force)) && !platform.end_processes(s.pids_of(id), force) { s.tell("${s.title_of(id)} could not be asked to quit", .Failed, mut r) }
         if s.restart_wish.take() is .Some(id) { s.begin_restart(id, mut r) }
+        if s.link_file.take() is .Some(import) { s.transfer_links(import, mut r) }
         s.tend_restart(mut r)
         if s.focus_tries > 0 { s.focus_tries = if platform.Chrome.focus_panel() > 0 { 0 } else { s.focus_tries - 1 } }
         if s.scan_due && s.focus_tries == 0 && !s.field_due {

@@ -523,10 +523,20 @@ python3 -c 'import json, sys; q = json.load(open(sys.argv[1]))["quicklinks"]; as
 xdotool key ctrl+a; xdotool type --delay 30 'mail arch'; sleep 0.2; xdotool key Return; sleep 0.3; on_screen || fail "it opened without its value"
 shot 45-quicklink-missing
 xdotool type --delay 30 'a b&c'; sleep 0.2; xdotool key Return; opened 'https://example.com/?q=a%20b%26c'
+# Exported to a file, one deleted, and the file imported again: exactly that one comes back. A stand-in for zenity
+# picks the file, as a person would in its window.
+printf '#!/bin/sh\necho "$*" >> "%s"\necho "%s"\n' "$out/zenity.txt" "$out/exported.json" > "$out/bin/zenity"; chmod +x "$out/bin/zenity"
+again; xdotool type --delay 30 'export quicklinks'; sleep 0.3; xdotool key Return
+until_true 50 grep -q 'Mail Archive' "$out/exported.json" || fail "the quicklinks were not exported"
+grep -q -- '--save --confirm-overwrite' "$out/zenity.txt" || fail "the export did not ask zenity to ask before it replaces a file"
 again; xdotool type --delay 30 'search quicklinks'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 mail; sleep 0.3; shot 46-quicklinks
 xdotool key ctrl+x; sleep 0.2; xdotool key Tab Return; sleep 0.4
 grep -q 'Mail Archive' "$links" && fail "it was not deleted"
 xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the quicklinks"
+again; xdotool type --delay 30 'import quicklinks'; sleep 0.3; xdotool key Return
+until_true 50 grep -q 'Mail Archive' "$links" || fail "importing did not bring the deleted quicklink back"
+[ "$(grep -c '"name"' "$links")" = "$(grep -c '"name"' "$out/exported.json")" ] || { cat "$links"; fail "importing added more than the one that was missing"; }
+sleep 0.3; shot 63-quicklinks-imported
 # A file with a mistake in it is left as it is.
 printf '{ "quicklinks": [ oops' > "$links"; again; until_true 30 said "quicklinks.json in" || fail "it did not say that the quicklinks cannot be read"
 xdotool type --delay 30 'search quicklinks'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key ctrl+n; sleep 0.2; xdotool type --delay 20 'x.dev'; xdotool key Tab; xdotool type x; xdotool key Return; sleep 0.4
