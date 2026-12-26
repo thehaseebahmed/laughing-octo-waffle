@@ -1,6 +1,6 @@
 # Installs Orlok for the person who runs it, on Windows. Run it again to update.
 #
-#   irm https://orlok.dev/install.ps1 | iex
+#   irm https://orlok.thehaseebahmed.com/install.ps1 | iex
 #
 # It needs no administrator. Windows lists Orlok under Installed apps, where it can be removed. Settings stay.
 # $env:ORLOK_FROM is another place to download from, and with $env:ORLOK_QUIET = 1 it does not open Orlok.
