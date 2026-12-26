@@ -66,6 +66,10 @@ void orlok_clip_push(const char *app, const char *text, size_t length) {
     keep(COPY_TEXT, app, text, length);
 }
 
+void orlok_clip_push_files(const char *app, const char *paths, size_t length) {
+    if (length && length <= CLIP_MOST) keep(COPY_FILES, app, paths, length);
+}
+
 // Where pictures go, and how many came since the program started, so that two never share a name.
 static char folder[4096];
 static atomic_flag folder_busy = ATOMIC_FLAG_INIT;

@@ -442,6 +442,22 @@ Reopen; Press 0x09; Start-Sleep -Milliseconds 600; $null = Shot "47-clipboard-im
 Chord 0x11 0x0D; Start-Sleep -Milliseconds 800
 $back = [System.Windows.Forms.Clipboard]::GetData("PNG")
 if (-not $back -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$back.ToArray(), [byte[]]$png)) { Fail "the clipboard does not have the picture that was copied" }
+# A file, as Explorer copies it: kept by its path, put back as a file, and when it is gone that is said.
+$report = "$Out\Quarterly Report.txt"; Set-Content $report "quarterly"; $report = (Resolve-Path $report).Path
+$drop = New-Object System.Collections.Specialized.StringCollection; $null = $drop.Add($report)
+$data = New-Object System.Windows.Forms.DataObject; $data.SetFileDropList($drop)
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
+Kept "Quarterly Report.txt"
+if (Select-String -Quiet -CaseSensitive -SimpleMatch "quarterly" $clips) { Fail "what is in a copied file was kept" }
+Reopen; Press 0x09; Start-Sleep -Milliseconds 500; $null = Shot "48-clipboard-file"
+Chord 0x11 0x0D; Start-Sleep -Milliseconds 800
+$files = [System.Windows.Forms.Clipboard]::GetFileDropList()
+if ($files.Count -ne 1 -or $files[0] -ne $report) { Fail "the clipboard has '$files' and not the file" }
+Remove-Item $report
+Reopen; Press 0x09; Start-Sleep -Milliseconds 300; Chord 0x11 0x0D; Start-Sleep -Milliseconds 400
+$note = [Win]::FindWindowW("BloodUiWindowClass", "Orlok Notice")
+if ($note -eq [IntPtr]::Zero -or -not [Win]::IsWindowVisible($note)) { $null = Shot "failed"; Fail "nothing said that the file is gone" }
+$null = Shot "49-file-gone"
 # Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 function Finder { Reopen; [System.Windows.Forms.SendKeys]::SendWait("search files"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300 }
 $docs = "$Out\docs"; New-Item -ItemType Directory -Force "$docs\letters" | Out-Null; $docs = (Resolve-Path $docs).Path

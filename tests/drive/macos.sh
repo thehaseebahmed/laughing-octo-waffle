@@ -361,6 +361,23 @@ press 'key code 48'; sleep 0.6; shot 47-clipboard-image
 press 'key code 36 using command down'; sleep 0.8
 osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write permission" -e 'write (the clipboard as «class PNGf») to f' -e 'close access f'
 cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
+# A file, as the Finder copies it: kept by its path, put back as a file, and when it is gone that is said.
+mkdir -p "$home/Documents"; printf 'quarterly\n' > "$home/Documents/Quarterly Report.txt"
+# AppleScript puts a file on the clipboard as the Finder's Copy does, with its file URL.
+copy_file() { osascript -e "set the clipboard to (POSIX file \"$1\")" > /dev/null || echo "osascript could not set the clipboard"; }
+copied_file() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const u = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({})); u.count ? ObjC.unwrap(u.objectAtIndex(0).path) : ""'; }
+# The picture's own step put things on the clipboard a moment ago, so this waits until the watcher has looked once more.
+sleep 1; copy_file "$home/Documents/Quarterly Report.txt"
+# What the clipboard holds says why, when the file is not kept.
+n=0; until grep -q 'Quarterly Report.txt' "$clips"; do n=$((n + 1)); [ $n -lt 80 ] || { echo "the clipboard holds: $(osascript -e 'clipboard info' 2>&1)"; tail -2 "$clips"; fail "the copied file is not in the clipboard history"; }; sleep 0.1; done
+grep -q quarterly "$clips" && fail "what is in a copied file was kept"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the file"
+press 'key code 48'; sleep 0.5; shot 48-clipboard-file
+press 'key code 36 using command down'; sleep 0.8
+[ "$(copied_file)" = "$home/Documents/Quarterly Report.txt" ] || fail "the clipboard has '$(copied_file)' and not the file"
+rm "$home/Documents/Quarterly Report.txt"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the file that is gone"
+press 'key code 48'; sleep 0.3; press 'key code 36 using command down'; sleep 0.4; shot 49-file-gone
 # Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 finder() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the files"; press 'keystroke "search files"'; press 'key code 36'; }
 mkdir -p "$home/Documents/letters"; for i in 1 2 3 4 5 6 7 8 9; do echo "$i" > "$home/Documents/letters/letter $i.txt"; done

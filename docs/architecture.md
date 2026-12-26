@@ -119,6 +119,12 @@ and only names that this program gives are ever deleted. A picture copied before
 is ready. Putting one back on the clipboard offers PNG everywhere, with TIFF on macOS and a bitmap on Windows; on X11 the
 watcher's own window hands it out, in parts when it is large. On Wayland outside GNOME only text is seen for now.
 
+Copied files are kept by their paths, never by what is in them: `text/uri-list` (and GNOME's own form) on X11, `CF_HDROP`
+on Windows, file URLs on macOS. Up to 32 files copied at once become one entry each. A file in a temporary folder is
+left out when the app that copied it also offered text or a picture, since that file is only a way to carry them.
+Putting one back offers the file itself, as Explorer and the Finder copy it, so pasting into a folder copies the file;
+when the file is gone by then, a notice says so and the clipboard is left as it was.
+
 `core/colour.blood` reads the colours that people copy (the four lengths of hex, and `rgb()`, `hsl()` and `oklch()` with
 or without alpha) into sRGB, and writes each notation from those four numbers alone. A colour is refused rather than
 guessed: `hsl(120, 100, 50)` without `%` is not one, six digits without `#` are a colour only with a letter among them,

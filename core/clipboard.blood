@@ -1,5 +1,6 @@
 // Follows Tinycast's ClipboardStore.swift, ClipboardFilter.swift and ClipboardScreen.swift.
-/// What was copied, so that it can be found again: a text, or a picture that this program keeps in a file of its own.
+/// What was copied, so that it can be found again: a text, a picture that this program keeps in a file of its own, or a
+/// copied file by its path.
 namespace core
 
 @derive(Eq, Show, std.Json)
@@ -10,6 +11,8 @@ pub struct Clip {
     pub picture: str = ""
     pub width: u64 = 0
     pub height: u64 = 0
+    /// A copied file's path. Never what is in it, and the file is never this program's to delete.
+    pub file: str = ""
     /// The app it was copied in, by its name. Empty when nobody knows.
     pub app: str = ""
     /// When it was copied or used last, in seconds since 1970. The order of the list.
@@ -22,6 +25,8 @@ pub struct Clip {
 
 /// How many are kept, apart from the pinned ones.
 pub const CLIPS_CAP: u64 = 5000
+/// How many files of one copy are kept, each as an entry of its own.
+pub const FILES_AT_ONCE: u64 = 32
 /// How long a text may be, in bytes. A longer one is not kept at all: half of it would be worse than nothing.
 pub const CLIP_MOST: u64 = 262144
 
@@ -55,7 +60,7 @@ pub fn Clips.read(text: str) -> core.Clips {
         let known: Option<u64> = try place.get(c.id)
         if known is .Some(i) { found[i] = c } else { let _ = place.insert(c.id, found.len()); found.push(c) }
     }
-    out.all = [c.clone() for c in found if !c.gone && (!c.text.is_empty() || !c.picture.is_empty())]
+    out.all = [c.clone() for c in found if !c.gone && (!c.text.is_empty() || !c.picture.is_empty() || !c.file.is_empty())]
     // Newest first, and of two at the same moment the later one.
     out.all.sort_by({ a, b => if a.at != b.at { core.sooner(b.at, a.at) } else { b.id.cmp(a.id) } })
     out.folded = [core.fold(c.text) for c in out.all]
@@ -129,6 +134,32 @@ pub fn Clips.add_picture(mut c: core.Clips, picture: str, width: u64, height: u6
     true
 }
 
+/// Takes in copied files, by their paths, each as an entry of its own and the first one on top. At most 32 of one copy.
+pub fn Clips.add_files(mut c: core.Clips, paths: [str], app: str, now: f64) -> bool {
+    let kept = [p.clone() for p in paths if !p.trim().is_empty()]
+    if kept.len() > core.FILES_AT_ONCE { kept = [kept[i].clone() for i in 0..core.FILES_AT_ONCE] }
+    if kept.is_empty() { return false }
+    for i in 0..kept.len() {
+        let path = kept[kept.len() - 1 - i].clone()
+        let at = c.place_of_file(path)
+        if at is .Some(found) {
+            let old = c.take(found)
+            c.top(core.Clip { app: if app.is_empty() { old.app.clone() } else { app.clone() }, at: now, ..old })
+        } else {
+            let id = c.next
+            c.next += 1
+            c.top(core.Clip { id, file: path.clone(), app: app.clone(), at: now })
+            c.trim()
+        }
+    }
+    true
+}
+
+priv fn Clips.place_of_file(c: core.Clips, path: str) -> Option<u64> {
+    for i in 0..c.all.len() { if c.all[i].file == path { return .Some(i) } }
+    .None
+}
+
 pub fn Clips.has_picture(c: core.Clips, picture: str) -> bool {
     for e in c.all { if e.picture == picture { return true } }
     false
@@ -176,7 +207,7 @@ pub fn Clips.toggle_pin(mut c: core.Clips, id: u64, now: f64) {
 /// Changes what it says. The id, the pin, the app and the place stay.
 pub fn Clips.edit(mut c: core.Clips, id: u64, text: str) -> bool {
     let i = c.place_of(id) ?? return false
-    if text.trim().is_empty() || text.len() > core.CLIP_MOST || !c.all[i].picture.is_empty() { return false }
+    if text.trim().is_empty() || text.len() > core.CLIP_MOST || !c.all[i].picture.is_empty() || !c.all[i].file.is_empty() { return false }
     c.all[i].text = text.clone()
     c.folded[i] = core.fold(text)
     c.note(c.all[i].clone())
@@ -235,12 +266,13 @@ pub fn Clips.search(c: core.Clips, query: str, filter: core.ClipFilter) -> (Vec<
 }
 
 /// What it is: a picture, or what its text looks like.
-pub fn Clip.form(c: core.Clip) -> core.Form { if c.picture.is_empty() { Form.of(c.text) } else { .Picture } }
+pub fn Clip.form(c: core.Clip) -> core.Form { if !c.picture.is_empty() { .Picture } else if !c.file.is_empty() { .File } else { Form.of(c.text) } }
 
 /// One line of it for a row: the first part, with every run of spaces and lines as one space. A picture says how
 /// large it is.
 pub fn Clip.line(c: core.Clip) -> str {
     if !c.picture.is_empty() { return "Image ${c.width}×${c.height}" }
+    if !c.file.is_empty() { return core.name_in(c.file) }
     let out = ""
     for w in core.head_of(c.text.trim_start(), 400).split_whitespace() {
         if !out.is_empty() { out.push(" ") }
@@ -259,3 +291,25 @@ pub fn head_of(text: str, most: u64) -> str {
 }
 
 fn sooner(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// The last part of a path, on any system: `report.pdf` of `/home/sam/report.pdf` or `C:\\Users\\Sam\\report.pdf`.
+pub fn name_in(path: str) -> str {
+    let bytes = std.bytes.of_str(path)
+    let end = bytes.len()
+    while end > 1 && (bytes[end - 1] == '/' || bytes[end - 1] == '\\') { end -= 1 }
+    let start = end
+    while start > 0 && bytes[start - 1] != '/' && bytes[start - 1] != '\\' { start -= 1 }
+    if start == end { path.clone() } else { path[start..end].clone() }
+}
+
+/// The folder that a path is in, without the slash at its end. A path at the top of a disk keeps its slash.
+pub fn folder_in(path: str) -> str {
+    let name = core.name_in(path)
+    let bytes = std.bytes.of_str(path)
+    let end = path.len() - std.num.min<u64>(path.len(), name.len())
+    while end > 0 && bytes[end - 1] != '/' && bytes[end - 1] != '\\' { end -= 1 }
+    if end == 0 { return "" }
+    let cut = end - 1
+    let folder = path[0..cut].clone()
+    if folder.is_empty() || folder.ends_with(":") { path[0..end].clone() } else { folder }
+}

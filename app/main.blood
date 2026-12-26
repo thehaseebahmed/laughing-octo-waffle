@@ -56,6 +56,9 @@ struct State {
     /// A picture of the clipboard history to put on the clipboard in place of words, and the last one put there.
     picture: Option<str> = .None
     own_picture: str = ""
+    /// The same with a copied file, by its path, and the name of one that was gone when it was used.
+    file_copy: Option<str> = .None
+    missing: Option<str> = .None
     /// Copied pictures that wait to be made ready: the watcher's file, the app, and how often the history was cleared then.
     incoming: Vec<(str, str, u64)> = []
     /// The small copies of pictures on the graphics card, and those that could not be loaded.
@@ -172,6 +175,23 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         } else {
             s.picture = .Some(move name)
             s.copying = .Some("")
+            s.turn = .Hide { give_back: true }
+        }
+        .CopyFile { path } => if s.demo {
+            s.picked = .Some(move path)
+            s.turn = .Quit
+        } else {
+            s.file_copy = .Some(move path)
+            s.copying = .Some("")
+            s.turn = .Hide { give_back: true }
+        }
+        .PasteFile { path, stay } => if s.demo {
+            s.picked = .Some(move path)
+            s.turn = .Quit
+        } else {
+            s.file_copy = .Some(move path)
+            s.handing = .Some("")
+            s.staying = stay
             s.turn = .Hide { give_back: true }
         }
         .PastePicture { name, stay } => if s.demo {
@@ -660,6 +680,12 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
 /// A picture goes by the system's own clipboard, where the window plays no part.
 priv fn State.write_down(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Clipboard, std.sys.Fs } {
     if s.on_clipboard is .Some { return }
+    if s.file_copy.clone() is .Some(path) {
+        let done = platform.put_file(path)
+        if !done && !(std.sys.Fs.exists(path) ?? false) { s.missing = .Some(core.name_in(path)) }
+        s.on_clipboard = .Some(done)
+        return
+    }
     if s.picture.clone() is .Some(name) {
         let done = platform.put_picture(platform.clips_folder(s.folder), name)
         if done { s.own_picture = name.clone() }
@@ -694,6 +720,7 @@ priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.W
                 // What this program put there itself is in the history already, unless it was an answer.
                 if text != s.own { s.palette.copied(text, platform.title_of(app, s.apps)) } else if !s.palette.clips.has(text) { s.palette.copied(text, core.NAME) }
             }
+            .Files { app, paths } => s.palette.copied_files(paths, platform.title_of(app, s.apps))
             .Picture { app, path } => {
                 let from = platform.title_of(app, s.apps)
                 if s.demo || !s.palette.settings.clipboard || s.palette.settings.clipboard_ignores.contains(from) { let _ = try std.sys.Fs.remove(path) } else { s.incoming.push((path, from, s.palette.clears)) }
@@ -1064,9 +1091,14 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if !(turn is .Stay) { r.invalidate(.Launcher); continue }
         if s.copying.take() is .Some {
             s.picture = .None
-            if s.on_clipboard.take() ?? false { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
+            s.file_copy = .None
+            if s.missing.take() is .Some(name) { s.on_clipboard = .None; s.tell(core.gone_words(name), .Failed, mut r) } else if s.on_clipboard.take() ?? false { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
         }
-        if s.handing.take() is .Some { s.picture = .None; s.hand_over(mut r) }
+        if s.handing.take() is .Some {
+            s.picture = .None
+            s.file_copy = .None
+            if s.missing.take() is .Some(name) { s.on_clipboard = .None; s.staying = false; s.tell(core.gone_words(name), .Failed, mut r) } else { s.hand_over(mut r) }
+        }
         s.go_on_pasting(mut r)
         if s.acting.take() is .Some(act) {
             let done = platform.perform(act, system(), s.system_dark)

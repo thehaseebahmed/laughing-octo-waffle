@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
 
 uint64_t orlok_app_name(uint64_t target, uint8_t *out, uint64_t room);
 enum { OFF = WM_APP + 1, LOOK_LATER = 1 };
@@ -49,14 +51,51 @@ static void look_at_picture(void) {
     free(file);
 }
 
+// A file in a temporary folder is not worth keeping as a file when the app gave words or a picture beside it.
+static bool temporary(const WCHAR *path) {
+    WCHAR temp[MAX_PATH + 1];
+    DWORD n = GetTempPathW(MAX_PATH + 1, temp);
+    return n > 0 && n <= MAX_PATH && CompareStringOrdinal(path, (int)n, temp, (int)n, TRUE) == CSTR_EQUAL;
+}
+
+// Copied files, by their paths, one a line. Files come first: Explorer also puts their names beside them as text.
+static bool look_at_files(void) {
+    HANDLE data = IsClipboardFormatAvailable(CF_HDROP) ? GetClipboardData(CF_HDROP) : NULL;
+    HDROP drop = data ? GlobalLock(data) : NULL;
+    if (!drop) return false;
+    bool others = IsClipboardFormatAvailable(CF_UNICODETEXT) || IsClipboardFormatAvailable(png) || IsClipboardFormatAvailable(CF_DIBV5);
+    UINT count = DragQueryFileW(drop, 0xFFFFFFFF, NULL, 0);
+    char *paths = malloc(CLIP_MOST);
+    size_t used = 0;
+    for (UINT i = 0; paths && i < count && i < 64; i++) {
+        WCHAR wide[32768];
+        UINT letters = DragQueryFileW(drop, i, wide, 32768);
+        if (!letters || letters >= 32768 || (others && temporary(wide))) continue;
+        int length = WideCharToMultiByte(CP_UTF8, 0, wide, (int)letters, NULL, 0, NULL, NULL);
+        if (length <= 0 || used + (size_t)length + 1 > CLIP_MOST) continue;
+        if (used) paths[used++] = '\n';
+        WideCharToMultiByte(CP_UTF8, 0, wide, (int)letters, paths + used, length, NULL, NULL);
+        used += (size_t)length;
+    }
+    GlobalUnlock(data);
+    if (used) {
+        uint8_t app[256] = { 0 };
+        orlok_app_name((uint64_t)(uintptr_t)GetForegroundWindow(), app, sizeof app - 1);
+        orlok_clip_push_files((char *)app, paths, used);
+    }
+    free(paths);
+    return used > 0;
+}
+
 static void look(HWND own) {
     bool open = false;
     // Another program can have it open for a moment.
     for (int i = 0; i < 10 && !(open = OpenClipboard(own)); i++) Sleep(20);
     if (!open) return;
+    bool secret = is_secret();
+    if (!secret && look_at_files()) { CloseClipboard(); return; }
     char *text = NULL;
     int length = 0;
-    bool secret = is_secret();
     HANDLE data = secret ? NULL : GetClipboardData(CF_UNICODETEXT);
     const WCHAR *wide = data ? GlobalLock(data) : NULL;
     if (wide) {
@@ -138,6 +177,32 @@ static DWORD WINAPI run(void *ready) {
     MSG message;
     while (own && GetMessageW(&message, NULL, 0, 0) > 0) DispatchMessageW(&message);
     return 0;
+}
+
+// Puts a file on the clipboard as Explorer does: a list of one, to be copied and not moved.
+uint32_t orlok_clip_put_file(const uint8_t *path, uint64_t length) {
+    int letters = length ? MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)length, NULL, 0) : 0;
+    if (letters <= 0) return 0;
+    size_t size = sizeof(DROPFILES) + ((size_t)letters + 2) * sizeof(WCHAR);
+    HGLOBAL list = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size), effect = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
+    uint8_t *to = list ? GlobalLock(list) : NULL;
+    DWORD *copy = effect ? GlobalLock(effect) : NULL;
+    if (!to || !copy) { if (to) GlobalUnlock(list); if (copy) GlobalUnlock(effect); if (list) GlobalFree(list); if (effect) GlobalFree(effect); return 0; }
+    DROPFILES head = { .pFiles = sizeof(DROPFILES), .fWide = TRUE };
+    memcpy(to, &head, sizeof head);
+    MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)length, (WCHAR *)(to + sizeof head), letters);
+    *copy = DROPEFFECT_COPY;
+    GlobalUnlock(list);
+    GlobalUnlock(effect);
+    bool open = false;
+    for (int i = 0; i < 10 && !(open = OpenClipboard(listener)); i++) Sleep(20);
+    bool done = open && EmptyClipboard() && SetClipboardData(CF_HDROP, list);
+    if (done) list = NULL;
+    if (done && SetClipboardData(RegisterClipboardFormatW(L"Preferred DropEffect"), effect)) effect = NULL;
+    if (open) CloseClipboard();
+    if (list) GlobalFree(list);
+    if (effect) GlobalFree(effect);
+    return done;
 }
 
 uint32_t orlok_clip_watch(uint32_t start) {

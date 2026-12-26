@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 55] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 56] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -44,6 +44,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .ClipsEmpty => "clipboard-empty"
         .ClipsColour => "clipboard-colour"
         .ClipsPicture => "clipboard-image"
+        .ClipsFile => "clipboard-file"
         .ColourCard => "colour-card"
         .ColourActions => "colour-actions"
         .Files => "files"
@@ -163,7 +164,7 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if s == .HistoryActions { let _ = p.on(.Move { down: true }); let _ = p.on(.ToggleActions) }
             if s == .Question { let _ = p.on(.DropAll) }
         }
-        .Clips | .ClipsSearch | .ClipsActions | .ClipsFilter | .ClipsEmpty | .ClipsColour | .ClipsPicture => {
+        .Clips | .ClipsSearch | .ClipsActions | .ClipsFilter | .ClipsEmpty | .ClipsColour | .ClipsPicture | .ClipsFile => {
             if s != .ClipsEmpty {
                 for (text, from, ago) in SAMPLE_CLIPS { let _ = p.clips.add(text, from, p.now - ago) }
                 for at in [6u64, 4] { p.clips.toggle_pin(p.clips.all[at].id, p.now - 100000.0) }
@@ -171,6 +172,10 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             // The newest lets light through, so the squares under it show.
             if s == .ClipsColour { for (text, ago) in [("#E8743B", 120.0f64), ("rgba(59, 111, 224, 0.5)", 60.0)] { let _ = p.clips.add(text, "Inkscape", p.now - ago) } }
             if s == .ClipsPicture { let _ = p.clips.add_picture("5a1e0c3f9b2d7e41.png", 1600, 900, "Firefox", p.now - 60.0) }
+            if s == .ClipsFile {
+                p.home = "/home/sam"
+                let _ = p.clips.add_files(["/home/sam/Documents/Trip to Berlin.pdf", "/home/sam/Pictures/Portrait.png"], "Files", p.now - 60.0)
+            }
             p.in_front = "Firefox"
             p.push(.Clipboard)
             match s {

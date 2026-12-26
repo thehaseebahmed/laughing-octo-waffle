@@ -358,6 +358,19 @@ until_true 50 sh -c "ls '$pictures'/*-small.png" || fail "the picture has no sma
 summon; xdotool key Tab; sleep 0.6; shot 51-clipboard-image
 xdotool key ctrl+Return; until_true 30 gone || fail "copying the picture did not hide it"
 until_true 30 sh -c "timeout 2 xclip -o -selection clipboard -t image/png > '$out/pasted.png' && cmp -s '$out/copied.png' '$out/pasted.png'" || fail "the clipboard does not have the picture that was copied"
+# A file, as a file manager copies it: kept by its path, put back as a link, and when it is gone that is said.
+printf 'quarterly\n' > "$out/Quarterly Report.txt"
+printf 'file://%s\r\n' "$(printf '%s' "$out/Quarterly Report.txt" | sed 's/ /%20/g')" | xclip -i -selection clipboard -t text/uri-list
+until_true 100 grep -q 'Quarterly Report.txt' "$clips" || { cat "$clips"; fail "a copied file was not kept"; }
+grep -q 'quarterly' "$clips" && fail "what is in a copied file was kept"
+summon; xdotool key Tab; sleep 0.5; shot 52-clipboard-file
+xdotool key ctrl+Return; until_true 30 gone || fail "copying the file did not hide it"
+until_true 30 sh -c "timeout 2 xclip -o -selection clipboard -t text/uri-list | grep -q 'Quarterly%20Report.txt'" || fail "the clipboard has no link to the file"
+rm "$out/Quarterly Report.txt"
+summon; xdotool key Tab; sleep 0.3; xdotool key ctrl+Return; until_true 30 gone || fail "it did not hide for a file that is gone"
+until_true 20 notice || fail "nothing said that the file is gone"
+shot 53-file-gone
+[ -e "$out/copied.png" ] || fail "a file of the person's own went"
 "$bin" quit; ended 0 quit; "$bin" > "$out/log.txt" 2>&1 & app=$!
 until_true 100 on_screen; until_true 20 front Orlok; sleep 0.5
 xdotool key Tab; sleep 0.3; shot 36-clipboard-next-run
