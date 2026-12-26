@@ -6,15 +6,16 @@ namespace view
 const TEAR: [f32; 19] = [0.2, 0.3, 0.5, 0.4, 0.7, 1.0, 0.8, 0.5, 0.4, 0.2, 0.0, 0.1, 0.1, 0.4, 0.6, 0.5, 0.2, 0.0, 0.2]
 
 /// The site's signature: words on a red block with torn ends. It marks the one thing Return acts on.
-/// Words that need more than `most` points end in an ellipsis.
+/// Words that need more than `most` points end in an ellipsis. The other styles have no block: the words are bold, and take the
+/// same room.
 pub fn marker<Msg>(mut v: ui.View<Msg>, key: str, words: str, size: f32, most: f32, c: view.Colors) {
-    let font = Face.Bold.font(size)
-    let ink = v.style(ui.Style { font, color: .Some(view.solid(c.blood_ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, view.MARKER_PAD_Y) })
+    let font = c.font(.Bold, size)
+    let ink = v.style(ui.Style { font, color: .Some(view.solid(if c.skin.torn { c.blood_ink } else { c.ink })), pad: ui.Insets.xy(view.MARKER_PAD_X, view.MARKER_PAD_Y) })
     let w = std.num.min<f32>(std.f32.ceil(v.measure_text(words, font)) + 2.0 * view.MARKER_PAD_X, most)
     let h = std.f32.ceil(size * 1.32) + 2.0 * view.MARKER_PAD_Y
     let red = view.solid(c.blood)
     v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center }) { mut v =>
-        v.canvas_static("block", ui.Size { w, h }) { mut ctx =>
+        if c.skin.torn { v.canvas_static("block", ui.Size { w, h }) { mut ctx =>
             // One stroke per point of height, a little thicker than a point so no gap shows between them.
             let line = ui.canvas.StrokeStyle { width: 1.5, ink: red }
             for i in 0..(h - 1.0).to_u64() {
@@ -23,17 +24,34 @@ pub fn marker<Msg>(mut v: ui.View<Msg>, key: str, words: str, size: f32, most: f
                 let right = view.TORN_W * TEAR[(i + 7) % TEAR.len()]
                 ctx.line(ui.canvas.Pt.new(left, y), ui.canvas.Pt.new(w - right, y), line)
             }
-        }
+        } }
         v.text("words", words, ink)
     }
+}
+
+/// The space before what is in a row. Fluent's line stands in it, with the row's gap after it.
+pub fn row_pad(c: view.Colors) -> ui.Insets {
+    ui.Insets { left: if c.skin.bar { view.ROW_PAD_X - view.BAR_W - view.ROW_GAP + view.MARKER_PAD_X } else { view.ROW_PAD_X }, top: view.ROW_PAD_Y, right: view.ROW_PAD_X, bottom: view.ROW_PAD_Y, specified: true }
+}
+
+/// Fluent's line, first in the row. It takes its room in every row, so nothing moves.
+pub fn bar<Msg>(mut v: ui.View<Msg>, on: bool, c: view.Colors) {
+    if !c.skin.bar { return }
+    let line = v.style(ui.Style { corners: .Capsule, bg: if on { .Some(view.solid(c.accent)) } else { .None } })
+    v.rect("bar", ui.Box { w: .Fixed { pt: view.BAR_W }, h: .Fixed { pt: view.BAR_H }, style: line })
+}
+
+/// A menu, a question or a card: whatever lies over something else.
+pub fn plate(fill: u32, radius: f32, c: view.Colors) -> ui.Style {
+    ui.Style { bg: .Some(view.solid(fill)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius, shadow_blur: if c.skin.shadow > 0.0 { view.SHADOW_BLUR } else { 0.0 }, shadow_dy: if c.skin.shadow > 0.0 { view.SHADOW_DROP } else { 0.0 }, shadow_alpha: c.skin.shadow }
 }
 
 /// A shortcut as keycaps. `strong` is for caps next to the marker.
 pub fn keycaps<Msg>(mut v: ui.View<Msg>, key: str, chord: core.Chord, look: view.Look) { view.caps(mut v, key, chord.caps(look.mac), look.colors()) }
 
 pub fn caps<Msg>(mut v: ui.View<Msg>, key: str, caps: [str], c: view.Colors) {
-    let cap = v.style(ui.Style { radius: view.KEYCAP_RADIUS, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), pad: ui.Insets.xy(4.0, 0.0) })
-    let ink = v.style(ui.Style { font: Face.Medium.font(11.0), color: .Some(view.solid(c.ink_dim)) })
+    let cap = v.style(ui.Style { radius: c.skin.keycap, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), pad: ui.Insets.xy(4.0, 0.0) })
+    let ink = v.style(ui.Style { font: c.font(.Medium, 11.0), color: .Some(view.solid(c.ink_dim)) })
     v.row(key, ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
         for i in 0..caps.len() {
             v.row_ix(i, ui.Box { w: .Hug, h: .Fixed { pt: view.KEYCAP }, min_w: view.KEYCAP, align: .Center, justify: .Center, style: cap }) { mut v =>

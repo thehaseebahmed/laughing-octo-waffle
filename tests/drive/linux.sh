@@ -378,7 +378,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 30 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 31 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -396,6 +396,14 @@ until_true 20 front Orlok; sleep 0.3; xdotool type --delay 30 zz
 shot 22-alias
 rm "$out/opened.txt"; xdotool key Return
 until_true 30 grep -q "still here" "$out/opened.txt" || fail "the alias did not open its app"
+# Each style, while the program runs, and one that there is not.
+for style in glass fluent material; do
+    edit "s['appearance']['style'] = '$style'"; sleep 0.5
+    xdotool key ctrl+F8; until_true 30 on_screen || fail "it did not open in the style $style"
+    until_true 20 front Orlok; sleep 0.3; shot "49-$style"; xdotool key Escape; until_true 30 gone
+done
+edit 's["appearance"]["style"] = "aqua"'; until_true 30 said "“appearance.style” has a value" || { cat "$out/log.txt"; fail "it did not say that there is no such style"; }
+edit 's["appearance"]["style"] = "orlok"'
 # Switched off, nothing that is copied is kept, and switched on again it is.
 edit 's["clipboard"]["enabled"] = False'; sleep 0.6
 printf 'copied while it is off' | xclip -i -selection clipboard; sleep 0.5

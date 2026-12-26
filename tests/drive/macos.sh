@@ -234,6 +234,15 @@ press 'keystroke "zz"'
 shot 20-alias
 press 'key code 36'; sees "hidden Calculator" "the alias did not open its app"
 pkill -x Calculator || true
+# Each style, light and dark, over whatever is behind it.
+for style in glass fluent material; do
+    for theme in dark light; do
+        edit "s['appearance']['style'] = '$style'; s['appearance']['theme'] = '$theme'"; sleep 0.7
+        again "it did not open in the style $style"; sleep 0.5; shot "44-$style-$theme"
+        press 'key code 53'; sleep 0.5
+    done
+done
+edit 's["appearance"]["style"] = "orlok"'; sleep 0.5; again "it did not open in its own style again"; shot 45-orlok-again; press 'key code 53'; sleep 0.5
 # A mistake is said, and costs nothing. An editor that writes in place is noticed as well.
 python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"light\"", "\"blue\"").replace("\"showInTray\": false", "\"showInTray\": true"); open(f, "w").write(t)' "$set"
 said "“appearance.theme” has a value" "it did not say what is wrong in the file"

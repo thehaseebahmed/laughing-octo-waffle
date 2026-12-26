@@ -317,8 +317,8 @@ test "a click beside a question is a no, and one on its button counts" {
 }
 
 test "a notice is as wide as its words, up to a limit" {
-    let (w, h) = view.notice_size(core.Notice.new("Copied", .Done, 0.0))
+    let (w, h) = view.notice_size(core.Notice.new("Copied", .Done, 0.0), view.Look {})
     assert h == view.NOTICE_H && w == 2.0 * view.NOTICE_PAD + view.NOTICE_SIGN + view.NOTICE_GAP + 47.0
     let long = core.Notice.new("a notice that says far more than anybody could ever read in two seconds or so", .Failed, 0.0)
-    assert view.notice_size(long).0 == view.NOTICE_MAX_W
+    assert view.notice_size(long, view.Look {}).0 == view.NOTICE_MAX_W
 }

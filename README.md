@@ -63,8 +63,9 @@ and with a comma it opens the settings.
 
 ## Settings
 
-The settings window has the shortcut, the theme, other names for apps and system settings pages, what to leave out of
-the search, how numbers are written and the skin tone of emoji. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
+The settings window has the shortcut, the theme, the style, other names for apps and system settings pages, what to leave out of
+the search, how numbers are written and the skin tone of emoji. The style is Orlok's own, or one after Apple's Liquid Glass,
+Microsoft's Fluent or Google's Material. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
 
 ```json
 {

@@ -502,6 +502,17 @@ Press 0x0D
 for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count; $i++) { Start-Sleep -Milliseconds 100 }
 if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count) { Fail "the alias did not open its app" }
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+# Each style, light and dark, over whatever is behind it.
+$s = Get-Content -Raw $set | ConvertFrom-Json
+foreach ($style in "glass", "fluent", "material", "orlok") {
+    foreach ($theme in "dark", "light") {
+        $s.appearance.style = $style; $s.appearance.theme = $theme
+        $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set; Start-Sleep -Milliseconds 700
+        Summon-Again "it did not open in the style $style"
+        Start-Sleep -Milliseconds 300; $null = Shot "45-$style-$theme"
+        Press 0x1B; Start-Sleep -Milliseconds 300
+    }
+}
 # A mistake is said, and costs nothing. This time written in place.
 (Get-Content -Raw $set).Replace('"light"', '"blue"').Replace('"showInTray": false', '"showInTray": true') | Set-Content $set
 Said "appearance.theme. has a value" "it did not say what is wrong in the file"

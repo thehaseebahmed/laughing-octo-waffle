@@ -1,5 +1,5 @@
-/// Colour, sampled from blood-lang.org. `docs/visual-spec.md` says where each one comes from and
-/// which of Tinycast's colours it stands in for.
+/// Colour. Orlok's own is sampled from blood-lang.org, and the other styles' come from their makers' documentation.
+/// `docs/visual-spec.md` says where each one comes from and which of Tinycast's colours it stands in for.
 namespace view
 
 /// One role per field, as `0xRRGGBB`. Draw code names roles, never numbers.
@@ -17,12 +17,27 @@ pub struct Colors {
     pub blood: u32
     /// Text on `blood`. Always bold.
     pub blood_ink: u32
+    /// Errors, and whatever ends or deletes something.
     pub blood_text: u32
+    /// Signs and words in the style's own colour. In Orlok's that is its red.
+    pub accent: u32
+    /// The row that Return acts on, and the words on it.
+    pub picked: u32
+    pub picked_ink: u32
+    pub picked_dim: u32
+    /// What a question lays over the launcher, and how much of it that hides.
+    pub dim: u32
+    pub dimmed: f32
+    /// The shapes and letters that belong to these colours.
+    pub skin: view.Skin
 }
 
 /// How solid the panel is. Text behind it stays readable at 94% unless it is blurred, and only macOS
 /// can blur it.
 pub const GROUND_ALPHA: f32 = 0.98
+
+/// The same over the system's own glass, which blurs what is behind it.
+pub const GLASS_ALPHA: f32 = 0.75
 
 pub const DARK: view.Colors = view.Colors {
     ground: 0x0D0D0D
@@ -35,6 +50,13 @@ pub const DARK: view.Colors = view.Colors {
     blood: 0xDC1F3A
     blood_ink: 0x0A0A0A
     blood_text: 0xFF4258
+    accent: 0xFF4258
+    picked: 0x211E1B
+    picked_ink: 0xF6F6F6
+    picked_dim: 0xA3A3A3
+    dim: 0x0D0D0D
+    dimmed: 0.72
+    skin: view.ORLOK
 }
 
 pub const LIGHT: view.Colors = view.Colors {
@@ -48,16 +70,191 @@ pub const LIGHT: view.Colors = view.Colors {
     blood: 0xDC1F3A
     blood_ink: 0xFFFFFF
     blood_text: 0xB10D24
+    accent: 0xB10D24
+    picked: 0xDAD8D1
+    picked_ink: 0x0A0A0A
+    picked_dim: 0x55524D
+    dim: 0xEDECE7
+    dimmed: 0.72
+    skin: view.ORLOK
+}
+
+/// Apple's system greys and blue, from the Human Interface Guidelines. The blue is the one for more contrast, because small
+/// white words are read on it.
+pub const GLASS_DARK: view.Colors = view.Colors {
+    ground: 0x1C1C1E
+    slab: 0x3A3A3C
+    slab_hover: 0x2C2C2E
+    line: 0x48484A
+    ink: 0xFFFFFF
+    ink_dim: 0xAEAEB2
+    ink_faint: 0x8E8E93
+    blood: 0x1E6EF4
+    blood_ink: 0xFFFFFF
+    blood_text: 0xFF6165
+    accent: 0x5CB8FF
+    picked: 0x1E6EF4
+    picked_ink: 0xFFFFFF
+    picked_dim: 0xFFFFFF
+    dim: 0x000000
+    dimmed: 0.5
+    skin: view.GLASS
+}
+
+pub const GLASS_LIGHT: view.Colors = view.Colors {
+    ground: 0xF2F2F7
+    slab: 0xE5E5EA
+    slab_hover: 0xEBEBF0
+    line: 0xC7C7CC
+    ink: 0x000000
+    ink_dim: 0x636366
+    ink_faint: 0x6C6C70
+    blood: 0x1E6EF4
+    blood_ink: 0xFFFFFF
+    blood_text: 0xC4001D
+    accent: 0x0A5BD6
+    picked: 0x1E6EF4
+    picked_ink: 0xFFFFFF
+    picked_dim: 0xFFFFFF
+    dim: 0x000000
+    dimmed: 0.35
+    skin: view.GLASS
+}
+
+/// Fluent 2's neutral and brand colours, by the names of its tokens: colorNeutralBackground2, colorNeutralBackground1Selected,
+/// colorCompoundBrandBackground and so on.
+pub const FLUENT_DARK: view.Colors = view.Colors {
+    ground: 0x1F1F1F
+    slab: 0x383838
+    slab_hover: 0x292929
+    line: 0x525252
+    ink: 0xFFFFFF
+    ink_dim: 0xADADAD
+    ink_faint: 0x999999
+    blood: 0x479EF5
+    blood_ink: 0x0A0A0A
+    blood_text: 0xE37D80
+    accent: 0x479EF5
+    picked: 0x383838
+    picked_ink: 0xFFFFFF
+    picked_dim: 0xD6D6D6
+    dim: 0x000000
+    dimmed: 0.5
+    skin: view.FLUENT
+}
+
+/// Fluent's dark side over acrylic. Its ground is the grey that Microsoft names for where acrylic cannot be, and all that lies on
+/// it is lighter than in `FLUENT_DARK`, because the desktop shines through.
+pub const FLUENT_ACRYLIC_DARK: view.Colors = view.Colors {
+    ground: 0x2C2C2C
+    slab: 0x4D4D4D
+    slab_hover: 0x3A3A3A
+    line: 0x666666
+    ink_dim: 0xC8C8C8
+    ink_faint: 0xADADAD
+    blood_text: 0xEE9DA0
+    accent: 0x62ABF5
+    picked: 0x4D4D4D
+    ..view.FLUENT_DARK
+}
+
+pub const FLUENT_LIGHT: view.Colors = view.Colors {
+    ground: 0xFAFAFA
+    slab: 0xEBEBEB
+    slab_hover: 0xF5F5F5
+    line: 0xD1D1D1
+    ink: 0x242424
+    ink_dim: 0x616161
+    ink_faint: 0x707070
+    blood: 0x0F6CBD
+    blood_ink: 0xFFFFFF
+    blood_text: 0xBC2F32
+    accent: 0x0F6CBD
+    picked: 0xEBEBEB
+    picked_ink: 0x242424
+    picked_dim: 0x424242
+    dim: 0x000000
+    dimmed: 0.4
+    skin: view.FLUENT
+}
+
+/// Material 3's baseline scheme, by role: surface-container-low is the ground, secondary-container the selected row and
+/// primary the marker.
+pub const MATERIAL_DARK: view.Colors = view.Colors {
+    ground: 0x1D1B20
+    slab: 0x36343B
+    slab_hover: 0x2B2930
+    line: 0x49454F
+    ink: 0xE6E0E9
+    ink_dim: 0xCAC4D0
+    ink_faint: 0x938F99
+    blood: 0xD0BCFF
+    blood_ink: 0x381E72
+    blood_text: 0xF2B8B5
+    accent: 0xD0BCFF
+    picked: 0x4A4458
+    picked_ink: 0xE8DEF8
+    picked_dim: 0xE8DEF8
+    dim: 0x000000
+    dimmed: 0.32
+    skin: view.MATERIAL
+}
+
+pub const MATERIAL_LIGHT: view.Colors = view.Colors {
+    ground: 0xF7F2FA
+    slab: 0xE6E0E9
+    slab_hover: 0xECE6F0
+    line: 0xCAC4D0
+    ink: 0x1D1B20
+    ink_dim: 0x49454F
+    ink_faint: 0x605D66
+    blood: 0x6750A4
+    blood_ink: 0xFFFFFF
+    blood_text: 0xB3261E
+    accent: 0x6750A4
+    picked: 0xE8DEF8
+    picked_ink: 0x4A4458
+    picked_dim: 0x4A4458
+    dim: 0x000000
+    dimmed: 0.32
+    skin: view.MATERIAL
+}
+
+/// And its light side, where a selected row has to be darker than on a solid ground.
+pub const FLUENT_ACRYLIC_LIGHT: view.Colors = view.Colors {
+    slab: 0xE0E0E0
+    slab_hover: 0xEBEBEB
+    accent: 0x0F548C
+    picked: 0xE0E0E0
+    ..view.FLUENT_LIGHT
 }
 
 /// The skin tones as Unicode's own chart shows them, in the order of `core.TONES`. The first is the yellow of an emoji without one.
 pub const SKIN: [u32; 6] = [0xFFCC22, 0xF7DECE, 0xF3D2A2, 0xD5AB88, 0xAF7E57, 0x7C533E]
 
-pub fn Colors.of(theme: ui.tokens.Theme) -> view.Colors {
-    match theme {
-        .Dark => view.DARK
-        .Light => view.LIGHT
+pub fn Colors.of(style: core.Style, theme: ui.tokens.Theme) -> view.Colors {
+    let (dark, light) = match style {
+        .Orlok => (view.DARK, view.LIGHT)
+        .Glass => (view.GLASS_DARK, view.GLASS_LIGHT)
+        .Fluent => (view.FLUENT_DARK, view.FLUENT_LIGHT)
+        .Material => (view.MATERIAL_DARK, view.MATERIAL_LIGHT)
     }
+    match theme { .Dark => dark, .Light => light }
 }
+
+/// The colours of a row: its fill is `slab`, and its words are in the inks. Only the one that Return acts on is `picked`.
+pub fn Colors.row(c: view.Colors, picked: bool) -> view.Colors {
+    if picked { view.Colors { slab: c.picked, ink: c.picked_ink, ink_dim: c.picked_dim, ..c } } else { c }
+}
+
+/// The app's typeface, or the system's in a style that belongs to a system.
+pub fn Colors.font(c: view.Colors, face: view.Face, size: f32) -> ui.Font {
+    if !c.skin.system_face { return face.font(size) }
+    let weight = match face { .Regular => ui.FACE_REGULAR, .Medium => ui.FACE_MEDIUM, .Bold => ui.FACE_SEMIBOLD }
+    ui.Font { face: weight, size_pt: if size == view.BODY { c.skin.body } else if size == view.CAPTION { c.skin.caption } else { size } }
+}
+
+/// A heading as the style writes it.
+pub fn Colors.heading(c: view.Colors, words: str) -> str { if c.skin.capitals { words.upper() } else { words.clone() } }
 
 pub fn solid(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
