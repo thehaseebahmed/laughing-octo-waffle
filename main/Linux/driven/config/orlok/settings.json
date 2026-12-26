@@ -49,5 +49,10 @@
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
     "includesHiddenFiles": false
+  },
+  "emoji": {
+    "enabled": true,
+    "columns": 8,
+    "skinTone": "none"
   }
 }
