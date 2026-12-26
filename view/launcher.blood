@@ -158,7 +158,7 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, pictures, glyphs, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
-            if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, pictures, look) }
+            if p.mode == .Files { view.file_pane(mut v, p, pictures, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, pictures, look) }
         }
         return
     }

@@ -64,3 +64,8 @@ test "the command word is the name in lower case" {
     assert core.SLUG == core.NAME.lower()
     assert core.USAGE.contains(core.SLUG)
 }
+
+test "the preview of a picture file is drawn by another copy, from two paths" {
+    assert Command.parse(["preview", "/home/sam/a.png", "/cache/previews/preview-1.png"]) == .Preview { from: "/home/sam/a.png", to: "/cache/previews/preview-1.png" }
+    assert Command.parse(["preview", "/home/sam/a.png"]) is .Refused
+}

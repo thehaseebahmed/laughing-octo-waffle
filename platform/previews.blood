@@ -1,0 +1,76 @@
+// Follows Tinycast's file-search.md, "Palette and actions": the picture itself as the preview of a picture file.
+/// Small copies of the person's own pictures, for the Files screen's preview. Another copy of this program draws one,
+/// so that the window never decodes a large picture, and they are only kept while the screen is open.
+namespace platform
+
+/// Pictures larger than this are shown by their sign.
+pub const PREVIEW_MOST: u64 = 32 * 1024 * 1024
+
+pub fn previews_folder(cache: str) -> str { std.path.join_in(std.path.host_flavor(), cache, "previews") }
+
+/// Where the small copy of a picture goes: the same file, changed at the same time, gets the same name.
+pub fn preview_of(folder: str, path: str, modified: u64) -> str {
+    let h = std.hash.Blake3.new()
+    h.update(std.bytes.of_str("$path\n$modified"))
+    let raw = h.finish()
+    let name = "preview-"
+    for i in 0..8 { name.push(std.text.fmt_hex_u64(raw[i].to_u64(), 2)) }
+    std.path.join_in(std.path.host_flavor(), folder, "$name.png")
+}
+
+/// The other copy's work: reads the picture, never changes it, and writes its small copy into `to`.
+pub fn make_preview(from: str, to: str) -> bool needs { std.sys.Fs } {
+    let size = std.sys.Fs.stat(from) ?? return false
+    if size.len > PREVIEW_MOST { return false }
+    let bytes = std.sys.Fs.read(from) ?? return false
+    let whole = image.decode(bytes, image.Caps.default()) ?? return false
+    let fitted = platform.shrunk(whole, platform.SMALL_SIDE) ?? return false
+    let png = image.png_encode(fitted) ?? return false
+    let _ = try std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(), to) ?? return false)
+    platform.write_picture(to, png)
+}
+
+/// Another copy of this program that draws one preview.
+pub struct Previewing {
+    priv child: std.sys.IoChild
+    pub from: str
+    pub to: str
+}
+
+pub fn start_preview(from: str, to: str) -> Option<platform.Previewing> needs { std.sys.Process } {
+    let cmd = std.sys.command(std.sys.Process.self_path() ?? return .None)
+    for a in ["preview", from.clone(), to.clone()] { std.sys.arg(mut cmd, a) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.Previewing { child: move child, from: from.clone(), to: to.clone() }) } else { .None }
+}
+
+/// Whether it has ended. It never waits.
+pub fn Previewing.has_ended(mut p: platform.Previewing) -> bool { !((try p.child.try_wait()) is .Ok(.None)) }
+
+/// The small copy it drew, if it drew one.
+pub fn Previewing.end(move p: platform.Previewing) -> Option<image.Image> needs { std.sys.Process, std.sys.Fs } {
+    let platform.Previewing { child, to, .. } = move p
+    let _ = try child.close_exit()
+    platform.load_preview(to)
+}
+
+pub fn Previewing.stop(move p: platform.Previewing) needs { std.sys.Process } {
+    let platform.Previewing { child, .. } = move p
+    child.abort()
+}
+
+/// A small copy that was drawn before. It is small enough to read on the window's thread.
+pub fn load_preview(to: str) -> Option<image.Image> needs { std.sys.Fs } {
+    let bytes: Option<Vec<u8>> = try std.sys.Fs.read(to)
+    let read = bytes ?? return .None
+    let decoded: Option<image.Image> = try image.decode(read, image.Caps.default())
+    decoded
+}
+
+/// Takes away every small copy, once the screen is closed. Only names that this program gives are taken.
+pub fn drop_previews(folder: str) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        let n = entry.name.clone()
+        if n.starts_with("preview-") && (n.ends_with(".png") || n.ends_with(".png.new")) { let _ = try std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), folder, n)) }
+    }
+}

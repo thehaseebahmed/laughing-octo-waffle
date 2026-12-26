@@ -444,6 +444,13 @@ mkdir -p "$out/bin" "$out/files/letters" "$out/files/node_modules"
 printf '#!/bin/sh\necho "$1" >> "%s"\n' "$out/xdg.txt" > "$out/bin/xdg-open"; chmod +x "$out/bin/xdg-open"; rm -f "$out/xdg.txt"
 for i in $(seq 200); do echo "$i" > "$out/files/letters/letter $i.txt"; done
 echo quarterly > "$out/files/Quarterly Report.pdf"; echo no > "$out/files/node_modules/quarterly.js"
+# A picture, drawn here so that nothing more needs installing.
+python3 -c 'import struct, sys, zlib
+w, h = 640, 360
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (40 + x * 200 // w, 90 + y * 120 // h, 200, 255)) for y in range(h))
+chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))' "$out/files/Holiday Photo.png"
+photo=$(sha256sum < "$out/files/Holiday Photo.png")
 "$bin" files quarterly 2>/dev/null && fail "it found files although the search is off"
 index="$XDG_CACHE_HOME/orlok/files.index"
 XDG_CONFIG_HOME="$out/config" "$bin" index 2>/dev/null && fail "it made a list although the search is off"
@@ -475,6 +482,16 @@ until_true 30 [ ! -e "$out/files/letters/brand new.txt" ] || fail "it did not go
 [ -e "$XDG_DATA_HOME/Trash/files/brand new.txt" ] || { find "$XDG_DATA_HOME" "$out/files" -maxdepth 3 -name '*rash*'; fail "it is gone, and not in the trash"; }
 sleep 0.3; shot 41-files-trashed
 xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the search for files"
+# A picture file shows itself in the preview, drawn small by another copy, and that copy goes when the screen closes.
+previews="$XDG_CACHE_HOME/orlok/previews"
+xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 'holiday'
+until_true 50 sh -c "ls '$previews'/preview-*.png > /dev/null 2>&1" || fail "the picture file has no preview"
+sleep 0.4; shot 57-file-preview
+[ "$(stat -c %a "$previews"/preview-*.png)" = 600 ] || fail "others can read the preview"
+[ "$(sha256sum < "$out/files/Holiday Photo.png")" = "$photo" ] || fail "the picture file itself changed"
+xdotool key Escape Escape Escape Escape; until_true 30 gone || fail "it did not hide after the preview"
+until_true 30 sh -c "! ls '$previews'/preview-*.png > /dev/null 2>&1" || fail "the preview stayed after the screen closed"
 # A file is copied as itself, and with that setting on the launcher finds files too.
 xdotool key ctrl+F8; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
 xdotool type --delay 30 'search files'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool type --delay 30 'quarterly'; sleep 0.4

@@ -7,6 +7,9 @@ namespace view
 pub struct Shown {
     pub name: str
     pub image: ui.ImageId
+    /// Its size in pixels, where the name does not say it, as for a file's preview.
+    pub w: u64 = 0
+    pub h: u64 = 0
 }
 
 /// The picture's place on the card, or none while it is not loaded.

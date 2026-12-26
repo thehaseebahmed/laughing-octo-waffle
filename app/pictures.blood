@@ -82,6 +82,11 @@ priv fn made_up_pictures(p: core.Palette, mut sh: ui.Window) -> Vec<view.Shown> 
         let (w, h) = (size.w.to_u64(), size.h.to_u64())
         out.push(view.Shown { name: c.picture.clone(), image: sh.upload_image(view.sample_picture(w, h), w, h) })
     }
+    // A picture file in the Files screen shows itself.
+    if p.chosen_file() is .Some(f) && f.kind == .Image {
+        let (w, h) = (520u64, 390u64)
+        out.push(view.Shown { name: f.path.clone(), image: sh.upload_image(view.sample_picture(w, h), w, h), w, h })
+    }
     out
 }
 

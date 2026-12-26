@@ -65,6 +65,10 @@ struct State {
     incoming: Vec<(str, str, u64)> = []
     /// The small copies of pictures on the graphics card, and those that could not be loaded.
     pictures: Vec<view.Shown> = []
+    /// The small copy of the picture file that the Files screen shows, named by its path, and the files whose small
+    /// copy could not be drawn.
+    preview: Option<view.Shown> = .None
+    no_preview: Vec<str> = []
     unloadable: Vec<str> = []
     /// What to do with a file next: open it, show it in its folder, or move it to the trash.
     file_wish: core.Outcome = .None
@@ -793,6 +797,64 @@ priv fn State.tend_pictures(mut s: State, move busy: Option<Readying>, mut r: ui
     match move kept { .Some(b) => .Some(move b), .None => s.next_picture() }
 }
 
+/// The pictures the launcher can draw: those of the clipboard history, and a picture file's preview.
+priv fn State.shown_pictures(s: State) -> Vec<view.Shown> {
+    let all = s.pictures.clone()
+    if s.preview.clone() is .Some(p) { all.push(p) }
+    all
+}
+
+/// The picture file that the Files screen shows, and where its small copy goes: not for a file that is too large, or
+/// whose small copy could not be drawn.
+priv fn State.wanted_preview(s: State) -> Option<(str, str)> {
+    if !s.panel.shown || s.palette.mode != .Files { return .None }
+    let f = s.palette.chosen_file() ?? return .None
+    if f.kind != .Image || s.no_preview.contains(f.path) { return .None }
+    let d = s.palette.details.clone() ?? return .None
+    if d.path != f.path || d.size > platform.PREVIEW_MOST { return .None }
+    if s.preview.clone() is .Some(p) && p.name == f.path { return .None }
+    .Some((f.path.clone(), platform.preview_of(platform.previews_folder(s.cache), f.path, d.modified)))
+}
+
+/// Puts a drawn small copy on the graphics card, in place of the one before.
+priv fn State.show_preview(mut s: State, path: str, p: image.Image, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost } {
+    s.forget_preview(mut r)
+    let id = ui.ImageId.none()
+    r.with_window(.Launcher) { mut sh => id = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) }
+    s.preview = .Some(view.Shown { name: path.clone(), image: id, w: p.w.to_u64(), h: p.h.to_u64() })
+    r.invalidate(.Launcher)
+}
+
+priv fn State.forget_preview(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost } {
+    if s.preview.take() is .Some(old) { let _ = r.with_window(.Launcher) { mut sh => sh.release_image(old.image) } }
+}
+
+/// Draws the preview of the selected picture file in another copy of this program, one at a time. Leaving the screen
+/// takes the small copies away.
+priv fn State.tend_preview(mut s: State, move busy: Option<platform.Previewing>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.Previewing> needs { std.sys.Process, std.sys.Fs, ui.WindowHost } {
+    let looking = s.panel.shown && s.palette.mode == .Files
+    if !looking {
+        if move busy is .Some(b) { b.stop() }
+        if s.preview is .Some || !s.no_preview.is_empty() { s.forget_preview(mut r); s.no_preview = []; platform.drop_previews(platform.previews_folder(s.cache)) }
+        return .None
+    }
+    let wanted = s.wanted_preview()
+    let kept: Option<platform.Previewing> = match move busy {
+        .Some(b) => if !(wanted.clone() is .Some((path, _)) && path == b.from) { b.stop(); .None } else if !b.has_ended() { .Some(move b) } else {
+            let from = b.from.clone()
+            if b.end() is .Some(p) { s.show_preview(from, p, mut r) } else { s.no_preview.push(from) }
+            .None
+        }
+        .None => .None
+    }
+    if move kept is .Some(b) { return .Some(move b) }
+    let (path, to) = s.wanted_preview() ?? return .None
+    if platform.load_preview(to) is .Some(p) { s.show_preview(path, p, mut r); return .None }
+    let started = platform.start_preview(path, to)
+    if started is .None { s.no_preview.push(path.clone()) }
+    started
+}
+
 /// Starts on the next copied picture that waits, if any.
 priv fn State.next_picture(mut s: State) -> Option<Readying> needs { std.sys.Process, std.sys.Fs } {
     if s.incoming.is_empty() { return .None }
@@ -999,6 +1061,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move making is .Some(m) { m.stop() }
     let readying: Option<Readying> = .None
     defer if move readying is .Some(b) { b.stop() }
+    let previewing: Option<platform.Previewing> = .None
+    defer if move previewing is .Some(p) { p.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
@@ -1030,7 +1094,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
-        if readying is .Some || !s.incoming.is_empty() { shell.every("pictures", std.time.millis(40), .Pictures) }
+        if readying is .Some || !s.incoming.is_empty() || previewing is .Some { shell.every("pictures", std.time.millis(40), .Pictures) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) } else if s.rows_watch >= 0 { shell.fd(s.rows_watch, .Arrived) }
         let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some || s.wanted_picture() is .Some || s.glyphs.is_due(s.palette.glyphs_in_view(), s.look().colors().ink)
@@ -1047,7 +1111,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         for call in core.CALLS { v.key(ui.KeyIn.Hotkey { id: call.number() }, ui.Mods {}, .Call { call }) }
         for at in 0..s.rows_held.len() { v.key(ui.KeyIn.Hotkey { id: ROW_KEYS + at.to_u32() }, ui.Mods {}, .Row { at }) }
-        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.pictures, s.glyphs.images(), s.look(), mut v) })
+        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.shown_pictures(), s.glyphs.images(), s.look(), mut v) })
     }, { mut s, move msg, mut cmds =>
         match move msg {
             .Tick => if s.field_due {
@@ -1118,6 +1182,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         // ready ends its own timer.
         s.collect(mut r)
         readying = s.tend_pictures(move readying, mut r)
+        previewing = s.tend_preview(move previewing, mut r)
         s.drop_pictures()
         s.remember()
         s.save()
@@ -1285,6 +1350,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Files { query } => return list_files(query)
         .Ask { call } => return ask(call)
         .Picture { from, folder, answer } => return make_picture(from, folder, answer)
+        .Preview { from, to } => return if platform.make_preview(from, to) { 0 } else { 1 }
         .Open | .Start | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
