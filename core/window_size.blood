@@ -1,0 +1,195 @@
+// Follows Tinycast's CustomWindowSize.swift and WindowLayoutAnchor.swift.
+/// A size of one's own for the window in front: a width and a height, each in points or as a part of the display, a
+/// place on a three by three grid, and an offset in points from there. It stays on the display the window is on.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum SizeUnit { Points, Percent }
+
+/// The smallest and largest a length can be. Wider than any display in points, so a real size is never cut short.
+pub fn SizeUnit.least(u: core.SizeUnit) -> f64 { 1.0 }
+pub fn SizeUnit.most(u: core.SizeUnit) -> f64 { match u { .Points => 16000.0, .Percent => 100.0 } }
+
+/// What a person typed. Points are whole, and a part may have decimals, with a point or a comma.
+pub fn SizeUnit.input(u: core.SizeUnit, text: str) -> Option<f64> {
+    let t = text.trim()
+    if t.is_empty() { return .None }
+    let body = if t.starts_with("+") || t.starts_with("-") { t[1..t.len()].clone() } else { t.clone() }
+    let marks: u64 = 0
+    for b in std.bytes.of_str(body) {
+        if b == '.' || b == ',' { marks += 1; if u == .Points || marks > 1 { return .None } } else if b < '0' || b > '9' { return .None }
+    }
+    if body.is_empty() || body.starts_with(".") || body.starts_with(",") { return .None }
+    let parts = body.replace(",", ".").split(".")
+    let whole = std.num.parse_u64(parts[0]) ?? return .None
+    let n = whole.to_f64()
+    if parts.len() == 2 && !parts[1].is_empty() {
+        let frac = std.num.parse_u64(parts[1]) ?? return .None
+        let scale: f64 = 1.0
+        for _ in 0..parts[1].len() { scale *= 10.0 }
+        n += frac.to_f64() / scale
+    }
+    .Some(if t.starts_with("-") { -n } else { n })
+}
+
+@derive(Copy, Eq, Show)
+pub struct SizeLength {
+    pub value: f64
+    pub unit: core.SizeUnit
+}
+
+/// Cut into its unit's range rather than refused, and whole in points.
+pub fn SizeLength.of(value: f64, unit: core.SizeUnit) -> core.SizeLength {
+    let v = if value.is_finite() { std.num.max<f64>(unit.least(), std.num.min<f64>(unit.most(), value)) } else { unit.least() }
+    core.SizeLength { value: if unit == .Points { std.f64.round(v) } else { v }, unit }
+}
+
+/// A number as it is written: whole numbers without a point, the rest to four places at most.
+pub fn size_number(v: f64) -> str {
+    let tenths = std.f64.round(v * 10000.0)
+    let whole = std.f64.round(tenths / 10000.0)
+    if tenths == whole * 10000.0 { return "${whole.to_i64()}" }
+    let sign = if v < 0.0 { "-" } else { "" }
+    let n = std.f64.abs(tenths).to_i64()
+    let text = "${n % 10000}"
+    while text.len() < 4 { text = "0$text" }
+    while text.ends_with("0") { text = text[0..text.len() - 1].clone() }
+    "$sign${n / 10000}.$text"
+}
+
+pub fn SizeLength.label(l: core.SizeLength) -> str { if l.unit == .Points { "${size_number(l.value)} pt" } else { "${size_number(l.value)}%" } }
+
+/// The length this asks for in so much room: never under a point and never past the room.
+pub fn SizeLength.length(l: core.SizeLength, room: f64) -> f64 {
+    let wanted = if l.unit == .Points { l.value } else { room * l.value / 100.0 }
+    std.num.min<f64>(room, std.num.max<f64>(1.0, wanted))
+}
+
+/// The same length in the other unit, against a display so wide. A part keeps four places.
+pub fn SizeLength.converted(l: core.SizeLength, to: core.SizeUnit, room: f64) -> core.SizeLength {
+    if to == l.unit || room <= 0.0 { return core.SizeLength.of(l.value, to) }
+    match to {
+        .Points => core.SizeLength.of(l.value * room / 100.0, to)
+        .Percent => core.SizeLength.of(std.f64.round(l.value / room * 100.0 * 10000.0) / 10000.0, to)
+    }
+}
+
+/// How the settings file writes it: a number of points, or a text that ends in a percent sign.
+pub fn SizeLength.word(l: core.SizeLength) -> str { if l.unit == .Points { size_number(l.value) } else { std.json.encode("${size_number(l.value)}%") } }
+
+pub fn size_length_in(v: std.json.Value) -> Option<core.SizeLength> {
+    if v.as_f64() is .Some(n) { return .Some(core.SizeLength.of(n, .Points)) }
+    let text = (v.as_str() ?? return .None).trim()
+    if text.ends_with("%") { return .Some(core.SizeLength.of(core.SizeUnit.Percent.input(text[0..text.len() - 1]) ?? return .None, .Percent)) }
+    let points = if text.ends_with("pt") { text[0..text.len() - 2].trim() } else { text.clone() }
+    .Some(core.SizeLength.of(core.SizeUnit.Points.input(points) ?? return .None, .Points))
+}
+
+/// Where on the display a size goes.
+@derive(Copy, Eq, Show)
+pub enum WindowSpot { TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight }
+
+pub const WINDOW_SPOTS: [core.WindowSpot; 9] = [.TopLeft, .Top, .TopRight, .Left, .Center, .Right, .BottomLeft, .Bottom, .BottomRight]
+
+/// As the file spells it, never renamed.
+pub fn WindowSpot.word(s: core.WindowSpot) -> str {
+    match s { .TopLeft => "top-left", .Top => "top", .TopRight => "top-right", .Left => "left", .Center => "center", .Right => "right", .BottomLeft => "bottom-left", .Bottom => "bottom", .BottomRight => "bottom-right" }
+}
+
+pub fn WindowSpot.title(s: core.WindowSpot) -> str {
+    match s { .TopLeft => "Top Left", .Top => "Top", .TopRight => "Top Right", .Left => "Left", .Center => "Center", .Right => "Right", .BottomLeft => "Bottom Left", .Bottom => "Bottom", .BottomRight => "Bottom Right" }
+}
+
+pub fn WindowSpot.of(word: str) -> Option<core.WindowSpot> { for s in core.WINDOW_SPOTS { if s.word() == word { return .Some(s) } }; .None }
+
+pub fn WindowSpot.anchor(s: core.WindowSpot) -> core.Anchor {
+    let across: core.Along = match s { .TopLeft | .Left | .BottomLeft => .Low, .Top | .Center | .Bottom => .Middle, .TopRight | .Right | .BottomRight => .High }
+    let down: core.Along = match s { .TopLeft | .Top | .TopRight => .Low, .Left | .Center | .Right => .Middle, .BottomLeft | .Bottom | .BottomRight => .High }
+    core.Anchor { across, down }
+}
+
+pub const WINDOW_SIZE_ID: str = "window-size:"
+/// How far an offset may push, in points either way.
+pub const OFFSET_MOST: i64 = 4000
+
+@derive(Eq, Show)
+pub struct WindowSize {
+    pub name: str
+    pub width: core.SizeLength = core.SizeLength { value: 60.0, unit: .Percent }
+    pub height: core.SizeLength = core.SizeLength { value: 60.0, unit: .Percent }
+    pub spot: core.WindowSpot = .Center
+    /// Points from the spot, y downwards, pushed after the spot and then held on the display.
+    pub dx: i64 = 0
+    pub dy: i64 = 0
+}
+
+/// The name, folded, is its id: a size is written by hand, and two of the same name would be one in the launcher.
+pub fn WindowSize.entry_id(s: core.WindowSize) -> str { "${core.WINDOW_SIZE_ID}${s.name.trim().lower()}" }
+
+pub fn WindowSize.summary(s: core.WindowSize) -> str {
+    let base = "${s.width.label()} × ${s.height.label()} · ${s.spot.title()}"
+    if s.dx == 0 && s.dy == 0 { base } else { "$base · Offset ${s.dx}, ${s.dy} pt" }
+}
+
+/// Alphabetical, in any case.
+pub fn WindowSize.precedes(a: core.WindowSize, b: core.WindowSize) -> bool { a.name.lower() < b.name.lower() }
+
+priv fn offset_cut(n: i64) -> i64 { std.num.max<i64>(-core.OFFSET_MOST, std.num.min<i64>(core.OFFSET_MOST, n)) }
+
+/// Where it puts a window on a display with this much free, inside the gap, as Reasonable Size is. None when the
+/// display has no room.
+pub fn WindowSize.frame(s: core.WindowSize, visible: core.Rect, gap: f64) -> Option<core.Rect> {
+    let box = core.canvas(visible, core.safe_gap(gap, visible))
+    if box.is_empty() { return .None }
+    let placed = s.spot.anchor().place(s.width.length(box.w), s.height.length(box.h), box)
+    let pushed = core.Rect { x: placed.x + offset_cut(s.dx).to_f64(), y: placed.y + offset_cut(s.dy).to_f64(), ..placed }
+    .Some(core.rounded(core.clamped(pushed, box)))
+}
+
+/// On the display the window is on already, so one shortcut works on a laptop and at a desk.
+pub fn WindowSize.placement(s: core.WindowSize, window: core.Rect, screens: [core.TileScreen], gap: f64) -> Option<core.Placement> {
+    let host = core.screen_of(window, screens) ?? return .None
+    let f = s.frame(host.visible, gap) ?? return .None
+    .Some(core.Placement { frame: f, screen: host.id, anchor: s.spot.anchor(), resizes: true })
+}
+
+pub fn window_size_entries(sizes: [core.WindowSize]) -> Vec<core.Entry> {
+    [core.Entry { id: s.entry_id(), title: s.name.clone(), kind: .Window, keywords: ["size", "window"] } for s in sizes]
+}
+
+pub fn window_size_of(sizes: [core.WindowSize], id: str) -> Option<core.WindowSize> {
+    for s in sizes { if s.entry_id() == id { return .Some(s.clone()) } }
+    .None
+}
+
+/// [{ "name": "Wide", "width": 1200, "height": "60%", "position": "center", "offset": [20, -10] }]. Width, height
+/// and position may be left out. What is wrong is said, and that size left out.
+pub fn window_sizes_in(v: std.json.Value, mut problems: Vec<str>) -> Option<Vec<core.WindowSize>> {
+    let .List { items } = v else { return .None }
+    let out: Vec<core.WindowSize> = []
+    for i in 0..items.len() {
+        let item = items[i]
+        let name = (item.get_view("name") ?? { problems.push("a window size has no name"); continue }).as_str() ?? { problems.push("a window size has no name"); continue }
+        let s = core.WindowSize { name: name.trim() }
+        if s.name.is_empty() { problems.push("a window size has no name"); continue }
+        if out.any({ o => o.entry_id() == s.entry_id() }) { problems.push("there are two window sizes called “${s.name}”"); continue }
+        if item.get_view("width") is .Some(w) { s.width = size_length_in(w) ?? { problems.push("“${s.name}” has a width ${core.NAME} can't use"); continue } }
+        if item.get_view("height") is .Some(h) { s.height = size_length_in(h) ?? { problems.push("“${s.name}” has a height ${core.NAME} can't use"); continue } }
+        if item.get_view("position") is .Some(p) { s.spot = core.WindowSpot.of(p.as_str() ?? "") ?? { problems.push("“${s.name}” has a position ${core.NAME} can't use"); continue } }
+        if item.get_view("offset") is .Some(o) {
+            let ok = if o is .List { items: xy } && xy.len() == 2 && xy[0].as_i64() is .Some(x) && xy[1].as_i64() is .Some(y) { s.dx = offset_cut(x); s.dy = offset_cut(y); true } else { false }
+            if !ok { problems.push("“${s.name}” has an offset ${core.NAME} can't use"); continue }
+        }
+        out.push(s)
+    }
+    .Some(out)
+}
+
+pub fn window_sizes_word(sizes: [core.WindowSize]) -> str {
+    let parts: Vec<str> = []
+    for s in sizes {
+        let offset = if s.dx == 0 && s.dy == 0 { "" } else { ",\"offset\":[${s.dx},${s.dy}]" }
+        parts.push("{\"name\":${std.json.encode(s.name)},\"width\":${s.width.word()},\"height\":${s.height.word()},\"position\":${std.json.encode(s.spot.word())}$offset}")
+    }
+    "[${std.text.join(parts, ",")}]"
+}
