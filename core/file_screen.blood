@@ -24,7 +24,32 @@ fn Palette.file_sections(mut p: core.Palette) -> Vec<core.Section> {
     [core.Section { title: if query.is_empty() { "Recent" } else { "Files" }, entries: [i for i in 0..p.found.len()] }]
 }
 
-pub fn Palette.chosen_file(p: core.Palette) -> Option<core.FoundFile> { if p.mode == .Files { .Some(p.found[p.index_at(p.selected)?].clone()) } else { .None } }
+pub fn Palette.chosen_file(p: core.Palette) -> Option<core.FoundFile> {
+    if p.mode == .Files { return .Some(p.found[p.index_at(p.selected)?].clone()) }
+    if p.mode == .Launcher { return .Some(p.found[p.file_at(p.selected)?].clone()) }
+    .None
+}
+
+/// How many files the launcher shows, and how much has to be typed first.
+pub const LAUNCHER_FILES: u64 = 5
+pub const LAUNCHER_FILES_AFTER: u64 = 3
+
+/// The best files for what is typed in the launcher, with that setting on. A place typed in full comes first.
+fn Palette.launcher_files(mut p: core.Palette) -> Option<core.Section> {
+    p.found = []
+    if !p.settings.files || !p.settings.files_in_launcher { return .None }
+    let query = p.query.trim()
+    let typed: u64 = 0
+    for _ in std.text.chars(query) { typed += 1 }
+    if typed < core.LAUNCHER_FILES_AFTER && !core.is_path(query) { return .None }
+    if p.direct.clone() is .Some(f) { p.found.push(f) }
+    for f in p.files.search(query, .All) {
+        if p.found.len() >= core.LAUNCHER_FILES { break }
+        if !p.thrown.contains(f.path) && !(p.direct.clone() is .Some(d) && d.path == f.path) { p.found.push(f.clone()) }
+    }
+    if p.found.is_empty() { return .None }
+    .Some(core.Section { title: "Files", entries: [i for i in 0..p.found.len()], files: true })
+}
 
 /// Whether the screen is open and there is nothing to search yet, because nobody turned it on.
 fn Palette.files_are_off(p: core.Palette) -> bool { p.mode == .Files && !p.settings.files }
@@ -59,6 +84,7 @@ pub fn Palette.set_direct(mut p: core.Palette, move direct: Option<core.FoundFil
 
 /// The rows again, with the same one selected.
 priv fn Palette.files_changed(mut p: core.Palette) {
+    if p.mode == .Launcher && p.settings.files_in_launcher { p.arrange(); p.selected = std.num.min<u64>(p.selected, p.row_count().saturating_sub(1)); return }
     if p.mode != .Files { return }
     let chosen = p.chosen_file()
     let row = p.selected
@@ -78,7 +104,8 @@ fn Palette.file_menu(p: core.Palette, f: core.FoundFile, mac: bool) -> core.Menu
     core.Menu { header: core.short(f.name, 34), items: [
         core.MenuItem { title: "Open", action: .Run, chord: .Some(Chord.enter()) }
         core.MenuItem { title: if mac { "Show in Finder" } else { "Show in Folder" }, action: .ShowFile, chord: .Some(Chord.main("⏎")) }
-        core.MenuItem { title: "Paste Path", action: .PastePath, chord: .Some(core.Chord { key: "⏎", option: true }), starts_section: true }
+        core.MenuItem { title: "Copy File", action: .CopyFile, chord: .Some(Chord.main("C")), starts_section: true }
+        core.MenuItem { title: "Paste Path", action: .PastePath, chord: .Some(core.Chord { key: "⏎", option: true }) }
         core.MenuItem { title: "Copy Path", action: .CopyPath, chord: .Some(core.Chord { key: "C", main: true, shift: true }) }
         core.MenuItem { title: "Move to Trash…", action: .DropRow, chord: .Some(core.Chord { key: "X", control: true }), starts_section: true, danger: true }
     ] }

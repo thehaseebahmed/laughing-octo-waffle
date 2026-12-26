@@ -575,6 +575,8 @@ priv fn State.tend_files(mut s: State, move making: Option<platform.Indexing>) -
         return .None
     }
     let looking = s.panel.shown && s.palette.mode == .Files
+    // The launcher's own rows may have files too, from the same list.
+    let in_launcher = s.panel.shown && s.palette.mode == .Launcher && set.files_in_launcher
     let kept: Option<platform.Indexing> = match move making {
         .Some(m) => if m.has_ended() { m.end(); s.palette.indexing = false; s.listed = false; .None } else { .Some(move m) }
         .None => .None
@@ -590,9 +592,11 @@ priv fn State.tend_files(mut s: State, move making: Option<platform.Indexing>) -
         due = !s.made_for.is_empty() && s.made_for != wanted || age > (if looking { FRESH } else { STALE }) || age < 0.0
         s.made_for = wanted
     }
-    if looking && !s.listed { s.listed = true; s.palette.set_files(platform.load_index(s.cache)) }
-    if looking {
+    if (looking || in_launcher) && !s.listed { s.listed = true; s.palette.set_files(platform.load_index(s.cache)) }
+    if looking || in_launcher {
         if s.palette.direct is .Some || core.is_path(s.palette.query) { s.palette.set_direct(platform.typed_place(s.palette.query, s.palette.home)) }
+    }
+    if looking {
         if s.palette.chosen_file() is .Some(f) && !(s.palette.details.clone() is .Some(d) && d.path == f.path) { s.palette.details = platform.file_details(f.path) }
     }
     let next: Option<platform.Indexing> = match move kept { .Some(m) => .Some(move m), .None => if due { platform.start_indexing() } else { .None } }

@@ -63,7 +63,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FileFolders, Emoji, Columns, SkinTone }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -216,6 +216,7 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
         .Files => [core.Group { title: "File search", rows: [
             files
             core.Row { setting: .HiddenFiles, title: "Hidden files too", control: .Switch { on: s.file_hidden } }
+            core.Row { setting: .FilesInLauncher, title: "Files in the launcher", note: "The best five, under Files, once three letters are typed.", control: .Switch { on: s.files_in_launcher } }
             core.Row { setting: .FileFolders, title: "Folders and what to leave out", note: "“scopes” and “ignorePatterns” in the settings file.", control: .Press { label: "Open", able: true } }
         ] }]
         .Emoji => [core.Group { title: "Emoji and symbols", rows: [
@@ -338,6 +339,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Clipboard => s.clipboard = !s.clipboard
         .Files => s.files = !s.files
         .HiddenFiles => s.file_hidden = !s.file_hidden
+        .FilesInLauncher => s.files_in_launcher = !s.files_in_launcher
         .Emoji => s.emoji = !s.emoji
         _ => {}
     }

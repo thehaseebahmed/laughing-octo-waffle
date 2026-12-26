@@ -1,0 +1,77 @@
+// Files in the launcher, and copying a file itself: what is still open of Tinycast's file search.
+namespace core
+
+priv fn launcher_with_files(on: bool) -> core.Palette {
+    let entries = core.own_commands()
+    entries.push(core.Entry { id: "letters.app", title: "Letterpress", kind: .Application })
+    let p = core.Palette.new(move entries, [])
+    p.now = 2000.0
+    p.home = "/home/sam"
+    p.settings.files = true
+    p.settings.files_in_launcher = on
+    p.set_files(index_of(["Documents/", "Documents/letter.pdf", "Documents/letter old.txt", "photo.jpg", "a.letter", "b.letter", "c.letter", "d.letter"]))
+    p.arrange()
+    p
+}
+
+
+test "the launcher shows the best five files under Files, after what was ranked, with that setting on" {
+    let p = launcher_with_files(true)
+    let _ = p.on(.Query { text: "letter" })
+    assert section_titles(p) == ["Results", "Files"] && p.sections[1].entries.len() == core.LAUNCHER_FILES
+    // Return on the app's name opens the app, and a file row opens the file.
+    assert p.on(.Activate) == .Launch { id: "letters.app" }
+    let _ = p.on(.Query { text: "letter" })
+    let _ = p.on(.Move { down: true })
+    assert p.verb() == .Some("Open") && p.chosen_file() is .Some
+    let path = (p.chosen_file() ?? return).path
+    assert p.on(.Activate) == .OpenFile { path: path.clone() }
+}
+
+test "files wait for three letters, or for a place typed in full" {
+    let p = launcher_with_files(true)
+    let _ = p.on(.Query { text: "le" })
+    assert !section_titles(p).contains("Files")
+    p.set_direct(.Some(core.FoundFile { name: "hosts", folder: "/etc", path: "/etc/hosts", kind: .Document, modified: 0 }))
+    let _ = p.on(.Query { text: "/etc/hosts" })
+    assert section_titles(p) == ["Files"] && (p.chosen_file() ?? return).path == "/etc/hosts"
+}
+
+test "with the setting off, or file search off, the launcher has no files" {
+    let p = launcher_with_files(false)
+    let _ = p.on(.Query { text: "letter" })
+    assert section_titles(p) == ["Results"]
+    let q = launcher_with_files(true)
+    q.settings.files = false
+    let _ = q.on(.Query { text: "letter" })
+    assert section_titles(q) == ["Results"]
+}
+
+test "a file row in the launcher has the actions of its own screen" {
+    let p = launcher_with_files(true)
+    let _ = p.on(.Query { text: "photo" })
+    let path = "/home/sam/photo.jpg"
+    assert (p.chosen_file() ?? return).path == path
+    assert p.on(.UseAnswer) == .ShowFile { path: path.clone() }
+    assert p.on(.CopyFile) == .CopyFile { path: path.clone() }
+    assert p.on(.CopyPath) == .Copy { text: path.clone() }
+    assert p.on(.DropRow) == .None && p.question is .Some
+    assert p.on(.Answer { yes: true }) == .Trash { path: path.clone() }
+    p.was_thrown(path)
+    assert !section_titles(p).contains("Files")
+}
+
+test "a file is copied as itself, and the actions say so" {
+    let p = launcher_with_files(true)
+    p.push(.Files)
+    let _ = p.on(.Query { text: "letter.pdf" })
+    assert p.on(.CopyFile) == .CopyFile { path: "/home/sam/Documents/letter.pdf" }
+    let _ = p.on(.ToggleActions)
+    let titles = [i.title.clone() for i in (p.menu_content() ?? return).items]
+    assert titles.contains("Copy File") && titles.contains("Copy Path")
+}
+
+test "the setting is in the file and in the window" {
+    let s = core.Settings { files_in_launcher: true }
+    assert s.written().contains("\"showInLauncher\": true") && core.Settings {}.read(s.written()).settings == s
+}
