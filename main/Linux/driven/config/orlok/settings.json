@@ -1,18 +1,18 @@
 {
   "general": {
-    "launcherShortcut": "ctrl+f8",
+    "launcherShortcut": "option+space",
     "showInTray": true,
     "launchAtLogin": false,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "light",
+    "theme": "system",
     "style": "orlok",
     "followCursorAcrossDisplays": true
   },
   "calculator": {
-    "numberStyle": "english"
+    "numberStyle": "system"
   },
   "search": {
     "showsSuggestions": true,
@@ -20,13 +20,7 @@
   },
   "applications": {
     "enabled": true,
-    "apps": {
-      "proof.desktop": {
-        "shortcut": null,
-        "alias": "zz",
-        "showInLauncher": true
-      }
-    }
+    "apps": {}
   },
   "systemSettings": {
     "enabled": true,
@@ -49,9 +43,9 @@
     "disabledApps": []
   },
   "fileSearch": {
-    "enabled": true,
+    "enabled": false,
     "scopes": [
-      "/home/runner/work/orlok/orlok/out/driven/files"
+      "~"
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
