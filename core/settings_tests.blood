@@ -161,3 +161,11 @@ test "a name set to nothing leaves nothing in the file" {
     s.set_alias("a.app", "")
     assert s == core.Settings {}
 }
+
+test "tiling's keys are off at first, and only a known modifier is taken" {
+    let read = core.Settings {}.read("{\"tiling\": {\"keys\": true, \"modifier\": \"ALT\"}}")
+    assert read.settings.tiling_keys && read.settings.tiling_modifier == "alt"
+    let wrong = core.Settings {}.read("{\"tiling\": {\"modifier\": \"hyper\"}}")
+    assert wrong.settings.tiling_modifier == "" && !wrong.problems.is_empty()
+    assert !core.Settings {}.tiling_keys
+}

@@ -68,3 +68,22 @@ test "a window manager that tiles already gets no steps from a command" {
     let (t, steps) = core.Tiling { stood_down: true, ..tc_ready() }.command(.Move { way: .Left })
     assert steps.is_empty() && t.stood_down
 }
+
+priv fn tc_keys(k: str) -> str { if core.Shortcut.parse(k) is .Some(s) { s.text() } else { "" } }
+
+test "the keys of the table, with the modifier, each for a tiling row, and no two the same" {
+    let keys = core.tiling_keys("super")
+    assert keys.len() == 4 * 3 + 9 * 2 + 3
+    for (id, k) in keys { assert core.TilingCommand.of_id(id) is .Some && core.Shortcut.parse(k) is .Some }
+    for i in 0..keys.len() { for j in (i + 1)..keys.len() { assert keys[i].1 != keys[j].1 } }
+    assert keys.contains((core.TilingCommand.Go { space: 3 }.entry_id(), tc_keys("super+3")))
+    assert keys.contains((core.TilingCommand.Move { way: .Left }.entry_id(), tc_keys("super+shift+left")))
+    assert keys.contains((core.TilingCommand.Focus { way: .Down }.entry_id(), tc_keys("super+j")))
+}
+
+test "the usual modifier is the system's own, and a chosen one wins" {
+    assert core.tiling_modifier_for("", .Mac) == "ctrl+option" && core.tiling_modifier_for("", .Windows) == "alt" && core.tiling_modifier_for("", .Linux) == "super"
+    assert core.tiling_modifier_for("ctrl+super", .Windows) == "ctrl+super"
+    assert core.tiling_modifier_title("", .Linux) == "Usual (super)"
+    assert core.tiling_modifier_title("alt", .Linux) == "alt"
+}

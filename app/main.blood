@@ -76,6 +76,8 @@ struct State {
     ledger_checked: bool = false
     /// A tiling command from a row, run once the launcher is gone.
     tiling_asked: Option<core.TilingCommand> = .None
+    /// Whether tiling's keys were wanted the last time the rows' keys were taken.
+    tiling_keys_taken: bool = false
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -1292,6 +1294,8 @@ priv fn State.load_icons(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { u
 
 /// Where the numbers of rows' shortcuts begin, past `core.CALLS`.
 const ROW_KEYS: u32 = 100
+/// How many rows' keys can be held at once: X11 keeps them in one 64-bit mask.
+const ROW_SLOTS: u64 = 64
 
 /// Takes the keys of every row that has its own, of the features that are on, and gives back the rest. While a
 /// shortcut is recorded in the settings window, none are taken, so that the keys reach the window.
@@ -1300,6 +1304,14 @@ priv fn State.take_rows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui
     if !s.window.recording && !s.demo {
         for (id, keys) in s.palette.settings.bound() {
             for e in s.palette.entries { if e.id == id && s.palette.settings.allows(e) { wanted.push((id.clone(), keys.clone())) } }
+        }
+        // Tiling's own keys, while tiling runs and they are switched on. Keys a row has already stay that row's.
+        let t = s.palette.settings.clone()
+        if t.tiling && t.tiling_keys && s.tiling_able == .Some(true) {
+            for (id, keys) in core.tiling_keys(core.tiling_modifier_for(t.tiling_modifier, system())) {
+                if wanted.len() >= ROW_SLOTS { say("${core.SLUG}: there are more keys than can be taken, so some of tiling's are left out"); break }
+                if !wanted.any({ w => w.1 == keys }) { wanted.push((id.clone(), keys.clone())) }
+            }
         }
     }
     if wanted == s.rows_held { return }
@@ -1549,6 +1561,9 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.edited { s.edited = false; s.reload(mut r) }
         // After a reload, since switching tiling in the settings file wakes nothing else.
         s.tile()
+        // Tiling's keys follow whether tiling can run, which is only known once its watch has started.
+        let keys_wanted = s.palette.settings.tiling && s.palette.settings.tiling_keys && s.tiling_able == .Some(true)
+        if keys_wanted != s.tiling_keys_taken { s.tiling_keys_taken = keys_wanted; s.take_rows(mut r) }
         if s.keys_asked { s.keys_asked = false; s.hear_desktop(mut r) }
         if s.for_gnome.take() is .Some(keys) { s.ask_gnome(keys, mut r) }
         if s.lost_at is .Some(at) && now() >= at + BLINK {

@@ -66,7 +66,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 
 /// Everything in the window that is not a row of the launcher.
 @derive(Copy, Eq, Show)
-pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Tiling }
+pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes, Tiling, TilingKeys, TilingModifier }
 
 @derive(Eq, Show)
 pub enum Control {
@@ -253,6 +253,8 @@ pub fn Settings.groups(s: core.Settings, p: core.Preferences, learned: bool, cop
             core.Row { setting: .WindowCycle, title: "A half pressed again", note: "Steps through sizes, or moves on to the next display.", control: .Pick { options: [c.title() for c in core.WINDOW_CYCLES], at: match s.window_cycle { .Off => 0, .Sizes => 1, .Displays => 2 } } }
             core.Row { setting: .WindowSizes, title: "Sizes of your own", note: if s.window_sizes.is_empty() { "“customSizes” in the settings file: a name, a width and a height." } else if s.window_sizes.len() == 1 { "One size, kept in “customSizes” in the settings file." } else { "${s.window_sizes.len()} sizes, kept in “customSizes” in the settings file." }, control: .Press { label: "Open", able: true } }
             core.Row { setting: .Tiling, title: "Tile windows", note: if s.tiling_able { "Windows share the screen side by side. Off puts each one back where it was." } else { "This desktop does not let one app see and place every window yet." }, control: .Switch { on: s.tiling && s.tiling_able } }
+            core.Row { setting: .TilingKeys, title: "Keys for tiling", note: "The modifier with arrows or H J K L, digits for workspaces, Shift to move or send, and F, V and S.", control: .Switch { on: s.tiling_keys } }
+            core.Row { setting: .TilingModifier, title: "Modifier for tiling's keys", control: .Pick { options: [core.tiling_modifier_title(m, core.this_system()) for m in core.TILING_MODIFIERS], at: modifier_at(s.tiling_modifier) } }
         ] }]
     }
 }
@@ -292,6 +294,8 @@ priv fn keep_at(days: i64) -> u64 {
 
 /// The gaps on offer, in points. The file may have any from 0 to 64.
 pub const GAPS: [i64; 7] = [0, 4, 8, 12, 16, 24, 32]
+
+priv fn modifier_at(word: str) -> u64 { for i in 0..core.TILING_MODIFIERS.len() { if core.TILING_MODIFIERS[i] == word { return i } }; 0 }
 
 priv fn gap_at(gap: i64) -> u64 {
     for i in 0..core.GAPS.len() { if core.GAPS[i] == gap { return i } }
@@ -376,6 +380,7 @@ priv fn Settings.flip(mut s: core.Settings, setting: core.Setting) {
         .Windows => s.windows = !s.windows
         .WindowMoves => s.window_moves = !s.window_moves
         .Tiling => s.tiling = !s.tiling
+        .TilingKeys => s.tiling_keys = !s.tiling_keys
         _ => {}
     }
 }
@@ -392,6 +397,7 @@ priv fn Settings.pick(mut s: core.Settings, setting: core.Setting, at: u64) {
         .ClipReturn => s.clipboard_copies = at == 1
         .Columns => if at < core.COLUMNS.len() { s.emoji_columns = core.COLUMNS[at] }
         .WindowGap => if at < core.GAPS.len() { s.window_gap = core.GAPS[at] }
+        .TilingModifier => if at < core.TILING_MODIFIERS.len() { s.tiling_modifier = core.TILING_MODIFIERS[at].clone() }
         .WindowCycle => if at < core.WINDOW_CYCLES.len() { s.window_cycle = core.WINDOW_CYCLES[at] }
         .SkinTone => if at < core.TONES.len() { s.emoji_tone = core.TONES[at] }
         .Sensitivity => s.sensitivity = match at { 0 => .Low, 1 => .Medium, _ => .High }
@@ -422,6 +428,8 @@ priv fn more_words(setting: core.Setting) -> str {
         .FileFolders => "scopes ignore patterns exclude"
         .WindowSizes => "custom sizes own size width height"
         .Tiling => "tile tiling tiles windows side by side layout workspaces"
+        .TilingKeys => "tiling keys shortcuts workspaces focus arrows"
+        .TilingModifier => "tiling modifier keys super alt control option"
         _ => ""
     }
 }
