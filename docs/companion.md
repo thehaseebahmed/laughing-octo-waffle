@@ -175,6 +175,10 @@ for all apps or only the apps they choose.
   that comes later, and computers do not pass notifications on to each other.
 - **One direction.** Phone to computers only. Clearing a notification on the phone does not clear it on the computer
   yet: `key` is in the message so that a later version can.
+- **On the computer** they are the system's own notifications, so they stay in its list: Notification Center on a Mac,
+  which asks once whether Orlok may show them, the notification list on Windows, through an icon of Orlok's own in the
+  taskbar's corner that goes a minute after the last one, and the desktop's notification service on Linux, over D-Bus.
+  The title is the notification's, the line under it the app and the phone, then the text. `platform/notes.blood`.
 - **Choosing apps.** The list is the apps on the phone's home screen, by name. The choices live in Java's
   `SharedPreferences`; the screen shows them and asks Java to change them.
 

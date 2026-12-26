@@ -1,0 +1,19 @@
+namespace platform
+
+test "a phone's notification shows its title, then the app and the phone" {
+    let (title, from, text) = platform.note_parts(sync.Note { app: "Signal", title: "Ayesha", text: "On my way" }, "Pixel 8")
+    assert title == "Ayesha"
+    assert from == "Signal · Pixel 8"
+    assert text == "On my way"
+}
+
+test "with no title, the app's name stands in for it" {
+    let (title, from, _) = platform.note_parts(sync.Note { app: "Clock", text: "Alarm in 5 minutes" }, "Pixel 8")
+    assert title == "Clock"
+    assert from == "Pixel 8"
+}
+
+test "the desktop's markup and gdbus's quotes are written so they show as typed" {
+    assert platform.unmarked("<b>Tom & Jerry</b>") == "&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;"
+    assert platform.quoted("it's C:\\temp") == "'it\\'s C:\\\\temp'"
+}

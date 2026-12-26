@@ -123,6 +123,7 @@ here, over Tailscale. `docs/companion.md` has the whole design, the phone app in
   (OpenSSL, CommonCrypto, CNG).
 - **What runs while hidden.** The loop wakes for the sync's sockets, and every five seconds for pings and redials.
 - `peers.json`, beside `memory.json`, holds this device's id and each paired device's key. Only its owner can read it.
+- **A phone's notifications**, when it sends them, show as the system's own, through `platform/notes.blood`.
 
 ## Emoji and symbols
 
