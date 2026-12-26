@@ -2,7 +2,7 @@
   "version": 1,
   "quicklinks": [
     { "id": "quicklink:google", "name": "Google", "link": "https://www.google.com/search?q={argument name=\"Words\"}", "createdAt": 0.0 },
-    { "id": "quicklink:1798276790269", "name": "Mail Archive", "link": "https://example.com/?q={argument}", "createdAt": 1798276790.269089 },
+    { "id": "quicklink:1798278135705", "name": "Mail Archive", "link": "https://example.com/?q={argument}", "createdAt": 1798278135.7055328 },
     { "id": "quicklink:wikipedia", "name": "Wikipedia", "link": "https://en.wikipedia.org/w/index.php?search={argument name=\"Words\"}", "createdAt": 0.0 },
     { "id": "quicklink:youtube", "name": "YouTube", "link": "https://www.youtube.com/results?search_query={argument name=\"Words\"}", "createdAt": 0.0 }
   ]
