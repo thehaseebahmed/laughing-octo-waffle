@@ -1,13 +1,13 @@
 {
   "general": {
-    "launcherShortcut": "option+space",
+    "launcherShortcut": "ctrl+option+j",
     "showInTray": true,
     "launchAtLogin": false,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "system",
+    "theme": "dark",
     "style": "orlok",
     "followCursorAcrossDisplays": true,
     "compactMode": false
@@ -21,7 +21,13 @@
   },
   "applications": {
     "enabled": true,
-    "apps": {}
+    "apps": {
+      "/System/Applications/Calculator.app": {
+        "shortcut": "ctrl+shift+j",
+        "alias": "qq",
+        "showInLauncher": true
+      }
+    }
   },
   "systemSettings": {
     "enabled": true,
@@ -29,7 +35,13 @@
   },
   "commands": {
     "builtInEnabled": true,
-    "builtIn": {}
+    "builtIn": {
+      "orlok.calculator-history": {
+        "shortcut": "ctrl+shift+u",
+        "alias": null,
+        "showInLauncher": true
+      }
+    }
   },
   "quicklinks": {
     "enabled": true
@@ -44,14 +56,14 @@
     "disabledApps": []
   },
   "fileSearch": {
-    "enabled": false,
+    "enabled": true,
     "scopes": [
       "~"
     ],
     "ignorePatterns": [],
     "removedDefaultPatterns": [],
     "includesHiddenFiles": false,
-    "showInLauncher": false
+    "showInLauncher": true
   },
   "emoji": {
     "enabled": true,
@@ -59,10 +71,10 @@
     "skinTone": "none"
   },
   "windows": {
-    "enabled": false
+    "enabled": true
   },
   "windowManagement": {
-    "enabled": false,
+    "enabled": true,
     "gap": 0,
     "cycle": "off"
   }

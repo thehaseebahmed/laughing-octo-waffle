@@ -1,1 +1,3 @@
-orlok: ready, press option+space
+orlok: ready, press ctrl+option+j
+orlok: “Quarterly Report.txt” is no longer there
+orlok: Orlok has not moved this window yet
