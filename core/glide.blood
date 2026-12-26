@@ -1,0 +1,89 @@
+// Windows that slide into the places tiling gave them, rather than jump (#65, step 8). Knows no real window: the app
+// asks where each window should be at a moment, and moves it there.
+namespace core
+
+/// How long windows take to slide into their places, in seconds.
+pub const GLIDE_SECONDS: f64 = 0.12
+/// How often a glide moves its windows, in milliseconds: 60 times a second.
+pub const GLIDE_EVERY_MS: u64 = 16
+/// A frame of moves that takes longer than this, in seconds, cannot keep 60 a second: the windows jump the rest of the way.
+pub const GLIDE_FRAME_LIMIT: f64 = 0.008
+/// After this many slow frames, windows jump for as long as the program runs.
+pub const GLIDE_SLOW_FRAMES: u64 = 3
+
+/// One window on its way.
+@derive(Eq, Show)
+pub struct Gliding {
+    pub window: u64
+    pub from: core.Rect
+    pub to: core.Rect
+}
+
+/// The windows that slide together, and when they set off.
+@derive(Eq, Show)
+pub struct Glide {
+    pub windows: Vec<core.Gliding> = []
+    pub since: f64 = 0.0
+}
+
+/// Quick at first and gentle at the end: how far along a glide is, from 0 to 1, after `t` of its time.
+pub fn ease_out(t: f64) -> f64 {
+    let k = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let u = 1.0 - k
+    1.0 - u * u * u
+}
+
+/// The place `t` of the way from `a` to `b`, in whole points.
+pub fn Rect.toward(a: core.Rect, b: core.Rect, t: f64) -> core.Rect {
+    core.Rect { x: (a.x + (b.x - a.x) * t).round(), y: (a.y + (b.y - a.y) * t).round(), w: (a.w + (b.w - a.w) * t).round(), h: (a.h + (b.h - a.h) * t).round() }
+}
+
+/// Splits a round's steps. A move of a window whose place is known, and that is far enough to see, slides; everything
+/// else happens at once, in its order. `known` is where each window is now.
+pub fn glide_of(steps: [core.Step], known: [(u64, core.Rect)], now: f64) -> (Vec<core.Step>, core.Glide) {
+    let at_once: Vec<core.Step> = []
+    let windows: Vec<core.Gliding> = []
+    for step in steps {
+        if step is .Place { window, frame } {
+            if glide_known(known, window) is .Some(from) && glide_far(from, frame) && !windows.any({ g => g.window == window }) {
+                windows.push(core.Gliding { window, from, to: frame })
+                continue
+            }
+        }
+        at_once.push(step)
+    }
+    (at_once, core.Glide { windows, since: now })
+}
+
+/// Where `window` is, among what is known.
+priv fn glide_known(known: [(u64, core.Rect)], window: u64) -> Option<core.Rect> {
+    for k in known { if k.0 == window { return .Some(k.1) } }
+    .None
+}
+
+/// Moves of less than two points are not worth a glide.
+priv fn glide_far(a: core.Rect, b: core.Rect) -> bool {
+    (a.x - b.x).abs() >= 2.0 || (a.y - b.y).abs() >= 2.0 || (a.w - b.w).abs() >= 2.0 || (a.h - b.h).abs() >= 2.0
+}
+
+pub fn Glide.is_empty(g: core.Glide) -> bool { g.windows.is_empty() }
+
+/// Whether the glide's time is up at `now`. A clock that went back ends it too.
+pub fn Glide.over(g: core.Glide, now: f64) -> bool { now >= g.since + core.GLIDE_SECONDS || now < g.since }
+
+/// Where each window should be at `now`. Once the time is up, that is where it was sent.
+pub fn Glide.at(g: core.Glide, now: f64) -> Vec<core.Step> {
+    if g.over(now) { return g.landed() }
+    let t = core.ease_out((now - g.since) / core.GLIDE_SECONDS)
+    [core.Step.Place { window: w.window, frame: w.from.toward(w.to, t) } for w in g.windows]
+}
+
+/// Every window where it was sent, for a glide that ends early.
+pub fn Glide.landed(g: core.Glide) -> Vec<core.Step> { [core.Step.Place { window: w.window, frame: w.to } for w in g.windows] }
+
+/// The places a glide's windows have, or will have once it ends, on top of what was known: for the next glide's start.
+pub fn Glide.known(g: core.Glide, known: [(u64, core.Rect)]) -> Vec<(u64, core.Rect)> {
+    let out = [k for k in known if !g.windows.any({ w => w.window == k.0 })]
+    for w in g.windows { out.push((w.window, w.to)) }
+    out
+}
