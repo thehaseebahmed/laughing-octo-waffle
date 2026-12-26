@@ -27,17 +27,18 @@ pub fn preferences(p: core.Preferences, launcher: core.Palette, icons: [ui.Image
     }
 }
 
-priv fn words(mut v: ui.View<core.Wish>, face: view.Face, size: f32, ink: u32) -> ui.StyleId { v.style(ui.Style { font: face.font(size), color: .Some(view.solid(ink)) }) }
+priv fn words(mut v: ui.View<core.Wish>, c: view.Colors, face: view.Face, size: f32, ink: u32) -> ui.StyleId { v.style(ui.Style { font: c.font(face, size), color: .Some(view.solid(ink)) }) }
 
 priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look) {
     let c = look.colors()
     let above = if look.mac { view.MAC_BUTTONS_H } else { 0.0 }
     // A desktop that tiles its windows goes below the least size. The signs alone leave room for the rows then.
     let tight = v.width() < view.SETTINGS_LEAST_W
-    let name = words(mut v, Face.Bold, 20.0, c.ink)
-    let still = words(mut v, Face.Regular, 13.0, c.ink)
-    let plain = v.style(ui.Style { radius: view.ROW_RADIUS, hover_bg: .Some(view.solid(c.slab_hover)) })
-    let picked = v.style(ui.Style { radius: view.ROW_RADIUS, bg: .Some(view.solid(c.slab)) })
+    let name = words(mut v, c, .Bold, 20.0, c.ink)
+    let still = words(mut v, c, .Regular, 13.0, c.ink)
+    let plain = v.style(ui.Style { radius: c.skin.row, hover_bg: .Some(view.solid(c.slab_hover)) })
+    let k = c.row(true)
+    let picked = v.style(ui.Style { radius: c.skin.row, bg: .Some(view.solid(k.slab)) })
     v.col("tabs", ui.Box { w: .Fixed { pt: if tight { view.SIDEBAR_TIGHT_W } else { view.SIDEBAR_W } }, h: .Fill, pad: ui.Insets.xy(10.0, view.PANE_PAD), gap: 2.0 }) { mut v =>
         v.row("head", ui.Box { h: .Fixed { pt: 44.0 + above }, pad: ui.Insets { top: above, ..ui.Insets.xy(view.ROW_PAD_X, 0.0) } }) { mut v => if !tight { v.text("title", "Settings", name) } }
         for i in 0..core.TABS.len() {
@@ -45,9 +46,9 @@ priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look)
             let here = tab == p.tab
             v.row_ix(i, ui.Box { h: .Fixed { pt: 34.0 }, pad: ui.Insets.xy(view.ROW_PAD_X, 0.0), gap: view.ROW_GAP, align: .Center, style: if here { picked } else { plain } }) { mut v =>
                 v.on_click(.Go { tab })
-                tab_sign(mut v, "sign", tab, view.solid(if here { c.blood_text } else { c.ink_dim }))
+                tab_sign(mut v, "sign", tab, view.solid(if !here { c.ink_dim } else if c.picked == c.slab { c.accent } else { k.ink }))
                 if tight { return }
-                if here { view.marker(mut v, "marker", tab.title(), 13.0, 180.0, c) } else { v.text("title", tab.title(), still) }
+                if here && !c.skin.torn { v.text("title", tab.title(), words(mut v, c, .Bold, 13.0, k.ink)) } else if here { view.marker(mut v, "marker", tab.title(), 13.0, 180.0, k) } else { v.text("title", tab.title(), still) }
             }
         }
     }
@@ -57,8 +58,18 @@ priv fn sidebar(mut v: ui.View<core.Wish>, p: core.Preferences, look: view.Look)
 priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Color) {
     match tab {
         .General | .Welcome => view.kind_sign(mut v, key, .SystemSetting, ink)
+        .SystemSettings => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
+            let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+            ctx.arc(ui.canvas.Pt.new(7.0, 7.0), 2.2, 0.0, 6.2832, line)
+            ctx.arc(ui.canvas.Pt.new(7.0, 7.0), 4.5, 0.0, 6.2832, line)
+            for i in 0..8 {
+                let a = i.to_f32() * 0.7854
+                ctx.line(ui.canvas.Pt.new(7.0 + 4.5 * std.f32.cos(a), 7.0 + 4.5 * std.f32.sin(a)), ui.canvas.Pt.new(7.0 + 6.3 * std.f32.cos(a), 7.0 + 6.3 * std.f32.sin(a)), line)
+            }
+        }
         .Commands => view.kind_sign(mut v, key, .Command, ink)
         .Clipboard => view.form_sign(mut v, key, .Prose, ink)
+        .Emoji => view.smile_sign(mut v, key, ink)
         .Files => view.file_sign(mut v, key, .Folder, 14.0, ink)
         .Applications => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
             let line = ui.canvas.StrokeStyle { width: 1.5, ink }
@@ -76,8 +87,8 @@ priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Col
 
 priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Palette, icons: [ui.ImageId], look: view.Look, on: core.System) {
     let c = look.colors()
-    let title = words(mut v, Face.Bold, 15.0, c.ink)
-    let trouble = words(mut v, Face.Regular, 11.0, c.blood_text)
+    let title = words(mut v, c, .Bold, 15.0, c.ink)
+    let trouble = words(mut v, c, .Regular, 11.0, c.blood_text)
     v.row("head", ui.Box { h: .Fixed { pt: 52.0 }, pad: ui.Insets.xy(view.PANE_PAD, 0.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
         v.text("title", p.tab.title(), title)
         v.space()
@@ -101,20 +112,20 @@ priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pale
 }
 
 priv fn group_head(mut v: ui.View<core.Wish>, title: str, first: bool, c: view.Colors) {
-    let ink = words(mut v, Face.Medium, 11.0, c.ink_dim)
+    let ink = words(mut v, c, .Medium, 11.0, c.ink_dim)
     let pad = ui.Insets { left: view.ROW_GAP, top: 0.0, right: 0.0, bottom: 6.0, specified: true }
-    v.col("title", ui.Box { h: .Fixed { pt: if first { 22.0 } else { 38.0 } }, justify: .End, pad }) { mut v => v.text("words", title.upper(), ink) }
+    v.col("title", ui.Box { h: .Fixed { pt: if first { 22.0 } else { 38.0 } }, justify: .End, pad }) { mut v => v.text("words", c.heading(title), ink) }
 }
 
 priv fn sheet(mut v: ui.View<core.Wish>, key: str, c: view.Colors, rows: |mut ui.View<core.Wish>| -> ()) {
-    let slab = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.CARD_RADIUS })
+    let slab = v.style(ui.Style { bg: .Some(view.solid(c.slab_hover)), border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: c.skin.card })
     v.col(key, ui.Box { w: .Fill, h: .Hug, style: slab }) { mut v => rows(mut v) }
 }
 
 priv fn setting(mut v: ui.View<core.Wish>, i: u64, r: core.Row, p: core.Preferences, look: view.Look) {
     let c = look.colors()
-    let title = words(mut v, Face.Regular, 13.0, c.ink)
-    let note = words(mut v, Face.Regular, 11.0, c.ink_dim)
+    let title = words(mut v, c, .Regular, 13.0, c.ink)
+    let note = words(mut v, c, .Regular, 11.0, c.ink_dim)
     let height = if r.note.is_empty() { view.SETTING_H } else { view.SETTING_NOTED_H }
     if i > 0 { divider(mut v, i, c) }
     v.row("row-$i", ui.Box { h: .Hug, min_h: height, pad: ui.Insets.xy(view.CARD_PAD, 6.0), gap: view.CARD_PAD, align: .Center }) { mut v =>
@@ -163,24 +174,25 @@ priv fn tick(mut v: ui.View<core.Wish>, on: bool, move wish: core.Wish, c: view.
 }
 
 priv fn pick(mut v: ui.View<core.Wish>, setting: core.Setting, options: [str], at: u64, c: view.Colors) {
-    let frame = v.style(ui.Style { radius: view.KEYCAP_RADIUS + 1.0, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), pad: ui.Insets.all(2.0) })
-    let here = v.style(ui.Style { radius: view.KEYCAP_RADIUS - 1.0, bg: .Some(view.solid(c.line)) })
-    let other = v.style(ui.Style { radius: view.KEYCAP_RADIUS - 1.0, hover_bg: .Some(view.solid(c.slab)) })
-    let strong = words(mut v, Face.Bold, 11.0, c.ink)
-    let faint = words(mut v, Face.Regular, 11.0, c.ink_dim)
+    let frame = v.style(ui.Style { radius: c.skin.control + 1.0, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), pad: ui.Insets.all(2.0) })
+    let here = v.style(ui.Style { radius: c.skin.control - 1.0, bg: .Some(view.solid(c.line)) })
+    let other = v.style(ui.Style { radius: c.skin.control - 1.0, hover_bg: .Some(view.solid(c.slab)) })
+    let strong = words(mut v, c, .Bold, 11.0, c.ink)
+    let faint = words(mut v, c, .Regular, 11.0, c.ink_dim)
     v.row("pick", ui.Box { w: .Hug, h: .Fixed { pt: view.CONTROL_H }, gap: 2.0, align: .Center, style: frame }) { mut v =>
         for i in 0..options.len() {
             v.row_ix(i, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets.xy(9.0, 0.0), align: .Center, style: if i == at { here } else { other } }) { mut v =>
                 v.on_click(.Pick { setting, at: i })
-                v.text("name", options[i], if i == at { strong } else { faint })
+                // Six names would not fit beside each other, and the row says the one that counts.
+                if setting == .SkinTone { v.rect("swatch", ui.Box { w: .Fixed { pt: view.SWATCH }, h: .Fixed { pt: view.SWATCH }, style: v.style(ui.Style { corners: .Capsule, bg: .Some(view.solid(view.SKIN[i])) }) }) } else { v.text("name", options[i], if i == at { strong } else { faint }) }
             }
         }
     }
 }
 
 priv fn press(mut v: ui.View<core.Wish>, label: str, able: bool, danger: bool, move wish: core.Wish, c: view.Colors) {
-    let frame = v.style(ui.Style { radius: view.KEYCAP_RADIUS, border_w: view.HAIRLINE, border: .Some(view.solid(if danger { c.blood_text } else { c.line })), hover_bg: if able { .Some(view.solid(c.line)) } else { .None } })
-    let ink = words(mut v, Face.Medium, 11.0, if danger { c.blood_text } else if able { c.ink } else { c.ink_faint })
+    let frame = v.style(ui.Style { radius: c.skin.control, border_w: view.HAIRLINE, border: .Some(view.solid(if danger { c.blood_text } else { c.line })), hover_bg: if able { .Some(view.solid(c.line)) } else { .None } })
+    let ink = words(mut v, c, .Medium, 11.0, if danger { c.blood_text } else if able { c.ink } else { c.ink_faint })
     v.row("press", ui.Box { w: .Hug, h: .Fixed { pt: view.CONTROL_H }, pad: ui.Insets.xy(10.0, 0.0), align: .Center, style: frame }) { mut v =>
         if able { v.on_click(move wish) }
         v.text("label", label, ink)
@@ -190,8 +202,8 @@ priv fn press(mut v: ui.View<core.Wish>, label: str, able: bool, danger: bool, m
 /// The shortcut, or what to do for a new one. While it waits it takes every key.
 priv fn keys_of(mut v: ui.View<core.Wish>, caps: [str], waiting: bool, look: view.Look) {
     let c = look.colors()
-    let frame = v.style(ui.Style { radius: view.KEYCAP_RADIUS, border_w: view.HAIRLINE, border: .Some(view.solid(if waiting { c.blood_text } else { c.line })), hover_bg: .Some(view.solid(c.slab)) })
-    let ink = words(mut v, Face.Regular, 11.0, if waiting { c.ink } else { c.ink_dim })
+    let frame = v.style(ui.Style { radius: c.skin.control, border_w: view.HAIRLINE, border: .Some(view.solid(if waiting { c.accent } else { c.line })), hover_bg: .Some(view.solid(c.slab)) })
+    let ink = words(mut v, c, .Regular, 11.0, if waiting { c.ink } else { c.ink_dim })
     v.row("keys", ui.Box { w: .Hug, h: .Fixed { pt: view.CONTROL_H + 2.0 }, min_w: view.NAME_W, pad: ui.Insets.xy(8.0, 0.0), align: .Center, justify: .Center, style: frame }) { mut v =>
         if waiting { v.text("words", "Press the new keys…", ink) } else if caps.is_empty() { v.text("words", "Record a shortcut", ink) } else { view.caps(mut v, "caps", caps, c) }
     }
@@ -243,15 +255,24 @@ pub fn pressed(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> str {
 priv fn listed(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Palette, icons: [ui.ImageId], look: view.Look) {
     let c = look.colors()
     let s = launcher.settings
-    let on = if p.tab == .Applications { s.apps } else { s.commands }
-    let quiet = words(mut v, Face.Regular, 13.0, c.ink_dim)
+    let on = match p.tab {
+        .Applications => s.apps
+        .SystemSettings => s.system_settings
+        _ => s.commands
+    }
+    let prompt: str = match p.tab {
+        .Applications => "Search applications…"
+        .SystemSettings => "Search system settings…"
+        _ => "Search commands…"
+    }
+    let quiet = words(mut v, c, .Regular, 13.0, c.ink_dim)
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
-    let field = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if p.filter.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(c.blood)), pad: ui.Insets.xy(0.0, 0.0) })
+    let field = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: clear, pressed_border: clear, color: .Some(view.solid(if p.filter.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(if c.skin.torn { c.blood } else { c.accent })), pad: ui.Insets.xy(0.0, 0.0) })
     v.rect("gap", ui.Box { h: .Fixed { pt: 16.0 } })
     sheet(mut v, "list", c) { mut v =>
         v.row("filter", ui.Box { h: .Fixed { pt: view.LISTED_H }, pad: ui.Insets.xy(view.CARD_PAD, 0.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
             view.search_icon(mut v, "icon", 16.0, view.solid(c.ink_dim))
-            v.field("search", if p.tab == .Applications { "Search applications…" } else { "Search commands…" }, p.filter, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(Face.Regular.font(13.0)), style: field }) { move text => .Filter { text: move text } }
+            v.field("search", prompt, p.filter, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(c.font(.Regular, 13.0)), style: field }) { move text => .Filter { text: move text } }
         }
         let rows = launcher.listed(p.tab, p.filter)
         if rows.is_empty() {
@@ -267,8 +288,8 @@ priv fn listed(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pa
 
 priv fn one(mut v: ui.View<core.Wish>, e: core.Entry, choice: core.Choice, on: bool, icon: ui.ImageId, p: core.Preferences, c: view.Colors) {
     let found = on && choice.shown
-    let title = words(mut v, Face.Regular, 13.0, if found { c.ink } else { c.ink_faint })
-    let note = words(mut v, Face.Regular, 11.0, c.ink_dim)
+    let title = words(mut v, c, .Regular, 13.0, if found { c.ink } else { c.ink_faint })
+    let note = words(mut v, c, .Regular, 11.0, c.ink_dim)
     v.row("one-${e.id}", ui.Box { h: .Fixed { pt: view.LISTED_H }, pad: ui.Insets.xy(view.CARD_PAD, 0.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
         if icon.is_none() { view.tile(mut v, e, c) } else { v.image("tile", ui.Size { w: view.ROW_ICON, h: view.ROW_ICON }, icon) }
         v.text("title", e.title, title)
@@ -280,17 +301,17 @@ priv fn one(mut v: ui.View<core.Wish>, e: core.Entry, choice: core.Choice, on: b
 }
 
 priv fn other_name(mut v: ui.View<core.Wish>, e: core.Entry, alias: str, p: core.Preferences, c: view.Colors) {
-    let frame = ui.Style { radius: view.KEYCAP_RADIUS, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), pad: ui.Insets.xy(8.0, 0.0) }
+    let frame = ui.Style { radius: c.skin.control, border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), pad: ui.Insets.xy(8.0, 0.0) }
     let size: ui.Box = ui.Box { w: .Fixed { pt: view.NAME_W }, h: .Fixed { pt: view.CONTROL_H }, align: .Center }
     if p.naming.clone() is .Some((id, text)) && id == e.id {
         let clear: Option<ui.Color> = .Some(ui.Color.clear())
-        let field = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: .Some(view.solid(c.blood_text)), pressed_border: .Some(view.solid(c.blood_text)), color: .Some(view.solid(if text.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(c.blood)), ..frame })
-        v.field("name", "Another name", text, ui.FieldSpec { w: .Fixed { pt: view.NAME_W }, h: .Fixed { pt: view.CONTROL_H }, font: .Some(Face.Regular.font(11.0)), style: field }) { move text => .Rename { text: move text } }
+        let field = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, border: .Some(view.solid(c.accent)), pressed_border: .Some(view.solid(c.accent)), color: .Some(view.solid(if text.is_empty() { c.ink_faint } else { c.ink })), caret_ink: .Some(view.solid(if c.skin.torn { c.blood } else { c.accent })), ..frame })
+        v.field("name", "Another name", text, ui.FieldSpec { w: .Fixed { pt: view.NAME_W }, h: .Fixed { pt: view.CONTROL_H }, font: .Some(c.font(.Regular, 11.0)), style: field }) { move text => .Rename { text: move text } }
         v.on_key(ui.KeyIn.Enter, ui.Mods {}, .Named)
         return
     }
     let box_ = v.style(ui.Style { hover_bg: .Some(view.solid(c.slab)), ..frame })
-    let ink = words(mut v, Face.Regular, 11.0, if alias.is_empty() { c.ink_faint } else { c.ink })
+    let ink = words(mut v, c, .Regular, 11.0, if alias.is_empty() { c.ink_faint } else { c.ink })
     v.row("name-now", ui.Box { style: box_, ..size }) { mut v =>
         v.on_click(.Name { id: e.id.clone() })
         v.text("name", if alias.is_empty() { "Add another name" } else { alias.clone() }, ink)

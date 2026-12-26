@@ -33,6 +33,24 @@ pub fn locale_names(locale: str) -> Vec<str> {
 
 /// None for anything a person should not see in a list of apps. `desktops` is `XDG_CURRENT_DESKTOP`, split.
 pub fn DesktopEntry.parse(text: str, path: str, locales: [str], desktops: [str]) -> Option<core.DesktopEntry> {
+    let keys = read_section(text)
+    if lookup(keys, "Type") != "Application" || lookup(keys, "NoDisplay") == "true" || lookup(keys, "Hidden") == "true" { return .None }
+    build_entry(keys, path, locales, desktops)
+}
+
+/// Parses a `NoDisplay=true` `.desktop` file in `Categories=Settings` that does not ask for administrator rights.
+/// Files without `NoDisplay=true` return None so they stay applications instead of showing twice.
+pub fn DesktopEntry.parse_setting(text: str, path: str, locales: [str], desktops: [str]) -> Option<core.DesktopEntry> {
+    let keys = read_section(text)
+    if lookup(keys, "Type") != "Application" || lookup(keys, "NoDisplay") != "true" || lookup(keys, "Hidden") == "true" { return .None }
+    if !list_of(lookup(keys, "Categories")).contains("Settings") { return .None }
+    if lookup(keys, "X-KDE-RootOnly") == "true" || lookup(keys, "X-KDE-SubstituteUID") == "true" { return .None }
+    let entry = build_entry(keys, path, locales, desktops) ?? return .None
+    if core.is_admin_command(entry.argv) { return .None }
+    .Some(entry)
+}
+
+priv fn read_section(text: str) -> Vec<(str, str)> {
     let keys: Vec<(str, str)> = []
     let inside = false
     for raw in text.split("\n") {
@@ -48,7 +66,10 @@ pub fn DesktopEntry.parse(text: str, path: str, locales: [str], desktops: [str])
         let (key, value) = split_at(line, "=")
         keys.push((key.trim(), value.trim()))
     }
-    if lookup(keys, "Type") != "Application" || lookup(keys, "NoDisplay") == "true" || lookup(keys, "Hidden") == "true" { return .None }
+    keys
+}
+
+priv fn build_entry(keys: [(str, str)], path: str, locales: [str], desktops: [str]) -> Option<core.DesktopEntry> {
     let only = list_of(lookup(keys, "OnlyShowIn"))
     if !only.is_empty() && !shares(only, desktops) { return .None }
     if shares(list_of(lookup(keys, "NotShowIn")), desktops) { return .None }
