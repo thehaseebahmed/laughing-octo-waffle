@@ -1,0 +1,88 @@
+{
+  "general": {
+    "launcherShortcut": "ctrl+f8",
+    "showInTray": true,
+    "launchAtLogin": false,
+    "popToRootSeconds": 0,
+    "escapeKeyBehavior": "navigateBackOrClose"
+  },
+  "appearance": {
+    "theme": "light",
+    "style": "orlok",
+    "followCursorAcrossDisplays": true,
+    "compactMode": false
+  },
+  "calculator": {
+    "numberStyle": "english"
+  },
+  "search": {
+    "showsSuggestions": true,
+    "sensitivity": "medium"
+  },
+  "applications": {
+    "enabled": true,
+    "apps": {
+      "proof.desktop": {
+        "shortcut": null,
+        "alias": "zz",
+        "showInLauncher": true
+      },
+      "new.desktop": {
+        "shortcut": null,
+        "alias": null,
+        "showInLauncher": false
+      }
+    }
+  },
+  "systemSettings": {
+    "enabled": true,
+    "panes": {}
+  },
+  "commands": {
+    "builtInEnabled": true,
+    "builtIn": {}
+  },
+  "quicklinks": {
+    "enabled": true
+  },
+  "systemActions": {
+    "enabled": true
+  },
+  "clipboard": {
+    "enabled": true,
+    "retentionDays": 90,
+    "defaultAction": "paste",
+    "disabledApps": []
+  },
+  "fileSearch": {
+    "enabled": false,
+    "scopes": [
+      "/home/runner/work/orlok/orlok/out/driven/files"
+    ],
+    "ignorePatterns": [],
+    "removedDefaultPatterns": [],
+    "includesHiddenFiles": false,
+    "showInLauncher": true
+  },
+  "emoji": {
+    "enabled": true,
+    "columns": 8,
+    "skinTone": "none"
+  },
+  "windows": {
+    "enabled": false
+  },
+  "windowManagement": {
+    "enabled": false,
+    "gap": 0,
+    "cycle": "off",
+    "customSizes": []
+  },
+  "ai": {
+    "enabled": false,
+    "keepsChats": true,
+    "pi": "ask",
+    "model": null,
+    "keys": []
+  }
+}

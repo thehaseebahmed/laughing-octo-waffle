@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "$*" >> "/home/runner/work/orlok/orlok/out/driven/zenity.txt"
+echo "/home/runner/work/orlok/orlok/out/driven/exported.json"
