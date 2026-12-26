@@ -7,8 +7,12 @@ namespace core
 pub struct WindowRecord {
     /// Where the window was before Orlok first moved it.
     pub restore: core.Rect
+    /// Restore goes back into full screen rather than to `restore`.
+    pub restores_full: bool = false
     /// Where it was seen after the last move, not where it was sent.
     pub applied: core.Rect
+    /// Orlok left it in full screen.
+    pub applied_full: bool = false
     /// None for a size of one's own, which never cycles.
     pub command: Option<core.WindowCommand>
     pub tile: Option<core.WindowCommand>
@@ -26,6 +30,8 @@ pub struct WindowDecision {
     /// The display the chain began on, which the cycle of displays counts from.
     pub origin: u64
     pub restore: core.Rect
+    /// Restore puts it back into full screen.
+    pub restores_full: bool = false
     /// False the first time: there is nothing to go back to, so Restore does nothing.
     pub can_restore: bool
     /// Only while the window is where a tile, or a move of one to another display, left it.
@@ -65,13 +71,20 @@ pub fn WindowMemory.decide(m: core.WindowMemory, key: u64, command: core.WindowC
 
 /// The same for a size of one's own, as None.
 pub fn WindowMemory.decide_for(m: core.WindowMemory, key: u64, command: Option<core.WindowCommand>, now_at: core.Rect, screen: u64, length: i64, now: f64) -> core.WindowDecision {
-    let .Some(r) = m.record(key) else { return core.WindowDecision { step: 0, origin: screen, restore: now_at, can_restore: false, last_tile: .None } }
+    m.decide_full(key, command, now_at, screen, length, now, false)
+}
+
+/// The same, knowing whether the window is in the system's own full screen now. One that is, where Orlok did not leave it
+/// so, was put there by hand, and starts over with full screen to go back to.
+pub fn WindowMemory.decide_full(m: core.WindowMemory, key: u64, command: Option<core.WindowCommand>, now_at: core.Rect, screen: u64, length: i64, now: f64, full: bool) -> core.WindowDecision {
+    let .Some(r) = m.record(key) else { return core.WindowDecision { step: 0, origin: screen, restore: now_at, restores_full: full, can_restore: false, last_tile: .None } }
     // Against where it was seen, never where it was sent: terminals round to whole letters.
-    if !frames_near(now_at, r.applied) { return core.WindowDecision { step: 0, origin: screen, restore: now_at, can_restore: true, last_tile: .None } }
+    let untouched = if full { r.applied_full } else { frames_near(now_at, r.applied) }
+    if !untouched { return core.WindowDecision { step: 0, origin: screen, restore: now_at, restores_full: full, can_restore: true, last_tile: .None } }
     let expired = if m.timeout is .Some(t) { now - r.at > t } else { false }
     // A length of 1 is both a command that does not cycle and cycling switched off.
     let goes_on = length > 1 && command == r.command && screen == r.screen && !expired
-    core.WindowDecision { step: if goes_on { (r.step + 1) % length } else { 0 }, origin: if goes_on { r.origin } else { screen }, restore: r.restore, can_restore: true, last_tile: r.tile }
+    core.WindowDecision { step: if goes_on { (r.step + 1) % length } else { 0 }, origin: if goes_on { r.origin } else { screen }, restore: r.restore, restores_full: r.restores_full, can_restore: true, last_tile: r.tile }
 }
 
 /// Keeps what really happened. `applied` is read back from the window, not assumed.
@@ -80,9 +93,20 @@ pub fn WindowMemory.commit(mut m: core.WindowMemory, key: u64, command: core.Win
 }
 
 pub fn WindowMemory.commit_for(mut m: core.WindowMemory, key: u64, command: Option<core.WindowCommand>, tile: Option<core.WindowCommand>, d: core.WindowDecision, applied: core.Rect, screen: u64, now: f64) {
+    m.commit_full(key, command, tile, d, applied, screen, now, false)
+}
+
+/// `full` when Orlok left the window in full screen, as Restore can.
+pub fn WindowMemory.commit_full(mut m: core.WindowMemory, key: u64, command: Option<core.WindowCommand>, tile: Option<core.WindowCommand>, d: core.WindowDecision, applied: core.Rect, screen: u64, now: f64, full: bool) {
     m.forget(key)
-    m.records.push((key, core.WindowRecord { restore: d.restore, applied, command, tile, step: d.step, screen, origin: d.origin, at: now }))
+    m.records.push((key, core.WindowRecord { restore: d.restore, restores_full: d.restores_full, applied, applied_full: full, command, tile, step: d.step, screen, origin: d.origin, at: now }))
     while m.records.len() > m.capacity { m.records = [m.records[i] for i in 1..m.records.len()] }
+}
+
+/// Full screen breaks the chain of a cycle but keeps the restore point: the next press starts over on the display the
+/// window is on.
+pub fn WindowMemory.forget_cycle(mut m: core.WindowMemory, key: u64, full: bool) {
+    m.records = [(k, if k == key { core.WindowRecord { step: 0, origin: r.screen, applied_full: full, ..r } } else { r }) for (k, r) in m.records]
 }
 
 pub fn WindowMemory.forget(mut m: core.WindowMemory, key: u64) {

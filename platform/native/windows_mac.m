@@ -212,7 +212,7 @@ uint64_t orlok_front_window(uint8_t *out, uint64_t room) {
         if (front_ref) CFRelease(front_ref);
         front_ref = w;
         front_key++;
-        NSMutableString *text = [NSMutableString stringWithFormat:@"%llu\t%.0f\t%.0f\t%.0f\t%.0f\n", front_key, f.origin.x, f.origin.y, f.size.width, f.size.height];
+        NSMutableString *text = [NSMutableString stringWithFormat:@"%llu\t%.0f\t%.0f\t%.0f\t%.0f\t%d\n", front_key, f.origin.x, f.origin.y, f.size.width, f.size.height, flag(w, CFSTR("AXFullScreen")) ? 1 : 0];
         NSArray<NSScreen *> *screens = NSScreen.screens;
         CGFloat top = screens.count ? NSMaxY(screens[0].frame) : 0;
         for (NSScreen *s in screens) {
@@ -249,4 +249,30 @@ uint32_t orlok_window_place(uint64_t handle, int64_t x, int64_t y, int64_t w, in
     if (was) AXUIElementSetAttributeValue(owner, CFSTR("AXEnhancedUserInterface"), kCFBooleanTrue);
     CFRelease(owner);
     return moved == kAXErrorSuccess;
+}
+
+uint32_t orlok_window_full_able(void) { return 1; }
+
+// As Tinycast's WindowMover does: AXFullScreen, or its green button where that cannot be set. Waits up to two seconds
+// for the state, polling every 0.1 s, and then for the animation, which the state does not wait for.
+uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) {
+    if (!front_ref || handle != front_key) return 0;
+    if (flag(front_ref, CFSTR("AXFullScreen")) == (on != 0)) return 1;
+    Boolean settable = false;
+    AXUIElementIsAttributeSettable(front_ref, CFSTR("AXFullScreen"), &settable);
+    AXError asked = kAXErrorFailure;
+    if (settable) asked = AXUIElementSetAttributeValue(front_ref, CFSTR("AXFullScreen"), on ? kCFBooleanTrue : kCFBooleanFalse);
+    if (asked != kAXErrorSuccess) {
+        AXUIElementRef button = (AXUIElementRef)copy_value(front_ref, kAXFullScreenButtonAttribute);
+        if (!button) return 0;
+        asked = AXUIElementPerformAction(button, kAXPressAction);
+        CFRelease(button);
+        if (asked != kAXErrorSuccess) return 0;
+    }
+    AXUIElementSetMessagingTimeout(front_ref, 0.5f);
+    BOOL done = NO;
+    for (int i = 0; i < 20 && !done; i++) { usleep(100000); done = flag(front_ref, CFSTR("AXFullScreen")) == (on != 0); }
+    AXUIElementSetMessagingTimeout(front_ref, 0);
+    if (done) usleep(750000);
+    return done;
 }

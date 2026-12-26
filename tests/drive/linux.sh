@@ -739,6 +739,17 @@ sleep 1; move "writing desk"
 shot 76-own-size
 move "restore"
 [ "$(placed)" = "$began" ] || fail "Restore after a size of one's own put the window at $(placed), not back at $began"
+# Toggle Fullscreen asks the window manager for full screen. Left Half then takes the window out of it first, and
+# Restore goes back to where it began, since Orlok put it in full screen.
+full() { xprop -id "$mover" _NET_WM_STATE | grep -q _NET_WM_STATE_FULLSCREEN; }
+move "toggle fullscreen"
+full || fail "Toggle Fullscreen did not put the window in full screen"
+shot 77-fullscreen
+move "left half"
+full && fail "Left Half left the window in full screen"
+[ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "Left Half from full screen put the window at $(placed), not $wx $wy $((mid - wx)) $wh"
+move "restore"
+[ "$(placed)" = "$began" ] || fail "Restore after full screen put the window at $(placed), not back at $began"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

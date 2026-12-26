@@ -41,6 +41,10 @@ pub extern service Apps {
     fn place_window(handle: u64, x: i64, y: i64, w: i64, h: i64) -> u32 = "orlok_window_place"
     /// Whether one app may move the windows of others here. Wayland lets none.
     fn window_moves_able() -> u32 = "orlok_window_moves_able"
+    /// Puts the window `front_window` named into the system's own full screen, or out of it, and answers once it is.
+    fn window_fullscreen(handle: u64, on: u32) -> u32 = "orlok_window_fullscreen"
+    /// Whether windows here have a full screen of the system's own. Windows has none.
+    fn window_full_able() -> u32 = "orlok_window_full_able"
 }
 
 const MACOS: u8 = 1
