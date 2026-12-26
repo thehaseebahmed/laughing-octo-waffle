@@ -24,6 +24,8 @@ enum Msg {
     Arrived
     /// The shortcut of the row at this place in `rows_held` was pressed.
     Row { at: u64 }
+    /// Time to move the windows that glide a little further.
+    Glide
 }
 
 struct State {
@@ -71,6 +73,11 @@ struct State {
     tiling: core.Tiling = core.Tiling {}
     tiling_able: Option<bool> = .None
     windows_changed: bool = false
+    /// Windows sliding into their places, where each window is or is going, and how many frames were too slow for 60 a
+    /// second. Enough slow frames and windows jump instead.
+    glide: core.Glide = core.Glide {}
+    known: Vec<(u64, core.Rect)> = []
+    slow_glides: u64 = 0
     /// The way back as last written, and whether a start looked for one left behind.
     ledger: core.Ledger = core.Ledger {}
     ledger_checked: bool = false
@@ -1116,7 +1123,7 @@ priv fn State.read_windows(mut s: State) needs { platform.Apps, std.sys.Stdio } 
 /// Tiling (#65). Switched on, the watch starts and each change of windows runs a round; switched off, the watch stops
 /// and every window goes back where it was. A desktop where the watch cannot run says so in the settings. The way back
 /// is on disk before any window moves, and a start that finds one left by a run that ended badly uses it first.
-priv fn State.tile(mut s: State) needs { platform.Apps, platform.Tray, std.sys.Fs, std.sys.Stdio } {
+priv fn State.tile(mut s: State) needs { platform.Apps, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if s.demo { return }
     if !s.ledger_checked {
         s.ledger_checked = true
@@ -1139,8 +1146,13 @@ priv fn State.tile(mut s: State) needs { platform.Apps, platform.Tray, std.sys.F
     }
     s.palette.settings.tiling_able = s.tiling_able ?? true
     if s.tiling_able != .Some(true) || !s.windows_changed { return }
+    // Gliding windows tell the watch that they moved. The round waits until they are in their places.
+    if !s.glide.is_empty() && !s.glide.over(now()) { return }
     s.windows_changed = false
     let .Some(report) = platform.tiling_report() else { return }
+    // A glide still on its way lands first: the round starts from where its windows were sent.
+    s.land_glide()
+    s.known = [(w.window, w.frame) for w in report.windows if !w.hidden]
     let (t, steps) = s.tiling.round(report)
     s.tiling = t
     // Nothing moves before the way back is written. If it cannot be written, nothing moves.
@@ -1149,8 +1161,42 @@ priv fn State.tile(mut s: State) needs { platform.Apps, platform.Tray, std.sys.F
         if !platform.remember_ledger(s.folder, l) { say("${core.SLUG}: cannot write in ${s.folder}, so tiling moves nothing"); return }
         s.ledger = l
     }
-    for step in steps { tile_step(step) }
+    s.tile_steps(steps)
     s.draw_border()
+}
+
+/// Carries out a round's steps. Moves glide where the windows' places are known and frames have kept 60 a second;
+/// everything else happens at once.
+priv fn State.tile_steps(mut s: State, steps: [core.Step]) needs { platform.Apps, std.sys.Clock, std.sys.Stdio } {
+    if s.slow_glides >= core.GLIDE_SLOW_FRAMES {
+        for step in steps { tile_step(step) }
+    } else {
+        let (now_steps, glide) = core.glide_of(steps, s.known, now())
+        for step in now_steps { tile_step(step) }
+        s.glide = glide
+        s.tend_glide()
+    }
+    for step in steps { if step is .Place { window, frame } { s.known = [k for k in s.known if k.0 != window]; s.known.push((window, frame)) } }
+}
+
+/// Moves the gliding windows to where they should be now. A frame too slow for 60 a second lands them at once.
+priv fn State.tend_glide(mut s: State) needs { platform.Apps, std.sys.Clock, std.sys.Stdio } {
+    if s.glide.is_empty() { return }
+    let from = now()
+    let over = s.glide.over(from)
+    for step in s.glide.at(from) { tile_step(step) }
+    if over { s.glide = core.Glide {}; return }
+    if now() - from > core.GLIDE_FRAME_LIMIT {
+        s.slow_glides += 1
+        if s.slow_glides == core.GLIDE_SLOW_FRAMES { say("${core.SLUG}: moving windows here is too slow to glide, so they jump") }
+        s.land_glide()
+    }
+}
+
+/// Every gliding window where it was sent, at once.
+priv fn State.land_glide(mut s: State) needs { platform.Apps } {
+    for step in s.glide.landed() { tile_step(step) }
+    s.glide = core.Glide {}
 }
 
 /// Orlok's red around the window with the focus, moved only when its place changed.
@@ -1165,7 +1211,7 @@ priv fn State.draw_border(mut s: State) needs { platform.Apps, platform.Tray } {
 }
 
 /// A command from a row. The round that the launcher's going away starts has already taken in the window in front.
-priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform.Apps, platform.Tray, std.sys.Fs, std.sys.Stdio } {
+priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform.Apps, platform.Tray, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if s.tiling_able != .Some(true) { return }
     if s.windows_changed { s.tile() }
     let (t, steps) = s.tiling.command(c)
@@ -1175,13 +1221,15 @@ priv fn State.tile_command(mut s: State, c: core.TilingCommand) needs { platform
         if !platform.remember_ledger(s.folder, l) { say("${core.SLUG}: cannot write in ${s.folder}, so tiling moves nothing"); return }
         s.ledger = l
     }
-    for step in steps { tile_step(step) }
+    s.land_glide()
+    s.tile_steps(steps)
     s.draw_border()
 }
 
 /// Every window back where it was, the watch stopped and the way back thrown away: for switching off and for quitting.
 priv fn State.stop_tiling(mut s: State) needs { platform.Apps, platform.Tray, std.sys.Fs } {
     if s.tiling_able != .Some(true) { return }
+    s.land_glide()
     if platform.tiling_report() is .Some(r) { for step in s.tiling.put_back(r) { tile_step(step) } }
     let _ = platform.Apps.tiling_watch(0)
     let _ = platform.Apps.tiling_border(0, 0, 0, 0, 0, 0)
@@ -1461,6 +1509,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             shell.on_close(.Wish { wish: .Close })
             if s.window_due > 0 || s.window_wants() is .Some { shell.every("window", std.time.millis(10), .Tick) }
         }
+        // Only while windows glide: otherwise nothing wakes the program for tiling.
+        if !s.glide.is_empty() { shell.every("glide", std.time.millis(core.GLIDE_EVERY_MS.to_i64()), .Glide) }
         if s.notice.clone() is .Some(n) {
             let (w, h) = view.notice_size(n, s.look())
             shell.window_with(Win.Notice, "${core.NAME} Notice", ui.app.WindowSpec {
@@ -1501,7 +1551,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
             .Rates => s.palette.now = now()
             // The loop looks at it after every message.
-            .Paste | .Files | .Pictures => {}
+            .Paste | .Files | .Pictures | .Glide => {}
             .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
@@ -1582,6 +1632,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.edited { s.edited = false; s.reload(mut r) }
         // After a reload, since switching tiling in the settings file wakes nothing else.
         s.tile()
+        s.tend_glide()
         // Tiling's keys follow whether tiling can run, which is only known once its watch has started.
         let keys_wanted = s.palette.settings.tiling && s.palette.settings.tiling_keys && s.tiling_able == .Some(true)
         if keys_wanted != s.tiling_keys_taken { s.tiling_keys_taken = keys_wanted; s.take_rows(mut r) }

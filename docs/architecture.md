@@ -429,6 +429,20 @@ Windows, and where no program does it, `platform/native/acts_*` asks the system.
   walks Notification Center's accessibility tree, which changes with each macOS version, and nobody here could see it
   run.
 
+## Tiling: gliding
+
+`core/glide.blood` lets windows slide into the places a round or a command gave them, in 120 ms, quick at first and
+gentle at the end. A move glides only when the window's place is known and it is at least two points away; a hidden
+window that is shown, the focus and a new window happen at once. While windows glide, a timer wakes the program 60 times
+a second, and only then: once they are in their places nothing runs. The watch hears the gliding windows move, so the
+next round waits until the glide is over and starts from where they were sent. A command, switching tiling off and
+quitting land a glide at once.
+
+Gliding keeps to where the moves table above shows 60 moves a second. Each frame times its moves: a frame that takes
+more than 8 ms lands its windows at once, and after three such frames windows jump for as long as the program runs,
+which it says once. On a Mac and on Windows the app that is moved redraws at its own speed, so a slow app can lag behind
+its frame.
+
 ## The first start, and every login
 
 - The first time somebody opens Orlok it says welcome in the settings window: the shortcut and three switches. It is there
