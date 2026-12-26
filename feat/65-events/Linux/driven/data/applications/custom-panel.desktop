@@ -3,4 +3,4 @@ Type=Application
 Name=Custom Panel
 Categories=Settings;
 NoDisplay=true
-Exec=sh -c "echo custom-panel > '/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/settings-page.txt'"
+Exec=sh -c "echo custom-panel > '/home/runner/work/orlok/orlok/out/driven/settings-page.txt'"
