@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 37 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 38 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -732,6 +732,13 @@ shot 74-right-half
 move "restore"
 [ "$(placed)" = "$began" ] || fail "Restore put the window at $(placed), not back at $began"
 shot 75-restored
+# A size of one's own, from the settings file: 600 wide, half the free height, in the top left corner.
+python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); s["windowManagement"]["customSizes"] = [{"name": "Writing Desk", "width": 600, "height": "50%", "position": "top-left"}]; json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set"
+sleep 1; move "writing desk"
+[ "$(placed)" = "$wx $wy 600 $(( (wh + 1) / 2 ))" ] || fail "the size of one's own put the window at $(placed), not $wx $wy 600 $(( (wh + 1) / 2 ))"
+shot 76-own-size
+move "restore"
+[ "$(placed)" = "$began" ] || fail "Restore after a size of one's own put the window at $(placed), not back at $began"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"

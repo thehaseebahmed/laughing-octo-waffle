@@ -253,6 +253,8 @@ pub enum Outcome {
     Window { handle: u64, pid: u64, ask: core.WindowAsk }
     /// Hide, and move or size the window that comes to the front.
     MoveWindow { command: core.WindowCommand }
+    /// The same with a size of one's own.
+    SizeWindow { size: core.WindowSize }
     Quit
 }
 
@@ -268,18 +270,27 @@ pub fn Palette.apply(mut p: core.Palette, settings: core.Settings, problems: [st
     p.dark = match settings.theme { .System => system_dark, .Light => false, .Dark => true }
     if p.settings == settings && p.problems == problems { return }
     let selected = p.entry_at(p.selected)
+    let sizes_changed = p.settings.window_sizes != settings.window_sizes
     p.settings = settings.clone()
     p.problems = problems.to_vec()
+    if sizes_changed { p.entries = p.with_sizes(p.entries); p.relink() }
     if !settings.emoji { p.drop_emoji() }
     p.arrange()
     p.select(if selected is .Some(e) { e.id } else { "" })
+}
+
+/// The entries with the sizes of one's own of the settings in place of any before.
+priv fn Palette.with_sizes(p: core.Palette, entries: [core.Entry]) -> Vec<core.Entry> {
+    let out: Vec<core.Entry> = [e.clone() for e in entries if !e.id.starts_with(core.WINDOW_SIZE_ID)]
+    for e in core.window_size_entries(p.settings.window_sizes) { out.push(e.clone()) }
+    out
 }
 
 /// Takes a new list of entries. The search and the selected entry stay where they can.
 pub fn Palette.set_entries(mut p: core.Palette, move entries: Vec<core.Entry>) {
     let selected = p.entry_at(p.selected)
     for e in entries { if !p.entries.is_empty() && p.place_of(e.id) is .None { p.new_since.push((e.id.clone(), p.now)) } }
-    p.entries = move entries
+    p.entries = p.with_sizes(entries)
     p.relink()
     p.arrange()
     p.select(if selected is .Some(e) { e.id } else { "" })
@@ -702,6 +713,7 @@ fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
     if core.WindowCommand.of_id(e.id) is .Some(command) { return .MoveWindow { command } }
+    if core.window_size_of(p.settings.window_sizes, e.id) is .Some(size) { return .SizeWindow { size } }
     if Mode.of(e.id) is .Some(mode) {
         p.push(mode)
         if e.id == core.SWITCH_WINDOWS_BACK { p.early_steps = -1 }

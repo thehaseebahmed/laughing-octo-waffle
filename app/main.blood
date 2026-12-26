@@ -63,6 +63,7 @@ struct State {
     /// What to do with the whole computer once the panel is gone.
     acting: Option<core.Act> = .None
     moving: Option<core.WindowCommand> = .None
+    sizing: Option<core.WindowSize> = .None
     window_memory: core.WindowMemory = core.WindowMemory {}
     window_moves_able: Option<bool> = .None
     /// What it says near the bottom of the screen for a moment, and where.
@@ -273,6 +274,7 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
         .OpenLink { link, values } => if s.demo { s.picked = .Some(link); s.turn = .Quit } else { s.file_wish = .OpenLink { link, values } }
         .Act { act } => if s.demo { s.picked = .Some(act.done()); s.turn = .Quit } else { s.acting = .Some(act); s.turn = .Hide { give_back: true } }
         .MoveWindow { command } => if s.demo { s.picked = .Some(command.name().clone()); s.turn = .Quit } else { s.moving = .Some(command); s.turn = .Hide { give_back: true } }
+        .SizeWindow { size } => if s.demo { s.picked = .Some(size.name.clone()); s.turn = .Quit } else { s.sizing = .Some(size); s.turn = .Hide { give_back: true } }
         .Launch { id } => {
             if s.demo {
                 s.picked = .Some(move id)
@@ -1018,7 +1020,7 @@ priv fn State.title_of(s: State, id: str) -> str {
 
 /// Moves or sizes the window that came to the front once the launcher hid, as Tinycast's WindowCommandController does:
 /// where it goes depends on where it is, what was pressed before and the display it is on.
-priv fn State.move_front(mut s: State, c: core.WindowCommand, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, std.sys.Process, std.sys.Stdio, platform.Chrome, platform.Apps } {
+priv fn State.move_front(mut s: State, command: Option<core.WindowCommand>, size: Option<core.WindowSize>, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Clock, std.sys.Process, std.sys.Stdio, platform.Chrome, platform.Apps } {
     let front = match platform.front_window() {
         .Found { front } => front
         .Nothing => { s.tell("There is no window in front to move", .Failed, mut r); return }
@@ -1026,15 +1028,20 @@ priv fn State.move_front(mut s: State, c: core.WindowCommand, mut r: ui.app.Runn
     }
     let host = core.screen_of(front.frame, front.screens) ?? return
     let cycle = s.palette.settings.window_cycle
-    let d = s.window_memory.decide(front.key, c, front.frame, host.id, core.cycle_length(c, front.screens, cycle), now())
-    if c == .Restore && !d.can_restore { s.tell("Orlok has not moved this window yet", .Failed, mut r); return }
-    let ask = core.TileAsk { command: c, window: front.frame, screens: front.screens.clone(), gap: s.palette.settings.window_gap.to_f64(), step: d.step, cycle, origin: .Some(d.origin), restore: if d.can_restore { .Some(d.restore) } else { .None }, last_tile: d.last_tile }
+    let gap = s.palette.settings.window_gap.to_f64()
+    // A size of one's own never cycles.
+    let length = if command is .Some(c) { core.cycle_length(c, front.screens, cycle) } else { 1 }
+    let d = s.window_memory.decide_for(front.key, command, front.frame, host.id, length, now())
+    if command == .Some(.Restore) && !d.can_restore { s.tell("Orlok has not moved this window yet", .Failed, mut r); return }
+    let placed: Option<core.Placement> = if command is .Some(c) {
+        core.place_window(core.TileAsk { command: c, window: front.frame, screens: front.screens.clone(), gap, step: d.step, cycle, origin: .Some(d.origin), restore: if d.can_restore { .Some(d.restore) } else { .None }, last_tile: d.last_tile })
+    } else if size is .Some(own) { own.placement(front.frame, front.screens, gap) } else { .None }
     // Nothing to do, as with one display and a move to the next.
-    let p = core.place_window(ask) ?? return
+    let p = placed ?? return
     if !platform.place_window(front.key, p.frame) { s.tell("That window could not be moved", .Failed, mut r); return }
     // Where it really went: an app may round to whole letters or keep a smallest size.
     let seen = if platform.front_window() is .Found { front: again } && again.key == front.key { again.frame } else { p.frame }
-    s.window_memory.commit(front.key, c, p.tile, d, seen, p.screen, now())
+    s.window_memory.commit_for(front.key, command, p.tile, d, seen, p.screen, now())
 }
 
 /// Lists the open windows for their screen, each with the launcher's entry for its app where one fits.
@@ -1465,7 +1472,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             if s.missing.take() is .Some(name) { s.on_clipboard = .None; s.staying = false; s.tell(core.gone_words(name), .Failed, mut r) } else { s.hand_over(mut r) }
         }
         s.go_on_pasting(mut r)
-        if s.moving.take() is .Some(c) { s.move_front(c, mut r) }
+        if s.moving.take() is .Some(c) { s.move_front(.Some(c), .None, mut r) }
+        if s.sizing.take() is .Some(size) { s.move_front(.None, .Some(size), mut r) }
         if s.acting.take() is .Some(act) {
             let answer = if act == .QuitAll { s.quit_all() } else { platform.perform(act, system(), s.system_dark) }
             let (words, tone) = act.told(answer, system())

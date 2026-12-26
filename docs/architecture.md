@@ -267,6 +267,11 @@ part that panels, the taskbar, the menu bar and the Dock leave free.
   really landed (read back, since a terminal keeps to whole letters), the command, the display, and the step of the
   cycle. The same half pressed again on the same window and display goes round its cycle; anything else, or a window
   moved by hand since, starts over. 64 windows at most.
+- **Sizes of one's own** (`core/window_size.blood`, after Tinycast's `CustomWindowSize`) are `customSizes` in the
+  settings file: a name, which is also its id, a width and a height in points (a number) or as a part of the display
+  (`"60%"`), one of nine places and an offset in points. A size stays on the display the window is on, inside the gap as
+  Reasonable Size is, and is held on that display after its offset. The memory keeps it with no command, so it never
+  cycles and is never a tile, and Restore undoes it.
 - **The app asks after the launcher hides**: `orlok_front_window` in `platform/native/windows_*` gives the window in
   front and every display as lines that `core.front_in` reads, and `orlok_window_place` moves it.
 

@@ -451,7 +451,13 @@ pub fn settings_palette() -> core.Palette {
 /// The launcher behind one of them. The fallbacks' tab needs file search on, and a few quicklinks.
 pub fn SettingsSample.palette(s: view.SettingsSample) -> core.Palette {
     let p = view.settings_palette()
-    if s == .Windows { p.settings.window_moves = true; p.settings.window_gap = 8 }
+    if s == .Windows {
+        let w = p.settings.clone()
+        w.window_moves = true
+        w.window_gap = 8
+        w.window_sizes = [core.WindowSize { name: "Writing", width: core.SizeLength.of(1200.0, .Points), height: core.SizeLength.of(90.0, .Percent) }, core.WindowSize { name: "Side Notes", width: core.SizeLength.of(25.0, .Percent), height: core.SizeLength.of(100.0, .Percent), spot: .Right }]
+        p.apply(w, [], false)
+    }
     if s != .Fallbacks { return p }
     p.settings.files = true
     p.set_quicklinks(core.Quicklinks.first())

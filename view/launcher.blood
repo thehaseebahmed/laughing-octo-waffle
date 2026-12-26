@@ -484,7 +484,7 @@ pub fn tile<Msg>(mut v: ui.View<Msg>, e: core.Entry, c: view.Colors) {
     let letter: str = ""
     if letters.next() is .Some(ch) { std.text.push_char(mut letter, ch) }
     v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v =>
-        if e.kind == .Application { v.text("letter", letter.upper(), ink) } else if core.WindowCommand.of_id(e.id) is .Some(wc) { view.window_sign(mut v, "sign", wc, view.solid(c.accent)) } else { view.kind_sign(mut v, "sign", e.kind, view.solid(c.accent)) }
+        if e.kind == .Application { v.text("letter", letter.upper(), ink) } else if core.WindowCommand.of_id(e.id) is .Some(wc) { view.window_sign(mut v, "sign", wc, view.solid(c.accent)) } else if e.id.starts_with(core.WINDOW_SIZE_ID) { view.window_sign(mut v, "sign", .ReasonableSize, view.solid(c.accent)) } else { view.kind_sign(mut v, "sign", e.kind, view.solid(c.accent)) }
     }
 }
 

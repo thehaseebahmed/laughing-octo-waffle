@@ -695,6 +695,17 @@ $null = Shot "74-right-half"
 Move-Front "restore"
 if ((Placed $mover) -ne $began) { $null = Shot "failed"; Fail "Restore put the window at $(Placed $mover), not back at $began" }
 $null = Shot "75-restored"
+# A size of one's own, from the settings file: 600 wide, half the free height, in the top left corner.
+$s = Get-Content -Raw $set | ConvertFrom-Json
+$s.windowManagement | Add-Member -NotePropertyName customSizes -NotePropertyValue @([pscustomobject]@{ name = "Writing Desk"; width = 600; height = "50%"; position = "top-left" }) -Force
+$s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $set
+Start-Sleep 1
+Move-Front "writing desk"
+$want = "$($free.X) $($free.Y) 600 $([int][Math]::Ceiling($free.Height / 2))"
+if ((Placed $mover) -ne $want) { $null = Shot "failed"; Fail "the size of one's own put the window at $(Placed $mover), not $want" }
+$null = Shot "76-own-size"
+Move-Front "restore"
+if ((Placed $mover) -ne $began) { $null = Shot "failed"; Fail "Restore after a size of one's own put the window at $(Placed $mover), not back at $began" }
 $titled.Values | Stop-Process -ErrorAction SilentlyContinue
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }

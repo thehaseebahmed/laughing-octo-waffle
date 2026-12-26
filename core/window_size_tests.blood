@@ -1,0 +1,166 @@
+// Follows Tinycast's WindowLayoutTests+CustomSizes.swift.
+namespace core
+
+priv fn pt(v: f64) -> core.SizeLength { core.SizeLength.of(v, .Points) }
+priv fn pc(v: f64) -> core.SizeLength { core.SizeLength.of(v, .Percent) }
+priv fn wide() -> core.WindowSize { core.WindowSize { name: "Wide", width: pt(1200.0), height: pt(800.0) } }
+priv fn size_screen_right() -> core.TileScreen { core.TileScreen { id: 2, frame: wr(1440.0, -300.0, 2560.0, 1440.0), visible: wr(1440.0, -275.0, 2560.0, 1415.0) } }
+priv fn size_screen_left() -> core.TileScreen { core.TileScreen { id: 3, frame: wr(-1920.0, -100.0, 1920.0, 1080.0), visible: wr(-1920.0, -75.0, 1920.0, 1055.0) } }
+priv fn json_of(text: str) -> std.json.Value { let .Ok(v) = try std.json.Value.parse(text) else { return .Null }; v }
+
+// ---- The record ----
+
+test "a size's id is its own kind, and finds it again" {
+    let s = wide()
+    assert s.entry_id().starts_with("window-size:")
+    assert core.window_size_of([s.clone()], s.entry_id()) == .Some(s.clone())
+    assert core.window_size_of([s.clone()], core.WindowCommand.LeftHalf.entry_id()) is .None
+}
+
+test "the summary names both lengths, the place and any offset" {
+    assert core.WindowSize { height: pc(60.0), ..wide() }.summary() == "1200 pt × 60% · Center"
+    assert core.WindowSize { width: pc(33.3333), ..wide() }.summary() == "33.3333% × 800 pt · Center"
+    assert core.WindowSize { dx: 20, dy: -10, ..wide() }.summary() == "1200 pt × 800 pt · Center · Offset 20, -10 pt"
+}
+
+test "sizes go by name in any case" {
+    assert core.WindowSize { name: "alpha" }.precedes(core.WindowSize { name: "Beta" })
+}
+
+test "sizes go to the file and come back the same" {
+    let sizes = [core.WindowSize { dx: 12, dy: -34, ..wide() }, core.WindowSize { name: "Third", width: pc(33.3333), height: pc(100.0), spot: .Left }]
+    let problems: Vec<str> = []
+    assert core.window_sizes_in(json_of(core.window_sizes_word(sizes)), mut problems) == .Some(sizes.to_vec()) && problems.is_empty()
+}
+
+test "a size written by hand may leave out all but its name" {
+    let problems: Vec<str> = []
+    let .Some(read) = core.window_sizes_in(json_of("[{\"name\": \" Half \"}, {\"name\": \"Tall\", \"width\": \"500pt\", \"height\": \"90%\", \"position\": \"right\"}]"), mut problems) else { assert false; return }
+    assert read[0] == core.WindowSize { name: "Half" } && read[0].dx == 0
+    assert read[1].width == pt(500.0) && read[1].height == pc(90.0) && read[1].spot == .Right
+}
+
+test "a size that is wrong is said, and left out" {
+    let problems: Vec<str> = []
+    let text = "[{\"width\": 5}, {\"name\": \"A\", \"width\": \"wide\"}, {\"name\": \"B\", \"position\": \"middle\"}, {\"name\": \"C\", \"offset\": [1]}, {\"name\": \"D\"}, {\"name\": \"d\"}]"
+    assert core.window_sizes_in(json_of(text), mut problems) is .Some(read) && read.len() == 1 && read[0].name == "D"
+    assert problems.len() == 5
+    assert core.window_sizes_in(json_of("{}"), mut problems) is .None
+}
+
+// ---- Lengths ----
+
+test "only a part takes decimals" {
+    for text in ["33.3333", "33,3333"] {
+        assert core.SizeUnit.Percent.input(text) == .Some(33.3333)
+        assert core.SizeUnit.Points.input(text) is .None
+    }
+}
+
+test "a part that is not a number is refused" {
+    for text in ["33.3.3", "33,3.3", "NaN", "inf", "1e2", "33%", "", "."] { assert core.SizeUnit.Percent.input(text) is .None }
+}
+
+test "a length is held in its unit's range" {
+    for (l, want) in [(pc(0.0), 1.0f64), (pc(250.0), 100.0), (pt(99999.0), 16000.0), (pt(-5.0), 1.0), (pt(500.5), 501.0), (pc(100.1), 100.0), (pc(0.9), 1.0)] { assert l.value == want }
+}
+
+test "a length is taken of the room, never past it or under a point" {
+    assert pt(1200.0).length(1000.0) == 1000.0
+    assert pc(1.0).length(50.0) == 1.0
+    assert pc(25.0).length(1440.0) == 360.0
+}
+
+test "a length changes unit against a display" {
+    assert pc(50.0).converted(.Points, 1440.0) == pt(720.0)
+    assert pt(720.0).converted(.Percent, 1440.0) == pc(50.0)
+    assert pt(480.0).converted(.Percent, 1440.0) == pc(33.3333)
+    assert pc(33.3333).converted(.Points, 1440.0) == pt(480.0)
+    assert pt(3000.0).converted(.Percent, 1440.0) == pc(100.0)
+    assert pc(40.0).converted(.Percent, 1440.0) == pc(40.0)
+    assert pc(40.0).converted(.Points, 0.0) == pt(40.0)
+}
+
+test "numbers are written plainly" {
+    assert core.size_number(1200.0) == "1200" && core.size_number(33.3333) == "33.3333" && core.size_number(12.5) == "12.5" && core.size_number(-3.25) == "-3.25"
+}
+
+// ---- Frames ----
+
+test "a third of the width matches the built-in thirds" {
+    for s in [main_tile_screen(), size_screen_right(), size_screen_left()] {
+        for (spot, c) in [(core.WindowSpot.Left, core.WindowCommand.FirstThird), (.Center, .CenterThird), (.Right, .LastThird)] {
+            let own = core.WindowSize { name: "t", width: pc(33.3333), height: pc(100.0), spot }
+            let third = tile_landed(core.TileAsk { command: c, window: s.visible, screens: [s] })
+            assert own.frame(s.visible, 0.0) == third
+        }
+    }
+}
+
+test "a size lands on its exact frame" {
+    let main = main_tile_screen().visible
+    let cases = [
+        (wide(), main, 0.0f64, wr(120.0, 50.0, 1200.0, 800.0))
+        (core.WindowSize { name: "q", width: pc(50.0), height: pc(50.0), spot: .TopLeft }, main, 0.0f64, wr(0.0, 0.0, 720.0, 450.0))
+        (core.WindowSize { name: "big", width: pt(5000.0), height: pt(5000.0) }, main, 0.0f64, main)
+        (core.WindowSize { name: "q", width: pc(50.0), height: pc(50.0), spot: .BottomRight }, main, 10.0f64, wr(720.0, 450.0, 710.0, 440.0))
+        (core.WindowSize { name: "r", width: pt(1000.0), height: pt(500.0), spot: .Right }, size_screen_right().visible, 0.0f64, wr(3000.0, 183.0, 1000.0, 500.0))
+        (core.WindowSize { spot: .Left, ..wide() }, size_screen_left().visible, 0.0f64, wr(-1920.0, 53.0, 1200.0, 800.0))
+        (core.WindowSize { dx: 30, dy: -20, ..wide() }, main, 0.0f64, wr(150.0, 30.0, 1200.0, 800.0))
+        (core.WindowSize { spot: .TopLeft, dx: -50, dy: 4000, ..wide() }, main, 0.0f64, wr(0.0, 100.0, 1200.0, 800.0))
+    ]
+    for (s, visible, gap, want) in cases { assert s.frame(visible, gap) == .Some(want) }
+}
+
+test "a display with no width has no frame for a size" {
+    assert wide().frame(wr(0.0, 0.0, 0.0, 900.0), 0.0) is .None
+}
+
+test "a size stays on the display at every place and gap" {
+    let main = main_tile_screen().visible
+    for spot in core.WINDOW_SPOTS {
+        for gap in [0.0f64, 8.0, 0.0 / 0.0, 1000000.0] {
+            let .Some(f) = core.WindowSize { spot, ..wide() }.frame(main, gap) else { assert false; return }
+            assert main.holds(f) && f.w >= 1.0 && f.h >= 1.0
+        }
+    }
+}
+
+// ---- Placement ----
+
+test "a size stays on the window's own display, held where it was put" {
+    let .Some(p) = core.WindowSize { spot: .TopRight, ..wide() }.placement(wr(2000.0, 100.0, 400.0, 300.0), [main_tile_screen(), size_screen_right()], 0.0) else { assert false; return }
+    assert p.screen == 2 && p.resizes && p.anchor == core.WindowSpot.TopRight.anchor()
+    assert p.frame == wr(2800.0, -275.0, 1200.0, 800.0)
+}
+
+test "with no displays a size goes nowhere" {
+    assert wide().placement(wr(2000.0, 100.0, 400.0, 300.0), [], 0.0) is .None
+}
+
+test "Restore undoes a size, and a size never cycles" {
+    let m = core.WindowMemory {}
+    let d = m.decide_for(1, .None, tile_window(), 1, 1, 1000.0)
+    assert !d.can_restore
+    let f = wide().frame(main_tile_screen().visible, 0.0) ?? wr(0.0, 0.0, 0.0, 0.0)
+    m.commit_for(1, .None, .None, d, f, 1, 1000.0)
+    assert m.decide_for(1, .None, f, 1, 1, 1000.0).step == 0
+    let back = m.decide(1, .Restore, f, 1, 1, 1000.0)
+    assert back.can_restore && back.restore == tile_window() && back.last_tile is .None
+}
+
+// ---- The launcher ----
+
+test "sizes of one's own are rows of the launcher, and leave with their settings" {
+    let p = core.Palette.new(core.window_entries(), [])
+    p.apply(core.Settings { window_moves: true, window_sizes: [wide()] }, [], false)
+    assert p.entries.any({ e => e.id == wide().entry_id() && e.kind == .Window && e.title == "Wide" })
+    let _ = p.on(.Query { text: "wide" })
+    assert p.on(.Activate) == .SizeWindow { size: wide() }
+    p.apply(core.Settings { window_moves: true }, [], false)
+    assert !p.entries.any({ e => e.id.starts_with(core.WINDOW_SIZE_ID) })
+    // A new list of apps keeps them.
+    p.apply(core.Settings { window_moves: true, window_sizes: [wide()] }, [], false)
+    p.set_entries(core.window_entries())
+    assert p.entries.any({ e => e.id == wide().entry_id() })
+}
