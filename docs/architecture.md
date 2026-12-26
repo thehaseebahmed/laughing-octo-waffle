@@ -369,6 +369,15 @@ tiling took it in.
 - **Put aside means minimised**, on X11 for now. A window the person minimised leaves the tiles; one that tiling put
   aside, on a workspace out of view, stays on it.
 
+## Tiling: commands
+
+`core/tiling_command.blood` has the rows that tiling adds to the launcher while it is on: focus, move and grow the
+window in each direction, go to workspace 1 to 9, send the window there, float or tile it, let it fill the display,
+show or hide the scratchpad, send a window there, and the two layouts. `Desk.command` does each one to the desk, and
+`Tiling.command` gives the steps against what was seen last, with a step that gives the focus where the command moved
+it. The way back is written before the steps run, as for every round. Each row can have keys of its own, as other rows
+do; the keys of #65's table come with the modifier setting.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On

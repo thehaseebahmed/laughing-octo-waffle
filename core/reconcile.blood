@@ -17,6 +17,8 @@ pub enum Step {
     Place { window: u64, frame: core.Rect }
     Hide { window: u64 }
     Show { window: u64 }
+    /// Gives the window the focus, as a command asked.
+    Focus { window: u64 }
 }
 
 /// Moves asked for so far, and windows that would not take their place.

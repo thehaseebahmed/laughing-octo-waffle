@@ -253,6 +253,7 @@ pub enum Outcome {
     Window { handle: u64, pid: u64, ask: core.WindowAsk }
     /// Hide, and move or size the window that comes to the front.
     MoveWindow { command: core.WindowCommand }
+    Tile { command: core.TilingCommand }
     /// The same with a size of one's own.
     SizeWindow { size: core.WindowSize }
     Quit
@@ -370,7 +371,7 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_file() is .Some { return .Some("Open") }
     if p.chosen_emoji() is .Some { return .Some(p.paste_words()) }
     let e = p.entry_at(p.selected)?
-    .Some(if p.takes_words(p.selected) { core.fallback_verb(e.id) } else { e.kind.verb() })
+    .Some(if p.takes_words(p.selected) { core.fallback_verb(e.id) } else { e.verb() })
 }
 
 /// The entry a row shows, or none for a card and on other screens.
@@ -501,7 +502,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.takes_words(p.selected) { return .Some(core.Menu { header: e.title.clone(), items: [core.MenuItem { title: core.fallback_verb(e.id), action: .Run, chord: .Some(Chord.enter()) }] }) }
             let favorite: str = if p.is_favorite(e.id) { "Remove from Favorites" } else { "Add to Favorites" }
             let items: Vec<core.MenuItem> = [
-                core.MenuItem { title: e.kind.verb(), action: .Run, chord: .Some(Chord.enter()) }
+                core.MenuItem { title: e.verb(), action: .Run, chord: .Some(Chord.enter()) }
             ]
             if p.show_item(e, std.os.target_os() == 1) is .Some(item) { items.push(item) }
             items.push(core.MenuItem { title: favorite, action: .ToggleFavorite, chord: .Some(core.Chord { key: "F", main: true, shift: true }), starts_section: true })
@@ -713,6 +714,7 @@ fn Palette.run_entry(mut p: core.Palette, move e: core.Entry) -> core.Outcome {
     core.visit(mut p.visits, e.id, p.query, p.now)
     p.changes += 1
     if core.WindowCommand.of_id(e.id) is .Some(command) { return .MoveWindow { command } }
+    if core.TilingCommand.of_id(e.id) is .Some(command) { return .Tile { command } }
     if core.window_size_of(p.settings.window_sizes, e.id) is .Some(size) { return .SizeWindow { size } }
     if Mode.of(e.id) is .Some(mode) {
         p.push(mode)

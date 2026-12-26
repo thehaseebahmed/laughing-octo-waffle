@@ -20,6 +20,7 @@ priv fn did(seen: [core.Seen], steps: [core.Step]) -> Vec<core.Seen> {
                 .Place { window, frame } => if out[i].window == window { out[i] = core.Seen { frame, ..out[i] } }
                 .Hide { window } => if out[i].window == window { out[i] = core.Seen { hidden: true, ..out[i] } }
                 .Show { window } => if out[i].window == window { out[i] = core.Seen { hidden: false, ..out[i] } }
+                .Focus { .. } => {}
             }
         }
     }
