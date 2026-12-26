@@ -253,9 +253,8 @@ priv fn Node.listen(mut n: link.Node, now_ms: u64, local: [str]) needs { std.sys
     if move old is .Some(l) { std.sys.Net.close_quiet(move l) }
     n.address = address.clone()
     if address.is_empty() { n.news.push(.Listening { address: "" }); return }
-    let ip: Option<std.sys.Ipv4Addr> = try std.sys.Ipv4Addr.parse(address)
-    let at = ip ?? return
-    let opened: Option<std.os.Fd> = try std.sys.Net.listen(std.sys.SocketAddr.v4(at, n.setup.port), std.sys.ListenOptions {})
+    let at = n.socket_of(address) ?? return
+    let opened: Option<std.os.Fd> = try std.sys.Net.listen(at, std.sys.ListenOptions {})
     let fd = opened ?? { n.address = ""; return }
     if (try std.sys.Net.set_nonblocking(fd, true)).is_err() { std.sys.Net.close_quiet(move fd); n.address = ""; return }
     let before = move n.listener
@@ -293,12 +292,30 @@ priv fn Node.add(mut n: link.Node, move fd: std.os.Fd, address: str, dialed: boo
     n.conns.push(link.Conn { key, fd: move fd, address: address.clone(), dialed, connecting, asks_pair, talk, since: now_ms, heard: now_ms, said: now_ms })
 }
 
+/// Where a place is: an address and Orlok's port. A test's place may name its own port after a colon, since macOS
+/// has only one loopback address and two devices there need a port each.
+priv fn Node.socket_of(n: link.Node, place: str) -> Option<std.sys.SocketAddr> {
+    let parts = place.split(":")
+    if parts.len() > 2 || (parts.len() == 2 && n.setup.address.is_empty()) { return .None }
+    let ip: Option<std.sys.Ipv4Addr> = try std.sys.Ipv4Addr.parse(parts[0])
+    let at = ip ?? return .None
+    if parts.len() == 1 { return .Some(std.sys.SocketAddr.v4(at, n.setup.port)) }
+    let digits = parts[1]
+    if digits.is_empty() || digits.len() > 5 { return .None }
+    let port: u64 = 0
+    for b in std.bytes.of_str(digits).view_of() {
+        if b < 48u8 || b > 57u8 { return .None }
+        port = port * 10 + (b - 48u8).to_u64()
+    }
+    if port == 0 || port > 65535 { return .None }
+    .Some(std.sys.SocketAddr.v4(at, port.to_u16()))
+}
+
 /// Starts a connection. False when it could not even start.
 priv fn Node.dial(mut n: link.Node, address: str, asks_pair: bool, now_ms: u64) -> bool needs { std.sys.Net, std.sys.Random } {
     let _ = n.tried.insert(address.clone(), now_ms)
-    let ip: Option<std.sys.Ipv4Addr> = try std.sys.Ipv4Addr.parse(address)
-    let at = ip ?? return false
-    let started: Option<std.os.TcpConnectStart> = try std.sys.Net.connect_start(std.sys.SocketAddr.v4(at, n.setup.port))
+    let at = n.socket_of(address) ?? return false
+    let started: Option<std.os.TcpConnectStart> = try std.sys.Net.connect_start(at)
     match move started {
         .Some(.Connected { fd }) => { n.add(move fd, address, true, false, asks_pair, now_ms); true }
         .Some(.InProgress { fd }) => { n.add(move fd, address, true, true, asks_pair, now_ms); true }

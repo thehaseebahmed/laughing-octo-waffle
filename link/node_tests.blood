@@ -16,8 +16,9 @@ priv fn folder_for(name: str) -> str needs { std.sys.Fs } {
     path
 }
 
-priv fn setup_for(name: str, address: str, folder: str) -> link.Setup {
-    link.Setup { folder: folder.clone(), name: name.clone(), system: "linux", port: 47899, address: address.clone() }
+/// Every device in a test is on 127.0.0.1, the one loopback address that macOS has, each with a port of its own.
+priv fn setup_for(name: str, port: u16, folder: str) -> link.Setup {
+    link.Setup { folder: folder.clone(), name: name.clone(), system: "linux", port, address: "127.0.0.1:$port" }
 }
 
 /// Steps both until `done` says so, or a few seconds pass. Gives back all that each one said.
@@ -62,10 +63,10 @@ test "two devices pair over the network, sync both ways, and find each other aga
     provide { std.sys.Host, link.Mac.Blood } {
         let fa = link.folder_for("a")
         let fb = link.folder_for("b")
-        let a = link.Node.open(link.setup_for("Desk", "127.0.0.1", fa), START)
-        let b = link.Node.open(link.setup_for("Phone", "127.0.0.2", fb), START)
+        let a = link.Node.open(link.setup_for("Desk", 47891, fa), START)
+        let b = link.Node.open(link.setup_for("Phone", 47892, fb), START)
         let (_, _) = link.run_until(mut a, mut b, START, 5)
-        a.pair("127.0.0.2", START + 100)
+        a.pair("127.0.0.1:47892", START + 100)
         let (at_a, at_b) = link.run_until(mut a, mut b, START + 100, 40)
         let code = link.code_in(at_b)
         assert code.len() == 6
@@ -88,8 +89,8 @@ test "two devices pair over the network, sync both ways, and find each other aga
 
         link.Node.close(move a)
         link.Node.close(move b)
-        let a2 = link.Node.open(link.setup_for("Desk", "127.0.0.1", fa), START + 100000)
-        let b2 = link.Node.open(link.setup_for("Phone", "127.0.0.2", fb), START + 100000)
+        let a2 = link.Node.open(link.setup_for("Desk", 47891, fa), START + 100000)
+        let b2 = link.Node.open(link.setup_for("Phone", 47892, fb), START + 100000)
         assert a2.peers.peers.len() == 1
         assert b2.peers.peers.len() == 1
         // The desk listens first, as the phone dials it: the phone learnt where it listens when they paired.
@@ -106,10 +107,10 @@ test "two devices pair over the network, sync both ways, and find each other aga
 
 test "a wrong code three times pairs nothing" {
     provide { std.sys.Host, link.Mac.Blood } {
-        let a = link.Node.open(link.setup_for("Desk", "127.0.0.3", link.folder_for("c")), START)
-        let b = link.Node.open(link.setup_for("Phone", "127.0.0.4", link.folder_for("d")), START)
+        let a = link.Node.open(link.setup_for("Desk", 47893, link.folder_for("c")), START)
+        let b = link.Node.open(link.setup_for("Phone", 47894, link.folder_for("d")), START)
         let (_, _) = link.run_until(mut a, mut b, START, 5)
-        a.pair("127.0.0.4", START + 100)
+        a.pair("127.0.0.1:47894", START + 100)
         let (_, at_b) = link.run_until(mut a, mut b, START + 100, 40)
         let right = link.code_in(at_b)
         let wrong = if right == "000000" { "000001" } else { "000000" }
