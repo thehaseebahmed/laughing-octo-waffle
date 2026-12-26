@@ -3,18 +3,18 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum WindowCommand { LeftHalf, RightHalf, TopHalf, BottomHalf, TopLeftQuarter, TopRightQuarter, BottomLeftQuarter, BottomRightQuarter, FirstThreeFourths, LastThreeFourths, FirstThird, CenterThird, LastThird, FirstTwoThirds, LastTwoThirds, Maximize, AlmostMaximize, ReasonableSize, MaximizeHeight, MaximizeWidth, Center, CenterHalf, CenterTwoThirds, MakeLarger, MakeSmaller, Restore, MoveLeft, MoveRight, MoveUp, MoveDown, MoveToLeftEdge, MoveToRightEdge, MoveToTopEdge, MoveToBottomEdge, NextDisplay, PreviousDisplay }
+pub enum WindowCommand { LeftHalf, RightHalf, TopHalf, BottomHalf, TopLeftQuarter, TopRightQuarter, BottomLeftQuarter, BottomRightQuarter, FirstThreeFourths, LastThreeFourths, FirstThird, CenterThird, LastThird, FirstTwoThirds, LastTwoThirds, Maximize, AlmostMaximize, ReasonableSize, MaximizeHeight, MaximizeWidth, Center, CenterHalf, CenterTwoThirds, MakeLarger, MakeSmaller, Restore, MoveLeft, MoveRight, MoveUp, MoveDown, MoveToLeftEdge, MoveToRightEdge, MoveToTopEdge, MoveToBottomEdge, NextDisplay, PreviousDisplay, ToggleFullscreen }
 
-pub const WINDOW_COMMANDS: [core.WindowCommand; 36] = [.LeftHalf, .RightHalf, .TopHalf, .BottomHalf, .TopLeftQuarter, .TopRightQuarter, .BottomLeftQuarter, .BottomRightQuarter, .FirstThreeFourths, .LastThreeFourths, .FirstThird, .CenterThird, .LastThird, .FirstTwoThirds, .LastTwoThirds, .Maximize, .AlmostMaximize, .ReasonableSize, .MaximizeHeight, .MaximizeWidth, .Center, .CenterHalf, .CenterTwoThirds, .MakeLarger, .MakeSmaller, .Restore, .MoveLeft, .MoveRight, .MoveUp, .MoveDown, .MoveToLeftEdge, .MoveToRightEdge, .MoveToTopEdge, .MoveToBottomEdge, .NextDisplay, .PreviousDisplay]
+pub const WINDOW_COMMANDS: [core.WindowCommand; 37] = [.LeftHalf, .RightHalf, .TopHalf, .BottomHalf, .TopLeftQuarter, .TopRightQuarter, .BottomLeftQuarter, .BottomRightQuarter, .FirstThreeFourths, .LastThreeFourths, .FirstThird, .CenterThird, .LastThird, .FirstTwoThirds, .LastTwoThirds, .Maximize, .AlmostMaximize, .ReasonableSize, .MaximizeHeight, .MaximizeWidth, .Center, .CenterHalf, .CenterTwoThirds, .MakeLarger, .MakeSmaller, .Restore, .MoveLeft, .MoveRight, .MoveUp, .MoveDown, .MoveToLeftEdge, .MoveToRightEdge, .MoveToTopEdge, .MoveToBottomEdge, .NextDisplay, .PreviousDisplay, .ToggleFullscreen]
 
 /// The launcher section a command belongs to, and the order the settings list them in.
 @derive(Copy, Eq, Show)
-pub enum WindowGroup { Halves, Quarters, Fourths, Thirds, Sizing, Moving }
+pub enum WindowGroup { Halves, Quarters, Fourths, Thirds, Sizing, Moving, Fullscreen }
 
-pub const WINDOW_GROUPS: [core.WindowGroup; 6] = [.Halves, .Quarters, .Fourths, .Thirds, .Sizing, .Moving]
+pub const WINDOW_GROUPS: [core.WindowGroup; 7] = [.Halves, .Quarters, .Fourths, .Thirds, .Sizing, .Moving, .Fullscreen]
 
 pub fn WindowGroup.title(g: core.WindowGroup) -> str {
-    match g { .Halves => "Halves", .Quarters => "Quarters", .Fourths => "Fourths", .Thirds => "Thirds", .Sizing => "Sizing", .Moving => "Moving" }
+    match g { .Halves => "Halves", .Quarters => "Quarters", .Fourths => "Fourths", .Thirds => "Thirds", .Sizing => "Sizing", .Moving => "Moving", .Fullscreen => "Fullscreen" }
 }
 
 /// What a repeated press of a half does.
@@ -73,6 +73,7 @@ pub fn WindowCommand.name(c: core.WindowCommand) -> str {
         .MoveToBottomEdge => "Move to Bottom Edge"
         .NextDisplay => "Move to Next Display"
         .PreviousDisplay => "Move to Previous Display"
+        .ToggleFullscreen => "Toggle Fullscreen"
     }
 }
 
@@ -115,6 +116,7 @@ pub fn WindowCommand.slug(c: core.WindowCommand) -> str {
         .MoveToBottomEdge => "move-to-bottom-edge"
         .NextDisplay => "next-display"
         .PreviousDisplay => "previous-display"
+        .ToggleFullscreen => "toggle-fullscreen"
     }
 }
 
@@ -156,6 +158,7 @@ pub fn WindowCommand.group(c: core.WindowCommand) -> core.WindowGroup {
         .MoveToBottomEdge => .Moving
         .NextDisplay => .Moving
         .PreviousDisplay => .Moving
+        .ToggleFullscreen => .Fullscreen
     }
 }
 
@@ -214,6 +217,7 @@ pub fn WindowCommand.picture(c: core.WindowCommand) -> (f32, f32, f32, f32, str)
         .MoveToBottomEdge => (0.3, 0.55, 0.7, 1.0, "")
         .NextDisplay => (0.3, 0.25, 0.7, 0.75, "⇥")
         .PreviousDisplay => (0.3, 0.25, 0.7, 0.75, "⇤")
+        .ToggleFullscreen => (0.0, 0.0, 1.0, 1.0, "⇱")
     }
 }
 

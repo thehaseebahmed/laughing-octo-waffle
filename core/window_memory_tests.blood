@@ -135,3 +135,70 @@ test "forgetting drops only the window named" {
     m.forget(99)
     assert m.record(99) is .None && m.record(98) is .Some && m.count() == 63
 }
+
+// ---- Full screen ----
+
+priv fn full_decide(m: core.WindowMemory, c: core.WindowCommand, at: core.Rect, screen: u64, full: bool) -> core.WindowDecision { m.decide_full(1, .Some(c), at, screen, 1, MEMORY_CLOCK, full) }
+
+test "full screen breaks the chain of a cycle and keeps the restore point" {
+    let m = seeded_memory(.None)
+    let applied = half_frame()
+    for c in [core.WindowCommand.Maximize, .TopRightQuarter, .CenterThird] {
+        let d = remember(m, c, applied)
+        applied = tile_at(c)
+        m.commit(1, c, .None, d, applied, 1, MEMORY_CLOCK)
+    }
+    let d = remember(m, .Restore, applied)
+    m.commit(1, .Restore, .None, d, tile_window(), 1, MEMORY_CLOCK)
+    m.forget_cycle(1, true)
+    let .Some(r) = m.record(1) else { assert false; return }
+    assert r.step == 0 && r.origin == r.screen && r.restore == tile_window()
+    let into = full_decide(m, .Restore, whole_frame(), 1, true)
+    // A window that Orlok put in full screen goes back to its frame.
+    assert into.can_restore && !into.restores_full && into.restore == tile_window()
+}
+
+test "a chain that starts in full screen goes back into full screen" {
+    let m = core.WindowMemory {}
+    let leaving = m.decide_full(1, .Some(.LeftHalf), whole_frame(), 1, 3, MEMORY_CLOCK, true)
+    assert leaving.step == 0 && leaving.restores_full
+    m.commit(1, .LeftHalf, .None, leaving, half_frame(), 1, MEMORY_CLOCK)
+    let back = full_decide(m, .Restore, half_frame(), 1, false)
+    assert back.can_restore && back.restores_full
+    m.commit_full(1, .Some(.Restore), .None, back, half_frame(), 1, MEMORY_CLOCK, true)
+    let again = full_decide(m, .Restore, whole_frame(), 1, true)
+    // A window that Restore put in full screen is the same chain.
+    assert again.can_restore && again.restores_full
+}
+
+test "after a move to another display in full screen, Restore means that full screen" {
+    let m = core.WindowMemory {}
+    let moved_on = full_decide(m, .NextDisplay, whole_frame(), 1, true)
+    m.commit_full(1, .Some(.NextDisplay), .None, moved_on, tile_window(), 2, MEMORY_CLOCK, true)
+    let after = full_decide(m, .Restore, wr(1440.0, 0.0, 2560.0, 1440.0), 2, true)
+    assert after.can_restore && after.restores_full
+    // Leaving that full screen by hand for the frame Orlok placed keeps the chain.
+    assert full_decide(m, .Restore, tile_window(), 2, false).restores_full
+}
+
+test "full screen entered by hand starts a new chain there" {
+    let m = core.WindowMemory {}
+    let seed = full_decide(m, .LeftHalf, tile_window(), 1, false)
+    assert !seed.restores_full
+    m.commit(1, .LeftHalf, .None, seed, half_frame(), 1, MEMORY_CLOCK)
+    let outside = full_decide(m, .Restore, whole_frame(), 1, true)
+    assert outside.restores_full && outside.last_tile is .None && outside.restore == whole_frame()
+}
+
+test "only Toggle Fullscreen is in its group, and it puts nothing anywhere" {
+    assert core.window_commands_in(.Fullscreen) == [core.WindowCommand.ToggleFullscreen]
+    assert tile_landed(tile_ask(.ToggleFullscreen)) is .None
+}
+
+test "Toggle Fullscreen is hidden where windows have no full screen of the system's own" {
+    let full = core.Entry { id: core.WindowCommand.ToggleFullscreen.entry_id(), title: "Toggle Fullscreen", kind: .Window }
+    let half = core.Entry { id: core.WindowCommand.LeftHalf.entry_id(), title: "Left Half", kind: .Window }
+    assert core.Settings { window_moves: true }.allows(full)
+    assert !core.Settings { window_moves: true, window_full_able: false }.allows(full)
+    assert core.Settings { window_moves: true, window_full_able: false }.allows(half)
+}

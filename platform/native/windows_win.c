@@ -161,7 +161,7 @@ uint64_t orlok_front_window(uint8_t *out, uint64_t room) {
     char text[4096];
     RECT f = seen_rect(w);
     display_list l = {text, 0, (int)sizeof text};
-    l.n = snprintf(text, sizeof text, "%llu\t%ld\t%ld\t%ld\t%ld\n", (unsigned long long)(uintptr_t)w, f.left, f.top, f.right - f.left, f.bottom - f.top);
+    l.n = snprintf(text, sizeof text, "%llu\t%ld\t%ld\t%ld\t%ld\t0\n", (unsigned long long)(uintptr_t)w, f.left, f.top, f.right - f.left, f.bottom - f.top);
     EnumDisplayMonitors(NULL, NULL, add_display, (LPARAM)&l);
     SetThreadDpiAwarenessContext(was);
     if ((uint64_t)l.n <= room) memcpy(out, text, (size_t)l.n);
@@ -186,3 +186,7 @@ uint32_t orlok_window_place(uint64_t handle, int64_t x, int64_t y, int64_t w, in
     SetThreadDpiAwarenessContext(was);
     return 1;
 }
+
+// Windows has no full screen of its own that one app can ask of another's window: each app makes its own.
+uint32_t orlok_window_full_able(void) { return 0; }
+uint32_t orlok_window_fullscreen(uint64_t handle, uint32_t on) { (void)handle; (void)on; return 0; }

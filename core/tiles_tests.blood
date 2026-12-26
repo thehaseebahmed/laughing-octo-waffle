@@ -28,7 +28,7 @@ priv fn tiles_overlap(frames: [core.Rect]) -> bool {
 test "the catalog has every command once, in order" {
     let ids = [c.entry_id() for c in core.WINDOW_COMMANDS]
     for i in 0..ids.len() { for j in 0..ids.len() { assert i == j || ids[i] != ids[j] } }
-    assert core.WINDOW_COMMANDS[0] == .LeftHalf && core.WINDOW_COMMANDS[core.WINDOW_COMMANDS.len() - 1] == .PreviousDisplay
+    assert core.WINDOW_COMMANDS[0] == .LeftHalf && core.WINDOW_COMMANDS[core.WINDOW_COMMANDS.len() - 1] == .ToggleFullscreen
 }
 
 test "names are unique and none is empty" {
@@ -68,7 +68,7 @@ test "the groups lose no command and keep the order" {
 }
 
 test "each group lists its commands" {
-    for (g, n) in [(core.WindowGroup.Halves, 4u64), (.Quarters, 4), (.Fourths, 2), (.Thirds, 5), (.Sizing, 11), (.Moving, 10)] { assert core.window_commands_in(g).len() == n }
+    for (g, n) in [(core.WindowGroup.Halves, 4u64), (.Quarters, 4), (.Fourths, 2), (.Thirds, 5), (.Sizing, 11), (.Moving, 10), (.Fullscreen, 1)] { assert core.window_commands_in(g).len() == n }
 }
 
 test "halves are tiles, and what floats is not" {
@@ -299,6 +299,8 @@ test "the window in front and its displays are read from the platform's lines" {
 
 test "a display the platform got wrong is left out, and with none there is nothing to move" {
     assert core.front_in("") is .None
+    assert core.front_in("1\t0\t0\t6\t4\t1\n3\t0\t0\t10\t10\t0\t0\t10\t10\n") is .Some(f) && f.full
+    assert core.front_in("1\t0\t0\t6\t4\t0\n3\t0\t0\t10\t10\t0\t0\t10\t10\n") is .Some(g) && !g.full
     assert core.front_in("42\t0\t0\t600\t400\n") is .None
     assert core.front_in("42\t0\t0\t600\t400\nbad\n1\t0\t0\t0\t0\t0\t0\t0\t0\n") is .None
     assert core.front_in("x\t0\t0\t600\t400\n1\t0\t0\t10\t10\t0\t0\t10\t10\n") is .None

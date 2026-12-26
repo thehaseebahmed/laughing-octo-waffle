@@ -272,6 +272,12 @@ part that panels, the taskbar, the menu bar and the Dock leave free.
   (`"60%"`), one of nine places and an offset in points. A size stays on the display the window is on, inside the gap as
   Reasonable Size is, and is held on that display after its offset. The memory keeps it with no command, so it never
   cycles and is never a tile, and Restore undoes it.
+- **Full screen is the system's own**: `AXFullScreen` (or the green button) on a Mac, `_NET_WM_STATE_FULLSCREEN` on
+  X11; Windows has none, so Toggle Fullscreen is hidden there. A command on a window in full screen works out where it
+  would go first, and leaves full screen only if it goes somewhere; then it asks again where the window is and places
+  it. A window in full screen moved to another display goes back into full screen there. The memory knows whether a
+  chain began in full screen, so Restore goes back into it, and whether Orlok left the window so, so full screen
+  entered by hand starts over.
 - **The app asks after the launcher hides**: `orlok_front_window` in `platform/native/windows_*` gives the window in
   front and every display as lines that `core.front_in` reads, and `orlok_window_place` moves it.
 

@@ -66,6 +66,7 @@ struct State {
     sizing: Option<core.WindowSize> = .None
     window_memory: core.WindowMemory = core.WindowMemory {}
     window_moves_able: Option<bool> = .None
+    window_full_able: Option<bool> = .None
     /// What it says near the bottom of the screen for a moment, and where.
     notice: Option<core.Notice> = .None
     notice_at: Option<core.Spot> = .None
@@ -1031,17 +1032,44 @@ priv fn State.move_front(mut s: State, command: Option<core.WindowCommand>, size
     let gap = s.palette.settings.window_gap.to_f64()
     // A size of one's own never cycles.
     let length = if command is .Some(c) { core.cycle_length(c, front.screens, cycle) } else { 1 }
-    let d = s.window_memory.decide_for(front.key, command, front.frame, host.id, length, now())
+    let d = s.window_memory.decide_full(front.key, command, front.frame, host.id, length, now(), front.full)
+    if command == .Some(.ToggleFullscreen) {
+        if platform.Apps.window_fullscreen(front.key, if front.full { 0 } else { 1 }) == 0 { s.tell("That window has no full screen", .Failed, mut r); return }
+        // In or out through Orlok keeps the restore point, but starts the cycle over.
+        s.window_memory.commit_full(front.key, command, .None, d, front.frame, host.id, now(), !front.full)
+        s.window_memory.forget_cycle(front.key, !front.full)
+        return
+    }
     if command == .Some(.Restore) && !d.can_restore { s.tell("Orlok has not moved this window yet", .Failed, mut r); return }
-    let placed: Option<core.Placement> = if command is .Some(c) {
-        core.place_window(core.TileAsk { command: c, window: front.frame, screens: front.screens.clone(), gap, step: d.step, cycle, origin: .Some(d.origin), restore: if d.can_restore { .Some(d.restore) } else { .None }, last_tile: d.last_tile })
-    } else if size is .Some(own) { own.placement(front.frame, front.screens, gap) } else { .None }
-    // Nothing to do, as with one display and a move to the next.
-    let p = placed ?? return
-    if !platform.place_window(front.key, p.frame) { s.tell("That window could not be moved", .Failed, mut r); return }
+    if command == .Some(.Restore) && d.restores_full {
+        if !front.full && platform.Apps.window_fullscreen(front.key, 1) > 0 { s.window_memory.commit_full(front.key, command, .None, d, front.frame, host.id, now(), true) }
+        return
+    }
+    // Nothing to do, as with one display and a move to the next, leaves a window in full screen alone.
+    let first = aim(command, size, front, gap, cycle, d) ?? return
+    let at = front.clone()
+    let p = first
+    if front.full {
+        // Out of full screen first, then the same decision on where the window is once it is out.
+        if platform.Apps.window_fullscreen(front.key, 0) == 0 { s.tell("That window would not leave full screen", .Failed, mut r); return }
+        let .Found { front: out } = platform.front_window() else { return }
+        if out.key != front.key { return }
+        at = out
+        p = aim(command, size, at, gap, cycle, d) ?? return
+    }
+    if !platform.place_window(at.key, p.frame) { s.tell("That window could not be moved", .Failed, mut r); return }
     // Where it really went: an app may round to whole letters or keep a smallest size.
-    let seen = if platform.front_window() is .Found { front: again } && again.key == front.key { again.frame } else { p.frame }
-    s.window_memory.commit_for(front.key, command, p.tile, d, seen, p.screen, now())
+    let seen = if platform.front_window() is .Found { front: again } && again.key == at.key { again.frame } else { p.frame }
+    // A window in full screen that moves to another display goes back into full screen there.
+    let refull = front.full && (command == .Some(.NextDisplay) || command == .Some(.PreviousDisplay)) && platform.Apps.window_fullscreen(at.key, 1) > 0
+    s.window_memory.commit_full(at.key, command, p.tile, d, seen, p.screen, now(), refull)
+}
+
+/// Where a command or a size puts the window in front, with what the memory decided.
+priv fn aim(command: Option<core.WindowCommand>, size: Option<core.WindowSize>, front: core.FrontWindow, gap: f64, cycle: core.WindowCycle, d: core.WindowDecision) -> Option<core.Placement> {
+    if command is .Some(c) { return core.place_window(core.TileAsk { command: c, window: front.frame, screens: front.screens.clone(), gap, step: d.step, cycle, origin: .Some(d.origin), restore: if d.can_restore { .Some(d.restore) } else { .None }, last_tile: d.last_tile }) }
+    if size is .Some(own) { return own.placement(front.frame, front.screens, gap) }
+    .None
 }
 
 /// Lists the open windows for their screen, each with the launcher's entry for its app where one fits.
@@ -1075,8 +1103,9 @@ priv fn State.tend_windows(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs {
     if s.demo { return }
     if s.windows_able is .None && s.palette.settings.windows { s.windows_able = .Some(platform.Apps.windows_able() > 0) }
     s.palette.settings.windows_able = s.windows_able ?? true
-    if s.window_moves_able is .None && s.palette.settings.window_moves { s.window_moves_able = .Some(platform.Apps.window_moves_able() > 0) }
+    if s.window_moves_able is .None && s.palette.settings.window_moves { s.window_moves_able = .Some(platform.Apps.window_moves_able() > 0); s.window_full_able = .Some(platform.Apps.window_full_able() > 0) }
     s.palette.settings.window_moves_able = s.window_moves_able ?? true
+    s.palette.settings.window_full_able = s.window_full_able ?? true
     if s.arm_due.take() is .Some(id) {
         let want: u32 = 0
         for (at, text) in s.rows_held { if at == id && core.Shortcut.parse(text) is .Some(k) { want = core.mod_bits(k) } }
