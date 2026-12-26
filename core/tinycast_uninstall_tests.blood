@@ -1,0 +1,366 @@
+// Follows Tinycast's UninstallTests.swift, test for test. Every case uses made-up apps and paths; none touches a disk.
+namespace core
+
+priv const UN_HOME: str = "/Users/tester"
+priv const UN_OWN_ID: str = "dev.orlok.app"
+priv const UN_OWN: str = "/Applications/Orlok.app"
+priv const UN_CHANNELS: [str; 3] = ["com.example.app", "com.example.app.beta", "com.example.app.dev"]
+
+/// Tinycast's fixture apps: a bundle ID, a name, and what else is installed beside it.
+priv fn un_app(app: str) -> core.UninstallIdentity {
+    let (id, name) = match app {
+        "books" => ("com.apple.iBooksX", "Books")
+        "safari" => ("com.apple.Safari", "Safari")
+        "stable" => ("com.example.app", "Example")
+        "dev" => ("com.example.app.dev", "Example Dev")
+        "vendor" => ("com.adobe", "Vendor App")
+        "bar" => ("com.foo.Bar", "Test App")
+        "barista" => ("com.foo.Bar", "Barista")
+        "cleaner" => ("net.freemacsoft.AppCleaner", "AppCleaner")
+        "booksReader" => ("com.other.BooksReader", "Books Reader")
+        "sharedMail" | "mail" => ("com.third.Mailer", "Mail")
+        "go" => ("com.foo.Go", "Go")
+        "zed" | "zedBesidePreview" => ("dev.zed.Zed", "Zed")
+        "reserved" => ("com.foo.Prefs", "Preferences")
+        _ => ("com.microsoft.VSCode", "Visual Studio Code")
+    }
+    let others: Vec<str> = if app == "sharedMail" { ["Mail", "Notes"] } else { [] }
+    let ids: Vec<str> = if app == "stable" || app == "dev" { UN_CHANNELS.to_vec() } else if app == "zedBesidePreview" { ["dev.zed.Zed", "dev.zed.Zed-Preview"] } else { [] }
+    let target = core.UninstallTarget { bundle: "/Applications/Test App.app", bundle_id: id, name, bundle_name: if app == "code" { "Code" } else { "" } }
+    core.uninstall_identity(target, others, ids, UN_OWN_ID, UN_OWN) ?? core.UninstallIdentity { bundle_id: "", prefix_ok: false, other_ids: [], names: [], bundle: "" }
+}
+
+priv fn un_root(path: str) -> core.UninstallRoot {
+    for r in core.uninstall_roots() { if r.base == .UserLibrary && r.path == path { return r.clone() } }
+    core.UninstallRoot { base: .UserLibrary, path: "", by_id: false }
+}
+
+priv fn un_evidence(name: str, root: str, app: str) -> Option<core.UninstallEvidence> { core.uninstall_evidence(name, un_root(root), un_app(app)) }
+
+priv fn un_make(bundle: str, id: str, name: str, own_id: str, own: str) -> Option<core.UninstallIdentity> {
+    core.uninstall_identity(core.UninstallTarget { bundle: bundle.clone(), bundle_id: id.clone(), name: name.clone() }, [], [], own_id, own)
+}
+
+priv fn un_candidate(path: str, evidence: core.UninstallEvidence, lock: core.UninstallLock, bytes: Option<u64>) -> core.UninstallCandidate {
+    core.UninstallCandidate { path: path.clone(), name: path.clone(), place: "~/Library", evidence: evidence.clone(), size: if bytes is .Some(b) { .Some(core.MeasuredSize { bytes: b }) } else { .None }, lock: lock.clone() }
+}
+
+priv fn un_target() -> core.UninstallTarget { core.UninstallTarget { bundle: "/Applications/Test App.app", bundle_id: "com.foo.Bar", name: "Test App" } }
+
+priv fn un_plan() -> core.UninstallPlan {
+    core.UninstallPlan { target: un_target(), candidates: [un_candidate("/a", .BundleId, .Removable, .Some(10)), un_candidate("/b", .BundleId, .SystemProtected, .Some(20)), un_candidate("/c", .DisplayName, .Removable, .Some(40))] }
+}
+
+/// The list draws before any folder is walked, so two rows start unmeasured.
+priv fn un_pending() -> core.UninstallPlan {
+    core.UninstallPlan { target: un_target(), candidates: [un_candidate("/a", .BundleId, .Removable, .None), un_candidate("/b", .BundleId, .SystemProtected, .Some(20)), un_candidate("/c", .BundleId, .Removable, .None)] }
+}
+
+test "a bundle ID claims only itself and its dotted children" {
+    let cases: [(str, str, bool); 15] = [
+        ("books", "com.apple.iBooksX", true), ("books", "com.apple.iBooksX.CacheDelete", true), ("books", "com.apple.iBooks", false)
+        ("books", "com.apple.iBooksXtra", false), ("books", "COM.Apple.IBOOKSX", true), ("safari", "com.apple.SafariTechnologyPreview", false)
+        ("safari", "com.apple.Safari2", false), ("stable", "com.example.app", true), ("stable", "com.example.app.dev", false)
+        ("stable", "com.example.app.beta.plist", false), ("stable", "com.example.app.helper", true), ("dev", "com.example.app.dev", true)
+        ("dev", "com.example.app", false), ("vendor", "com.adobe", true), ("vendor", "com.adobe.Photoshop", false)
+    ]
+    let wrong = [c.1.clone() for c in cases if core.uninstall_matches_id(c.1, un_app(c.0)) != c.2]
+    assert wrong.is_empty()
+}
+
+test "extensions are stripped before the bundle ID matches" {
+    let cases: [(str, str, bool); 7] = [
+        ("com.foo.Bar.plist", "Preferences", true), ("com.foo.Bar.plist.lockfile", "Preferences", true)
+        ("com.foo.Bar.savedState", "Saved Application State", true), ("com.foo.Bar.binarycookies", "Cookies", true)
+        ("com.foo.bar.sfl3", core.UNINSTALL_RECENT, true), ("com.foo.Bar.8A1F2C3D-1111-2222-3333-444455556666.plist", "Preferences/ByHost", true)
+        ("com.foo.BarHelper.plist", "Preferences", false)
+    ]
+    let wrong = [c.0.clone() for c in cases if (un_evidence(c.0, c.1, "bar") == .Some(.BundleId)) != c.2 || (un_evidence(c.0, c.1, "bar") is .Some) != c.2]
+    assert wrong.is_empty()
+}
+
+test "an app bundle is not a stripped extension" {
+    assert core.uninstall_forms("com.foo.Bar.app") == ["com.foo.Bar.app"]
+}
+
+test "group and team prefixes strip only in group roots" {
+    let cases: [(str, str, bool); 6] = [
+        ("group.com.foo.Bar", "Group Containers", true), ("ABCDE12345.com.foo.Bar", "Group Containers", true)
+        ("ABCDE12345.group.com.foo.Bar", "Group Containers", true), ("group.com.foo.BarExtra", "Group Containers", false)
+        ("notateamid.com.foo.Bar", "Group Containers", false), ("group.com.foo.Bar", "Preferences", false)
+    ]
+    let wrong = [c.0.clone() for c in cases if (un_evidence(c.0, c.1, "bar") == .Some(.GroupContainer)) != c.2 || (un_evidence(c.0, c.1, "bar") is .Some) != c.2]
+    assert wrong.is_empty()
+}
+
+test "a team ID is ten capital letters and digits" {
+    assert core.uninstall_is_team("ABCDE12345") && !core.uninstall_is_team("abcde12345") && !core.uninstall_is_team("ABCDE1234")
+}
+
+test "a display name matches only exactly, safely and where it may" {
+    let cases: [(str, str, str, Option<core.UninstallEvidence>); 12] = [
+        ("cleaner", "AppCleaner", "Application Support", .Some(.DisplayName)), ("cleaner", "AppCleaner", "Preferences", .None)
+        ("books", "Books Reader", "Application Support", .None), ("booksReader", "Books", "Application Support", .None)
+        ("sharedMail", "Mail", "Application Support", .None), ("mail", "Mail", "Application Support", .Some(.DisplayName))
+        ("go", "Go", "Application Support", .None), ("zed", "Zed", "Application Support", .Some(.DisplayName))
+        ("zed", "Zed", "Logs", .Some(.DisplayName)), ("zed", "dev.zed.Zed-Preview.plist", "Preferences", .Some(.BundleId))
+        ("zedBesidePreview", "dev.zed.Zed-Preview.plist", "Preferences", .None), ("reserved", "Preferences", "Application Support", .None)
+    ]
+    let wrong = [c.1.clone() for c in cases if un_evidence(c.1, c.2, c.0) != c.3]
+    assert wrong.is_empty()
+}
+
+test "a bundle name equal to the display name counts once" {
+    assert core.uninstall_safe_names("AppCleaner", "AppCleaner", []) == ["appcleaner"]
+}
+
+test "a plug-in strips to its product" {
+    assert un_evidence("com.foo.Bar.qlgenerator", "QuickLook", "barista") == .Some(.BundleId)
+    assert un_evidence("Barista.saver", "Screen Savers", "barista") == .Some(.DisplayName)
+    assert un_evidence("Barista.prefPane", "PreferencePanes", "barista") == .Some(.DisplayName)
+    assert un_evidence("Unrelated.qlgenerator", "QuickLook", "barista") is .None
+}
+
+test "a bin link belongs to the app only by where it points" {
+    let bundle = "/Applications/Zed.app"
+    assert core.uninstall_is_bundle_link("/Applications/Zed.app/Contents/MacOS/cli", bundle) && core.uninstall_is_bundle_link("/Applications/Zed.app", bundle)
+    assert !core.uninstall_is_bundle_link("/Applications/Zed2.app/Contents/MacOS/cli", bundle) && !core.uninstall_is_bundle_link("/opt/homebrew/bin/zed", bundle)
+}
+
+test "every bin folder is absolute or under home" {
+    for f in core.UNINSTALL_BIN_FOLDERS { assert f.starts_with("/") || f.starts_with("~/") }
+}
+
+test "the home folder is never a root" {
+    for r in core.uninstall_roots() { assert r.full_path(UN_HOME) != UN_HOME }
+}
+
+test "every root lives in a Library" {
+    for r in core.uninstall_roots() { let p = r.full_path(UN_HOME); assert p.starts_with("$UN_HOME/Library/") || p.starts_with("/Library/") }
+}
+
+test "only the table of roots keeps Code out of reach" {
+    assert core.uninstall_matches_name("Code", un_app("code"))
+    for r in core.uninstall_roots() { assert "${r.full_path(UN_HOME)}/Code" != "$UN_HOME/Code" }
+}
+
+test "Orlok refuses its own uninstall by bundle ID" {
+    assert un_make("/Applications/Somewhere Else.app", UN_OWN_ID, "Orlok", UN_OWN_ID, UN_OWN) is .None
+}
+
+test "another channel refuses itself too" {
+    assert un_make("/Applications/Orlok Dev.app", "dev.orlok.app.dev", "Orlok Dev", "dev.orlok.app.dev", "/Applications/Orlok Dev.app") is .None
+}
+
+test "a stable copy can uninstall another channel" {
+    assert un_make("/Applications/Orlok Dev.app", "dev.orlok.app.dev", "Orlok Dev", UN_OWN_ID, UN_OWN) is .Some
+}
+
+test "the running bundle is refused under any ID" {
+    assert un_make(UN_OWN, "com.impostor.app", "Impostor", UN_OWN_ID, UN_OWN) is .None
+}
+
+test "no bundle ID and no safe name attributes nothing" {
+    assert un_make("/Applications/Go.app", "", "Go", UN_OWN_ID, UN_OWN) is .None
+}
+
+test "only an immediate child of the root outside the bundle is a candidate" {
+    let support = "$UN_HOME/Library/Application Support"
+    let bundle = "/Applications/Test App.app"
+    let cases: [(str, str, bool); 9] = [
+        ("$support/TestApp", support.clone(), true), (support.clone(), support.clone(), false), (UN_HOME, support.clone(), false), ("/", support.clone(), false)
+        ("/Applications", support.clone(), false), ("$support/Nested/Deeper", support.clone(), false), ("$support/../../../etc", support.clone(), false)
+        (bundle.clone(), "/Applications", false), ("$bundle/Contents", bundle.clone(), false)
+    ]
+    let wrong = [c.0.clone() for c in cases if core.uninstall_acceptable(c.0, c.1, UN_HOME, bundle) != c.2]
+    assert wrong.is_empty()
+}
+
+test "only a path in home is shortened to a tilde" {
+    assert core.uninstall_short("$UN_HOME/Library/Application Support", UN_HOME) == "~/Library/Application Support"
+    assert core.uninstall_short("/Library/Caches", UN_HOME) == "/Library/Caches"
+}
+
+test "without Full Disk Access a row is classified by its most useful reason" {
+    let c = "$UN_HOME/Library/Containers/com.foo.Bar"
+    let cases: [(core.PathFacts, core.UninstallLock); 15] = [
+        (core.PathFacts { path: "/Applications/Test App.app" }, .Removable)
+        (core.PathFacts { path: "/Applications/Gone.app", exists: false }, .Missing)
+        (core.PathFacts { path: "/System/Applications/Books.app", read_only_volume: true }, .SystemProtected)
+        (core.PathFacts { path: "/usr/bin/thing", system_restricted: true }, .SystemProtected)
+        (core.PathFacts { path: "/Applications/Test App.app", user_immutable: true }, .UserLocked)
+        (core.PathFacts { path: "/Library/Caches/com.foo.Bar", owned: false }, .Removable)
+        (core.PathFacts { path: "/tmp/com.foo.Bar", owned: false, parent_sticky: true }, .NotOwned)
+        (core.PathFacts { path: "/tmp/com.foo.Bar", parent_sticky: true }, .Removable)
+        (core.PathFacts { path: "/usr/local/bin/code", owned: false, parent_writable: false }, .ParentNotWritable)
+        (core.PathFacts { path: "/Library/Caches/com.foo.Bar", parent_writable: false }, .ParentNotWritable)
+        (core.PathFacts { path: "/Applications/Store App.app", directory: true, writable: false, owned: false }, .NotWritable)
+        (core.PathFacts { path: "/Library/Caches/com.foo.Bar.plist", writable: false }, .Removable)
+        (core.PathFacts { path: c.clone() }, .NeedsFullDiskAccess)
+        (core.PathFacts { path: c.clone(), read_only_volume: true, system_restricted: true, user_immutable: true, directory: true, writable: false, owned: false, parent_writable: false, parent_sticky: true }, .SystemProtected)
+        (core.PathFacts { path: "$UN_HOME/Library/Application Scripts/com.foo.Bar" }, .Removable)
+    ]
+    let wrong = [c.0.path.clone() for c in cases if core.uninstall_lock(c.0, UN_HOME, false) != c.1]
+    assert wrong.is_empty()
+}
+
+test "a container can go once Full Disk Access is granted" {
+    assert core.uninstall_lock(core.PathFacts { path: "$UN_HOME/Library/Containers/com.foo.Bar" }, UN_HOME, true) == .Removable
+}
+
+test "every locked case has a reason and removable none" {
+    for l in core.UNINSTALL_LOCKS { assert l.reason().is_empty() == (l == .Removable) }
+}
+
+test "only measured privacy-gated roots are gated" {
+    assert core.uninstall_privacy_gated("$UN_HOME/Library/Group Containers/group.com.foo.Bar", UN_HOME)
+    assert !core.uninstall_privacy_gated("$UN_HOME/Library/Preferences/com.foo.Bar.plist", UN_HOME)
+    assert core.uninstall_privacy_gated("$UN_HOME/Library/${core.UNINSTALL_RECENT}/com.foo.bar.sfl3", UN_HOME)
+    assert !core.uninstall_privacy_gated("$UN_HOME/Library/Application Scripts/com.foo.Bar", UN_HOME)
+}
+
+test "locked candidates are not removable" {
+    assert un_plan().removable() == ["/a", "/c"]
+}
+
+test "a locked or unknown path never gets a tick" {
+    assert core.UninstallSelection.of(un_plan(), ["/a", "/b", "/c", "/nope"]).checked == ["/a", "/c"]
+}
+
+test "at first every removable row is ticked, matches by name too" {
+    let s = un_plan().default_selection()
+    assert s.checked == ["/a", "/c"] && !s.is_checked("/b")
+}
+
+test "the bytes count only ticked rows" {
+    let p = un_plan()
+    assert p.default_selection().bytes(p) == 50
+}
+
+test "ticking a locked row does nothing" {
+    let p = un_plan()
+    let s = p.default_selection()
+    s.toggle("/b", p)
+    assert s.checked == ["/a", "/c"]
+    s.toggle("/b", p)
+    assert s.checked == ["/a", "/c"]
+}
+
+test "a ticked row is unticked and ticked again" {
+    let p = un_plan()
+    let s = p.default_selection()
+    s.toggle("/c", p)
+    assert s.checked == ["/a"]
+    s.toggle("/c", p)
+    assert s.checked == ["/a", "/c"]
+}
+
+test "a new look drops a row that has since been locked" {
+    let again = core.UninstallPlan { target: un_target(), candidates: [un_candidate("/a", .BundleId, .NotOwned, .Some(10)), un_candidate("/b", .BundleId, .SystemProtected, .Some(20)), un_candidate("/c", .DisplayName, .Removable, .Some(40))] }
+    assert core.UninstallSelection.of(again, ["/a", "/c"]).checked == ["/c"]
+}
+
+test "an empty selection has no candidates" {
+    let p = un_plan()
+    assert core.UninstallSelection {}.candidates(p).is_empty()
+}
+
+test "the ticks are set before any walk lands, at zero bytes" {
+    let p = un_pending()
+    let s = p.default_selection()
+    assert s.checked == ["/a", "/c"] && s.bytes(p) == 0
+}
+
+test "a size that lands fills only its row and never reorders" {
+    let p = un_pending()
+    let s = p.default_selection()
+    p.set_size(core.MeasuredSize { bytes: 500 }, "/c")
+    assert [c.path.clone() for c in p.candidates] == ["/a", "/b", "/c"]
+    assert p.candidates[0].size is .None && p.candidates[1].size == .Some(core.MeasuredSize { bytes: 20 }) && p.candidates[2].size == .Some(core.MeasuredSize { bytes: 500 })
+    assert s.bytes(p) == 500
+}
+
+test "a size for a path outside the plan does nothing" {
+    let p = un_pending()
+    p.set_size(core.MeasuredSize { bytes: 500 }, "/c")
+    let before = p.clone()
+    p.set_size(core.MeasuredSize { bytes: 9 }, "/nowhere")
+    assert p == before
+}
+
+test "a walk cut at its limit keeps its at least, and the locked rows stay out" {
+    let p = un_pending()
+    let s = p.default_selection()
+    p.set_size(core.MeasuredSize { bytes: 500 }, "/c")
+    p.set_size(core.MeasuredSize { bytes: 7, at_least: true }, "/a")
+    assert p.candidates[0].size == .Some(core.MeasuredSize { bytes: 7, at_least: true })
+    assert core.UninstallSelection.of(p, s.checked).checked == ["/a", "/c"]
+}
+
+priv const UN_SWEPT: [(str, str); 8] = [
+    ("com.apple.iBooksX", "Books"), ("com.apple.Safari", "Safari"), ("net.freemacsoft.AppCleaner", "AppCleaner"), ("com.google.Chrome", "Google Chrome")
+    ("com.microsoft.VSCode", "Visual Studio Code"), ("org.mozilla.firefox", "Firefox"), ("com.spotify.client", "Spotify"), ("com.tinyspeck.slackmacgap", "Slack")
+]
+
+test "no file of one app is ever given to another" {
+    let leaks: Vec<str> = []
+    for (id, name) in UN_SWEPT {
+        let shapes = [id.clone(), "$id.plist", "$id.savedState", "$id.binarycookies", "$id.helper", "$id.Renderer.plist", "group.$id", "ABCDE12345.$id", "$id.8A1F2C3D-1111-2222-3333-444455556666.plist", "${id.lower()}.sfl3", name.clone(), "$name.plist"]
+        for (other_id, other_name) in UN_SWEPT {
+            if other_id == id { continue }
+            let other = core.uninstall_identity(core.UninstallTarget { bundle: "/Applications/$other_name.app", bundle_id: other_id.clone(), name: other_name.clone() }, [], [], UN_OWN_ID, UN_OWN) ?? return
+            for shape in shapes { for r in core.uninstall_roots() { if core.uninstall_evidence(shape, r, other) is .Some { leaks.push("$shape matched $other_name in ${r.path}") } } }
+        }
+    }
+    assert leaks.is_empty()
+}
+
+test "the table of roots has every root once" {
+    let roots = core.uninstall_roots()
+    let seen: Vec<str> = []
+    for r in roots { let key = "${if r.base == .UserLibrary { "user" } else { "system" }}/${r.path}"; assert !seen.contains(key); seen.push(key) }
+    assert !roots.is_empty()
+}
+
+test "a root is a plain relative path with a way to match" {
+    for r in core.uninstall_roots() {
+        assert !r.path.is_empty() && r.path != "." && !r.path.starts_with("..") && !r.path.starts_with("/") && !r.path.ends_with("/")
+        assert r.by_id || r.by_group || r.by_name
+    }
+}
+
+test "a user root is under the home it is given" {
+    assert un_root("Application Support").full_path(UN_HOME) == "$UN_HOME/Library/Application Support"
+}
+
+test "a system root ignores the home folder" {
+    let caches = [r.clone() for r in core.uninstall_roots() if r.base == .SystemLibrary && r.path == "Caches"]
+    assert caches.len() == 1 && caches[0].full_path(UN_HOME) == "/Library/Caches"
+}
+
+test "names never match where a child is a bundle ID by its nature" {
+    let only_ids: Vec<str> = ["Preferences", "Preferences/ByHost", "Containers", "Group Containers", "Application Scripts", "Saved Application State", "HTTPStorages", "WebKit", "Cookies", "Autosave Information", "LaunchAgents", "LaunchDaemons", "PrivilegedHelperTools", core.UNINSTALL_RECENT]
+    let roots = [r.clone() for r in core.uninstall_roots() if only_ids.contains(r.path)]
+    assert roots.len() == 16
+    for r in roots { assert !r.by_name }
+}
+
+test "names do match in the folders that people name" {
+    assert un_root("Application Support").by_name
+}
+
+test "receipts and keychains stay out" {
+    for r in core.uninstall_roots() { assert !r.path.contains("receipts") && r.path != "Keychains" }
+}
+
+test "without Full Disk Access a gated leftover is skipped and the bundle goes last" {
+    let gated = un_candidate("$UN_HOME/Library/Containers/com.example.app", .BundleId, .Removable, .Some(42))
+    let plain = un_candidate("$UN_HOME/Library/Caches/com.example.app", .BundleId, .Removable, .Some(7))
+    let bundle = un_candidate("/Applications/Example.app", .Bundle, .Removable, .Some(9))
+    let (tried, skipped) = core.uninstall_order([bundle.clone(), gated.clone(), plain.clone()], UN_HOME, false)
+    assert tried == [plain, bundle] && skipped == [gated]
+}
+
+test "every locked case has a short reason for its row too" {
+    for l in core.UNINSTALL_LOCKS { assert l.short().is_empty() == (l == .Removable) }
+}

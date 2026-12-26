@@ -335,6 +335,38 @@ app is fixed when the screen opens, and it is the only one that gets the press.
 - **Ranking** takes the best of the item's name and its whole path with `core.Fuzzy`, and a path that only holds the
   words is ranked under any name that matches. With nothing typed, the rows keep the menus' own order, a section each.
 
+## Uninstalling
+
+`Uninstall Application…` stands in an app's actions. On a Mac it opens a screen of the app and what belongs to it; on
+Windows and Linux it asks once and starts the system's own way.
+
+- **Nothing is ever deleted outright.** On a Mac the only way a file goes is `platform.trash_file`, which is
+  `trashItemAtURL`. `scripts/check.sh` fails if a delete call appears in `core/uninstall*.blood`,
+  `platform/uninstall.blood` or `platform/native/uninstall_*`. That is what makes a match by name bearable: a wrong row
+  costs a drag back out of the trash.
+- **`core/uninstall.blood` decides from names and facts alone**, a port of Tinycast's Attribution with every guard: a
+  bundle ID matches itself or a child whose next letter is `.` or `-`, never a longer name; an ID of two parts matches
+  only itself; another installed app with a longer ID keeps its own files; a group container loses `group.` and a Team ID
+  first; a name matches only exactly, from three letters, not the name of a Library folder and not shared with another
+  installed app, and only in the folders that people name. The home folder itself is never looked in. Orlok refuses
+  itself, by its running bundle ID or path.
+- **`platform/uninstall.blood` touches the disk.** It lists each root's children with `orlok_list_folder`, reads their
+  facts without following a link (`lstat`, `statvfs`, the file flags, write access, the parent's sticky bit), and links
+  in the command-line folders by their target. `core.uninstall_lock` turns the facts into a reason in Tinycast's order,
+  and a locked row cannot be ticked: the ticks go through one intersection with what can be moved. Full Disk Access is
+  found by opening `TCC.db` quietly and is never asked for.
+- **The list never waits for sizes.** It shows at once; another copy (`orlok sizes --into FILE PATH...`) walks each
+  folder with `fts`, without following links and up to 200000 entries ("≥" after that), and writes a line as each
+  ends. A size that has not landed leaves its place empty.
+- **Moving waits for the app.** After the question, a running app is asked to quit and has six seconds; one still open
+  would write its settings back behind the trash, so then nothing moves. Rows that need Full Disk Access are skipped
+  when it is gone, and the bundle goes last, so a partial run can be done again from the launcher.
+- **Windows** finds the entry under `Software\Microsoft\Windows\CurrentVersion\Uninstall` in the user's and both of the
+  machine's views whose name is the app's, or whose `InstallLocation` or `DisplayIcon` holds its program, and starts its
+  `UninstallString` with `CreateProcessW` as it is written, after a question that shows it.
+- **Linux** asks `dpkg -S` and `rpm -qf` which package owns the app's desktop file, or sees that it is a Flatpak, and
+  opens `appstream://` at it, which GNOME Software and Discover handle. It never runs `sudo`.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On

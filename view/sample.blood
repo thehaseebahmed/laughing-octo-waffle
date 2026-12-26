@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, Dictionary, DictionaryNothing, MenuItems, MenuItemsNone }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, Dictionary, DictionaryNothing, MenuItems, MenuItemsNone, Uninstall, UninstallLocked }
 
-pub const SAMPLES: [view.Sample; 71] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .Dictionary, .DictionaryNothing, .MenuItems, .MenuItemsNone]
+pub const SAMPLES: [view.Sample; 73] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .Dictionary, .DictionaryNothing, .MenuItems, .MenuItemsNone, .Uninstall, .UninstallLocked]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -79,6 +79,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .DictionaryNothing => "dictionary-nothing"
         .MenuItems => "menu-items"
         .MenuItemsNone => "menu-items-none"
+        .Uninstall => "uninstall"
+        .UninstallLocked => "uninstall-locked"
         .HistoryEmpty => "history-empty"
         .Question => "question"
     }
@@ -330,6 +332,12 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             p.aim_menus(.Searchable { name: "Firefox" }, 11, "app.Firefox", false)
             let _ = p.take_menus(11, sample_menu_items())
         }
+        .Uninstall | .UninstallLocked => {
+            p.push(.Uninstall)
+            p.uninstall = core.UninstallScreen { app_id: "app.Zed", name: "Zed" }
+            let _ = p.take_plan("app.Zed", .Some(sample_uninstall(s == .UninstallLocked)), "")
+            if s == .UninstallLocked { for _ in 0..5 { let _ = p.on(.Move { down: true }) }; let _ = p.on(.Move { down: true }) } else { let _ = p.on(.Move { down: true }); let _ = p.on(.UseAnswer) }
+        }
         .LongSum => { let _ = p.on(.Query { text: "average of 12.5, 18.25, 31.75, 44.125 and 1200000 / 7" }) }
         .ColourCard | .ColourActions => {
             let _ = p.on(.Query { text: "#FF5733" })
@@ -421,6 +429,21 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 }
 
 /// Open windows: two of Firefox, one of a terminal, a minimised one and one of an app the launcher does not know.
+/// A made-up editor's files, as a Mac would list them. The locked one has rows that cannot go.
+priv fn sample_uninstall(locked: bool) -> core.UninstallPlan {
+    let home = "/Users/sam"
+    let rows: Vec<core.UninstallCandidate> = [
+        core.UninstallCandidate { path: "/Applications/Zed.app", name: "Zed", place: "/Applications", evidence: .Bundle, directory: true, size: .Some(core.MeasuredSize { bytes: 412300000 }) }
+        core.UninstallCandidate { path: "$home/Library/Application Support/Zed", name: "Zed", place: "~/Library/Application Support", evidence: .DisplayName, directory: true, size: .Some(core.MeasuredSize { bytes: 85400000 }) }
+        core.UninstallCandidate { path: "$home/Library/Caches/dev.zed.Zed", name: "dev.zed.Zed", place: "~/Library/Caches", evidence: .BundleId, directory: true, size: .Some(core.MeasuredSize { bytes: 12100000 }) }
+        core.UninstallCandidate { path: "$home/Library/Preferences/dev.zed.Zed.plist", name: "dev.zed.Zed.plist", place: "~/Library/Preferences", evidence: .BundleId, size: .Some(core.MeasuredSize { bytes: 4100 }) }
+        core.UninstallCandidate { path: "$home/Library/Saved Application State/dev.zed.Zed.savedState", name: "dev.zed.Zed.savedState", place: "~/Library/Saved Application State", evidence: .BundleId, directory: true }
+        core.UninstallCandidate { path: "/usr/local/bin/zed", name: "zed", place: "/usr/local/bin", evidence: .BinLink, size: .Some(core.MeasuredSize { bytes: 41 }), lock: if locked { .ParentNotWritable } else { .Removable } }
+    ]
+    if locked { rows.push(core.UninstallCandidate { path: "$home/Library/Containers/dev.zed.Zed.extension", name: "dev.zed.Zed.extension", place: "~/Library/Containers", evidence: .BundleId, directory: true, size: .Some(core.MeasuredSize { bytes: 2300000 }), lock: .NeedsFullDiskAccess }) }
+    core.UninstallPlan { target: core.UninstallTarget { bundle: "/Applications/Zed.app", bundle_id: "dev.zed.Zed", name: "Zed" }, candidates: move rows }
+}
+
 /// A made-up menu bar, as a browser might have it.
 priv fn sample_menu_items() -> Vec<core.BarItem> {
     let out: Vec<core.BarItem> = []

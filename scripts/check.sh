@@ -18,6 +18,8 @@ step() { printf '\n== %s\n' "$*"; "$@"; }
 
 step blood pkg fetch # the packages in package.lock, checked against their hashes
 step blood check
+# Uninstalling never deletes: the trash is the only way a file goes. A delete call in these files fails the gate.
+step sh -c '! grep -nE "removeItem|unlink *\(|rmdir *\(|remove *\(|DeleteFile|RemoveDirectory|SHFileOperation|IFileOperation|remove_dir|rm -" core/uninstall*.blood platform/uninstall.blood platform/native/uninstall_*'
 step blood lint $ours
 step blood test --all-reaching $ours
 [ "${1:-}" != quick ] || exit 0

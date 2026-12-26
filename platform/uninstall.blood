@@ -1,0 +1,209 @@
+// Follows Tinycast's Features/Uninstall/Service: UninstallScanner.swift and UninstallRunner.swift.
+/// The half of uninstalling that touches the disk. A Mac lists each root's children and reads their facts for
+/// `core/uninstall.blood` to judge, and walks folders for their size in another copy of the program. Moving goes
+/// through `platform.trash_file` and nothing else: no file is ever deleted outright. Windows starts the uninstaller an
+/// app registered, and Linux opens the software centre at the package that owns the app.
+namespace platform
+
+pub extern service Remover {
+    /// The facts of a path as bits, read without following a link: see `uninstall_unix.c`.
+    fn facts(path: [u8]) -> u32 = "orlok_path_facts"
+    /// The names in a folder, one to a line. Answers how many bytes they need.
+    fn list(path: [u8], mut out: [u8]) -> u64 = "orlok_list_folder"
+    /// Where a link points, whole.
+    fn link(path: [u8], mut out: [u8]) -> u64 = "orlok_link_target"
+    /// The bytes under a path, the top bit set when the walk stopped at `most` entries.
+    fn tree(path: [u8], most: u64) -> u64 = "orlok_tree_size"
+    /// A Mac's: found without ever asking for it.
+    fn full_disk_access() -> u32 = "orlok_full_disk_access"
+    /// A Mac's: "id\tCFBundleName" of a bundle.
+    fn bundle(path: [u8], mut out: [u8]) -> u64 = "orlok_bundle_info"
+    /// A Mac's: "id\tpath" of the running copy.
+    fn own(mut out: [u8]) -> u64 = "orlok_own_bundle"
+    /// Windows: the uninstaller that the app registered, found by its name or its folder.
+    fn uninstaller(place: [u8], title: [u8], mut out: [u8]) -> u64 = "orlok_uninstaller"
+    /// Windows: starts it as it is written.
+    fn start(command: [u8]) -> u32 = "orlok_start_uninstaller"
+}
+
+/// A walk stops after this many entries, and its size says "at least".
+const TREE_MOST: u64 = 200000
+
+priv fn said_list(path: str) -> str needs { platform.Remover } {
+    let out: Vec<u8> = Vec.filled(1 << 16, 0)
+    for _ in 0..3 {
+        let used = platform.Remover.list(std.bytes.of_str(path), mut out)
+        if used <= out.len() { return std.text.from_utf8_lossy(out[0..used]) }
+        out = Vec.filled(used + 1024, 0)
+    }
+    ""
+}
+
+priv fn said_link(path: str) -> str needs { platform.Remover } {
+    let out: Vec<u8> = Vec.filled(8192, 0)
+    let used = platform.Remover.link(std.bytes.of_str(path), mut out)
+    if used <= out.len() { std.text.from_utf8_lossy(out[0..used]) } else { "" }
+}
+
+priv fn said_pair(used: u64, out: [u8]) -> (str, str) {
+    if used == 0 || used > out.len() { return ("", "") }
+    let text = std.text.from_utf8_lossy(out[0..used])
+    let parts = text.split("\t")
+    (parts[0].clone(), if parts.len() > 1 { parts[1].clone() } else { "" })
+}
+
+/// What the rules may know about one path.
+pub fn path_facts(path: str) -> core.PathFacts needs { platform.Remover } {
+    let b = platform.Remover.facts(std.bytes.of_str(path))
+    core.PathFacts { path: path.clone(), exists: b & 1 != 0, link: b & 2 != 0, read_only_volume: b & 4 != 0, system_restricted: b & 8 != 0, user_immutable: b & 16 != 0, directory: b & 32 != 0 && b & 2 == 0, writable: b & 64 != 0, owned: b & 128 != 0, parent_writable: b & 256 != 0, parent_sticky: b & 512 != 0 }
+}
+
+/// The size of one path. A link counts as itself.
+pub fn measured(path: str) -> core.MeasuredSize needs { platform.Remover } {
+    let v = platform.Remover.tree(std.bytes.of_str(path), TREE_MOST)
+    core.MeasuredSize { bytes: v & ~(1u64 << 63), at_least: v >> 63 != 0 }
+}
+
+priv fn parent_of(path: str) -> str { let at = path.rfind("/") ?? return "/"; if at > 0 { path[0..at].clone() } else { "/" } }
+
+priv fn last_of(path: str) -> str { let at = path.rfind("/") ?? return path.clone(); path[at + 1..path.len()].clone() }
+
+/// Everything that belongs to the app, its bundle first, or why there is nothing: Orlok itself, or an app with
+/// nothing that tells it apart. Folders come without a size, which a walk adds later.
+pub fn uninstall_plan(app: core.App, apps: [core.App], home: str, running: bool) -> (Option<core.UninstallPlan>, str) needs { platform.Remover } {
+    let info: Vec<u8> = Vec.filled(4096, 0)
+    let (id, bundle_name) = said_pair(platform.Remover.bundle(std.bytes.of_str(app.place), mut info), info)
+    let own_out: Vec<u8> = Vec.filled(4096, 0)
+    let (own_id, own_path) = said_pair(platform.Remover.own(mut own_out), own_out)
+    let target = core.UninstallTarget { bundle: app.place.clone(), bundle_id: if id.is_empty() { app.family.clone() } else { id.clone() }, name: app.entry.title.clone(), bundle_name: bundle_name.clone() }
+    let names: Vec<str> = []
+    let ids: Vec<str> = []
+    for a in apps { if a.place != app.place && a.entry.kind == .Application { names.push(a.entry.title.clone()); if !a.family.is_empty() { ids.push(a.family.clone()) } } }
+    let .Some(identity) = core.uninstall_identity(target, names, ids, own_id, if own_path.is_empty() { "/nowhere" } else { own_path }) else {
+        let itself = !own_id.is_empty() && core.uninstall_folded(target.bundle_id) == core.uninstall_folded(own_id) || core.uninstall_standard(app.place) == core.uninstall_standard(own_path)
+        return (.None, if itself { "${core.NAME} cannot uninstall itself" } else { "Nothing tells ${app.entry.title}'s files apart from other apps'" })
+    }
+    let access = platform.Remover.full_disk_access() > 0
+    let found: Vec<core.UninstallCandidate> = []
+    let bundle = platform.path_facts(identity.bundle)
+    if bundle.exists {
+        found.push(core.UninstallCandidate { path: identity.bundle.clone(), name: app.entry.title.clone(), place: core.uninstall_short(parent_of(identity.bundle), home), evidence: .Bundle, directory: true, lock: core.uninstall_lock(bundle, home, access) })
+    }
+    for root in core.uninstall_roots() {
+        let folder = root.full_path(home)
+        for name in said_list(folder).split("\n") {
+            if name.is_empty() { continue }
+            let evidence = core.uninstall_evidence(name, root, identity) ?? continue
+            let path = "$folder/$name"
+            if !core.uninstall_acceptable(path, folder, home, identity.bundle) { continue }
+            let facts = platform.path_facts(path)
+            let lock = core.uninstall_lock(facts, home, access)
+            if lock == .Missing { continue }
+            found.push(core.UninstallCandidate { path: path.clone(), name: name.clone(), place: core.uninstall_short(folder, home), evidence, directory: facts.directory, size: if facts.directory { .None } else { .Some(platform.measured(path)) }, lock })
+        }
+    }
+    for written in core.UNINSTALL_BIN_FOLDERS {
+        let folder = if written.starts_with("~/") { "$home${written[1..written.len()]}" } else { written.clone() }
+        for name in said_list(folder).split("\n") {
+            if name.is_empty() { continue }
+            let path = "$folder/$name"
+            let to = said_link(path)
+            if to.is_empty() || !core.uninstall_is_bundle_link(to, identity.bundle) { continue }
+            let facts = platform.path_facts(path)
+            found.push(core.UninstallCandidate { path: path.clone(), name: name.clone(), place: core.uninstall_short(folder, home), evidence: .BinLink, size: .Some(platform.measured(path)), lock: core.uninstall_lock(facts, home, access) })
+        }
+    }
+    (.Some(core.UninstallPlan { target, candidates: move found, running }), "")
+}
+
+/// Moves what was ticked, the bundle last, and answers what went and what stayed. Without Full Disk Access a gated
+/// row is not even tried.
+pub fn move_to_trash(items: [core.UninstallCandidate], home: str) -> (Vec<core.UninstallCandidate>, Vec<core.UninstallCandidate>) needs { platform.Remover, platform.FileActs, std.sys.Process } {
+    let (tried, skipped) = core.uninstall_order(items, home, platform.Remover.full_disk_access() > 0)
+    let moved: Vec<core.UninstallCandidate> = []
+    let failed: Vec<core.UninstallCandidate> = skipped.clone()
+    for c in tried { if platform.trash_file(c.path) { moved.push(c.clone()) } else { failed.push(c.clone()) } }
+    (move moved, move failed)
+}
+
+pub fn sizes_answer_file(cache: str) -> str { std.path.join_in(std.path.host_flavor(), cache, "sizes.txt") }
+
+/// The other copy's work: one line per path, "bytes\tat least\tpath", written whole after each walk so that the
+/// running copy can show each size as it lands.
+pub fn write_sizes(paths: [str], into: str) -> bool needs { platform.Remover, std.sys.Fs } {
+    let _ = try std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(), into) ?? return false)
+    let text = ""
+    for p in paths {
+        let m = platform.measured(p)
+        text = "$text${m.bytes}\t${if m.at_least { "1" } else { "0" }}\t$p\n"
+        let beside = "$into.new"
+        if (try std.sys.Fs.write(beside, std.bytes.of_str(text))).is_err() { return false }
+        if (try std.sys.Fs.rename(beside, into)).is_err() { return false }
+    }
+    true
+}
+
+/// The sizes written so far.
+pub fn sizes_in(text: str) -> Vec<(str, core.MeasuredSize)> {
+    let out: Vec<(str, core.MeasuredSize)> = []
+    for line in text.split("\n") {
+        let parts = line.split("\t")
+        if parts.len() < 3 { continue }
+        let bytes = std.num.parse_u64(parts[0]) ?? continue
+        out.push((std.text.join([parts[i].clone() for i in 2..parts.len()], "\t"), core.MeasuredSize { bytes, at_least: parts[1] == "1" }))
+    }
+    out
+}
+
+/// Another copy of this program that walks folders for their size.
+pub struct Sizing {
+    priv child: std.sys.IoChild
+    pub app_id: str
+    pub into: str
+}
+
+pub fn start_sizing(app_id: str, paths: [str], into: str) -> Option<platform.Sizing> needs { std.sys.Process, std.sys.Fs } {
+    if paths.is_empty() { return .None }
+    // Emptied rather than taken away: nothing in uninstalling ever deletes a file.
+    if (try std.sys.Fs.write(into, [])).is_err() { return .None }
+    let cmd = std.sys.command(std.sys.Process.self_path() ?? return .None)
+    for a in ["sizes", "--into", into.clone()] { std.sys.arg(mut cmd, a) }
+    for p in paths { std.sys.arg(mut cmd, p.clone()) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.Sizing { child: move child, app_id: app_id.clone(), into: into.clone() }) } else { .None }
+}
+
+pub fn Sizing.has_ended(mut s: platform.Sizing) -> bool { !((try s.child.try_wait()) is .Ok(.None)) }
+
+/// What it has written so far.
+pub fn Sizing.so_far(s: platform.Sizing) -> Vec<(str, core.MeasuredSize)> needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(s.into)
+    platform.sizes_in(text ?? "")
+}
+
+pub fn Sizing.stop(move s: platform.Sizing) needs { std.sys.Process } {
+    let platform.Sizing { child, .. } = move s
+    child.abort()
+}
+
+/// Windows and Linux: the system's own way to remove the app, or None when there is none.
+pub fn find_uninstaller(app: core.App) -> Option<core.Uninstaller> needs { platform.Remover, std.sys.Process } {
+    if std.os.target_os() == 2 {
+        let out: Vec<u8> = Vec.filled(8192, 0)
+        let used = platform.Remover.uninstaller(std.bytes.of_str(app.place), std.bytes.of_str(app.entry.title), mut out)
+        if used == 0 || used > out.len() { return .None }
+        return .Some(core.Uninstaller { app_id: app.entry.id.clone(), name: app.entry.title.clone(), command: std.text.from_utf8_lossy(out[0..used]), about: "" })
+    }
+    if std.os.target_os() == 1 || app.place.is_empty() { return .None }
+    let desktop = last_of(app.place)
+    let about = if app.place.contains("/flatpak/exports/share/applications/") { "It is the Flatpak ${core.short(desktop, 60)}." } else if said_by(["dpkg", "-S", app.place.clone()]) is .Some(line) && line.contains(":") { "It comes from the package “${core.short(line.split(":")[0].trim(), 60)}”." } else if said_by(["rpm", "-qf", "--qf", "%{NAME}", app.place.clone()]) is .Some(name) && !name.trim().is_empty() { "It comes from the package “${core.short(name.trim(), 60)}”." } else { return .None }
+    // Never sudo: the software centre asks for what it needs itself.
+    .Some(core.Uninstaller { app_id: app.entry.id.clone(), name: app.entry.title.clone(), command: "xdg-open appstream://$desktop", about: "$about The software centre opens at it, where it can be removed." })
+}
+
+/// Starts what the question showed.
+pub fn start_uninstaller(command: str) -> bool needs { platform.Remover, platform.Apps } {
+    if std.os.target_os() == 2 { return platform.Remover.start(std.bytes.of_str(command)) > 0 }
+    if !command.starts_with("xdg-open ") { return false }
+    platform.open_app(.Address { to: command[9..command.len()].clone() })
+}

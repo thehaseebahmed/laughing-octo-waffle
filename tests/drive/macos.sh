@@ -521,6 +521,36 @@ else
     press 'key code 53'; press 'key code 53'; press 'key code 53'
 fi
 HOME="$home" "$bin" quit; ended quit
+# Uninstalling: a made-up app in the home of its own, with a cache, its settings and a folder named after it. The list
+# finds all four, and after the question they are in the trash and gone from where they were.
+fixture="$home/Applications/Orlok Fixture.app"
+mkdir -p "$fixture/Contents/MacOS" "$home/Library/Caches/dev.orlok.fixture" "$home/Library/Application Support/Orlok Fixture" "$home/Library/Preferences"
+cat > "$fixture/Contents/Info.plist" <<'END'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.orlok.fixture</string>
+<key>CFBundleName</key><string>Orlok Fixture</string>
+<key>CFBundleExecutable</key><string>fixture</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+END
+printf '#!/bin/sh\n' > "$fixture/Contents/MacOS/fixture"; chmod +x "$fixture/Contents/MacOS/fixture"
+echo cache > "$home/Library/Caches/dev.orlok.fixture/cache.db"
+echo '<plist/>' > "$home/Library/Preferences/dev.orlok.fixture.plist"
+echo data > "$home/Library/Application Support/Orlok Fixture/data.txt"
+open
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for uninstalling"
+press 'keystroke "orlok fixture"'; sleep 0.5; press 'keystroke "k" using command down'; press 'keystroke "uninstall"'; press 'key code 36'; sleep 2; shot 93-uninstall
+press 'key code 36'; sleep 0.5; shot 94-uninstall-question
+# The question starts on Cancel, since files go. Tab moves to Move to Trash.
+press 'key code 48'; press 'key code 36'; sleep 3; shot 95-uninstalled
+for left in "$fixture" "$home/Library/Caches/dev.orlok.fixture" "$home/Library/Preferences/dev.orlok.fixture.plist" "$home/Library/Application Support/Orlok Fixture"; do
+    [ -e "$left" ] && { shot failed; fail "$left is still there after uninstalling"; }
+done
+ls "$HOME/.Trash" 2>/dev/null | grep -q "Orlok Fixture" && echo "the made-up app is in the trash" || echo "NOT CHECKED: the made-up app is gone, but this Mac does not let the trash be listed"
+echo "uninstalled the made-up app and its three leftovers"
+HOME="$home" "$bin" quit; ended quit
 # The very first start says welcome, and the launcher comes when that is done.
 rm "$set"; open; shot 45-welcome; see | grep -q "^shown" && fail "the launcher is in front of the welcome"
 press 'key code 53'; sees "shown Orlok" "the launcher did not come after the welcome"

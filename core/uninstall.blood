@@ -1,0 +1,448 @@
+// Follows Tinycast's Features/Uninstall/Model: UninstallTarget.swift, UninstallSearchRoot.swift, UninstallRules.swift,
+// UninstallProtection.swift and UninstallPlan.swift, and the deciding half of UninstallRunner.swift.
+/// Which files belong to an app, from names and facts alone. Nothing here touches the disk: `platform/uninstall.blood`
+/// lists the folders and hands over each child's name and facts. Nothing is ever deleted outright, only moved to the
+/// trash, which is what makes a match by name bearable: a wrong row costs a drag back, never the person's data.
+namespace core
+
+/// The app to uninstall, as the launcher knows it.
+@derive(Eq, Show)
+pub struct UninstallTarget {
+    /// The bundle, `/Applications/Zed.app`.
+    pub bundle: str
+    /// Empty when it has none.
+    pub bundle_id: str = ""
+    pub name: str
+    /// Some apps name their folder after `CFBundleName` and not the name they show. Empty when it has none.
+    pub bundle_name: str = ""
+}
+
+/// Why a row belongs to the app.
+@derive(Eq, Show)
+pub enum UninstallEvidence { Bundle, BundleId, GroupContainer, DisplayName, BinLink }
+
+pub const UNINSTALL_EVIDENCE: [core.UninstallEvidence; 5] = [.Bundle, .BundleId, .GroupContainer, .DisplayName, .BinLink]
+
+/// Weak evidence says so on its row. Proof stays quiet.
+pub fn UninstallEvidence.label(e: core.UninstallEvidence) -> str {
+    match e {
+        .DisplayName => "matched by name"
+        .BinLink => "command-line tool"
+        .Bundle | .BundleId | .GroupContainer => ""
+    }
+}
+
+/// The target ready for matching, with every guard applied once.
+@derive(Eq, Show)
+pub struct UninstallIdentity {
+    /// Folded, or empty.
+    pub bundle_id: str
+    /// False for an ID of two parts: a prefix of `com.adobe` would take a whole vendor.
+    pub prefix_ok: bool
+    /// The other installed apps' folded IDs, so that one channel cannot claim another's files.
+    pub other_ids: Vec<str>
+    /// Folded names safe enough to claim a whole folder.
+    pub names: Vec<str>
+    pub bundle: str
+}
+
+/// Three, not four, so a three-letter app's folder still matches. The other guards carry the safety.
+pub const UNINSTALL_NAME_LEAST: u64 = 3
+
+/// The folders of a Library, which an app that shares the name can never claim.
+pub const UNINSTALL_RESERVED: [str; 25] = [
+    "apple", "application support", "application scripts", "autosave information", "caches"
+    "containers", "cookies", "crashreporter", "fonts", "frameworks", "group containers"
+    "httpstorages", "keychains", "launchagents", "launchdaemons", "logs", "metadata"
+    "mobilesync", "preferences", "privilegedhelpertools", "scripts", "services", "sync"
+    "syncservices", "webkit"
+]
+
+/// Lower case without accents, as names and IDs are compared.
+pub fn uninstall_folded(value: str) -> str { core.fold(value.trim()) }
+
+priv fn uninstall_in(list: [str], x: str) -> bool { for i in list { if i == x { return true } }; false }
+
+priv fn uninstall_letters(text: str) -> u64 { [c for c in text.chars()].len() }
+
+/// None refuses the whole uninstall: Orlok itself, by ID or by the running bundle, and an app with nothing to match.
+pub fn uninstall_identity(target: core.UninstallTarget, other_names: [str], other_ids: [str], own_id: str, own_bundle: str) -> Option<core.UninstallIdentity> {
+    if !own_id.is_empty() && !target.bundle_id.is_empty() && uninstall_folded(target.bundle_id) == uninstall_folded(own_id) { return .None }
+    if uninstall_standard(target.bundle) == uninstall_standard(own_bundle) { return .None }
+    let id = uninstall_folded(target.bundle_id)
+    let names = core.uninstall_safe_names(target.name, target.bundle_name, other_names)
+    if id.is_empty() && names.is_empty() { return .None }
+    let others: Vec<str> = []
+    for o in other_ids { let f = uninstall_folded(o); if !f.is_empty() && f != id && !others.contains(f) { others.push(f) } }
+    .Some(core.UninstallIdentity { bundle_id: id.clone(), prefix_ok: id.split(".").len() >= 3, other_ids: move others, names: move names, bundle: uninstall_standard(target.bundle) })
+}
+
+/// The names that clear every gate: long enough, not a folder of the Library, not shared with another app.
+pub fn uninstall_safe_names(name: str, bundle_name: str, other_names: [str]) -> Vec<str> {
+    let taken: Vec<str> = [uninstall_folded(n) for n in other_names]
+    let out: Vec<str> = []
+    for candidate in [name.clone(), bundle_name.clone()] {
+        let n = uninstall_folded(candidate)
+        if uninstall_letters(n) < UNINSTALL_NAME_LEAST || uninstall_in(UNINSTALL_RESERVED, n) || taken.contains(n) || out.contains(n) { continue }
+        out.push(n)
+    }
+    out
+}
+
+/// Where a root is.
+@derive(Eq, Show)
+pub enum UninstallBase { UserLibrary, SystemLibrary }
+
+/// One folder whose children are looked at, and how a child may match there.
+@derive(Eq, Show)
+pub struct UninstallRoot {
+    pub base: core.UninstallBase
+    /// Under the Library, never empty.
+    pub path: str
+    pub by_id: bool = true
+    pub by_group: bool = false
+    pub by_name: bool = false
+}
+
+pub fn UninstallRoot.full_path(r: core.UninstallRoot, home: str) -> str {
+    match r.base { .UserLibrary => "$home/Library/${r.path}", .SystemLibrary => "/Library/${r.path}" }
+}
+
+pub const UNINSTALL_RECENT: str = "Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments"
+
+/// Immediate children only. The home folder is not one: `~/Code` is someone's work far more often than VS Code's.
+pub fn uninstall_roots() -> Vec<core.UninstallRoot> {
+    let out: Vec<core.UninstallRoot> = []
+    for p in ["Application Support", "Caches", "Logs"] { out.push(core.UninstallRoot { base: .UserLibrary, path: p.clone(), by_name: true }) }
+    out.push(core.UninstallRoot { base: .UserLibrary, path: "Containers" })
+    out.push(core.UninstallRoot { base: .UserLibrary, path: "Group Containers", by_id: false, by_group: true })
+    out.push(core.UninstallRoot { base: .UserLibrary, path: "Application Scripts", by_group: true })
+    for p in ["Preferences", "Preferences/ByHost", "Saved Application State", "HTTPStorages", "WebKit", "Cookies", "Autosave Information", "LaunchAgents", UNINSTALL_RECENT] { out.push(core.UninstallRoot { base: .UserLibrary, path: p.clone() }) }
+    // Plug-in wells: a child is a wrapper named after its product.
+    for p in ["Internet Plug-Ins", "QuickLook", "Services", "PreferencePanes", "Screen Savers", "Spotlight", "Automator", "Input Methods", "Audio/Plug-Ins/HAL", "Audio/Plug-Ins/Components"] { out.push(core.UninstallRoot { base: .UserLibrary, path: p.clone(), by_name: true }) }
+    out.push(core.UninstallRoot { base: .SystemLibrary, path: "Application Support", by_name: true })
+    for p in ["Caches", "Logs", "Preferences", "LaunchAgents", "LaunchDaemons", "PrivilegedHelperTools"] { out.push(core.UninstallRoot { base: .SystemLibrary, path: p.clone() }) }
+    for p in ["Internet Plug-Ins", "QuickLook", "PreferencePanes", "Screen Savers", "Audio/Plug-Ins/HAL", "Audio/Plug-Ins/Components"] { out.push(core.UninstallRoot { base: .SystemLibrary, path: p.clone(), by_name: true }) }
+    out
+}
+
+/// Where a command-line launcher lands. Its link's target decides, never its name.
+pub const UNINSTALL_BIN_FOLDERS: [str; 4] = ["/usr/local/bin", "/opt/homebrew/bin", "~/.local/bin", "~/bin"]
+
+/// Taken off before matching, so `com.foo.Bar.plist` compares as `com.foo.Bar`. `.app` is not one.
+pub const UNINSTALL_STRIPPED: [str; 19] = [
+    "plist", "savedstate", "binarycookies", "lockfile", "lock", "sfl", "sfl2", "sfl3"
+    "qlgenerator", "saver", "prefpane", "service", "workflow", "mdimporter", "appex"
+    "component", "wdgt", "dext", "driver"
+]
+
+/// The name and each shorter form. Stripping only adds comparisons, never takes one away.
+pub fn uninstall_forms(name: str) -> Vec<str> {
+    let out: Vec<str> = [name.clone()]
+    let now = name.clone()
+    for _ in 0..3 {
+        let dot = now.rfind(".") ?? break
+        let ext = now[dot + 1..now.len()].lower()
+        if ext.is_empty() || !uninstall_in(UNINSTALL_STRIPPED, ext) || dot == 0 { break }
+        now = now[0..dot].clone()
+        out.push(now.clone())
+    }
+    out
+}
+
+/// The ID itself or a child in its namespace. `-` counts as well as `.`: vendors name variants that way, unless the
+/// variant is installed itself, and then it keeps its own.
+pub fn uninstall_matches_id(component: str, id: core.UninstallIdentity) -> bool {
+    if id.bundle_id.is_empty() { return false }
+    for form in uninstall_forms(component) {
+        let f = uninstall_folded(form)
+        if !uninstall_owns(f, id.bundle_id, id.prefix_ok) { continue }
+        let taken = false
+        for other in id.other_ids { if other.len() > id.bundle_id.len() && uninstall_owns(f, other, true) { taken = true } }
+        if !taken { return true }
+    }
+    false
+}
+
+priv fn uninstall_owns(folded: str, id: str, prefix_ok: bool) -> bool {
+    if folded == id { return true }
+    if !prefix_ok || folded.len() <= id.len() || !folded.starts_with(id) { return false }
+    // The next letter has to start a part, or `com.apple.Safari` would own `com.apple.SafariTechnologyPreview`.
+    let next = folded[id.len()..id.len() + 1]
+    next == "." || next == "-"
+}
+
+/// Belongs by where the link points, never by what it is called.
+pub fn uninstall_is_bundle_link(target: str, bundle: str) -> bool {
+    let t = uninstall_standard(target)
+    let b = uninstall_standard(bundle)
+    t == b || uninstall_is_below(t, b)
+}
+
+/// Takes off a leading `group.` and a Team ID. The strict shape of an ID keeps `something.com.foo` from reading as one.
+pub fn uninstall_group_base(component: str) -> str {
+    let base = component.clone()
+    for _ in 0..2 {
+        if base.lower().starts_with("group.") { base = base[6..base.len()].clone(); continue }
+        let dot = base.find(".") ?? break
+        if !uninstall_is_team(base[0..dot]) { break }
+        base = base[dot + 1..base.len()].clone()
+    }
+    base
+}
+
+/// Ten capital letters and digits.
+pub fn uninstall_is_team(value: str) -> bool {
+    let all = [c for c in value.chars()]
+    if all.len() != 10 { return false }
+    for c in all { let n: u32 = c; if !(n >= 0x41 && n <= 0x5A || n >= 0x30 && n <= 0x39) { return false } }
+    true
+}
+
+pub fn uninstall_matches_group(component: str, id: core.UninstallIdentity) -> bool { uninstall_matches_id(uninstall_group_base(component), id) }
+
+/// Exactly equal once folded: no prefix and no part, so "Books" and "Books Reader" never claim each other.
+pub fn uninstall_matches_name(component: str, id: core.UninstallIdentity) -> bool {
+    if id.names.is_empty() { return false }
+    for form in uninstall_forms(component) { if id.names.contains(uninstall_folded(form)) { return true } }
+    false
+}
+
+/// The strongest way that a child of the root belongs to the app, if it does.
+pub fn uninstall_evidence(name: str, root: core.UninstallRoot, id: core.UninstallIdentity) -> Option<core.UninstallEvidence> {
+    if root.by_id && uninstall_matches_id(name, id) { return .Some(.BundleId) }
+    if root.by_group && uninstall_matches_group(name, id) { return .Some(.GroupContainer) }
+    if root.by_name && uninstall_matches_name(name, id) { return .Some(.DisplayName) }
+    .None
+}
+
+/// A guard over whatever matched: an immediate child of its own root, never home or `/`, no `.` or `..`, and nothing
+/// that holds the bundle or lies in it, since the bundle is its own row.
+pub fn uninstall_acceptable(path: str, root: str, home: str, bundle: str) -> bool {
+    let p = uninstall_standard(path)
+    let h = uninstall_standard(home)
+    let b = uninstall_standard(bundle)
+    if !p.starts_with("/") || p == "/" || p == h || p == root { return false }
+    for part in p.split("/") { if part == "." || part == ".." { return false } }
+    if uninstall_parent(p) != root { return false }
+    p != b && !uninstall_is_below(p, b) && !uninstall_is_below(b, p)
+}
+
+pub fn uninstall_is_below(path: str, above: str) -> bool { path.starts_with("$above/") }
+
+/// One slash between parts and none at the end.
+pub fn uninstall_standard(path: str) -> str {
+    let parts: Vec<str> = [part.clone() for part in path.split("/") if !part.is_empty()]
+    let joined = std.text.join(parts, "/")
+    if path.starts_with("/") { "/$joined" } else { joined }
+}
+
+priv fn uninstall_parent(path: str) -> str {
+    let at = path.rfind("/") ?? return ""
+    if at == 0 { "/" } else { path[0..at].clone() }
+}
+
+/// `~` for the home folder.
+pub fn uninstall_short(path: str, home: str) -> str {
+    if path == home { return "~" }
+    if !uninstall_is_below(path, home) { return path.clone() }
+    "~${path[home.len()..path.len()]}"
+}
+
+/// All that the rules may know about one path, read by the platform.
+@derive(Eq, Show)
+pub struct PathFacts {
+    pub path: str
+    pub exists: bool = true
+    /// Never followed.
+    pub link: bool = false
+    pub read_only_volume: bool = false
+    /// `SF_RESTRICTED` or `SF_IMMUTABLE`, which System Integrity Protection sets.
+    pub system_restricted: bool = false
+    /// `UF_IMMUTABLE`, the Locked box in the Finder, which the person can clear.
+    pub user_immutable: bool = false
+    pub directory: bool = false
+    /// Decides only for a folder.
+    pub writable: bool = true
+    /// Decides only under a sticky parent.
+    pub owned: bool = true
+    pub parent_writable: bool = true
+    /// The `/tmp` rule: only an owner may take an item out.
+    pub parent_sticky: bool = false
+}
+
+/// Why a row can or cannot go to the trash. Advisory only: the system decides at the moment of the move.
+@derive(Eq, Show)
+pub enum UninstallLock { Removable, SystemProtected, UserLocked, NotOwned, NeedsFullDiskAccess, ParentNotWritable, NotWritable, Missing }
+
+pub const UNINSTALL_LOCKS: [core.UninstallLock; 8] = [.Removable, .SystemProtected, .UserLocked, .NotOwned, .NeedsFullDiskAccess, .ParentNotWritable, .NotWritable, .Missing]
+
+/// Empty for exactly `.Removable`, which is what draws the lock.
+pub fn UninstallLock.reason(l: core.UninstallLock) -> str {
+    match l {
+        .Removable => ""
+        .SystemProtected => "Part of macOS and protected by the system."
+        .UserLocked => "Locked in the Finder. Unlock it in Get Info, then try again."
+        .NotOwned => "Owned by another user, in a folder that only lets owners remove things."
+        .NeedsFullDiskAccess => "Needs Full Disk Access, which ${core.NAME} does not ask for. Grant it under Privacy & Security to include this item."
+        .ParentNotWritable => "Its folder is not writable by you, and ${core.NAME} never asks for an administrator password."
+        .NotWritable => "Only an administrator can move it, as with App Store apps. Drag it to the Trash in the Finder instead."
+        .Missing => "No longer on disk."
+    }
+}
+
+/// A few words for the row, where the whole reason does not fit.
+pub fn UninstallLock.short(l: core.UninstallLock) -> str {
+    match l {
+        .Removable => ""
+        .SystemProtected => "protected by macOS"
+        .UserLocked => "locked in the Finder"
+        .NotOwned => "owned by another user"
+        .NeedsFullDiskAccess => "needs Full Disk Access"
+        .ParentNotWritable => "its folder is not yours"
+        .NotWritable => "needs an administrator"
+        .Missing => "no longer on disk"
+    }
+}
+
+/// In this order: a file of macOS is also root's, and "part of macOS" says it best. Taking an item out of a folder
+/// needs that folder's write bit, not the item's owner, except under a sticky parent. A folder also needs its own,
+/// because moving it rewrites its `..`.
+pub fn uninstall_lock(f: core.PathFacts, home: str, full_disk_access: bool) -> core.UninstallLock {
+    if !f.exists { return .Missing }
+    if f.system_restricted || f.read_only_volume { return .SystemProtected }
+    if f.user_immutable { return .UserLocked }
+    if !full_disk_access && uninstall_privacy_gated(f.path, home) { return .NeedsFullDiskAccess }
+    if !f.parent_writable { return .ParentNotWritable }
+    if f.parent_sticky && !f.owned { return .NotOwned }
+    if f.directory && !f.writable { return .NotWritable }
+    .Removable
+}
+
+/// Measured, never assumed: that a folder can be listed says nothing about whether it lets things out.
+pub const UNINSTALL_PRIVATE: [str; 19] = [
+    "Library/Containers/", "Library/Group Containers/", "Library/Cookies/", "Library/Safari", "Library/Mail"
+    "Library/Messages", "Library/Calendars", "Library/Suggestions", "Library/HomeKit", "Library/IdentityServices"
+    "Library/Sharing", "Library/Biome", "Library/Trial", "Library/Metadata/CoreSpotlight"
+    "Library/Application Support/AddressBook", "Library/Application Support/CallHistoryDB"
+    "Library/Application Support/com.apple.TCC", "Library/Application Support/MobileSync"
+    "Library/Application Support/com.apple.sharedfilelist/"
+]
+
+pub fn uninstall_privacy_gated(path: str, home: str) -> bool {
+    for p in UNINSTALL_PRIVATE { if path.starts_with("$home/$p") { return true } }
+    path.starts_with("/Library/Application Support/com.apple.TCC")
+}
+
+/// Bytes, and whether a walk stopped at its limit, so that a huge tree can say "at least".
+@derive(Eq, Show)
+pub struct MeasuredSize {
+    pub bytes: u64 = 0
+    pub at_least: bool = false
+}
+
+/// As a file manager writes it, in thousands. Nothing is "0 bytes" but an empty file.
+pub fn MeasuredSize.text(s: core.MeasuredSize) -> str {
+    let shown = core.byte_size(s.bytes)
+    if s.at_least { "≥ $shown" } else { shown }
+}
+
+/// `1.2 MB`, in powers of a thousand as a Mac's Finder counts.
+pub fn byte_size(bytes: u64) -> str {
+    if bytes < 1000 { return if bytes == 1 { "1 byte" } else { "$bytes bytes" } }
+    let units = ["KB", "MB", "GB", "TB"]
+    let v = bytes.to_f64() / 1000.0
+    let at: u64 = 0
+    while v >= 999.95 && at + 1 < units.len() { v = v / 1000.0; at += 1 }
+    let tenths = std.f64.round(v * 10.0)
+    let whole = (tenths / 10.0).to_u64()
+    let rest = tenths.to_u64() % 10
+    if v >= 100.0 || rest == 0 { "${std.f64.round(v).to_u64()} ${units[at]}" } else { "$whole.$rest ${units[at]}" }
+}
+
+/// One row of the list.
+@derive(Eq, Show)
+pub struct UninstallCandidate {
+    /// What the selection keeps.
+    pub path: str
+    /// The row's name, the bundle without `.app`.
+    pub name: str
+    /// Its folder, with `~`.
+    pub place: str
+    pub evidence: core.UninstallEvidence
+    pub directory: bool = false
+    /// None until a folder's walk lands. A file's size comes with its facts.
+    pub size: Option<core.MeasuredSize> = .None
+    pub lock: core.UninstallLock = .Removable
+}
+
+pub fn UninstallCandidate.locked(c: core.UninstallCandidate) -> bool { c.lock != .Removable }
+
+/// All that belongs to one app, its bundle first.
+@derive(Eq, Show)
+pub struct UninstallPlan {
+    pub target: core.UninstallTarget
+    pub candidates: Vec<core.UninstallCandidate> = []
+    pub running: bool = false
+}
+
+pub fn UninstallPlan.removable(p: core.UninstallPlan) -> Vec<str> { [c.path.clone() for c in p.candidates if !c.locked()] }
+
+/// Everything that can go is ticked, matches by name too: they are exact, confined, and can be put back.
+pub fn UninstallPlan.default_selection(p: core.UninstallPlan) -> core.UninstallSelection { core.UninstallSelection.of(p, p.removable()) }
+
+/// A walk lands on its own row, and nothing moves or changes its tick.
+pub fn UninstallPlan.set_size(mut p: core.UninstallPlan, size: core.MeasuredSize, path: str) {
+    for i in 0..p.candidates.len() { if p.candidates[i].path == path { p.candidates[i].size = .Some(size.clone()); return } }
+}
+
+/// The only holder of the ticks. Each change goes through one intersection, so a locked row never gets one.
+@derive(Eq, Show)
+pub struct UninstallSelection {
+    pub checked: Vec<str> = []
+}
+
+pub fn UninstallSelection.of(p: core.UninstallPlan, checked: [str]) -> core.UninstallSelection {
+    let can = p.removable()
+    core.UninstallSelection { checked: [c.clone() for c in can if uninstall_in(checked, c)] }
+}
+
+pub fn UninstallSelection.toggle(mut s: core.UninstallSelection, path: str, p: core.UninstallPlan) {
+    if s.checked.contains(path) { s.checked = [c.clone() for c in s.checked if c != path] } else if p.removable().contains(path) {
+        let wanted = s.checked.clone()
+        wanted.push(path.clone())
+        s.checked = core.UninstallSelection.of(p, wanted).checked
+    }
+}
+
+pub fn UninstallSelection.is_checked(s: core.UninstallSelection, path: str) -> bool { s.checked.contains(path) }
+
+pub fn UninstallSelection.bytes(s: core.UninstallSelection, p: core.UninstallPlan) -> u64 {
+    let total: u64 = 0
+    for c in p.candidates { if s.checked.contains(c.path) && c.size.clone() is .Some(size) { total += size.bytes } }
+    total
+}
+
+pub fn UninstallSelection.candidates(s: core.UninstallSelection, p: core.UninstallPlan) -> Vec<core.UninstallCandidate> { [c.clone() for c in p.candidates if s.checked.contains(c.path)] }
+
+/// Which of the ticked rows to try now: a privacy-gated one is skipped once Full Disk Access is gone, and says so in
+/// the report. The bundle goes last, so that a partial run can be done again from the launcher.
+pub fn uninstall_order(items: [core.UninstallCandidate], home: str, full_disk_access: bool) -> (Vec<core.UninstallCandidate>, Vec<core.UninstallCandidate>) {
+    let tried: Vec<core.UninstallCandidate> = []
+    let skipped: Vec<core.UninstallCandidate> = []
+    for c in items { if c.evidence != .Bundle { if !full_disk_access && uninstall_privacy_gated(c.path, home) { skipped.push(c.clone()) } else { tried.push(c.clone()) } } }
+    for c in items { if c.evidence == .Bundle { tried.push(c.clone()) } }
+    (move tried, move skipped)
+}
+
+/// The question before the move.
+pub fn uninstall_question_text(count: u64, bytes: u64) -> str {
+    let items = if count == 1 { "1 item" } else { "$count items" }
+    "$items (${core.byte_size(bytes)}) will be moved to the trash, where you can put ${if count == 1 { "it" } else { "them" }} back."
+}
+
+/// What is said once it is done.
+pub fn uninstall_done_text(count: u64, bytes: u64) -> str {
+    let items = if count == 1 { "1 item" } else { "$count items" }
+    "Moved $items to the trash · ${core.byte_size(bytes)}"
+}

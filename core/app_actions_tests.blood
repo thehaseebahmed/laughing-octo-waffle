@@ -16,7 +16,9 @@ test "a running app's actions show it in its folder, and restart, quit and force
     let t = app_titles(p)
     assert t.contains("Show in Folder") || t.contains("Show in Finder")
     let at = [i for i in 0..t.len() if t[i] == "Restart Application"]
-    assert at.len() == 1 && t[at[0] + 1] == "Quit Application" && t[at[0] + 2].starts_with("Force Quit") && at[0] + 3 == t.len()
+    assert at.len() == 1 && t[at[0] + 1] == "Quit Application" && t[at[0] + 2].starts_with("Force Quit")
+    // Uninstalling comes last, below what ends the app.
+    assert at[0] + 4 == t.len() && t[at[0] + 3] == "Uninstall Application…"
 }
 
 test "an app that does not run has no ending actions, and one with no file to show has no Show in Folder" {

@@ -58,7 +58,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Window layouts, rooms | Native | Native | Native | No | Same |
 | Automatic tiling | Native | Native | Native | Partly | Not in Tinycast, see #65. Wayland: only on Hyprland and Sway, through their own commands |
 | Menu bar search | Native | Partly | No | No | The app in front when the screen opens, read in another copy of the program with one second for all of it, never opening a menu. A section per menu, and one ranked list once something is typed. Return looks again and presses the item only if it is still there and enabled. A Mac needs Accessibility, and leaves out the Apple menu. Windows: only programs with a classic menu, pressed with `WM_COMMAND`. Linux has no common way, so the command is hidden. Apps in `navigation.menuSearchDisabledApps` are not read |
-| Uninstall an app | Native | Partly | Partly | Partly | Elsewhere, hand over to the system's uninstaller |
+| Uninstall an app | Native | Partly | Partly | Partly | A Mac lists the bundle and its leftovers in about 40 Library folders and the command-line folders, as Tinycast attributes them: by bundle ID with a namespace boundary, by group container, and by exact name only in folders that people name. Sizes land as each folder's walk ends, in another copy of the program. Locked rows say why and cannot be ticked. Everything goes to the trash, the bundle last, once the app has quit; Full Disk Access is noticed, never asked for. Windows starts the `UninstallString` of the app's entry under both hives as it is written. Linux opens the software centre at the package that `dpkg -S` or `rpm -qf` names, or at the Flatpak, and never runs `sudo`. Orlok refuses to uninstall itself |
 
 ## Larger features
 
