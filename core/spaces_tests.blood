@@ -1,0 +1,148 @@
+// The cases #65 asks for. Nothing in Tinycast to port.
+namespace core
+
+priv fn one_display() -> core.TileScreen { core.TileScreen { id: 1, frame: wr(0.0, 0.0, 1440.0, 900.0), visible: wr(0.0, 0.0, 1440.0, 900.0) } }
+priv fn second_display() -> core.TileScreen { core.TileScreen { id: 2, frame: wr(1440.0, 0.0, 1920.0, 1080.0), visible: wr(1440.0, 0.0, 1920.0, 1080.0) } }
+priv fn some_frame() -> core.Rect { wr(200.0, 200.0, 400.0, 300.0) }
+
+priv fn desk_with(n: u64) -> core.Desk {
+    let d = core.new_desk().with_displays([one_display()])
+    for w in 1..(n + 1) { d = d.add(w, "Editor", .Normal, some_frame()) }
+    d
+}
+
+priv fn seat_of(seats: [core.Seat], w: u64) -> core.Seat {
+    for s in seats { if s.window == w { return s } }
+    core.Seat { window: 0, frame: wr(0.0, 0.0, 0.0, 0.0), shown: false }
+}
+
+/// Every window is in the list once, and none of those in view overlaps another tiled one.
+priv fn desk_sound(d: core.Desk) -> bool {
+    let seats = d.arrange()
+    let all = d.windows()
+    if seats.len() != all.len() { return false }
+    for w in all { if seats.filter({ s => s.window == w }).len() != 1 { return false } }
+    for i in 0..seats.len() { for j in (i + 1)..seats.len() {
+        let (a, b) = (seats[i], seats[j])
+        if a.shown && b.shown && !a.above && !b.above && a.frame.meets(b.frame) { return false }
+    } }
+    true
+}
+
+test "a new desk shows workspace 1, and new windows tile there" {
+    let d = desk_with(2)
+    assert d.showing(1) == 1 && d.space_of(1) == 1 && d.space_of(2) == 1 && d.focus == 2
+    let seats = d.arrange()
+    assert seat_of(seats, 1).frame == wr(0.0, 0.0, 720.0, 900.0) && seat_of(seats, 2).shown
+    assert desk_sound(d)
+}
+
+test "going to workspace 2 puts the windows of 1 aside, and coming back shows them again" {
+    let d = desk_with(3).go(2)
+    assert d.showing(1) == 2 && d.focus == 0
+    assert !d.arrange().any({ s => s.shown })
+    let back = d.go(1)
+    assert back.arrange().all({ s => s.shown }) && back.focus == 3
+}
+
+test "a window sent to another workspace leaves this one and keeps nothing behind" {
+    let d = desk_with(3).send(2, 4)
+    assert d.space_of(2) == 4 && !d.space(1).has(2)
+    assert !seat_of(d.arrange(), 2).shown && seat_of(d.arrange(), 1).frame == wr(0.0, 0.0, 720.0, 900.0)
+    assert d.go(4).arrange().find({ s => s.window == 2 }) is .Some(s) && s.shown && s.frame == wr(0.0, 0.0, 1440.0, 900.0)
+}
+
+test "dialogs, tool windows, pop-ups and windows that cannot be resized float where they are" {
+    for kind in [core.WindowKind.Dialog, .Tool, .Popup, .Fixed] {
+        let d = desk_with(1).add(9, "Editor", kind, some_frame())
+        let s = seat_of(d.arrange(), 9)
+        assert s.frame == some_frame() && s.above && s.shown
+        assert seat_of(d.arrange(), 1).frame == wr(0.0, 0.0, 1440.0, 900.0)
+    }
+}
+
+test "rules: an app that always floats, and one that opens on its own workspace" {
+    let d = desk_with(1)
+    d.rules = [core.WindowRule { app: "calculator", floats: true }, core.WindowRule { app: "Mail", space: 3 }]
+    d = d.add(5, "Calculator", .Normal, some_frame()).add(6, "Mail", .Normal, some_frame())
+    assert seat_of(d.arrange(), 5).above && d.space_of(6) == 3 && !seat_of(d.arrange(), 6).shown
+    // A window that opens out of view does not take the focus.
+    assert d.focus == 5
+}
+
+test "floating goes both ways, and the tree takes the window back" {
+    let d = desk_with(2).toggle_float(2, some_frame())
+    assert seat_of(d.arrange(), 1).frame == wr(0.0, 0.0, 1440.0, 900.0) && seat_of(d.arrange(), 2).frame == some_frame()
+    let back = d.toggle_float(2, some_frame())
+    assert seat_of(back.arrange(), 2).frame == wr(720.0, 0.0, 720.0, 900.0) && desk_sound(back)
+}
+
+test "one window fills the display over the others, and stops again" {
+    let d = desk_with(3).toggle_full(2)
+    let s = seat_of(d.arrange(), 2)
+    assert s.frame == one_display().frame && s.above && desk_sound(d)
+    assert !seat_of(d.toggle_full(2).arrange(), 2).above
+}
+
+test "the scratchpad comes over the workspace in view, with its own windows" {
+    let d = desk_with(2).send(1, core.SCRATCHPAD)
+    assert !seat_of(d.arrange(), 1).shown
+    let over = d.toggle_scratch()
+    assert seat_of(over.arrange(), 1).shown && seat_of(over.arrange(), 2).shown && over.focus == 1
+    assert !seat_of(over.toggle_scratch().arrange(), 1).shown
+}
+
+test "two displays show two workspaces, and a workspace is never on both" {
+    let d = core.new_desk().with_displays([second_display(), one_display()])
+    assert d.showing(1) == 1 && d.showing(2) == 2
+    d = d.add(1, "A", .Normal, some_frame())
+    d.focus_display = 2
+    d = d.add(2, "B", .Normal, some_frame())
+    assert seat_of(d.arrange(), 2).frame == second_display().visible && seat_of(d.arrange(), 1).frame == one_display().visible
+    // Workspace 1 is on display 1 already, so going there from display 2 moves the focus, not the workspace.
+    let went = d.go(1)
+    assert went.focus_display == 1 && went.showing(2) == 2 && went.focus == 1
+}
+
+test "unplugging a display moves its workspace to another one, and plugging it in brings it back" {
+    let d = core.new_desk().with_displays([one_display(), second_display()])
+    d.focus_display = 2
+    d = d.add(7, "B", .Normal, some_frame())
+    let unplugged = d.with_displays([one_display()])
+    assert unplugged.space(2).display == 1 && unplugged.space_of(7) == 2 && desk_sound(unplugged)
+    // Still there, out of view until someone goes to it.
+    assert unplugged.go(2).arrange().find({ s => s.window == 7 }) is .Some(s) && s.shown
+    let back = unplugged.with_displays([one_display(), second_display()])
+    assert back.showing(2) == 2 && seat_of(back.arrange(), 7).frame == second_display().visible
+}
+
+test "closing a window gives the focus to the one that took its place" {
+    let d = desk_with(3).remove(3)
+    assert d.focus == 2 && d.space_of(3) == 0 && desk_sound(d)
+    assert desk_with(1).remove(1).focus == 0
+}
+
+test "a window is on the desk once" {
+    let d = desk_with(2).add(1, "Editor", .Normal, some_frame())
+    assert d.windows().len() == 2
+}
+
+test "two hundred random steps keep every window once and no tiled window over another" {
+    let seed: u64 = 777
+    let d = core.new_desk().with_displays([one_display(), second_display()])
+    let next: u64 = 1
+    for _ in 0..200 {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        let roll = (seed >> 8) % 9
+        let all = d.windows()
+        let pick = if all.is_empty() { 0 } else { all[(seed >> 4) % all.len()] }
+        if all.is_empty() || roll < 3 { d = d.add(next, if (seed >> 3) % 5 == 0 { "Calculator" } else { "Editor" }, if (seed >> 6) % 7 == 0 { .Dialog } else { .Normal }, some_frame()); next += 1 }
+        else if roll < 4 { d = d.remove(pick) }
+        else if roll < 5 { d = d.go((seed >> 10) % 9 + 1) }
+        else if roll < 6 { d = d.send(pick, (seed >> 11) % 10 + 1) }
+        else if roll < 7 { d = d.toggle_float(pick, some_frame()) }
+        else if roll < 8 { d = d.toggle_scratch() }
+        else { d.focus_display = if d.focus_display == 1 { 2 } else { 1 } }
+        assert desk_sound(d)
+    }
+}

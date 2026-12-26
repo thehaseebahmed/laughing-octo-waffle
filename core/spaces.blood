@@ -1,0 +1,284 @@
+/// Workspaces for tiling (#65), as plain functions: nine numbered workspaces and a scratchpad, the displays they are shown
+/// on, windows that float or fill the display, and rules for apps. `Desk.arrange` says where every window goes and which
+/// are put aside. Nothing here moves a real window.
+namespace core
+
+/// The scratchpad's number: a workspace that comes over the others with one key.
+pub const SCRATCHPAD: u64 = 10
+pub const SPACES: u64 = 9
+
+/// What kind of window the system says it is. Everything but a normal window floats.
+@derive(Copy, Eq, Show)
+pub enum WindowKind { Normal, Dialog, Tool, Popup, Fixed }
+
+/// "This app always floats", "this app opens on workspace 3". The app is matched by its name, in any case.
+@derive(Eq, Show)
+pub struct WindowRule {
+    pub app: str
+    pub floats: bool = false
+    /// 1 to 9, or 0 for none.
+    pub space: u64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Space {
+    pub number: u64
+    pub tree: core.Tree = core.Tree {}
+    /// Windows that float, with where they float, in the order they came, the newest on top.
+    pub floating: Vec<(u64, core.Rect)> = []
+    /// A window that fills the display, over the others.
+    pub full: u64 = 0
+    /// The display it was last shown on, by its number, and the one it belongs to when that one comes back.
+    pub display: u64 = 0
+    pub home: u64 = 0
+}
+
+pub fn Space.windows(s: core.Space) -> Vec<u64> {
+    let out = s.tree.windows()
+    for (w, _) in s.floating { out.push(w) }
+    out
+}
+
+pub fn Space.has(s: core.Space, window: u64) -> bool { s.tree.has(window) || s.floating.any({ f => f.0 == window }) }
+
+/// Where one window goes, or that it is put aside.
+@derive(Copy, Eq, Show)
+pub struct Seat {
+    pub window: u64
+    pub frame: core.Rect
+    pub shown: bool
+    /// Over the tiled windows: one that floats or fills the display.
+    pub above: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Desk {
+    /// Workspaces 1 to 9, then the scratchpad.
+    /// Made by `new_desk`.
+    pub spaces: Vec<core.Space> = []
+    pub displays: Vec<core.TileScreen> = []
+    /// For each display, by its number, the workspace it shows.
+    pub shown: Vec<(u64, u64)> = []
+    pub focus: u64 = 0
+    /// The display that has the focus, by its number.
+    pub focus_display: u64 = 0
+    pub scratch_shown: bool = false
+    pub rules: Vec<core.WindowRule> = []
+    pub gap: f64 = 0.0
+}
+
+/// Nine empty workspaces and the scratchpad, on no display yet.
+pub fn new_desk() -> core.Desk { core.Desk { spaces: [core.Space { number: n } for n in 1..(core.SCRATCHPAD + 1)] } }
+
+priv fn Desk.space_index(d: core.Desk, number: u64) -> u64 { std.num.min<u64>(number, core.SCRATCHPAD) - 1 }
+
+pub fn Desk.space(d: core.Desk, number: u64) -> core.Space { d.spaces[d.space_index(number)].clone() }
+
+/// The workspace a window is on, by its number, or 0.
+pub fn Desk.space_of(d: core.Desk, window: u64) -> u64 { for s in d.spaces { if s.has(window) { return s.number } }; 0 }
+
+/// The workspace this display shows.
+pub fn Desk.showing(d: core.Desk, display: u64) -> u64 { for (k, n) in d.shown { if k == display { return n } }; 0 }
+
+priv fn Desk.display_of_space(d: core.Desk, number: u64) -> u64 { for (k, n) in d.shown { if n == number { return k } }; 0 }
+
+pub fn Desk.windows(d: core.Desk) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for s in d.spaces { for w in s.windows() { out.push(w) } }
+    out
+}
+
+/// Takes the displays there are now. A new desk shows workspace 1 on the first display, 2 on the next, and so on. A display
+/// that went away hands its workspace to the first one left, which keeps showing its own; one that comes back gets its
+/// own workspaces back.
+pub fn Desk.with_displays(d: core.Desk, screens: [core.TileScreen]) -> core.Desk {
+    let out = d.clone()
+    let ordered = core.ordered_screens(screens)
+    out.displays = ordered.clone()
+    if ordered.is_empty() { out.shown = []; return out }
+    let first = ordered[0].id
+    // Workspaces of a display that is gone stay on, at the first display, to come back home later.
+    for i in 0..out.spaces.len() {
+        let s = out.spaces[i].clone()
+        if s.display != 0 && !ordered.any({ o => o.id == s.display }) { out.spaces[i] = core.Space { display: first, ..s } }
+        else if s.home != 0 && s.home != s.display && ordered.any({ o => o.id == s.home }) { out.spaces[i] = core.Space { display: s.home, ..s } }
+    }
+    let shown: Vec<(u64, u64)> = []
+    let used: Vec<u64> = []
+    for o in ordered {
+        // What it showed before, or a workspace that belongs to it, or the lowest one nobody shows.
+        let before = d.showing(o.id)
+        let keep = if before != 0 && !used.contains(before) { before } else { 0 }
+        let own = if keep != 0 { keep } else { tree_first_of(out.spaces, o.id, used) }
+        let pick = if own != 0 { own } else { tree_lowest_free(out.spaces, used) }
+        if pick == 0 { continue }
+        used.push(pick)
+        shown.push((o.id, pick))
+        let i = out.space_index(pick)
+        let s = out.spaces[i].clone()
+        out.spaces[i] = core.Space { display: o.id, home: if s.home == 0 { o.id } else { s.home }, ..s }
+    }
+    out.shown = shown
+    if !ordered.any({ o => o.id == out.focus_display }) { out.focus_display = first }
+    out
+}
+
+priv fn tree_first_of(spaces: [core.Space], display: u64, used: [u64]) -> u64 {
+    for s in spaces { if s.number != core.SCRATCHPAD && s.home == display && !used.any({ u => u == s.number }) && !s.windows().is_empty() { return s.number } }
+    0
+}
+
+priv fn tree_lowest_free(spaces: [core.Space], used: [u64]) -> u64 {
+    for s in spaces { if s.number != core.SCRATCHPAD && !used.any({ u => u == s.number }) && s.display == 0 { return s.number } }
+    for s in spaces { if s.number != core.SCRATCHPAD && !used.any({ u => u == s.number }) { return s.number } }
+    0
+}
+
+priv fn Desk.rule_for(d: core.Desk, app: str) -> Option<core.WindowRule> {
+    for r in d.rules { if r.app.lower() == app.lower() { return .Some(r.clone()) } }
+    .None
+}
+
+priv fn Desk.with_space(d: core.Desk, s: core.Space) -> core.Desk {
+    let out = d.clone()
+    out.spaces[out.space_index(s.number)] = s.clone()
+    out
+}
+
+/// A new window, as the system reports it, with its place. A dialog, tool window, pop-up or one that cannot be resized
+/// floats where it is; so does an app with that rule. A rule's workspace wins over the one in view.
+pub fn Desk.add(d: core.Desk, window: u64, app: str, kind: core.WindowKind, frame: core.Rect) -> core.Desk {
+    if window == 0 || d.space_of(window) != 0 { return d.clone() }
+    let rule = d.rule_for(app)
+    let floats = kind != .Normal || (if rule is .Some(r) { r.floats } else { false })
+    let wanted = if rule is .Some(r) && r.space >= 1 && r.space <= core.SPACES { r.space } else { 0 }
+    let number = if wanted != 0 { wanted } else if d.scratch_shown { core.SCRATCHPAD } else { d.showing(d.focus_display) }
+    if number == 0 { return d.clone() }
+    let s = d.space(number)
+    let placed = if floats { core.Space { floating: tree_pushed(s.floating, window, frame), ..s } } else { core.Space { tree: s.tree.insert(window), ..s } }
+    let out = d.with_space(placed)
+    // A window that opens where it can be seen takes the focus.
+    if out.is_shown(number) { out.focus = window }
+    out
+}
+
+priv fn tree_pushed(list: [(u64, core.Rect)], window: u64, frame: core.Rect) -> Vec<(u64, core.Rect)> {
+    let out = [(w, r) for (w, r) in list if w != window]
+    out.push((window, frame))
+    out
+}
+
+/// Whether the workspace is in view: on a display, or the scratchpad while it is over the others.
+pub fn Desk.is_shown(d: core.Desk, number: u64) -> bool { if number == core.SCRATCHPAD { d.scratch_shown } else { d.display_of_space(number) != 0 } }
+
+/// A window that closed. The focus goes to the window that took its place, on the same workspace.
+pub fn Desk.remove(d: core.Desk, window: u64) -> core.Desk {
+    let number = d.space_of(window)
+    if number == 0 { return d.clone() }
+    let s = d.space(number)
+    let tree = s.tree.remove(window)
+    let floating = [(w, r) for (w, r) in s.floating if w != window]
+    let out = d.with_space(core.Space { tree: tree.clone(), floating: floating.clone(), full: if s.full == window { 0 } else { s.full }, ..s })
+    if d.focus == window { out.focus = if tree.focus != 0 { tree.focus } else if !floating.is_empty() { floating[floating.len() - 1].0 } else { 0 } }
+    out
+}
+
+/// Shows a workspace on the display with the focus. One already shown elsewhere takes the focus there instead, so no
+/// workspace is on two displays and none is lost.
+pub fn Desk.go(d: core.Desk, number: u64) -> core.Desk {
+    if number < 1 || number > core.SPACES { return d.clone() }
+    let out = d.clone()
+    out.scratch_shown = false
+    let elsewhere = d.display_of_space(number)
+    if elsewhere != 0 {
+        out.focus_display = elsewhere
+    } else {
+        out.shown = [(k, if k == d.focus_display { number } else { n }) for (k, n) in d.shown]
+        let s = out.space(number)
+        out = out.with_space(core.Space { display: d.focus_display, home: if s.home == 0 { d.focus_display } else { s.home }, ..s })
+    }
+    out.focus = tree_focus_in(out.space(number))
+    out
+}
+
+priv fn tree_focus_in(s: core.Space) -> u64 {
+    if s.full != 0 { return s.full }
+    if s.tree.focus != 0 { return s.tree.focus }
+    if !s.floating.is_empty() { return s.floating[s.floating.len() - 1].0 }
+    0
+}
+
+/// Sends a window to another workspace, or to the scratchpad. It keeps floating if it floated.
+pub fn Desk.send(d: core.Desk, window: u64, number: u64) -> core.Desk {
+    let from = d.space_of(window)
+    if from == 0 || number < 1 || number > core.SCRATCHPAD || from == number { return d.clone() }
+    let old = d.space(from)
+    let floated = old.floating.find({ f => f.0 == window })
+    let out = d.remove(window)
+    let to = out.space(number)
+    let moved = if floated is .Some((_, r)) { core.Space { floating: tree_pushed(to.floating, window, r), ..to } } else { core.Space { tree: to.tree.insert(window), ..to } }
+    out = out.with_space(moved)
+    if out.is_shown(number) { out.focus = window }
+    out
+}
+
+/// A tiled window floats where it was, and a floating one goes back into the tree.
+pub fn Desk.toggle_float(d: core.Desk, window: u64, now_at: core.Rect) -> core.Desk {
+    let number = d.space_of(window)
+    if number == 0 { return d.clone() }
+    let s = d.space(number)
+    if s.floating.any({ f => f.0 == window }) {
+        return d.with_space(core.Space { floating: [(w, r) for (w, r) in s.floating if w != window], tree: s.tree.insert(window), ..s })
+    }
+    d.with_space(core.Space { tree: s.tree.remove(window), floating: tree_pushed(s.floating, window, now_at), ..s })
+}
+
+/// One window fills the display, over the others, or stops.
+pub fn Desk.toggle_full(d: core.Desk, window: u64) -> core.Desk {
+    let number = d.space_of(window)
+    if number == 0 { return d.clone() }
+    let s = d.space(number)
+    d.with_space(core.Space { full: if s.full == window { 0 } else { window }, ..s })
+}
+
+/// The scratchpad comes over the display with the focus, or goes away.
+pub fn Desk.toggle_scratch(d: core.Desk) -> core.Desk {
+    let out = d.clone()
+    out.scratch_shown = !d.scratch_shown
+    out.focus = if out.scratch_shown { tree_focus_in(out.space(core.SCRATCHPAD)) } else { tree_focus_in(out.space(out.showing(out.focus_display))) }
+    out
+}
+
+/// Works on the workspace a window is on: its tree, for focus, moves, resizing and the layout.
+pub fn Desk.with_tree(d: core.Desk, number: u64, tree: core.Tree) -> core.Desk {
+    if number < 1 || number > core.SCRATCHPAD { return d.clone() }
+    let s = d.space(number)
+    let out = d.with_space(core.Space { tree: tree.clone(), ..s })
+    if tree.focus != 0 && out.is_shown(number) { out.focus = tree.focus }
+    out
+}
+
+priv fn Desk.display(d: core.Desk, id: u64) -> Option<core.TileScreen> { d.displays.find({ s => s.id == id }) }
+
+/// Where every window goes: the tiled ones of each workspace in view, those that float where they float, one that
+/// fills the display over the rest, and every other window put aside. Each window is in the list once.
+pub fn Desk.arrange(d: core.Desk) -> Vec<core.Seat> {
+    let out: Vec<core.Seat> = []
+    for s in d.spaces {
+        let display = if s.number == core.SCRATCHPAD { d.focus_display } else { d.display_of_space(s.number) }
+        let shown = d.is_shown(s.number)
+        let screen = d.display(display)
+        let places = if shown && screen is .Some(sc) { s.tree.places(sc.visible, d.gap) } else { [] }
+        for w in s.tree.windows() {
+            let frame = (places.find({ p => p.0 == w }) ?? (w, core.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 })).1
+            let full = s.full == w && screen is .Some
+            // The scratchpad's windows come over the workspace in view.
+            out.push(core.Seat { window: w, frame: if full && screen is .Some(sc) { sc.frame } else { frame }, shown: shown && screen is .Some, above: full || s.number == core.SCRATCHPAD })
+        }
+        for (w, r) in s.floating {
+            let full = s.full == w && screen is .Some
+            out.push(core.Seat { window: w, frame: if full && screen is .Some(sc) { sc.frame } else { r }, shown: shown && screen is .Some, above: true })
+        }
+    }
+    out
+}
