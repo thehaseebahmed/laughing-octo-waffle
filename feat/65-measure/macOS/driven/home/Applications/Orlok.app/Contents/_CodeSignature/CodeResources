@@ -10,7 +10,7 @@
 		</data>
 		<key>Resources/NOTICE.md</key>
 		<data>
-		UhocZeQAOlUA9SikLJteiezWGbo=
+		UyOf8Ryq0dLeb5lLAjfzyFL3jas=
 		</data>
 		<key>Resources/Orlok.icns</key>
 		<data>
@@ -40,6 +40,22 @@
 		<data>
 		rkgBvyZYk0EnAvdz6LptOR+RmpY=
 		</data>
+		<key>Resources/pi/orlok-ask.js</key>
+		<data>
+		Jeo8LAHwihXlTQEyJbK1ChBbQoo=
+		</data>
+		<key>Resources/pi/orlok-sign-in.js</key>
+		<data>
+		cTCVSt8zcZywD95MXe/WeBqOpGM=
+		</data>
+		<key>Resources/pi/package-lock.json</key>
+		<data>
+		9u8Fg9644rRQD6U50fq6uIavK1A=
+		</data>
+		<key>Resources/pi/package.json</key>
+		<data>
+		45gdyeXD3LAhpnn2QJCZMiVqAqw=
+		</data>
 	</dict>
 	<key>files2</key>
 	<dict>
@@ -54,7 +70,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			0pp9DtIWrx2eXxj3WZiVqN8bOqx3g1t9blyflhKMq4M=
+			V/fsz/XCYxlE3VSI9gehFftfANcyeZXJQ7SbW+zKVqY=
 			</data>
 		</dict>
 		<key>Resources/Orlok.icns</key>
@@ -104,6 +120,34 @@
 			<key>hash2</key>
 			<data>
 			HOPtAoHQwNJbSU5FKtuLNJWw4CD0LHjuQnN29x/4A0Y=
+			</data>
+		</dict>
+		<key>Resources/pi/orlok-ask.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			n4zHUnqThGtMhwbsyK7XEttml9CAV/upu+S8tL5l2U8=
+			</data>
+		</dict>
+		<key>Resources/pi/orlok-sign-in.js</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			GtY8ulad3febd8Ynvw6HdLoMQqxwQxcEKU1omsyXb+4=
+			</data>
+		</dict>
+		<key>Resources/pi/package-lock.json</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			suFUkNwoEthI03UJbU0z0wVJ1jSFuEcLiwAADmMQMVM=
+			</data>
+		</dict>
+		<key>Resources/pi/package.json</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			QDKSHg1qhElY81yEd4x7AQAquZA+gXuAgFERMCf6eKE=
 			</data>
 		</dict>
 	</dict>

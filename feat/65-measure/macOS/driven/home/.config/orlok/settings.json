@@ -76,5 +76,15 @@
     "gap": 0,
     "cycle": "off",
     "customSizes": []
+  },
+  "ai": {
+    "enabled": false,
+    "keepsChats": true,
+    "pi": "ask",
+    "model": null,
+    "keys": [],
+    "tools": false,
+    "toolsAllowed": [],
+    "mcpTokens": []
   }
 }
