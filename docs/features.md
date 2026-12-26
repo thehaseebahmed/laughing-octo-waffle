@@ -51,7 +51,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Feature | macOS | Windows | Linux, X11 | Linux, Wayland | Notes |
 |---|---|---|---|---|---|
 | Custom commands | Yes | Yes | Yes | Yes | zsh, PowerShell or `$SHELL` |
-| System actions | Native | Native | Native | Native | Lock, sleep, volume, trash and so on, one by one |
+| System actions | Native | Native | Native | Native | Lock, sleep, volume, the microphone, hidden files, Quit All, trash and so on, one by one. Ejecting every disk, hiding apps, Stage Manager and Bluetooth only on a Mac |
 | Deep links | Native | Native | Native | Native | Registers its own scheme |
 | Window switcher | Native | Native | Native | Partly | Wayland: only compositors that publish a window list |
 | Window management | Native | Native | Native | No | Wayland apps cannot move other apps' windows |
