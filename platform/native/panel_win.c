@@ -20,6 +20,30 @@ uint32_t orlok_prepare_panel(void) {
     return count;
 }
 
+typedef struct { uint32_t on, dark, count; } Frost;
+
+static BOOL CALLBACK frost(HWND hwnd, LPARAM to) {
+    Frost *f = (Frost *)to;
+    wchar_t name[64];
+    if (!GetClassNameW(hwnd, name, 64) || lstrcmpW(name, L"BloodUiWindowClass") != 0 || !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)) return TRUE;
+    // Windows cuts the acrylic to its own 8 point corners, which are the ones Fluent asks for.
+    int corners = f->on ? 2 : 1; // DWMWCP_ROUND, DWMWCP_DONOTROUND
+    bool round = SUCCEEDED(DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corners, sizeof corners));
+    if (!f->on || !round) return TRUE;
+    BOOL dark = f->dark != 0;
+    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+    int acrylic = 3; // DWMSBT_TRANSIENTWINDOW
+    if (SUCCEEDED(DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &acrylic, sizeof acrylic))) f->count++;
+    return TRUE;
+}
+
+// Acrylic behind the panel, or none. Windows 10 has neither the corners nor this acrylic, and says so.
+uint32_t orlok_frost_panel(uint32_t on, uint32_t dark) {
+    Frost f = { .on = on, .dark = dark };
+    EnumThreadWindows(GetCurrentThreadId(), frost, (LPARAM)&f);
+    return f.count > 0;
+}
+
 // The settings window is an ordinary one, and a notice never has the keyboard. Their titles say which they are.
 static bool ends_in(HWND hwnd, const wchar_t *end) {
     wchar_t title[64];

@@ -1,0 +1,76 @@
+namespace app
+
+priv fn some_glyphs(from: u64, count: u64) -> Vec<core.Drawable> { [core.Drawable { text: "$n", picture: true } for n in from..from + count] }
+
+/// Asks for these and pretends that they were drawn.
+priv fn draw_all(mut g: app.Glyphs, seen: [core.Drawable]) {
+    for glyph in seen {
+        if g.kept.any({ k => k.of == glyph }) { continue }
+        let ticket = g.expect(glyph)
+        if g.place(ticket) is .Some(at) { g.kept[at].image = .Some(ui.ImageId { raw: ticket }) }
+    }
+}
+
+test "a glyph on the panel is asked for once" {
+    let g = app.Glyphs {}
+    let seen = some_glyphs(0, 3)
+    assert g.is_due(seen, 1)
+    assert g.let_go(seen, 1).is_empty()
+    for glyph in seen { let _ = g.expect(glyph) }
+    assert g.waits() && g.images().is_empty() && g.missing(seen).is_empty()
+}
+
+test "what comes back finds its place, unless it is not needed any more" {
+    let g = app.Glyphs {}
+    let first = g.expect(core.Drawable { text: "🚀", picture: true })
+    let second = g.expect(core.Drawable { text: "→", picture: false })
+    assert first != second && g.place(second) == .Some(1)
+    let _ = g.let_go([], 0)
+    assert g.place(first) is .None && !g.waits()
+}
+
+test "glyphs that scrolled away make room, the oldest first" {
+    let g = app.Glyphs {}
+    draw_all(mut g, some_glyphs(0, GLYPHS_KEPT))
+    let seen = some_glyphs(GLYPHS_KEPT - 10, 40)
+    let gone = g.let_go(seen, 0)
+    assert gone.len() == 30 && gone[0] == ui.ImageId { raw: 1 }
+    draw_all(mut g, seen)
+    assert g.kept.len() == GLYPHS_KEPT && g.missing(seen).is_empty()
+}
+
+test "what is on the panel stays, however much that is" {
+    let g = app.Glyphs {}
+    let seen = some_glyphs(0, GLYPHS_KEPT + 20)
+    draw_all(mut g, seen)
+    assert g.let_go(seen, 0).is_empty() && !g.is_due(seen, 0)
+}
+
+test "another ink and an empty panel let go of everything" {
+    let g = app.Glyphs {}
+    let seen = some_glyphs(0, 5)
+    draw_all(mut g, seen)
+    assert g.is_due(seen, 7) && g.let_go(seen, 7).len() == 5 && g.is_due(seen, 7)
+    draw_all(mut g, seen)
+    assert g.is_due([], 7) && g.let_go([], 7).len() == 5 && !g.is_due([], 7)
+}
+
+test "a glyph without a picture is asked for again only when there was no room" {
+    let g = app.Glyphs {}
+    let seen = some_glyphs(0, 1)
+    let _ = g.expect(seen[0])
+    g.kept[0].image = .Some(ui.ImageId.none())
+    assert !g.is_due(seen, 0) && g.images().len() == 1
+    g.full = true
+    g.retry()
+    assert !g.full && g.is_due(seen, 0)
+}
+
+test "only a few wait to be drawn, so that what comes next does not wait long" {
+    let g = app.Glyphs {}
+    let seen = some_glyphs(0, 40)
+    for glyph in g.next(seen) { let _ = g.expect(glyph) }
+    assert g.kept.len() == GLYPHS_ASKED && g.next(seen).is_empty() && g.is_due(seen, 0)
+    g.kept[0].image = .Some(ui.ImageId { raw: 1 })
+    assert g.next(seen) == [seen[GLYPHS_ASKED].clone()]
+}

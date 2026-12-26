@@ -4,6 +4,9 @@ namespace view
 @derive(Copy)
 pub struct Look {
     pub theme: ui.tokens.Theme = ui.tokens.Theme.Dark
+    pub style: core.Style = core.Style.Orlok
+    /// Whether the system blurs what is behind the launcher.
+    pub glass: bool = false
     /// Whether to write shortcuts as a Mac does.
     pub mac: bool = false
     /// Whether the Windows key is called that.
@@ -13,14 +16,28 @@ pub struct Look {
 /// The system whose names the keycaps take.
 pub fn system_of(l: view.Look) -> core.System { if l.mac { .Mac } else if l.windows { .Windows } else { .Linux } }
 
-pub fn Look.colors(l: view.Look) -> view.Colors { Colors.of(l.theme) }
+pub fn Look.colors(l: view.Look) -> view.Colors {
+    if !l.glass || l.style != .Fluent { return Colors.of(l.style, l.theme) }
+    match l.theme { .Dark => view.FLUENT_ACRYLIC_DARK, .Light => view.FLUENT_ACRYLIC_LIGHT }
+}
+
+/// The panel's own colour. The system adds a see-through window to what is behind it as numbers and Blood thins it as light, which
+/// would come out too bright over glass, so there it starts out darker.
+pub fn Look.surface(l: view.Look) -> ui.Color {
+    let ground = l.colors().ground
+    if !l.glass { return ui.Color.from_rgb(ground, view.GROUND_ALPHA) }
+    let less = std.f32.pow(view.GLASS_ALPHA, 1.0 - 1.0 / view.GAMMA)
+    let darker: u32 = 0
+    for shift in [16u32, 8, 0] { darker = darker | ((((ground >> shift) & 0xFF).to_f32() * less).to_u32() << shift) }
+    ui.Color.from_rgb(darker, view.GLASS_ALPHA)
+}
 
 /// Opens the launcher's surface. Everything drawn until `v.end` is inside it, each child on top of the last.
 pub fn open_panel<Msg>(mut v: ui.View<Msg>, look: view.Look) -> ui.Group {
     let c = look.colors()
     let surface = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(c.ground, view.GROUND_ALPHA))
-        radius: view.PANEL_RADIUS
+        bg: .Some(look.surface())
+        radius: c.skin.panel
         border_w: view.HAIRLINE
         border: .Some(view.solid(c.line))
         clip_children: true

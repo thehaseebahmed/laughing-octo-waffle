@@ -3,7 +3,7 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm }
+pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji }
 
 /// What the empty search field says.
 pub fn Mode.prompt(m: core.Mode) -> str {
@@ -14,6 +14,7 @@ pub fn Mode.prompt(m: core.Mode) -> str {
         .Files => "Search files…"
         .Quicklinks => "Search quicklinks…"
         .LinkForm => ""
+        .Emoji => "Search emoji and symbols…"
     }
 }
 
@@ -25,6 +26,7 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
         .Clipboard => "Nothing copied yet"
         .Files => "No files found"
         .Quicklinks | .LinkForm => if searching { "No matching quicklinks" } else { "No quicklinks yet" }
+        .Emoji => "No emoji found"
     }
 }
 
@@ -41,7 +43,7 @@ pub fn Palette.has_pane(p: core.Palette) -> bool { p.mode == .Clipboard || p.mod
 
 /// The screen that a command opens inside the launcher, when it opens one.
 pub fn Mode.of(command: str) -> Option<core.Mode> {
-    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else { .None }
+    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else if command == core.EMOJI_SEARCH { .Some(.Emoji) } else { .None }
 }
 
 /// A screen that waits under the one that is open.
@@ -87,6 +89,7 @@ fn Palette.enter(mut p: core.Palette, mode: core.Mode) {
     p.form = .None
     p.asked = .None
     p.menu = .None
+    if mode == .Emoji { p.load_emoji() }
     p.arrange()
     p.land()
 }
