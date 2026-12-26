@@ -1,0 +1,9 @@
+{
+  "name": "orlok-pi",
+  "private": true,
+  "description": "The Pi that Orlok sets up for its AI features. Installed with npm ci --ignore-scripts from package-lock.json.",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.12.0"
+  }
+}

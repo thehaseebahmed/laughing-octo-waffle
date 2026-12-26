@@ -1,0 +1,244 @@
+// Follows Pi 1.12's RPC mode (docs/rpc.md, docs/rpc-commands.md and docs/json.md of @earendil-works/pi-coding-agent).
+/// Pi's protocol as plain values: the lines Orlok writes to Pi, and what the lines that Pi writes back mean.
+/// Nothing here talks to Pi. `platform/pi.blood` carries the lines.
+namespace core
+
+/// What Orlok asks of Pi.
+@derive(Eq, Show)
+pub enum PiAsk {
+    Prompt { text: str }
+    /// Stops the answer that is on its way, and keeps what arrived.
+    Abort
+    NewChat
+    Models
+    UseModel { provider: str, model: str }
+    /// A chat that Pi kept as a session file.
+    OpenChat { path: str }
+}
+
+/// One model that Pi can use.
+@derive(Eq, Show)
+pub struct PiModel {
+    pub provider: str
+    pub id: str
+    /// What a person reads. The id when Pi gives no name.
+    pub name: str
+}
+
+/// Why an answer stopped, from the assistant message's `stopReason`.
+@derive(Copy, Eq, Show)
+pub enum PiStop {
+    Finished
+    /// The model ran out of room for its answer.
+    Length
+    Aborted
+    Failed
+    /// The model wants to run a tool. Tools are off until #62.
+    Tool
+}
+
+/// What one line from Pi says. Lines Orlok has no use for are `Other`.
+@derive(Eq, Show)
+pub enum PiRecord {
+    /// Pi answered the command with this `id`. A line Pi could not read comes back with an empty id.
+    Answer { id: str, ok: bool, error: str, said: core.PiSaid }
+    /// A new answer started. Earlier text of the same run stays.
+    Begun
+    /// Text to add to block `index` of the answer.
+    Text { index: i64, delta: str }
+    /// Block `index` is finished, and this is all of it.
+    TextDone { index: i64, content: str }
+    /// The answer is finished, and this is all of its text.
+    Ended { text: str, stop: core.PiStop, error: str }
+    /// Pi will try again after a failure.
+    Retrying { attempt: i64, of: i64, error: str }
+    /// Pi will not go on by itself: the question is answered, failed or stopped.
+    Settled { aborted: bool }
+    Other
+    /// Not one JSON object. Pi writes only records to its output, so this is never shown.
+    Unreadable
+}
+
+/// What an answer to a command carries.
+@derive(Eq, Show)
+pub enum PiSaid {
+    Nothing
+    /// A prompt was `started`, `queued`, or `handled` by Pi without a run.
+    Disposition { what: str }
+    Models { all: Vec<core.PiModel> }
+    /// A new or opened chat. An extension can refuse it.
+    Switched { refused: bool }
+}
+
+/// The command's own name in the protocol.
+pub fn PiAsk.name(a: core.PiAsk) -> str {
+    match a {
+        .Prompt { .. } => "prompt"
+        .Abort => "abort"
+        .NewChat => "new_session"
+        .Models => "get_available_models"
+        .UseModel { .. } => "set_model"
+        .OpenChat { .. } => "switch_session"
+    }
+}
+
+/// The line that sends it, newline included.
+pub fn PiAsk.line(a: core.PiAsk, id: str) -> str {
+    let head = "{\"id\":${std.json.encode(id)},\"type\":\"${a.name()}\""
+    let rest = match a {
+        .Prompt { text } => ",\"message\":${std.json.encode(text)}"
+        .UseModel { provider, model } => ",\"provider\":${std.json.encode(provider)},\"modelId\":${std.json.encode(model)}"
+        .OpenChat { path } => ",\"sessionPath\":${std.json.encode(path)}"
+        _ => ""
+    }
+    "$head$rest}\n"
+}
+
+/// The commands sent and not answered yet. Pi answers out of order, so an answer is matched by its id.
+@derive(Eq, Show)
+pub struct PiCalls {
+    priv next: u64 = 1
+    priv ids: Vec<str> = []
+    priv asks: Vec<core.PiAsk> = []
+}
+
+pub fn PiCalls.new() -> core.PiCalls { core.PiCalls {} }
+
+/// Gives the command an id that no other one has had, and returns its line.
+pub fn PiCalls.send(mut c: core.PiCalls, move ask: core.PiAsk) -> str {
+    let id = "orlok-${c.next}"
+    c.next += 1
+    let line = ask.line(id)
+    c.ids.push(move id)
+    c.asks.push(move ask)
+    line
+}
+
+/// The id the last `send` gave.
+pub fn PiCalls.last_id(c: core.PiCalls) -> str { if c.next > 1 { "orlok-${c.next - 1}" } else { "" } }
+
+/// What the command with this id was, and forgets it. None for an id Orlok did not send, or one answered before.
+pub fn PiCalls.answered(mut c: core.PiCalls, id: str) -> Option<core.PiAsk> {
+    let found: Option<core.PiAsk> = .None
+    let ids: Vec<str> = []
+    let asks: Vec<core.PiAsk> = []
+    for i in 0..c.ids.len() {
+        if c.ids[i] == id && found is .None { found = .Some(c.asks[i].clone()) } else { ids.push(c.ids[i].clone()); asks.push(c.asks[i].clone()) }
+    }
+    c.ids = ids
+    c.asks = asks
+    found
+}
+
+pub fn PiCalls.waiting(c: core.PiCalls) -> u64 { c.ids.len() }
+
+/// Every command still waits for nothing once Pi has gone.
+pub fn PiCalls.forget(mut c: core.PiCalls) { c.ids = []; c.asks = [] }
+
+/// Splits what Pi writes into lines. Only a line feed ends a line: U+2028 and U+2029 are text inside a string.
+/// Bytes of a line that has not ended wait for the next part.
+@derive(Eq, Show)
+pub struct PiLines {
+    priv carry: Vec<u8> = []
+}
+
+/// The longest line that is kept. A model list of a few hundred models is well under it.
+const PI_LONGEST_LINE: u64 = 16777216
+
+pub fn PiLines.new() -> core.PiLines { core.PiLines {} }
+
+pub fn PiLines.feed(mut l: core.PiLines, part: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..part.len() {
+        let b = part[i]
+        if b == 10 {
+            let n = l.carry.len()
+            if n > 0 && l.carry[n - 1] == 13 { l.carry.truncate(n - 1) }
+            out.push(std.text.from_utf8_lossy(l.carry))
+            l.carry = []
+        } else if l.carry.len() < PI_LONGEST_LINE {
+            l.carry.push(b)
+        }
+    }
+    out
+}
+
+/// Reads one line.
+pub fn pi_record(line: str) -> core.PiRecord {
+    let v = std.json.Value.parse(line) ?? return .Unreadable
+    if !v.is_object() { return .Unreadable }
+    match pi_word(v, "type") {
+        "response" => .Answer { id: pi_word(v, "id"), ok: pi_flag(v, "success"), error: pi_word(v, "error"), said: pi_said(v) }
+        "message_start" => if pi_is_assistant(v) { .Begun } else { .Other }
+        "message_update" => pi_update(pi_field(v, "assistantMessageEvent") ?? return .Other)
+        "message_end" => {
+            let m = pi_field(v, "message") ?? return .Other
+            if pi_word(m, "role") != "assistant" { return .Other }
+            .Ended { text: pi_text_of(m), stop: pi_stop_of(pi_word(m, "stopReason")), error: pi_word(m, "errorMessage") }
+        }
+        "auto_retry_start" => .Retrying { attempt: pi_whole(v, "attempt"), of: pi_whole(v, "maxAttempts"), error: pi_word(v, "errorMessage") }
+        "agent_settled" => .Settled { aborted: pi_flag(v, "aborted") }
+        _ => .Other
+    }
+}
+
+/// Reads the models in an answer to `get_available_models`. One without a provider or an id is left out.
+pub fn pi_models(data: std.json.Value) -> Vec<core.PiModel> {
+    let out: Vec<core.PiModel> = []
+    let .List { items } = pi_field(data, "models") ?? return out else { return out }
+    for i in 0..items.len() {
+        let provider = pi_word(items[i], "provider")
+        let id = pi_word(items[i], "id")
+        if provider.is_empty() || id.is_empty() { continue }
+        let name = pi_word(items[i], "name")
+        out.push(core.PiModel { provider, name: if name.trim().is_empty() { id.clone() } else { name }, id })
+    }
+    out
+}
+
+priv fn pi_said(v: std.json.Value) -> core.PiSaid {
+    let data = pi_field(v, "data") ?? return .Nothing
+    match pi_word(v, "command") {
+        "prompt" => .Disposition { what: pi_word(data, "disposition") }
+        "get_available_models" => .Models { all: pi_models(data) }
+        "new_session" | "switch_session" => .Switched { refused: pi_flag(data, "cancelled") }
+        _ => .Nothing
+    }
+}
+
+priv fn pi_update(e: std.json.Value) -> core.PiRecord {
+    match pi_word(e, "type") {
+        "text_delta" => .Text { index: pi_whole(e, "contentIndex"), delta: pi_word(e, "delta") }
+        "text_end" => .TextDone { index: pi_whole(e, "contentIndex"), content: pi_word(e, "content") }
+        _ => .Other
+    }
+}
+
+priv fn pi_is_assistant(v: std.json.Value) -> bool { if pi_field(v, "message") is .Some(m) { pi_word(m, "role") == "assistant" } else { false } }
+
+/// Every text block of a message, in order. Thinking and tool calls are not text.
+priv fn pi_text_of(m: std.json.Value) -> str {
+    let .List { items } = pi_field(m, "content") ?? return "" else { return pi_word(m, "content") }
+    let out = ""
+    for i in 0..items.len() { if pi_word(items[i], "type") == "text" { out = "$out${pi_word(items[i], "text")}" } }
+    out
+}
+
+priv fn pi_stop_of(reason: str) -> core.PiStop {
+    match reason {
+        "length" => .Length
+        "aborted" => .Aborted
+        "error" => .Failed
+        "toolUse" => .Tool
+        _ => .Finished
+    }
+}
+
+priv fn pi_field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == key { return .Some(values[i].clone()) } }
+    .None
+}
+priv fn pi_word(v: std.json.Value, key: str) -> str { if pi_field(v, key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+priv fn pi_flag(v: std.json.Value, key: str) -> bool { if pi_field(v, key) is .Some(x) { x.as_bool() ?? false } else { false } }
+priv fn pi_whole(v: std.json.Value, key: str) -> i64 { if pi_field(v, key) is .Some(x) { x.as_i64() ?? 0 } else { 0 } }

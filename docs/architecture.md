@@ -364,6 +364,23 @@ connection, and goes on with the old table, whose age is on the card. The table 
 cache folder. `platform.Download` runs curl, which every Mac and Windows 10 bring along: Blood's own TLS says not
 to rely on it yet. The question itself never leaves the machine.
 
+## AI, through Pi
+
+Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child process and speaks Pi's RPC protocol: one
+JSON object per line on Pi's standard input and output. Issue #60 builds it in parts, and so far only the decisions are
+there, with nothing wired to the window:
+
+- `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
+  Only a line feed ends a line, since U+2028 is text inside a JSON string.
+- `core/chat.blood` is one chat: a question is asking, answering, stopping, stopped, failed or done, and a chat is busy
+  until Pi says `agent_settled`, not `agent_end`, since Pi may still retry. Stopping keeps what arrived.
+- `core/ai_setup.blood` is turning AI on, as a state machine that does nothing itself: look for a Pi, link it, or fetch,
+  check, unpack, install and verify Orlok's own copy of Node.js and Pi, each a step that the platform reports back on.
+  Node.js's archive is checked against a SHA-256 written in that file, and Pi's packages against `ai/pi/package-lock.json`.
+  An update of that copy is set up beside the old one, which keeps working until the new one answers.
+
+`tests/fixtures/pi-rpc.jsonl` is what a real Pi 1.12 wrote, and its README says how it was recorded.
+
 ## Native code
 
 | Need | macOS | Windows | Linux |

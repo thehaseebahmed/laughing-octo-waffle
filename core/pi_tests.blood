@@ -1,0 +1,106 @@
+namespace core
+
+test "a command is one line of JSON that names itself by its id" {
+    assert core.PiAsk.Prompt { text: "Say \"hi\"\nplease" }.line("orlok-7") == "{\"id\":\"orlok-7\",\"type\":\"prompt\",\"message\":\"Say \\\"hi\\\"\\nplease\"}\n"
+    assert core.PiAsk.Abort.line("a") == "{\"id\":\"a\",\"type\":\"abort\"}\n"
+    assert core.PiAsk.NewChat.line("a") == "{\"id\":\"a\",\"type\":\"new_session\"}\n"
+    assert core.PiAsk.Models.line("a") == "{\"id\":\"a\",\"type\":\"get_available_models\"}\n"
+    assert core.PiAsk.UseModel { provider: "anthropic", model: "claude-x" }.line("a") == "{\"id\":\"a\",\"type\":\"set_model\",\"provider\":\"anthropic\",\"modelId\":\"claude-x\"}\n"
+    assert core.PiAsk.OpenChat { path: "C:\\chats\\one.jsonl" }.line("a") == "{\"id\":\"a\",\"type\":\"switch_session\",\"sessionPath\":\"C:\\\\chats\\\\one.jsonl\"}\n"
+}
+
+test "each line is exactly one record, whatever the text holds" {
+    let lines = [core.PiAsk.Prompt { text: "one\ntwo\r\nthree\u{2028}four" }.line("x"), core.PiAsk.Abort.line("y")]
+    let all: u64 = 0
+    for l in lines { for b in std.bytes.of_str(l).view_of() { if b == 10 { all += 1 } } }
+    assert all == 2
+}
+
+test "answers are matched to commands by their id, not by their order" {
+    let c = core.PiCalls {}
+    let first = c.send(.Prompt { text: "a" })
+    assert first.contains("\"orlok-1\"") && c.last_id() == "orlok-1"
+    let _ = c.send(.Abort)
+    assert c.waiting() == 2
+    assert c.answered("orlok-2") == .Some(.Abort)
+    assert c.answered("orlok-1") == .Some(.Prompt { text: "a" })
+    // An answer comes once, and one to a command Orlok never sent means nothing.
+    assert c.answered("orlok-1") == .None && c.answered("busy") == .None && c.waiting() == 0
+    let _ = c.send(.NewChat)
+    assert c.last_id() == "orlok-3"
+    c.forget()
+    assert c.answered("orlok-3") == .None
+}
+
+test "only a line feed ends a line, and a line may arrive in pieces" {
+    let l = core.PiLines {}
+    let whole = std.bytes.of_str("{\"a\":\"x\u{2028}y\u{2029}z\"}\r\n{\"b\":1}\n{\"c\"")
+    let cut = 5
+    let first = l.feed(whole.view_range(0, cut))
+    let rest = l.feed(whole.view_range(cut, whole.len()))
+    assert first.is_empty()
+    assert rest == ["{\"a\":\"x\u{2028}y\u{2029}z\"}", "{\"b\":1}"]
+    assert l.feed(std.bytes.of_str(":2}\n").view_of()) == ["{\"c\":2}"]
+}
+
+test "a letter cut between two pieces is put back together" {
+    let l = core.PiLines {}
+    let bytes = std.bytes.of_str("é\n")
+    assert l.feed(bytes.view_range(0, 1)).is_empty()
+    assert l.feed(bytes.view_range(1, bytes.len())) == ["é"]
+}
+
+test "Pi's answers say whether a command was taken" {
+    assert core.pi_record(PI_STARTED) == .Answer { id: "orlok-1", ok: true, error: "", said: .Disposition { what: "started" } }
+    assert core.pi_record(PI_ABORTED) == .Answer { id: "orlok-3", ok: true, error: "", said: .Nothing }
+    assert core.pi_record(PI_NEW_CHAT) == .Answer { id: "orlok-5", ok: true, error: "", said: .Switched { refused: false } }
+    let .Answer { id, ok, error, .. } = core.pi_record(PI_BUSY) else { assert false; return }
+    assert id == "busy" && !ok && error.starts_with("Agent is already processing")
+    // A line Pi could not read comes back without an id.
+    let .Answer { id: none, ok: read, .. } = core.pi_record(PI_NOT_READ) else { assert false; return }
+    assert none.is_empty() && !read
+}
+
+test "the models Pi lists keep their provider, id and name" {
+    let .Answer { said, .. } = core.pi_record(PI_MODELS) else { assert false; return }
+    let .Models { all } = said else { assert false; return }
+    assert all.len() == 3
+    assert all[2] == core.PiModel { provider: "fake", id: "echo-1", name: "Echo One" }
+    let odd = std.json.Value.parse(r#"{"models":[{"provider":"p","id":"m"},{"provider":"","id":"x"},{"id":"y"},{"provider":"p","id":"n","name":"  "}]}"#)?
+    assert core.pi_models(odd) == [core.PiModel { provider: "p", id: "m", name: "m" }, core.PiModel { provider: "p", id: "n", name: "n" }]
+}
+
+test "an answer streams as text, ends with all of it and settles" {
+    assert core.pi_record(PI_ANSWER_START) == .Begun
+    assert core.pi_record(PI_FIRST_WORDS) == .Text { index: 0, delta: "Hello! " }
+    assert core.pi_record(PI_TEXT_END) == .TextDone { index: 0, content: "Hello! You said: hi. Here is a line\nand \u{2028} another." }
+    assert core.pi_record(PI_ANSWER_END) == .Ended { text: "Hello! You said: hi. Here is a line\nand \u{2028} another.", stop: .Finished, error: "" }
+    assert core.pi_record(PI_SETTLED) == .Settled { aborted: false }
+    assert core.pi_record(PI_STOPPED) == .Settled { aborted: true }
+}
+
+test "a failed answer carries what the service said" {
+    let .Ended { text, stop, error } = core.pi_record(PI_FAILED_END) else { assert false; return }
+    assert text.is_empty() && stop == .Failed
+    assert error.starts_with("401: ") && error.contains("Incorrect API key provided")
+}
+
+test "what is not an answer of the model is left alone" {
+    let others = [PI_SYSTEM_START, PI_TEXT_START, PI_TURN_END, PI_RUN_END, r#"{"type":"message_start","message":{"role":"user","content":"hi"}}"#, r#"{"type":"queue_update","steering":[],"followUp":[]}"#]
+    let unread = ["", "not json", "[1,2]", "\"text\"", "{\"type\":\"respo"]
+    let other: u64 = 0
+    let bad: u64 = 0
+    for line in others { if core.pi_record(line) == core.PiRecord.Other { other += 1 } }
+    for line in unread { if core.pi_record(line) == core.PiRecord.Unreadable { bad += 1 } }
+    assert other == others.len() && bad == unread.len()
+}
+
+test "retries and every reason to stop are read" {
+    assert core.pi_record(r#"{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"529 overloaded"}"#) == .Retrying { attempt: 1, of: 3, error: "529 overloaded" }
+    let reasons = [("stop", core.PiStop.Finished), ("length", .Length), ("aborted", .Aborted), ("error", .Failed), ("toolUse", .Tool), ("something new", .Finished)]
+    let read: u64 = 0
+    for (word, stop) in reasons {
+        if core.pi_record("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"hm\"},{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"text\",\"text\":\"b\"}],\"stopReason\":\"$word\"}}") == (core.PiRecord.Ended { text: "ab", stop, error: "" }) { read += 1 }
+    }
+    assert read == reasons.len()
+}

@@ -1,0 +1,163 @@
+// The last two tests follow Tinycast's Tests/TinycastTests/Features/AI/Chat/AIChatTests.swift. The rest of it is about
+// what goes to a provider, which Pi does now.
+namespace core
+
+fn hear(mut c: core.Chat, lines: [str]) { for l in lines { c.heard(l) } }
+
+fn last(c: core.Chat) -> core.ChatTurn { c.turns[c.turns.len() - 1].clone() }
+
+/// The answer to the prompt with this id, refused with Pi's own words.
+fn refused(id: str) -> str { PI_BUSY.replace("\"busy\"", "\"$id\"") }
+
+test "a question streams into its answer and is done when Pi settles" {
+    let c = core.Chat {}
+    let line = c.ask("hi") ?? ""
+    assert line == "{\"id\":\"orlok-1\",\"type\":\"prompt\",\"message\":\"hi\"}\n"
+    assert last(c).asked == .Asking && c.is_busy()
+    hear(mut c, [PI_STARTED, PI_SYSTEM_START, PI_ANSWER_START, PI_TEXT_START])
+    assert last(c).asked == .Answering && last(c).answer.is_empty()
+    c.heard(PI_FIRST_WORDS)
+    assert last(c).answer == "Hello! "
+    hear(mut c, [PI_TEXT_END, PI_ANSWER_END, PI_TURN_END, PI_RUN_END])
+    assert last(c).answer == "Hello! You said: hi. Here is a line\nand \u{2028} another." && c.is_busy()
+    c.heard(PI_SETTLED)
+    assert last(c).asked == .Done && !c.is_busy() && c.turns.len() == 1
+}
+
+test "nothing is sent before it is asked, nor while an answer is on its way" {
+    let c = core.Chat {}
+    assert c.ask("") == .None && c.ask("  \n ") == .None && c.turns.is_empty()
+    assert c.ask("one") is .Some
+    assert c.ask("two") == .None && c.turns.len() == 1
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS, PI_ANSWER_END, PI_SETTLED])
+    // Return sends the next question in the same chat.
+    assert (c.ask("two") ?? "").contains("\"orlok-2\"") && c.turns.len() == 2
+}
+
+test "stopping keeps what arrived" {
+    let c = core.Chat {}
+    let _ = c.ask("slow one")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS])
+    assert c.stop() == .Some("{\"id\":\"orlok-2\",\"type\":\"abort\"}\n")
+    assert last(c).asked == .Stopping && c.stop() == .None
+    hear(mut c, [PI_STOPPED_END, PI_STOPPED])
+    assert last(c).asked == .Stopped && last(c).answer == "Hello! You said: slow one. This "
+    // Pi answers the abort after it has settled, and that changes nothing.
+    c.heard(PI_ABORTED.replace("orlok-3", "orlok-2"))
+    assert last(c).asked == .Stopped && c.stop() == .None && !c.is_busy()
+}
+
+test "a failed answer says what the service said, and can be asked again" {
+    let c = core.Chat {}
+    let _ = c.ask("fail please")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_FAILED_END])
+    assert c.is_busy()
+    c.heard(PI_SETTLED)
+    let .Failed { why } = last(c).asked else { assert false; return }
+    let .Service { said } = why else { assert false; return }
+    assert said.contains("Incorrect API key provided") && why.said().starts_with("The model's service failed: 401")
+    assert last(c).answer.is_empty()
+    let again = c.retry() ?? ""
+    assert again.contains("\"orlok-2\"") && again.contains("fail please")
+    assert c.turns.len() == 1 && last(c).asked == .Asking
+    // Only a failed question is asked again.
+    assert c.retry() == .None
+}
+
+test "a question Pi does not take fails with Pi's reason" {
+    let c = core.Chat {}
+    let _ = c.ask("a")
+    // An answer to a command that Orlok did not send is not about this question.
+    c.heard(PI_BUSY)
+    assert last(c).asked == .Asking
+    c.heard(refused("orlok-1"))
+    let .Failed { why: .Refused { said } } = last(c).asked else { assert false; return }
+    assert said.starts_with("Agent is already processing")
+    // A line that Pi could not read fails the question that waits for its answer.
+    let d = core.Chat {}
+    let _ = d.ask("b")
+    d.heard(PI_NOT_READ)
+    assert last(d).asked is .Failed
+}
+
+test "Pi ending fails the question on its way and keeps what arrived" {
+    let c = core.Chat {}
+    let _ = c.ask("hi")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS])
+    c.pi_ended(true)
+    assert last(c).asked == .Failed { why: .PiEnded } && last(c).answer == "Hello! "
+    // Its late lines change nothing.
+    c.heard(PI_SETTLED)
+    assert last(c).asked == .Failed { why: .PiEnded }
+    let d = core.Chat {}
+    let _ = d.ask("hi")
+    d.pi_ended(false)
+    assert last(d).asked == .Failed { why: .PiMissing }
+    let done = core.Chat {}
+    done.pi_ended(true)
+    assert done.turns.is_empty()
+}
+
+test "a new chat starts empty, and not while an answer is on its way" {
+    let c = core.Chat {}
+    let _ = c.ask("hi")
+    assert c.fresh() == .None && c.turns.len() == 1
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_ANSWER_END, PI_SETTLED])
+    assert c.fresh() == .Some("{\"id\":\"orlok-2\",\"type\":\"new_session\"}\n")
+    assert c.turns.is_empty()
+    c.heard(PI_NEW_CHAT.replace("orlok-5", "orlok-2"))
+    assert c.turns.is_empty() && !c.is_busy()
+}
+
+test "while Pi tries again it says so, and the answer that comes replaces the failed one" {
+    let c = core.Chat {}
+    let _ = c.ask("hi")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_FAILED_END, r#"{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"429"}"#])
+    assert last(c).retry == 1 && last(c).retries == 3 && c.is_busy()
+    hear(mut c, [PI_ANSWER_START, PI_FIRST_WORDS])
+    assert last(c).retry == 0
+    hear(mut c, [PI_ANSWER_END, r#"{"type":"auto_retry_end","success":true,"attempt":2}"#, PI_SETTLED])
+    assert last(c).asked == .Done && last(c).answer.starts_with("Hello! You said: hi.")
+}
+
+test "an answer cut off by the model's limit says so and keeps its text" {
+    let c = core.Chat {}
+    let _ = c.ask("hi")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, PI_ANSWER_END.replace("\"stopReason\":\"stop\"", "\"stopReason\":\"length\""), PI_SETTLED])
+    assert last(c).asked == .Failed { why: .TooLong } && !last(c).answer.is_empty()
+}
+
+test "a prompt that Pi handles itself is done without an answer" {
+    let c = core.Chat {}
+    let _ = c.ask("/something")
+    c.heard(PI_STARTED.replace("started", "handled"))
+    assert last(c).asked == .Done && !c.is_busy()
+}
+
+test "blocks of an answer stay in their order however they arrive" {
+    let c = core.Chat {}
+    let _ = c.ask("hi")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":2,"delta":"C"}}"#, r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"A"}}"#])
+    assert last(c).answer == "AC"
+    c.heard(r#"{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":0,"content":"Ab"}}"#)
+    assert last(c).answer == "AbC"
+    // Two answers in one run stand one after the other.
+    hear(mut c, [r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"first"}],"stopReason":"toolUse"}}"#, PI_ANSWER_START, PI_FIRST_WORDS])
+    assert last(c).answer == "first\n\nHello! "
+}
+
+test "a chat is called by its first question on one line" {
+    let c = core.Chat {}
+    assert c.title().is_empty()
+    let _ = c.ask("  Explain   the\nlauncher action layout  ")
+    assert c.title() == "Explain the launcher action layout"
+}
+
+test "a transcript names each speaker, and a failed answer says why" {
+    let c = core.Chat {}
+    let _ = c.ask("Summarise this")
+    hear(mut c, [PI_STARTED, PI_ANSWER_START, r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"It says x."}],"stopReason":"stop"}}"#, PI_SETTLED])
+    let _ = c.ask("And then?")
+    c.pi_ended(true)
+    assert c.transcript() == "You\n\nSummarise this\n\nAI\n\nIt says x.\n\nYou\n\nAnd then?\n\nAI\n\nPi stopped while it was answering."
+}
