@@ -1,0 +1,92 @@
+namespace view
+
+priv fn desk_with_emoji() -> Desk { desk_with_columns(8) }
+
+priv fn desk_with_columns(columns: i64) -> Desk {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.apply(core.Settings { emoji_columns: columns }, [], true)
+    p.now = 1784898300.0
+    p.emoji_pins = ["🚀"]
+    core.use_emoji(mut p.emoji_uses, "🚀", 1.0)
+    p.summon(.Emoji)
+    Desk.open(move p)
+}
+
+/// The cell with this number in a section. Rows are counted with the sections' titles.
+priv fn cell(line: u64, section: u64, n: u64) -> ui.Id { ui.key(view.ROOT).child("panel").child("list").index(line).child("cell-$section-$n") }
+
+priv fn chosen(d: Desk) -> str { if d.palette.chosen_emoji() is .Some(e) { e.glyph } else { "" } }
+
+test "the arrows go through the cells, and Return pastes" {
+    let d = desk_with_emoji()
+    d.key(.Down, ui.Mods {})
+    d.key(.Down, ui.Mods {})
+    d.key(.Right, ui.Mods {})
+    assert d.palette.selected == 3 && chosen(d) == "😃"
+    d.key(.Left, ui.Mods {})
+    d.key(.Enter, ui.Mods {})
+    assert d.last == .Paste { text: "😀", stay: false }
+}
+
+test "the arrows belong to the search where there is one cell" {
+    let d = desk_with_emoji()
+    d.type("waving hand")
+    assert d.palette.row_count() == 1
+    d.key(.Left, ui.Mods {})
+    d.type("e")
+    assert d.palette.query == "waving haned"
+}
+
+test "the main key pins, and changes the size with either plus" {
+    let d = desk_with_emoji()
+    d.key(.Char { ch: '.' }, MAIN)
+    assert d.palette.emoji_pins.is_empty()
+    d.key(.Char { ch: '=' }, MAIN)
+    d.key(.Char { ch: '+' }, ui.Mods { shift: true, ..MAIN })
+    assert d.palette.columns() == 6
+    d.key(.Char { ch: '-' }, MAIN)
+    assert d.palette.columns() == 7
+    d.key(.Char { ch: '0' }, MAIN)
+    assert d.palette.columns() == 8
+}
+
+test "the same emoji in two sections is two cells, and a click pastes it" {
+    let d = desk_with_emoji()
+    let pinned = d.place(cell(1, 0, 0))
+    let used = d.place(cell(3, 1, 0))
+    assert pinned.h == core.CELL_H && used.h == core.CELL_H && used.y > pinned.y + core.CELL_H
+    assert pinned.x == view.GRID_INSET && pinned.w == view.cell_w(8)
+    d.click(used.x + 5.0, used.y + 5.0)
+    assert d.last == .Paste { text: "🚀", stay: false }
+}
+
+test "a row fills the panel whatever the number of its cells" {
+    let wrong: Vec<i64> = []
+    for columns in core.COLUMNS {
+        let last = desk_with_columns(columns).place(cell(5, 2, columns.to_u64() - 1))
+        if std.f32.abs(last.x + last.w - (core.PANEL_W - view.GRID_INSET)) > 1.0 { wrong.push(columns) }
+    }
+    assert wrong == []
+}
+
+test "only the rows on the panel are drawn" {
+    let d = desk_with_emoji()
+    for _ in 0..30 { d.key(.Down, ui.Mods {}) }
+    assert d.scene.rect_of(cell(1, 0, 0)) is .None
+    let lines = d.palette.lines()
+    let drawn: u64 = 0
+    for i in 0..lines.len() { if lines[i].line is .Cells { section, first, .. } && d.scene.rect_of(cell(i, section, first)) is .Some { drawn += 1 } }
+    assert drawn > 5 && drawn < 10
+}
+
+test "the longest menu fits on the panel" {
+    let d = desk_with_emoji()
+    d.palette.emoji_pins = ["🚀", "👋", "👍"]
+    d.palette.summon(.Emoji)
+    d.key(.Right, ui.Mods {})
+    assert chosen(d) == "👋"
+    d.key(.Char { ch: 'k' }, MAIN)
+    assert (d.palette.menu_content() ?? return).items.len() == 9
+    let menu = d.place(ui.key(view.ROOT).child("panel").child("over").child("menu"))
+    assert menu.y >= 0.0 && menu.y + menu.h <= core.PANEL_H
+}

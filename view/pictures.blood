@@ -39,7 +39,7 @@ fn picture_preview(mut v: ui.View<core.Event>, e: core.Clip, pictures: [view.Sho
     let room = core.PANEL_W - view.CLIPS_W - view.HAIRLINE - 2.0 * view.CARD_PAD - view.LIST_INSET
     let below = core.FIRST_HEAD_H + facts.to_f32() * (view.HAIRLINE + view.FACT_H)
     let high = std.num.min<f32>(view.PICTURE_H, core.PANEL_H - core.HEADER_H - view.LIST_INSET - core.FOOTER_H - below - 2.0 * view.CARD_PAD)
-    let frame = v.style(ui.Style { border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: view.CARD_RADIUS, clip_children: true })
+    let frame = v.style(ui.Style { border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: c.skin.card, clip_children: true })
     v.col("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: view.CARD_PAD, ..ui.Insets.all(0.0) } }) { mut v =>
         let size = view.fitted_size(e.width, e.height, room, high)
         if view.shown_picture(pictures, e.picture) is .Some(image) {

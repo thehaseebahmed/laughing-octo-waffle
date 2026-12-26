@@ -1,0 +1,241 @@
+// Ports the system settings pane cases from Tinycast's RankingTests.swift, FuzzTests.swift and LauncherSettingsFileTests.swift.
+namespace core
+
+priv fn results_of(p: core.Palette, query: str) -> Vec<core.Entry> {
+    let q = core.Palette.new([e.clone() for e in p.entries], [])
+    q.restore(p.saved(), p.now)
+    q.apply(p.settings, [], true)
+    let _ = q.on(.Query { text: query.clone() })
+    let out: Vec<core.Entry> = []
+    for s in q.sections { for i in s.entries { out.push(q.entries[i].clone()) } }
+    out
+}
+
+priv fn settings_palette_with(entries: [core.Entry]) -> core.Palette {
+    let list: Vec<core.Entry> = [e.clone() for e in entries]
+    core.Palette.new(move list, [])
+}
+
+test "a settings page never hides an app of the same name, and the app wins ties" {
+    let app = core.App {
+        entry: core.Entry { id: "app.sound", title: "Sound", kind: .Application }
+        run: .System { id: "app.sound" }
+        folder: "/Applications"
+    }
+    let pane = core.App {
+        entry: core.Entry { id: "x-apple.systempreferences:com.apple.Sound-Settings.extension", title: "Sound", kind: .SystemSetting }
+        run: .System { id: "x-apple.systempreferences:com.apple.Sound-Settings.extension" }
+        folder: "/System/Library/ExtensionKit/Extensions"
+    }
+    let tidied = core.tidy([pane, app])
+    assert tidied.len() == 2
+    assert tidied[0].entry.subtitle == "" && tidied[1].entry.subtitle == ""
+
+    let p = settings_palette_with([tidied[0].entry.clone(), tidied[1].entry.clone()])
+    let exact = results_of(p, "sound")
+    assert exact.len() == 2
+    assert exact[0].kind == .Application && exact[1].kind == .SystemSetting
+
+    let prefix = settings_palette_with([
+        core.Entry { id: "setting:gnome:display", title: "Display", kind: .SystemSetting }
+        core.Entry { id: "app.display", title: "Display", kind: .Application }
+    ])
+    let dis = results_of(prefix, "dis")
+    assert dis.len() == 2
+    assert dis[0].kind == .Application && dis[1].kind == .SystemSetting
+
+    let initials = settings_palette_with([
+        core.Entry { id: "x-apple.systempreferences:com.apple.GameCenter-Settings.extension", title: "Game Center", kind: .SystemSetting }
+        core.Entry { id: "app.chrome", title: "Google Chrome", kind: .Application }
+    ])
+    assert [e.title.clone() for e in results_of(initials, "gc")] == ["Google Chrome", "Game Center"]
+}
+
+test "learned ranking works on a settings page and can be reset" {
+    let pane_id = "x-apple.systempreferences:com.apple.Sound-Settings.extension"
+    let p = settings_palette_with([
+        core.Entry { id: "app.sound", title: "Sound", kind: .Application }
+        core.Entry { id: pane_id.clone(), title: "Sound", kind: .SystemSetting }
+    ])
+    p.now = 2000000000.0
+    core.visit(mut p.visits, pane_id, "so", p.now)
+    let after = results_of(p, "so")
+    assert after.len() == 2 && after[0].id == pane_id && after[1].id == "app.sound"
+    p.forget_all()
+    let reset = results_of(p, "so")
+    assert reset[0].kind == .Application && reset[1].kind == .SystemSetting
+}
+
+test "an exact alias on a settings page beats an unaliased app" {
+    let pane_id = "ms-settings:display"
+    let p = settings_palette_with([
+        core.Entry { id: "app.display", title: "Display", kind: .Application }
+        core.Entry { id: pane_id.clone(), title: "Display", kind: .SystemSetting }
+    ])
+    p.apply(core.Settings { choices: [core.Choice { id: pane_id.clone(), alias: "dis" }] }, [], true)
+    let found = results_of(p, "dis")
+    assert found.len() == 2 && found[0].id == pane_id && found[1].id == "app.display"
+}
+
+test "extra search words find settings pages without beating title matches" {
+    let pages = [
+        core.with_setting_words(core.App { entry: core.Entry { id: "setting:gnome:network", title: "Network", kind: .SystemSetting }, run: .Program { argv: ["gnome-control-center", "network"], dir: "" } })
+        core.with_setting_words(core.App { entry: core.Entry { id: "setting:gnome:display", title: "Displays", kind: .SystemSetting }, run: .Program { argv: ["gnome-control-center", "display"], dir: "" } })
+        core.with_setting_words(core.App { entry: core.Entry { id: "setting:gnome:sound", title: "Sound", kind: .SystemSetting }, run: .Program { argv: ["gnome-control-center", "sound"], dir: "" } })
+        core.with_setting_words(core.App { entry: core.Entry { id: "setting:gnome:background", title: "Appearance", kind: .SystemSetting }, run: .Program { argv: ["gnome-control-center", "background"], dir: "" } })
+    ]
+    let entries: Vec<core.Entry> = [a.entry.clone() for a in pages]
+    entries.push(core.Entry { id: "app.monitor", title: "Monitor", kind: .Application })
+    let p = settings_palette_with(entries)
+    assert [e.title.clone() for e in results_of(p, "wifi")] == ["Network"]
+    assert [e.title.clone() for e in results_of(p, "audio")] == ["Sound"]
+    assert [e.title.clone() for e in results_of(p, "volume")] == ["Sound"]
+    assert [e.title.clone() for e in results_of(p, "dark mode")] == ["Appearance"]
+    assert [e.title.clone() for e in results_of(p, "monitor")] == ["Monitor", "Displays"]
+}
+
+test "an empty search lists System Settings between Applications and Commands" {
+    let p = settings_palette_with([
+        core.Entry { id: "app.files", title: "Files", kind: .Application }
+        core.Entry { id: "ms-settings:display", title: "Display", kind: .SystemSetting }
+        core.Entry { id: "orlok.quit", title: "Quit", kind: .Command }
+    ])
+    p.apply(core.Settings { suggestions: false }, [], true)
+    assert [s.title.clone() for s in p.sections] == ["Applications", "System Settings", "Commands"]
+}
+
+test "systemSettings.enabled gates all pages, and HideEntry writes under systemSettings.panes" {
+    let pane_id = "ms-settings:display"
+    let p = settings_palette_with([
+        core.Entry { id: "app.files", title: "Files", kind: .Application }
+        core.Entry { id: pane_id.clone(), title: "Display", kind: .SystemSetting }
+        core.Entry { id: core.SETTINGS.clone(), title: "Settings", kind: .Command }
+    ])
+    let off = core.Settings { system_settings: false }
+    p.apply(off, [], true)
+    assert results_of(p, "display").is_empty()
+    assert [e.title.clone() for e in results_of(p, "files")] == ["Files"]
+    assert [e.title.clone() for e in results_of(p, "settings")] == ["Settings"]
+
+    p.apply(core.Settings {}, [], true)
+    let _ = p.on(.Query { text: "display" })
+    let _ = p.on(.HideEntry)
+    assert p.settings_changes == 1
+    assert !p.settings.choice(pane_id).shown
+    assert p.listed(.SystemSettings, "").len() == 1
+    let written = p.settings.written()
+    assert written.contains("\"panes\": {\n      \"ms-settings:display\": {")
+    assert !written.contains("\"apps\": {\n      \"ms-settings:display\":")
+}
+
+test "settings.json round-trips systemSettings and preserves untouched choice buckets" {
+    let text = "{ \"systemSettings\": { \"enabled\": false, \"panes\": { \"ms-settings:sound\": { \"alias\": \"vol\", \"showInLauncher\": false } } } }"
+    let r = core.Settings {}.read(text)
+    assert r.problems.is_empty()
+    assert !r.settings.system_settings
+    assert r.settings.choice("ms-settings:sound") == core.Choice { id: "ms-settings:sound", alias: "vol", shown: false }
+    let back = core.Settings {}.read(r.settings.written())
+    assert back.problems.is_empty() && back.settings == r.settings
+
+    let seed = core.Settings {
+        choices: [
+            core.Choice { id: "firefox.desktop", alias: "ff" }
+            core.Choice { id: "ms-settings:display", alias: "mon" }
+            core.Choice { id: core.QUIT.clone(), shown: false }
+        ]
+    }
+    let partial = seed.read("{ \"systemSettings\": { \"panes\": { \"ms-settings:sound\": { \"alias\": \"vol\" } } } }")
+    assert partial.problems.is_empty()
+    assert partial.settings.choice("firefox.desktop").alias == "ff"
+    assert partial.settings.choice(core.QUIT).shown == false
+    assert partial.settings.choice("ms-settings:display").alias == ""
+    assert partial.settings.choice("ms-settings:sound").alias == "vol"
+
+    // Deleting a waiting pane record before it appears leaves no choice behind.
+    let cleared = partial.settings.read("{ \"systemSettings\": { \"panes\": {} } }")
+    assert cleared.problems.is_empty()
+    assert cleared.settings.choice("ms-settings:sound") == core.Choice { id: "ms-settings:sound" }
+    assert cleared.settings.choice("firefox.desktop").alias == "ff"
+
+    let bad = core.Settings {}.read("{ \"systemSettings\": { \"enabled\": \"yes\" } }")
+    assert bad.problems == ["“systemSettings.enabled” has a value Orlok can't use"]
+}
+
+test "macOS settings pane parser applies overrides and drops admin panes" {
+    let lines = [
+        "com.apple.Displays-Settings.extension\t/System/Library/ExtensionKit/Extensions/DisplaysSettings.appex\tDisplays\tMonitor"
+        "com.apple.Battery-Settings.extension\t/System/Library/ExtensionKit/Extensions/Battery.appex\tBatterySettingsExtension"
+        "com.apple.HeadphoneSettings\t/System/Library/ExtensionKit/Extensions/HeadphoneSettings.appex\tHeadphoneSettings"
+        "com.apple.Startup-Disk-Settings.extension\t/System/Library/ExtensionKit/Extensions/StartupDisk.appex\tStartup Disk"
+        "com.apple.Transfer-Reset-Settings.extension\t/System/Library/ExtensionKit/Extensions/TransferReset.appex\tTransfer or Reset"
+        "com.apple.Profiles-Settings.extension\t/System/Library/ExtensionKit/Extensions/Profiles.appex\tProfiles"
+    ]
+    let facts = ""
+    for line in lines { facts.push("$line\n") }
+    let pages = core.mac_setting_pages(facts)
+    assert [a.entry.title.clone() for a in pages] == ["Displays", "Battery", "Headphones"]
+    assert pages[0].entry.id == "x-apple.systempreferences:com.apple.Displays-Settings.extension"
+    assert pages[0].entry.others == ["Monitor"]
+    assert pages[0].icon == "/System/Library/ExtensionKit/Extensions/DisplaysSettings.appex"
+    assert pages[1].icon == "uttype:com.apple.graphic-icon.battery"
+    assert pages[2].icon == ""
+}
+
+test "Windows settings table gates pages by build and omits admin pages" {
+    assert core.parse_windows_build("26100\n") == 26100
+    assert core.parse_windows_build("9600") == 9600
+    assert core.parse_windows_build("bad") == 0
+    assert core.windows_setting_pages(0).is_empty()
+    assert core.windows_setting_pages(9600).is_empty()
+
+    let win10 = [a.entry.id.clone() for a in core.windows_setting_pages(17763)]
+    let win11 = [a.entry.id.clone() for a in core.windows_setting_pages(22000)]
+    let win24 = [a.entry.id.clone() for a in core.windows_setting_pages(26100)]
+    assert win10.contains("ms-settings:display") && win10.contains("ms-settings:tabletmode") && win10.contains("ms-settings:privacy-backgroundapps")
+    assert !win10.contains("ms-settings:camera") && !win10.contains("ms-settings:easeofaccess-hearingaids")
+    assert win11.contains("ms-settings:camera") && !win11.contains("ms-settings:tabletmode") && !win11.contains("ms-settings:privacy-backgroundapps")
+    assert win24.contains("ms-settings:easeofaccess-hearingaids") && win24.contains("ms-settings:personalization-lighting")
+
+    let all_valid = true
+    let unique = true
+    let seen: Vec<str> = []
+    let no_admin = true
+    let admin: Vec<str> = [
+        "ms-settings:windowsupdate", "ms-settings:windowsdefender", "ms-settings:recovery", "ms-settings:developers"
+        "ms-settings:optionalfeatures", "ms-settings:disksandvolumes", "ms-settings:deviceencryption", "ms-settings:activation"
+        "ms-settings:otherusers", "ms-settings:assignedaccess", "ms-settings:workplace", "ms-settings:remotedesktop"
+        "ms-settings:delivery-optimization", "ms-settings:windowsinsider", "ms-settings:findmydevice"
+    ]
+    for id in win24 {
+        if !id.starts_with("ms-settings:") { all_valid = false }
+        if seen.contains(id) { unique = false }
+        seen.push(id.clone())
+        if admin.contains(id) { no_admin = false }
+    }
+    assert all_valid && unique && no_admin
+}
+
+test "Linux parse_setting keeps only NoDisplay=true non-admin Settings entries" {
+    let base = "[Desktop Entry]\nType=Application\nName=Sound\nCategories=Settings;HardwareSettings;\nExec=gnome-control-center sound\n"
+    assert core.DesktopEntry.parse_setting("${base}NoDisplay=true\n", "", [], ["GNOME"]) is .Some
+    // Shown as an app already, so parse_setting must not duplicate it.
+    assert core.DesktopEntry.parse_setting("${base}NoDisplay=false\n", "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting(base, "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting("${base}NoDisplay=true\nHidden=true\n", "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting("${base}NoDisplay=true\nOnlyShowIn=KDE;\n", "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting("${base}NoDisplay=true\nX-KDE-RootOnly=true\n", "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting("[Desktop Entry]\nType=Application\nName=Firewall\nCategories=Settings;\nNoDisplay=true\nExec=pkexec ufw-gtk\n", "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting("[Desktop Entry]\nType=Application\nName=Admin\nCategories=Settings;\nNoDisplay=true\nExec=/usr/bin/sudo tool\n", "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting("[Desktop Entry]\nType=Application\nName=KDE Admin\nCategories=Settings;\nNoDisplay=true\nExec=kdesu kcm\n", "", [], ["GNOME"]) is .None
+    assert core.DesktopEntry.parse_setting("[Desktop Entry]\nType=Application\nName=Helper\nCategories=Utility;\nNoDisplay=true\nExec=helper\n", "", [], ["GNOME"]) is .None
+}
+
+test "a system action keeps its other name with the commands, not with the apps or the settings pages" {
+    let s = core.Settings { choices: [core.Choice { id: "system-action:sleep", alias: "zz" }, core.Choice { id: "ms-settings:sound", alias: "vol" }] }
+    let apps_only = s.read("{ \"applications\": { \"apps\": {} }, \"systemSettings\": { \"panes\": {} } }")
+    assert apps_only.settings.choice("system-action:sleep").alias == "zz" && apps_only.settings.choice("ms-settings:sound").alias == ""
+    assert s.written().contains("\"builtIn\": {\n      \"system-action:sleep\": {")
+    // The file lists the settings pages before the commands, so only the order differs.
+    let back = core.Settings {}.read(s.written()).settings
+    assert back.choices.len() == 2 && back.choice("system-action:sleep").alias == "zz" && back.choice("ms-settings:sound").alias == "vol"
+}

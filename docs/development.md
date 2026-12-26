@@ -66,7 +66,7 @@ a hundred.
 ## Rules that are easy to miss
 
 - `core.NAME` is the only place in the program where the app's name is written. `scripts/package.sh` has it too.
-- Colours come from `view.Colors` by role. Sizes come from `view/sizes.blood`. Draw code holds no numbers
+- Colours come from `view.Colors` by role, and corners and fonts from it too (`c.skin.row`, `c.font(.Regular, 13.0)`), so that every style has its own. Sizes come from `view/sizes.blood`. Draw code holds no numbers
   of its own.
 - `core/fold_table.blood` is never edited by hand. `scripts/make-fold-table.py` makes it.
 - Blood calls the main key `cmd` on every system: Command on a Mac, Control on Windows and Linux.

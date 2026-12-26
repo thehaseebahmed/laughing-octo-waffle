@@ -115,6 +115,7 @@ if ($red -lt 100) { Fail "the program does not have its icon ($red red pixels)" 
 & $Bin apps | Out-File -Encoding utf8 "$Out\apps.txt"
 Get-Content "$Out\apps.txt" | Select-Object -First 60
 if (-not (Select-String -Quiet "^Notepad`t" "$Out\apps.txt")) { Fail "it did not find Notepad" }
+if (-not (Select-String -Quiet "^Display`tms-settings:display$" "$Out\apps.txt")) { Get-Content "$Out\apps.txt" | Select-Object -First 80; Fail "it did not find the Display settings page" }
 $running = @(Get-Process notepad -ErrorAction SilentlyContinue).Count
 
 # From here on it is the resident copy.
@@ -195,6 +196,22 @@ Summon; Sees $true "the shortcut did not open it over the app"
 Click-In $other 200 -14
 Sees $false "a click elsewhere did not hide it, or the clicked window lost the keyboard"
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+
+# System settings pages: type display, take a picture, press Return, and check Settings is in front.
+Summon; Sees $true "the shortcut did not open it before settings page"
+[System.Windows.Forms.SendKeys]::SendWait("display"); Start-Sleep -Milliseconds 500
+$null = Shot "70-settings-page"
+Press 0x0D
+$settingsWin = [IntPtr]::Zero
+for ($i = 0; $i -lt 150; $i++) {
+    $settingsWin = [Win]::FindWindowW("ApplicationFrameWindow", "Settings")
+    if (-not (On-Screen) -and $settingsWin -ne [IntPtr]::Zero -and [Win]::GetForegroundWindow() -eq $settingsWin) { break }
+    Start-Sleep -Milliseconds 100
+}
+if ((On-Screen) -or $settingsWin -eq [IntPtr]::Zero -or [Win]::GetForegroundWindow() -ne $settingsWin) { $null = Shot "failed"; Fail "Settings did not open in front (shown $(On-Screen), front $([Win]::GetForegroundWindow()), settings $settingsWin)" }
+Start-Sleep 1
+$null = Shot "71-settings-opened"
+Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -ErrorAction SilentlyContinue
 
 # The tray icon. Windows 11 keeps new ones behind the arrow, so open that and click the icon there.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -388,7 +405,26 @@ if ((Get-Content "$Out\paper.txt") -ne "48first from outside") { Fail "the app h
 # Tab opens it too, with what is typed.
 Reopen; [System.Windows.Forms.SendKeys]::SendWait("second"); Start-Sleep -Milliseconds 300; Press 0x09; Chord 0x11 0xBE; $null = Shot "35-clipboard-pin"
 if ((Select-String "com/second" $clips | Select-Object -Last 1).Line -match '"pinned":0') { Fail "it was not pinned" }
-1..4 | ForEach-Object { Press 0x1B }; $paper.Kill()
+1..4 | ForEach-Object { Press 0x1B }
+# Emoji: found by name and pasted, then first of those that are used often, and pinned also after a restart.
+$rocket = [char]::ConvertFromUtf32(0x1F680)
+function Open-Emoji { Reopen; [System.Windows.Forms.SendKeys]::SendWait("search emoji"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 500 }
+function Arrived($what) {
+    for ($i = 0; $i -lt 30; $i++) { if ((Get-Content "$Out\paper.txt" -Encoding utf8) -ceq "48first from outside$what") { return }; Start-Sleep -Milliseconds 100 }
+    $null = Shot "failed"; Fail "the app has '$(Get-Content "$Out\paper.txt" -Encoding utf8)' and not '$what' at its end"
+}
+function Pinned($why) { if (-not (Select-String -Quiet -SimpleMatch ('"emoji_pins":["' + $rocket + '"]') $memory -Encoding utf8)) { Get-Content $memory; Fail $why } }
+Open-Emoji; $null = Shot "60-emoji"
+[System.Windows.Forms.SendKeys]::SendWait("rocket"); Start-Sleep -Milliseconds 400; $null = Shot "61-emoji-search"
+Press 0x0D; Arrived $rocket
+Open-Emoji; $null = Shot "62-emoji-used"
+Chord 0x11 0xBE; Start-Sleep -Milliseconds 300; Pinned "the rocket was not used or not pinned"
+1..3 | ForEach-Object { Press 0x1B }
+& $Bin quit; Ended "quit"; Click-In $page 100 100
+Open-To-Type; Press 0x1B
+Open-Emoji; $null = Shot "63-emoji-pinned"
+Press 0x0D; Arrived "$rocket$rocket"; Pinned "the pin is gone after a restart"
+$paper.Kill()
 function Until-True($test, $why) { for ($i = 0; $i -lt 100; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; $null = Shot "failed"; Fail $why }
 # A picture: kept with a small copy, and put back on the clipboard byte for byte.
 $bitmap = New-Object System.Drawing.Bitmap 900, 500
@@ -507,6 +543,17 @@ Press 0x0D
 for ($i = 0; $i -lt 50 -and @(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count; $i++) { Start-Sleep -Milliseconds 100 }
 if (@(Get-Process notepad -ErrorAction SilentlyContinue).Count -le $count) { Fail "the alias did not open its app" }
 Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+# Each style, light and dark, over whatever is behind it.
+$s = Get-Content -Raw $set | ConvertFrom-Json
+foreach ($style in "glass", "fluent", "material", "orlok") {
+    foreach ($theme in "dark", "light") {
+        $s.appearance.style = $style; $s.appearance.theme = $theme
+        $s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8BOM "$set.new"; Move-Item -Force "$set.new" $set; Start-Sleep -Milliseconds 700
+        Summon-Again "it did not open in the style $style"
+        Start-Sleep -Milliseconds 300; $null = Shot "45-$style-$theme"
+        Press 0x1B; Start-Sleep -Milliseconds 300
+    }
+}
 # A mistake is said, and costs nothing. This time written in place.
 (Get-Content -Raw $set).Replace('"light"', '"blue"').Replace('"showInTray": false', '"showInTray": true') | Set-Content $set
 Said "appearance.theme. has a value" "it did not say what is wrong in the file"

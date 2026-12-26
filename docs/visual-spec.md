@@ -24,6 +24,7 @@ its source in Blood's `site/`, both read on 25 December 2026.
 | Action menu | 320 wide, corner 16, rows 36 high with corner 10, inset 8 from the panel edge |
 | Dialog | 420 wide, corner 20, buttons 34 high |
 | Spacing scale | 2, 4, 6, 8, 10, 12, 18, 20 |
+| Emoji cell | 56 high, corner 12, 10 apart, 6 to 10 in a row that fill the width. The grid is 16 from the edge, its sections 14 apart |
 | Edge fade | rows dissolve under both bars: 78 at the top, 80 at the bottom |
 
 States, in order: selected beats hovered beats plain. Hover arms only when the pointer moves, never
@@ -98,6 +99,35 @@ the kind label, never the other way round.
 - **Glass** becomes slab. Tinycast's floating glass controls keep their shape and place, in flat
   `slab` with a `line` border.
 
+## Other styles
+
+`appearance.style` in the settings picks one of four: `orlok`, which is everything above, `glass`, `fluent` or `material`. Each has a
+light and a dark side, and `appearance.theme` picks that as before. A style changes colours (`view/colors.blood`), corners, type and the
+way a selected row looks (`view/skin.blood`). Where things are, the sizes of rows and bars, and every key stay Tinycast's.
+
+Read on 25 December 2026. Where a number is ours and not theirs, the table says so.
+
+| | Glass | Fluent | Material |
+|---|---|---|---|
+| Follows | [Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Color](https://developer.apple.com/design/human-interface-guidelines/color) and [Adopting Liquid Glass](https://developer.apple.com/documentation/TechnologyOverviews/adopting-liquid-glass) | [Geometry](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/geometry), [Typography](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography), [Acrylic](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic), and the colours in Microsoft's package `@fluentui/tokens` 1.0.0-alpha.25 | the baseline tokens in Google's package `@material/web` 2.5.0 |
+| Ground | system grey 6 | `colorNeutralBackground2`; `#1F1F1F`, `#FAFAFA` | `surface-container-low` |
+| Selected row | blue, white words | neutral grey 22 and 92, and a line of 3 × 16 in the brand colour (ours, after Windows' own lists) | `secondary-container` |
+| Main button, switch | the same blue | `colorCompoundBrandBackground` | `primary` |
+| Corners: panel, row, menu, question | 26, 18, 20, 26. A row is 8 inside the panel and shares its centre (ours, from their rule) | 8, 4, 8, 8 | 28, 16, 16, 28 |
+| Titles, small print | 13, 11 (Tinycast's) | 14, 12, semibold for emphasis | 14, 12 |
+| Under a question | black, 35% and 50% (ours) | black, 40% and 50% | black, 32% (ours) |
+
+- **What is behind.** On a Mac, Glass lies on `NSGlassEffectView`, or on a blur before macOS 26, and the ground is 75% solid (ours). On
+  Windows 11, Fluent lies on acrylic in the same way. Everywhere else both are solid: no blur is there on every Linux desktop.
+  Fluent's dark side is lighter over acrylic: its ground is `#2C2C2C`, Microsoft's grey for where acrylic cannot be. On the light
+  side a selected row is grey 88 there.
+- **Blue for Glass** is Apple's blue for increased contrast, `#1E6EF4`, because small white words are read on it. The blue and red words
+  on a light ground are a little darker than Apple's, to meet 4.5:1.
+- **Type** is the system's own face: San Francisco, Segoe UI, or what the Linux desktop uses. Those of Apple and Microsoft may not be
+  shipped with an app, so Glass on Windows is in Segoe UI. Material is in the system's face too, and not in Roboto.
+- **Headings** are not in capitals. Apple and Microsoft both ask for that.
+- **Not taken over:** bending light in the glass where the system does not do it, Material's ripple, and the system's accent colour.
+
 ## Settings window
 
 | Part | Value |
@@ -115,6 +145,6 @@ systems. Its popup menus became choices that are all in sight.
 
 ## Accessibility
 
-Every text colour meets 4.5:1 on its ground, except bold text on `blood` in dark, which meets 3:1.
+In every style, every text colour meets 4.5:1 on its ground, except bold text on `blood` in dark, which meets 3:1.
 Selection never relies on red alone: the row also has its fill and its bold title. "Reduce motion"
 turns off movement but not state changes.
