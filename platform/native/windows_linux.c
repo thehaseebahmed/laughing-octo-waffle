@@ -10,6 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <xcb/randr.h>
+#include <xcb/xfixes.h>
 #include <xcb/xcb.h>
 
 static xcb_connection_t *open_x(xcb_window_t *root) {
@@ -457,6 +458,56 @@ uint64_t orlok_tiling_report(uint8_t *out, uint64_t room) {
     return (uint64_t)n;
 }
 
+// The border around the window with the focus: four thin windows of Orlok's red that no window manager frames, over
+// the edges of that window. The watch leaves their own events out, so moving them never starts another round.
+static xcb_connection_t *border_c;
+static xcb_window_t border_root;
+static atomic_uint border_ids[4];
+
+static int is_border(xcb_window_t w) {
+    for (int i = 0; i < 4; i++) if (w != 0 && atomic_load(&border_ids[i]) == w) return 1;
+    return 0;
+}
+
+// Draws the border inside x y w h, `width` thick, or takes it away with a width of 0. Answers 1 when it is shown.
+uint32_t orlok_tiling_border(int64_t x, int64_t y, int64_t w, int64_t h, uint32_t width, uint32_t rgb) {
+    if (orlok_on_wayland()) return 0;
+    if (!border_c) { border_c = open_x(&border_root); if (!border_c) return 0; }
+    if (width == 0 || w <= 2 * (int64_t)width || h <= 2 * (int64_t)width) {
+        for (int i = 0; i < 4; i++) { xcb_window_t b = atomic_load(&border_ids[i]); if (b) xcb_unmap_window(border_c, b); }
+        xcb_flush(border_c);
+        return 0;
+    }
+    xcb_screen_t *scr = xcb_setup_roots_iterator(xcb_get_setup(border_c)).data;
+    int64_t t = width;
+    int64_t parts[4][4] = {{x, y, w, t}, {x, y + h - t, w, t}, {x, y + t, t, h - 2 * t}, {x + w - t, y + t, t, h - 2 * t}};
+    for (int i = 0; i < 4; i++) {
+        xcb_window_t b = atomic_load(&border_ids[i]);
+        if (!b) {
+            b = xcb_generate_id(border_c);
+            uint32_t values[2] = {rgb & 0xFFFFFF, 1};
+            xcb_create_window(border_c, XCB_COPY_FROM_PARENT, b, border_root, (int16_t)parts[i][0], (int16_t)parts[i][1], (uint16_t)parts[i][2], (uint16_t)parts[i][3], 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, scr->root_visual, XCB_CW_BACK_PIXEL | XCB_CW_OVERRIDE_REDIRECT, values);
+            // Clicks go through it to the window's own edge: an empty input shape (XFixes, kind 2 is input).
+            static int fixes_asked;
+            if (!fixes_asked) { fixes_asked = 1; free(xcb_xfixes_query_version_reply(border_c, xcb_xfixes_query_version(border_c, 5, 0), NULL)); }
+            xcb_xfixes_region_t none = xcb_generate_id(border_c);
+            xcb_xfixes_create_region(border_c, none, 0, NULL);
+            xcb_xfixes_set_window_shape_region(border_c, b, 2, 0, 0, none);
+            xcb_xfixes_destroy_region(border_c, none);
+            atomic_store(&border_ids[i], b);
+        } else {
+            uint32_t pixel = rgb & 0xFFFFFF;
+            xcb_change_window_attributes(border_c, b, XCB_CW_BACK_PIXEL, &pixel);
+        }
+        uint32_t geo[5] = {(uint32_t)(int32_t)parts[i][0], (uint32_t)(int32_t)parts[i][1], (uint32_t)parts[i][2], (uint32_t)parts[i][3], XCB_STACK_MODE_ABOVE};
+        xcb_configure_window(border_c, b, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT | XCB_CONFIG_WINDOW_STACK_MODE, geo);
+        xcb_map_window(border_c, b);
+        xcb_clear_area(border_c, 0, b, 0, 0, 0, 0);
+    }
+    xcb_flush(border_c);
+    return 1;
+}
+
 static atomic_int watching;
 static pthread_t watcher;
 static int wake[2] = {-1, -1};
@@ -484,7 +535,10 @@ static void *watch_windows(void *unused) {
                 if (type == XCB_PROPERTY_NOTIFY) {
                     xcb_atom_t a = ((xcb_property_notify_event_t *)e)->atom;
                     changed |= a == list || a == active || a == desk || a == area;
-                } else if (type == XCB_CONFIGURE_NOTIFY || type == XCB_MAP_NOTIFY || type == XCB_UNMAP_NOTIFY || type == XCB_DESTROY_NOTIFY) changed = 1;
+                } else if (type == XCB_CONFIGURE_NOTIFY) changed |= !is_border(((xcb_configure_notify_event_t *)e)->window);
+                else if (type == XCB_MAP_NOTIFY) changed |= !is_border(((xcb_map_notify_event_t *)e)->window);
+                else if (type == XCB_UNMAP_NOTIFY) changed |= !is_border(((xcb_unmap_notify_event_t *)e)->window);
+                else if (type == XCB_DESTROY_NOTIFY) changed |= !is_border(((xcb_destroy_notify_event_t *)e)->window);
                 free(e);
             }
             if (xcb_connection_has_error(c)) { atomic_store(&watching, 0); break; }

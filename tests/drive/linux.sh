@@ -767,6 +767,8 @@ for w in $others; do xdotool windowminimize --sync "$w" 2>/dev/null || true; don
 tiling on; sleep 1.5
 [ "$(placed)" = "$wx $wy $((mid - wx)) $wh" ] || fail "tiling put the first window at $(placed), not $wx $wy $((mid - wx)) $wh (windows: $(windows_now))"
 [ "$(placed_of "$second")" = "$mid $wy $((wx + ww - mid)) $wh" ] || fail "tiling put the second window at $(placed_of "$second"), not $mid $wy $((wx + ww - mid)) $wh"
+# The window with the focus has Orlok's red border, 3 pixels inside its frame.
+xwininfo -root -tree | grep -Eq " $((mid - wx))x3\+" || fail "no border around the window with the focus"
 shot 78-tiled
 # The launcher's rows: the window in front goes to workspace 2 and the other one fills the free area; going to
 # workspace 2 shows it alone; going back shows the other. Switching off brings both back where they were.
