@@ -28,6 +28,8 @@ pub fn own_commands() -> Vec<core.Entry> {
         core.Entry { id: core.EXPORT_QUICKLINKS.clone(), title: "Export Quicklinks", kind: .Command, keywords: ["file", "backup", "save"] }
         core.Entry { id: core.CALCULATOR_HISTORY.clone(), title: "Calculator History", kind: .Command, keywords: ["calculations", "answers"] }
         core.Entry { id: core.EMOJI_SEARCH.clone(), title: "Search Emoji & Symbols", kind: .Command, keywords: ["smileys", "arrows"] }
+        core.Entry { id: core.SWITCH_WINDOWS.clone(), title: "Switch Windows", kind: .Command, keywords: ["window", "alt tab", "raise"] }
+        core.Entry { id: core.SWITCH_WINDOWS_BACK.clone(), title: "Switch Windows Backwards", kind: .Command, keywords: ["window", "previous"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }

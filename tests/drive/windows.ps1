@@ -631,6 +631,37 @@ Until-True { On-Screen } "a screen's shortcut did not open it"
 $null = Shot "51-row-shortcut-screen"
 Chord 0x11, 0x10 0x55
 Until-True { -not (On-Screen) } "pressed again, a screen's shortcut did not close it"
+# Windows: three windows with titles of their own, one minimised. A search switches to one by its title, Return brings
+# back the minimised one, and pressing the shortcut again with its keys held steps, and letting go switches.
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Shown { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how); }
+"@
+$s = Get-Content -Raw $set | ConvertFrom-Json
+$s.windows.enabled = $true
+$s.commands.builtIn | Add-Member -NotePropertyName "orlok.switch-windows" -NotePropertyValue ([pscustomobject]@{ shortcut = "ctrl+shift+y" }) -Force
+$s | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $set
+$titled = @{}
+foreach ($t in "alpha-notes", "beta-list", "gamma-log") {
+    $titled[$t] = Start-Process powershell -PassThru -ArgumentList "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.Text = '$t'; [System.Windows.Forms.Application]::Run(`$f)"
+}
+function Handle($t) { $titled[$t].Refresh(); $titled[$t].MainWindowHandle }
+Until-True { @($titled.Keys | Where-Object { (Handle $_) -ne [IntPtr]::Zero }).Count -eq 3 } "the three windows did not open"
+$null = [Shown]::ShowWindow((Handle "beta-list"), 6); Start-Sleep 1
+Chord 0x11, 0x10 0x59
+Until-True { On-Screen } "the shortcut of the windows did not open them"
+Start-Sleep -Milliseconds 800; $null = Shot "72-windows"
+[System.Windows.Forms.SendKeys]::SendWait("alpha"); Start-Sleep -Milliseconds 300; Press 0x0D
+Until-True { [Win]::GetForegroundWindow() -eq (Handle "alpha-notes") } "Return did not switch to the window that was found"
+if (On-Screen) { Fail "the launcher stayed after switching" }
+Chord 0x11, 0x10 0x59; Until-True { On-Screen } "the windows did not open again"; Start-Sleep -Milliseconds 800
+[System.Windows.Forms.SendKeys]::SendWait("beta"); Start-Sleep -Milliseconds 300; Press 0x0D
+Until-True { [Win]::GetForegroundWindow() -eq (Handle "beta-list") } "the minimised window did not come back"
+foreach ($h in 0x11, 0x10) { [Win]::keybd_event($h, 0, 0, [UIntPtr]::Zero) }
+Press 0x59; Until-True { On-Screen } "held keys did not open the windows"; Start-Sleep -Milliseconds 800; Press 0x59; Start-Sleep -Milliseconds 300
+foreach ($h in 0x10, 0x11) { [Win]::keybd_event($h, 0, 2, [UIntPtr]::Zero) }
+Until-True { [Win]::GetForegroundWindow() -eq (Handle "alpha-notes") } "letting go of the keys did not switch to the window behind"
+$titled.Values | Stop-Process -ErrorAction SilentlyContinue
 Chord 0x11, 0x10 0x4B
 for ($i = 0; $i -lt 30 -and -not ((On-Screen) -and [Win]::GetForegroundWindow() -eq $script:win); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (On-Screen)) { $null = Shot "failed"; Fail "the recorded shortcut did not open it" }

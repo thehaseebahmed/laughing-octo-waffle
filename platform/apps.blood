@@ -19,6 +19,21 @@ pub extern service Apps {
     /// Asks a program to end as its own Quit or close button would, or with `force` ends it at once.
     fn end(pid: u64, force: u32) -> u32 = "orlok_running_end"
     fn alive(pid: u64) -> u32 = "orlok_running_alive"
+    /// Every window that a switcher shows, as `core.windows_in` reads them. Answers as `facts` does, and on a Mac
+    /// 1 << 62 while Orlok may not use Accessibility.
+    fn windows(mut out: [u8]) -> u64 = "orlok_window_list"
+    /// Whether the windows of other apps can be listed on this desktop at all.
+    fn windows_able() -> u32 = "orlok_windows_able"
+    /// Each answers 0 when the window, or its app, is gone. The numbers last until the next list.
+    fn raise_window(handle: u64, pid: u64) -> u32 = "orlok_window_raise"
+    fn minimize_window(handle: u64) -> u32 = "orlok_window_minimize"
+    fn close_window(handle: u64) -> u32 = "orlok_window_close"
+    /// A Mac's: hides every window of the app.
+    fn hide_app(pid: u64) -> u32 = "orlok_app_hide"
+    /// A Mac's: the system asks for Accessibility.
+    fn allow_windows() = "orlok_windows_allow"
+    /// The modifier keys held now: 1 Shift, 2 Control, 4 Alt or Option, 8 Command, Windows or Super.
+    fn mods_held() -> u32 = "orlok_mods_held"
 }
 
 const MACOS: u8 = 1
@@ -288,4 +303,18 @@ pub fn end_processes(pids: [u64], force: bool) -> bool needs { platform.Apps } {
 pub fn any_alive(pids: [u64]) -> bool needs { platform.Apps } {
     for pid in pids { if platform.Apps.alive(pid) > 0 { return true } }
     false
+}
+
+// ---- Open windows ----
+
+/// The open windows of every app, or none while the system does not let Orlok see them.
+pub fn open_windows() -> Option<Vec<core.OpenWindow>> needs { platform.Apps } {
+    let out: Vec<u8> = Vec.filled(1 << 16, 0)
+    for _ in 0..4 {
+        let used = platform.Apps.windows(mut out)
+        if used == 1u64 << 62 { return .None }
+        if used <= out.len() { return .Some(core.windows_in(std.text.from_utf8_lossy(out[0..used]))) }
+        out = Vec.filled(used + 4096, 0)
+    }
+    .Some([])
 }
