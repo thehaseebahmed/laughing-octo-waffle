@@ -1,0 +1,84 @@
+namespace core
+
+priv fn with_keys() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p
+}
+
+priv fn providers_shown(p: core.Palette) -> Vec<str> { [core.KEY_PROVIDERS[p.index_at(row) ?? 99].name.clone() for row in 0..p.row_count()] }
+
+test "Pi's answer about a key is read from its JSON" {
+    assert core.key_answer(r#"{"status":"ready","provider":"anthropic","authType":"api_key"}"#) == .Ready
+    assert core.key_answer("{\"status\":\"not_ready\",\"provider\":\"x\",\"reason\":\"provider_not_found\"}\n") == .Missing { reason: "provider_not_found" }
+    assert core.key_answer(r#"{"status":"invalid"}"#) == .Invalid && core.key_answer("Error: no") == .Unreadable
+    assert core.KeyAnswer.Missing { reason: "credentials_not_configured" }.said() == "Pi did not find the key."
+}
+
+test "a key is checked with Pi's own command, the key only in its environment" {
+    let places = core.AiPlaces { ai: "/ai", system: .Linux }
+    let k = core.key_provider("anthropic") ?? core.KEY_PROVIDERS[1]
+    let own = core.pi_key_check(.Own { copy: "c", version: "1.12.0" }, places, k, "sk-secret") ?? core.PiStart { program: "", args: [], folder: "", env: [] }
+    assert own.program == "/ai/c/node/bin/node" && own.args == ["/ai/c/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", "auth", "check", "--provider", "anthropic", "--json"]
+    assert own.env.contains(("ANTHROPIC_API_KEY", "sk-secret")) && !own.args.any({ a => a.contains("sk-secret") })
+    let linked = core.pi_key_check(.Linked { pi: core.PiLook { path: "/usr/bin/pi", version: "1.12.3" } }, places, k, "sk-secret") ?? own
+    assert linked.program == "/usr/bin/pi" && linked.args == ["auth", "check", "--provider", "anthropic", "--json"]
+    assert core.pi_key_check(.None, places, k, "x") == .None
+}
+
+test "the providers that take a key are listed, and only their names are in the settings file" {
+    let p = with_keys()
+    p.settings.ai_keys = ["openai"]
+    p.open_keys()
+    assert p.mode == .Keys && providers_shown(p).len() == 8 && providers_shown(p)[0] == "Anthropic"
+    let _ = p.on(.Query { text: "open" })
+    assert providers_shown(p) == ["OpenAI", "OpenRouter"] && p.verb() == .Some("Replace Key")
+    let back = core.Settings {}.read(core.Settings { ai_keys: ["openai", "anthropic"] }.written())
+    assert back.settings.ai_keys == ["openai", "anthropic"]
+    assert core.Settings {}.read("{ \"ai\": { \"keys\": [\"openai\", \"made-up\"] } }").settings.ai_keys == ["openai"]
+}
+
+test "return takes a key in the field, which never shows, and the app is asked to check and keep it" {
+    let p = with_keys()
+    p.open_keys()
+    let _ = p.on(.Activate)
+    assert p.key_for == "anthropic" && p.row_count() == 0 && p.key_prompt() == "Anthropic API key…" && p.verb() == .Some("Keep Key")
+    let _ = p.on(.Query { text: "sk-ant-123" })
+    assert p.nothing() == "The Anthropic key, 10 characters. Press Return to check and keep it." && !p.nothing().contains("sk-ant")
+    let _ = p.on(.Activate)
+    assert p.key_wish == .Some(.Keep { provider: "anthropic", key: "sk-ant-123" }) && p.query.is_empty()
+    assert p.key_note == .Checking { provider: "anthropic" } && p.key_line() == "Checking the Anthropic key…"
+    let before = p.settings_changes
+    p.key_done(.Kept { provider: "anthropic" })
+    assert p.settings.ai_keys == ["anthropic"] && p.settings_changes == before + 1 && p.key_for.is_empty() && p.row_count() == 8
+    assert p.key_line() == "The Anthropic key is kept."
+}
+
+test "escape leaves a typed key behind, and back goes to the list before it leaves the screen" {
+    let p = with_keys()
+    p.open_keys()
+    let _ = p.on(.Activate)
+    let _ = p.on(.Query { text: "sk-half" })
+    let _ = p.on(.Escape)
+    assert p.query.is_empty() && p.key_for == "anthropic"
+    let _ = p.on(.Escape)
+    assert p.mode == .Keys && p.key_for.is_empty() && p.row_count() == 8
+    let _ = p.on(.Escape)
+    assert p.mode == .Launcher
+}
+
+test "a kept key can be forgotten from the actions, and a refused one says why" {
+    let p = with_keys()
+    p.settings.ai_keys = ["anthropic"]
+    p.open_keys()
+    let _ = p.on(.ToggleActions)
+    let titles = [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items]
+    assert titles == ["Replace Key", "Forget Key"]
+    let _ = p.on(.PickMenuItem { item: 1 })
+    assert p.key_wish == .Some(.Forget { provider: "anthropic" })
+    p.key_done(.Forgot { provider: "anthropic" })
+    assert p.settings.ai_keys.is_empty() && p.key_line() == "The Anthropic key is forgotten."
+    p.key_done(.Refused { provider: "openai", why: "Pi did not find the key." })
+    assert p.key_line() == "The OpenAI key was not kept: Pi did not find the key."
+}

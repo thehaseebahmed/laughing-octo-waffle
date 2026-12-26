@@ -85,13 +85,13 @@ test "the actions follow where the chat stands" {
     let _ = sent(mut p)
     let _ = p.on(.ToggleActions)
     let titles = [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items]
-    assert titles == ["Stop Response", "Copy Chat", "Change Model…"]
+    assert titles == ["Stop Response", "Copy Chat", "Change Model…", "API Keys…"]
     let _ = p.on(.Chat { ask: .Stop })
     assert p.menu is .None && sent(mut p).len() == 1
     for line in [PI_STARTED, PI_ANSWER_START, PI_FIRST_WORDS, PI_STOPPED] { p.chat.heard(line) }
     let _ = p.on(.ToggleActions)
     let after = [i.title.clone() for i in (p.menu_content() ?? core.Menu { header: "", items: [] }).items]
-    assert after == ["Copy Last Response", "Copy Chat", "New Chat", "Change Model…"]
+    assert after == ["Copy Last Response", "Copy Chat", "New Chat", "Change Model…", "API Keys…"]
     assert p.on(.Chat { ask: .CopyAnswer }) == .Copy { text: "Hello! " }
     assert p.on(.Chat { ask: .CopyAll }) == .Copy { text: "You\n\nhi\n\nAI\n\nHello! " }
 }

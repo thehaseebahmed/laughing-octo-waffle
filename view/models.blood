@@ -20,3 +20,32 @@ fn model_row(mut v: ui.View<core.Event>, i: u64, m: core.PiModel, row: u64, p: c
     }
     view.row_input(mut v, row)
 }
+
+/// The screen of API keys: a row each, the provider, and whether a key is kept for it.
+fn key_row(mut v: ui.View<core.Event>, i: u64, k: core.KeyProvider, row: u64, p: core.Palette, c: view.Colors) {
+    let selected = row == p.selected
+    let kk = c.row(selected && p.menu is .None)
+    let fill: Option<ui.Color> = if selected { .Some(view.solid(kk.slab)) } else { .None }
+    let hover_fill: Option<ui.Color> = if selected || !p.hover { fill } else { .Some(view.solid(c.slab_hover)) }
+    let box = v.style(ui.Style { bg: fill, hover_bg: hover_fill, radius: c.skin.row, pad: view.row_pad(c) })
+    let title = v.style(ui.Style { font: c.font(.Regular, 13.0), color: .Some(view.solid(c.ink)), pad: ui.Insets.xy(view.MARKER_PAD_X, 0.0) })
+    let dim = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    let most = core.PANEL_W - 2.0 * (view.LIST_INSET + view.ROW_PAD_X) - 2.0 * view.ROW_GAP - 120.0
+    v.row_ix(i, ui.Box { h: .Fixed { pt: core.ROW_H }, style: box, gap: view.ROW_GAP - view.MARKER_PAD_X, align: .Center }) { mut v =>
+        view.bar(mut v, selected && p.menu is .None, c)
+        if selected && p.menu is .None { view.marker(mut v, "marker", k.name, 13.0, most, kk) } else { view.title_text(mut v, k.name, most, title) }
+        v.space()
+        view.title_text(mut v, if p.has_key(k.id) { "Key kept" } else { "No key" }, 120.0, dim)
+    }
+    view.row_input(mut v, row)
+}
+
+/// What came of the last key, beside the menu button.
+fn key_line(mut v: ui.View<core.Event>, words: str, c: view.Colors) {
+    let ink = v.style(ui.Style { font: c.font(.Regular, 12.0), color: .Some(view.solid(c.ink_dim)) })
+    v.spacer("beside", .Fixed { pt: view.LIST_INSET }, .Fixed { pt: 1.0 })
+    view.title_text(mut v, words, view.KEY_LINE_W, ink)
+}
+
+/// Room for that line, with the footer's buttons beside it.
+pub const KEY_LINE_W: f32 = 420.0

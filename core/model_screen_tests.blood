@@ -32,7 +32,7 @@ test "the models open from the chat's actions, ask Pi, and list each provider's 
     let _ = p.on(.SwitchScreen)
     let _ = p.on(.ToggleActions)
     let items = (p.menu_content() ?? core.Menu { header: "", items: [] }).items
-    assert items[items.len() - 1].title == "Change Model…"
+    assert items[items.len() - 2].title == "Change Model…"
     let _ = p.on(.Chat { ask: .Models })
     assert p.mode == .Models && p.to_pi.len() == 1 && p.to_pi[0].contains("\"type\":\"get_available_models\"")
     assert p.row_count() == 0 && p.nothing() == "Asking Pi for its models…"

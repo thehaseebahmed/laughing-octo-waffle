@@ -69,7 +69,7 @@ pub fn toggle_command(program: str, path: str) -> str {
 @derive(Copy, Eq, Show)
 pub enum Setting { Shortcut, Tray, Login, Begin, KeepsSearch, Escape, Theme, Style, Compact, Pointer, Numbers, Suggestions, Sensitivity, Ranking, File, Apps, SystemSettings, Commands, Quicklinks, Actions, Clipboard, Keeps, ClipReturn, ClearClips, Files, HiddenFiles, FilesInLauncher, FileFolders, Emoji, Columns, SkinTone, Windows, WindowMoves, WindowGap, WindowCycle, WindowSizes
     /// The AI tab: its switch, the set-up's steps, which Pi is used, chats, removing it, and the credit.
-    Ai, AiUse, AiSetUp, AiCancel, AiPi, AiKeepsChats, AiDeleteChats, AiRemove, AiCredit, AiModel
+    Ai, AiUse, AiSetUp, AiCancel, AiPi, AiKeepsChats, AiDeleteChats, AiRemove, AiCredit, AiModel, AiKeys
 }
 
 @derive(Eq, Show)
@@ -334,7 +334,7 @@ pub fn Preferences.on(mut p: core.Preferences, mut s: core.Settings, move wish: 
             .Begin => { p.open = false; if p.keys_way == .Gnome && p.gnome_keys(p.gnome_at()) != p.keys_words { return .AskGnome } }
             .Shortcut => return .CopyCommand
             .AiRemove | .AiDeleteChats => if sure { return .Ai { ask: core.ai_ask(setting) } } else { p.sure = true }
-            .AiUse | .AiSetUp | .AiCancel | .AiPi | .AiCredit | .AiModel => return .Ai { ask: core.ai_ask(setting) }
+            .AiUse | .AiSetUp | .AiCancel | .AiPi | .AiCredit | .AiModel | .AiKeys => return .Ai { ask: core.ai_ask(setting) }
             _ => {}
         }
         // The launcher's keys are recorded in their own tab, where the field for them is.
@@ -431,6 +431,7 @@ priv fn more_words(setting: core.Setting) -> str {
         .FileFolders => "scopes ignore patterns exclude"
         .WindowSizes => "custom sizes own size width height"
         .Ai | .AiPi | .AiCredit | .AiModel => "pi model chat assistant llm"
+        .AiKeys => "api key keys token anthropic openai gemini credentials"
         .AiRemove => "delete uninstall"
         _ => ""
     }
