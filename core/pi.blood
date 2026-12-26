@@ -14,6 +14,8 @@ pub enum PiAsk {
     UseModel { provider: str, model: str }
     /// A chat that Pi kept as a session file.
     OpenChat { path: str }
+    /// Where Pi stands, and so which file keeps the chat.
+    State
 }
 
 /// One model that Pi can use.
@@ -68,6 +70,8 @@ pub enum PiSaid {
     Models { all: Vec<core.PiModel> }
     /// A new or opened chat. An extension can refuse it.
     Switched { refused: bool }
+    /// The file that keeps the chat. Empty when Pi keeps none.
+    State { session: str }
 }
 
 /// The command's own name in the protocol.
@@ -79,6 +83,7 @@ pub fn PiAsk.name(a: core.PiAsk) -> str {
         .Models => "get_available_models"
         .UseModel { .. } => "set_model"
         .OpenChat { .. } => "switch_session"
+        .State => "get_state"
     }
 }
 
@@ -202,6 +207,7 @@ priv fn pi_said(v: std.json.Value) -> core.PiSaid {
         "prompt" => .Disposition { what: pi_word(data, "disposition") }
         "get_available_models" => .Models { all: pi_models(data) }
         "new_session" | "switch_session" => .Switched { refused: pi_flag(data, "cancelled") }
+        "get_state" => .State { session: pi_word(data, "sessionFile") }
         _ => .Nothing
     }
 }

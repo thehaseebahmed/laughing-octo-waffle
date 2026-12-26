@@ -1465,6 +1465,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         }
         s.serve_window(mut r)
         ai_step = s.tend_ai(move ai_step, mut r)
+        s.tend_history(mut r)
         local_look = s.tend_local(move local_look, mut r)
         sign_pi = s.tend_sign_in(move sign_pi, mut r)
         pi = s.tend_pi(move pi, mut r)

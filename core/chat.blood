@@ -59,6 +59,10 @@ pub struct Chat {
     pub models_state: core.ModelsState = .Unknown
     /// What Pi said when it would not use the chosen model.
     pub model_problem: str = ""
+    /// The file in which Pi keeps this chat, as Pi said. Empty when it keeps none, or has not said yet.
+    pub session: str = ""
+    /// Whether this Pi was asked for that file.
+    priv asked_session: bool = false
 }
 
 /// Where the list of models stands.
@@ -105,8 +109,9 @@ pub fn Chat.is_busy(c: core.Chat) -> bool {
 /// The line that asks, or None while an answer is on its way or when nothing was typed. Nothing is sent before this.
 pub fn Chat.ask(mut c: core.Chat, move text: str) -> Option<str> {
     if c.is_busy() || text.trim().is_empty() { return .None }
-    let sent = if c.lost { core.chat_join("Here is our chat so far:\n\n${c.transcript()}", "My next message:\n\n$text") } else { text.clone() }
-    c.lost = false
+    // A chat that Pi keeps in a file is opened again by the next Pi instead (`resume`).
+    let sent = if c.lost && c.session.is_empty() { core.chat_join("Here is our chat so far:\n\n${c.transcript()}", "My next message:\n\n$text") } else { text.clone() }
+    if c.session.is_empty() { c.lost = false }
     let line = c.calls.send(.Prompt { text: sent })
     c.prompt = c.calls.last_id()
     c.earlier = ""
@@ -115,6 +120,30 @@ pub fn Chat.ask(mut c: core.Chat, move text: str) -> Option<str> {
     c.error = ""
     c.turns.push(core.ChatTurn { question: text })
     .Some(line)
+}
+
+/// The line that asks Pi which file keeps the chat, once a question is on its way, or None when it was asked.
+pub fn Chat.ask_session(mut c: core.Chat) -> Option<str> {
+    if c.asked_session || c.turns.is_empty() { return .None }
+    c.asked_session = true
+    .Some(c.calls.send(.State))
+}
+
+/// For a new Pi: the line that opens the chat's file again, so that Pi knows the questions before. None when there is
+/// no file, and the next question brings them along instead.
+pub fn Chat.resume(mut c: core.Chat) -> Option<str> {
+    if !c.lost || c.session.is_empty() { return .None }
+    c.lost = false
+    .Some(c.calls.send(.OpenChat { path: c.session.clone() }))
+}
+
+/// Opens an earlier chat, with its questions and answers as its file has them. None while an answer is on its way.
+pub fn Chat.open_past(mut c: core.Chat, path: str, turns: [core.ChatTurn]) -> Option<str> {
+    if c.is_busy() { return .None }
+    c.turns = turns.to_vec()
+    c.session = path.clone()
+    c.lost = false
+    .Some(c.calls.send(.OpenChat { path: path.clone() }))
 }
 
 /// Asks the last question again after it failed. None when the last one did not fail.
@@ -141,12 +170,15 @@ pub fn Chat.fresh(mut c: core.Chat) -> Option<str> {
     if c.is_busy() { return .None }
     c.turns = []
     c.lost = false
+    c.session = ""
+    c.asked_session = false
     .Some(c.calls.send(.NewChat))
 }
 
 /// Pi ended, or never started. A question on its way fails and keeps what arrived.
 pub fn Chat.pi_ended(mut c: core.Chat, started: bool) {
     c.calls.forget()
+    c.asked_session = false
     let n = c.turns.len()
     c.lost = n > 0
     if c.models_state == .Asking { c.models_state = .Failed { said: if started { core.ChatProblem.PiEnded.said() } else { core.ChatProblem.PiMissing.said() } } }
@@ -172,6 +204,9 @@ pub fn Chat.heard(mut c: core.Chat, line: str) {
                     return
                 }
                 .UseModel { .. } => { if !ok { c.model_problem = error.clone() }; return }
+                .State => { if said is .State { session } { c.session = session.clone() }; return }
+                // A chat that could not be opened again is told to the next Pi in the next question instead.
+                .OpenChat { .. } => { if !ok || said is .Switched { refused: true } { c.session = ""; c.lost = n > 0 }; return }
                 _ => {}
             }
             let .Prompt { .. } = ask else { return }

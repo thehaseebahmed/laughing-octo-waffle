@@ -133,7 +133,11 @@ fn State.ai_ask(mut s: State, ask: core.AiAsk) needs { std.sys.Fs, std.sys.Env, 
         .SetUp | .Update => { let work = s.ai.setup.on(.SetUp); s.queue_ai(work) }
         .Cancel => { let work = s.ai.setup.on(.Cancel); s.queue_ai(work) }
         .Remove => s.ai.removing = true
-        .DeleteChats => { let _ = (try std.sys.Fs.remove_tree(s.ai.places.join(["sessions"]))).is_ok() }
+        .DeleteChats => {
+            let _ = (try std.sys.Fs.remove_tree(s.ai.places.join(["sessions"]))).is_ok()
+            s.palette.past = []
+            s.palette.chat.session = ""
+        }
         .OpenSite => s.opening = .Some(.Address { to: "https://pi.dev/" })
         // The list is in the launcher, where it can be searched.
         .ChooseModel => { s.palette.open_models(); s.turn = .Show }
@@ -248,8 +252,11 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>, mut r: ui.app.Runne
                 // The chat says that Pi could not start, and nothing waits for it.
                 if started is .None { s.palette.chat.pi_ended(false) }
                 // A new Pi uses the model chosen in Orlok before it does anything else.
-                if started is .Some && s.palette.chat.use_model(s.palette.settings.ai_model) is .Some(line) {
-                    let first: Vec<str> = [line]
+                if started is .Some {
+                    let first: Vec<str> = []
+                    if s.palette.chat.use_model(s.palette.settings.ai_model) is .Some(line) { first.push(line) }
+                    // A chat that Pi kept goes on in its own file.
+                    if s.palette.settings.ai_keeps_chats && s.palette.chat.resume() is .Some(line) { first.push(line) }
                     for w in wanted { first.push(w.clone()) }
                     wanted = first
                 }
@@ -422,4 +429,22 @@ fn State.tend_sign_in(mut s: State, move pi: Option<platform.Pi>, mut r: ui.app.
     if s.palette.sign_in.changed { s.palette.sign_in.changed = false; s.ai.reload = true }
     s.ai.signing = next is .Some
     next
+}
+
+/// Earlier chats while the window runs: their files are read for the list, and one is read to open it or deleted.
+fn State.tend_history(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let wish = s.palette.history_wish.take()
+    let opening = std.mem.take(mut s.palette.opening_past)
+    if wish is .None && opening.is_empty() { return }
+    s.know_ai()
+    match wish {
+        .Some(.List) => s.palette.take_past(platform.past_chats(s.ai.places))
+        .Some(.Delete { path }) => { let _ = platform.delete_past_chat(s.ai.places, path); s.palette.take_past(platform.past_chats(s.ai.places)) }
+        .None => {}
+    }
+    if !opening.is_empty() {
+        let turns = platform.past_chat_turns(s.ai.places, opening)
+        if !turns.is_empty() { s.palette.open_past_turns(opening, turns) }
+    }
+    r.invalidate(.Launcher)
 }

@@ -17,6 +17,8 @@ pub enum ChatAsk {
     /// Opens the API keys.
     Keys
     SignIn
+    /// Opens the earlier chats.
+    History
 }
 
 /// Whether Tab in the launcher asks a model: AI is on, and Orlok has a Pi to ask.
@@ -33,6 +35,8 @@ pub fn Palette.open_chat(mut p: core.Palette) {
 priv fn Palette.send_chat(mut p: core.Palette, move text: str) {
     let line = p.chat.ask(move text) ?? return
     p.to_pi.push(move line)
+    // The file that keeps the chat, so that a later Pi can open it again.
+    if p.settings.ai_keeps_chats && p.chat.ask_session() is .Some(state) { p.to_pi.push(state) }
     p.chat_lift = 0.0
 }
 
@@ -57,6 +61,7 @@ pub fn Palette.chat_do(mut p: core.Palette, ask: core.ChatAsk) -> core.Outcome {
         .Models => p.open_models()
         .Keys => p.open_keys()
         .SignIn => p.open_sign_in()
+        .History => p.open_history()
     }
     .None
 }
@@ -83,7 +88,8 @@ fn Palette.chat_menu(p: core.Palette) -> core.Menu {
     if !p.chat.turns.is_empty() { items.push(core.MenuItem { title: "Copy Chat", action: .Chat { ask: .CopyAll } }) }
     // Pi takes a new chat only once the answer has stopped.
     if !busy && !p.chat.turns.is_empty() { items.push(core.MenuItem { title: "New Chat", action: .Chat { ask: .Fresh }, chord: .Some(Chord.main("N")), starts_section: items.len() > 0 }) }
-    items.push(core.MenuItem { title: "Change Model…", action: .Chat { ask: .Models }, detail: p.model_in_use(), starts_section: items.len() > 0 })
+    if p.settings.ai_keeps_chats { items.push(core.MenuItem { title: "Chat History…", action: .Chat { ask: .History }, chord: .Some(Chord.main("Y")), starts_section: items.len() > 0 }) }
+    items.push(core.MenuItem { title: "Change Model…", action: .Chat { ask: .Models }, detail: p.model_in_use(), starts_section: items.len() > 0 && !p.settings.ai_keeps_chats })
     items.push(core.MenuItem { title: "API Keys…", action: .Chat { ask: .Keys } })
     items.push(core.MenuItem { title: "Sign In…", action: .Chat { ask: .SignIn } })
     core.Menu { header: "Chat", items }
