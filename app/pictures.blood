@@ -30,7 +30,7 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
         }
         for s in view.SETTINGS_SAMPLES {
             if !own && s != .General { continue }
-            let p = view.settings_palette()
+            let p = s.palette()
             p.settings.style = style
             let sh = blank(view.SETTINGS_W, view.SETTINGS_H, theme, fonts) ?? return .None
             defer sh.close()

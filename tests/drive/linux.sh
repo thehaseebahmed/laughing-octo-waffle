@@ -511,6 +511,9 @@ opened() { until_true 30 gone || fail "opening $1 did not hide it"; until_true 3
 links="$XDG_DATA_HOME/orlok/quicklinks.json"; [ ! -e "$links" ] || fail "it wrote quicklinks before anybody changed one"
 again; xdotool type --delay 30 'zqx b&c'; sleep 0.3; shot 42-web-search; xdotool key Return
 opened 'https://www.google.com/search?q=zqx%20b%26c'
+# Nothing is found for zzz, and the second fallback takes it.
+again; xdotool type --delay 30 'zzz'; sleep 0.3; xdotool key Down; sleep 0.2; shot 64-fallbacks; xdotool key Return
+opened 'https://en.wikipedia.org/w/index.php?search=zzz'
 # Several lines pasted into the search field become one.
 printf 'zqx\nlines' | xclip -i -selection clipboard; again; xdotool key ctrl+v; sleep 0.3; xdotool key Return
 opened 'https://www.google.com/search?q=zqx%20lines'

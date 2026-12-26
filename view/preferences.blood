@@ -74,6 +74,7 @@ priv fn tab_sign(mut v: ui.View<core.Wish>, key: str, tab: core.Tab, ink: ui.Col
         .Clipboard => view.form_sign(mut v, key, .Prose, ink)
         .Emoji => view.smile_sign(mut v, key, ink)
         .Files => view.file_sign(mut v, key, .Folder, 14.0, ink)
+        .Fallbacks => view.kind_sign(mut v, key, .Quicklink, ink)
         .Applications => v.canvas_static(key, ui.Size { w: 14.0, h: 14.0 }) { mut ctx =>
             let line = ui.canvas.StrokeStyle { width: 1.5, ink }
             for (x, y) in [(1.5f32, 1.5f32), (8.5, 1.5), (1.5, 8.5), (8.5, 8.5)] {
@@ -116,6 +117,7 @@ priv fn pane(mut v: ui.View<core.Wish>, p: core.Preferences, launcher: core.Pale
                 }
             }
             if p.tab.lists() && !searching { listed(mut v, p, launcher, icons, look) }
+            if p.tab == .Fallbacks && !searching { fallbacks(mut v, launcher, look) }
         }
     }
 }
@@ -348,6 +350,37 @@ priv fn other_name(mut v: ui.View<core.Wish>, e: core.Entry, alias: str, p: core
     v.row("name-now", ui.Box { style: box_, ..size }) { mut v =>
         v.on_click(.Name { id: e.id.clone() })
         v.text("name", if alias.is_empty() { "Add another name" } else { alias.clone() }, ink)
+    }
+}
+
+/// What takes the words under every search, in their order, each with ↑ and ↓ and a tick.
+priv fn fallbacks(mut v: ui.View<core.Wish>, launcher: core.Palette, look: view.Look) {
+    let c = look.colors()
+    let all = launcher.fallbacks()
+    let quiet = words(mut v, c, .Regular, 13.0, c.ink_dim)
+    let note = words(mut v, c, .Regular, 11.0, c.ink_dim)
+    group_head(mut v, "Use what you type with", true, c)
+    sheet(mut v, "list", c) { mut v =>
+        if all.is_empty() {
+            v.row("nothing", ui.Box { h: .Fixed { pt: view.LISTED_H * 2.0 }, pad: ui.Insets.xy(view.CARD_PAD, 0.0), align: .Center, justify: .Center }) { mut v =>
+                v.text("words", "A quicklink with {argument} in it, and Search Files once file search is on, can take what you type.", quiet)
+            }
+        }
+        for n in 0..all.len() {
+            let e = launcher.entries[all[n]].clone()
+            let on = launcher.fallback_on(e.id)
+            if n > 0 { divider(mut v, n, c) }
+            v.row("one-${e.id}", ui.Box { h: .Hug, min_h: view.LISTED_H, pad: ui.Insets.xy(view.CARD_PAD, 4.0), gap: view.ROW_GAP, align: .Center }) { mut v =>
+                view.tile(mut v, e, c)
+                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    v.text("title", e.title, words(mut v, c, .Regular, 13.0, if on { c.ink } else { c.ink_faint }))
+                    v.text("note", if e.kind == .Quicklink { "Quicklink" } else { "Searches your files for the words" }, note)
+                }
+                v.row("up", ui.Box { w: .Hug, h: .Hug }) { mut v => press(mut v, "↑", n > 0, false, .MoveFallback { id: e.id.clone(), up: true }, c) }
+                v.row("down", ui.Box { w: .Hug, h: .Hug }) { mut v => press(mut v, "↓", n + 1 < all.len(), false, .MoveFallback { id: e.id.clone(), up: false }, c) }
+                tick(mut v, on, .FlipFallback { id: e.id.clone() }, c)
+            }
+        }
     }
 }
 

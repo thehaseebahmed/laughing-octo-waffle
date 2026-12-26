@@ -1,0 +1,115 @@
+// Follows Tinycast's FallbackTests.swift.
+namespace core
+
+priv fn fallback_palette() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.now = 1784898300.0
+    let q = core.Quicklinks.first()
+    q.put(core.Quicklink { id: "quicklink:repo", name: "Repo", link: "https://github.com/{argument name=Owner}/{argument name=Name}" })
+    q.put(core.Quicklink { id: "quicklink:tab", name: "Tab Pick", link: "https://x.dev/{argument name=Tab options=\"a, b\"}" })
+    q.changes = 0
+    p.set_quicklinks(move q)
+    p
+}
+
+priv fn fallback_titles(p: core.Palette) -> Vec<str> { for s in p.sections { if s.takes_words { return [p.entries[i].title.clone() for i in s.entries] } }; [] }
+
+test "a built-in fallback is its command, and a quicklink is its own row" {
+    for id in core.BUILTIN_FALLBACKS { assert core.Palette.new(core.own_commands(), []).place_of(id) is .Some }
+    let p = fallback_palette()
+    p.settings.files = true
+    assert [p.entries[at].id.clone() for at in p.fallbacks()] == ["quicklink:google", "quicklink:wikipedia", "quicklink:youtube", "quicklink:repo", core.SEARCH_FILES]
+    // The built-in ids are distinct.
+    let ids = core.BUILTIN_FALLBACKS.to_vec()
+    for i in 0..ids.len() { for j in 0..ids.len() { assert i == j || ids[i] != ids[j] } }
+}
+
+test "a stored order ignores ids that are not on offer, and needs the whole id" {
+    let offered = [core.SEARCH_FILES.clone(), "quicklink:abc"].to_vec()
+    let unknown = [core.CALCULATOR_HISTORY.clone(), "banana", "abc"].to_vec()
+    assert core.ordered_fallbacks(offered, unknown) == offered
+    let stored = unknown.clone()
+    stored.push("quicklink:abc")
+    assert core.ordered_fallbacks(offered, stored) == ["quicklink:abc", core.SEARCH_FILES.clone()]
+}
+
+test "the offered order is the first, and a stored one comes in its place" {
+    let offered = ["a", "b", "c"].to_vec()
+    assert core.ordered_fallbacks(offered, []) == ["a", "b", "c"]
+    assert core.ordered_fallbacks(offered, ["c", "a", "b"].to_vec()) == ["c", "a", "b"]
+}
+
+test "new fallbacks follow the stored ones, and removed ones are skipped" {
+    assert core.ordered_fallbacks(["ai", "link", "files"].to_vec(), ["files", "ai"].to_vec()) == ["files", "ai", "link"]
+    assert core.ordered_fallbacks(["ai", "files"].to_vec(), ["link", "files", "ai"].to_vec()) == ["files", "ai"]
+    assert core.ordered_fallbacks([], ["ai"].to_vec()).is_empty()
+}
+
+test "the title keeps the whole query, up to the limit" {
+    for q in ["todo", "https://github.com/vgnshiyer/py-apple-books.git"] { assert core.fallback_title(q, core.FALLBACK_TITLE_MOST) == "Use “$q” with…" }
+    let twenty = "bbbbbbbbbbbbbbbbbbbb"
+    assert core.fallback_title(twenty, 20) == "Use “$twenty” with…"
+}
+
+test "a long query loses its middle in the title" {
+    let long = ""
+    for _ in 0..200 { long.push("a") }
+    let title = core.fallback_title(long, 20)
+    let count: u64 = 0
+    for _ in title.chars() { count += 1 }
+    assert title.ends_with("” with…") && title.contains("…a") && count <= 20 + 13
+}
+
+test "each fallback has its own verb" {
+    let verbs: Vec<str> = [core.fallback_verb(id) for id in core.BUILTIN_FALLBACKS]
+    verbs.push(core.fallback_verb("quicklink:x"))
+    for v in verbs { assert !v.is_empty() }
+    for i in 0..verbs.len() { for j in 0..verbs.len() { assert i == j || verbs[i] != verbs[j] } }
+}
+
+test "the fallbacks come after every result, in the person's order, and some can be switched off" {
+    let p = fallback_palette()
+    p.settings.files = true
+    let _ = p.on(.Query { text: "repo" })
+    assert p.sections[0].title == "Results" && p.sections[p.sections.len() - 1].title == "Use “repo” with…"
+    // Quicklinks that need only the words come first, so that Return still searches the web.
+    assert fallback_titles(p) == ["Google", "Wikipedia", "YouTube", "Repo", "Search Files"]
+    p.move_fallback(core.SEARCH_FILES, true)
+    p.move_fallback(core.SEARCH_FILES, true)
+    p.flip_fallback("quicklink:wikipedia")
+    assert fallback_titles(p) == ["Google", "Search Files", "YouTube", "Repo"] && p.changes == 3
+    // They stay on this machine with what it remembers.
+    let back = core.Palette.new(core.own_commands(), [])
+    back.restore(p.saved(), p.now)
+    assert back.fallback_order == p.fallback_order && back.fallbacks_off == ["quicklink:wikipedia"]
+    // Off with their feature, and back where they were.
+    p.settings.files = false
+    p.arrange()
+    assert fallback_titles(p) == ["Google", "YouTube", "Repo"]
+}
+
+test "the words fill the first value still owed, and open at once when it was the only one" {
+    let p = fallback_palette()
+    let _ = p.on(.Query { text: "zzz" })
+    assert p.verb() == .Some("Open Quicklink") && (p.menu_content() is .None)
+    assert p.on(.Activate) == .OpenLink { link: "https://www.google.com/search?q={argument name=\"Words\"}", values: [("Words", "zzz")].to_vec() } && p.visits.is_empty()
+    // More than the words: its own screen, with them filled in and the next one asked for.
+    let _ = p.on(.Query { text: "blood" })
+    for _ in 0..p.row_count() { if p.entry_at(p.selected) is .Some(e) && e.id == "quicklink:repo" { break }; let _ = p.on(.Move { down: true }) }
+    assert p.on(.Activate) == .None && p.mode == .Quicklinks && p.typed("Owner") == "blood" && p.caret() == .Some(1)
+}
+
+test "Search Files takes the words to its own screen, and nothing is learned" {
+    let p = fallback_palette()
+    p.settings.files = true
+    let _ = p.on(.Query { text: "zzz" })
+    // It comes after the quicklinks.
+    assert p.verb() == .Some("Open Quicklink")
+    for _ in 0..p.row_count() { if p.verb() == .Some("Search Files") { break }; let _ = p.on(.Move { down: true }) }
+    assert p.verb() == .Some("Search Files")
+    let _ = p.on(.Activate)
+    assert p.mode == .Files && p.query == "zzz" && p.visits.is_empty()
+    // Escape empties the search there first, and then goes back to the words as they were.
+    for _ in 0..2 { if p.mode == .Files { let _ = p.on(.Escape) } }
+    assert p.mode == .Launcher && p.query == "zzz"
+}

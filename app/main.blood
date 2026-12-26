@@ -280,6 +280,9 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
 priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) {
     let next = s.palette.settings.clone()
     let welcome = s.window.tab == .Welcome
+    // The launcher keeps the fallbacks' order, with what it remembers.
+    if wish is .MoveFallback { id, up } { s.palette.move_fallback(id, up); return }
+    if wish is .FlipFallback { id } { s.palette.flip_fallback(id); return }
     match s.window.on(mut next, move wish) {
         .Nothing => {}
         .Changed => s.wanted = .Some(next)

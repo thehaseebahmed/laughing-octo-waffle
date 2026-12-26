@@ -3,8 +3,10 @@ namespace view
 /// The settings window drawn with no screen, driven with the same inputs a window sends.
 struct Office { scene: ui.Scene<core.Wish>, palette: core.Palette, state: core.Preferences, last: core.Then = core.Then.Nothing }
 
-priv fn Office.open(state: core.Preferences) -> Office {
-    let o = Office { scene: ui.Scene.open<core.Wish>(1024, view.SETTINGS_W, view.SETTINGS_H), palette: view.settings_palette(), state: state.clone() }
+priv fn Office.open(state: core.Preferences) -> Office { Office.with(state, view.settings_palette()) }
+
+priv fn Office.with(state: core.Preferences, move palette: core.Palette) -> Office {
+    let o = Office { scene: ui.Scene.open<core.Wish>(1024, view.SETTINGS_W, view.SETTINGS_H), palette, state: state.clone() }
     o.scene.prefer(.Instant)
     o.draw()
     o.focus()
@@ -20,6 +22,9 @@ priv fn Office.draw(mut o: Office) {
 priv fn Office.send(mut o: Office, input: ui.Input) {
     let all = (o.state.clone(), o.palette.clone(), core.Then.Nothing)
     o.scene.input_with(mut all, input, { a, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(a.0, a.1, [], view.LOOK, .Linux, mut v) }) }, { mut a, move wish, move cmds =>
+        // As the app does: the launcher keeps the fallbacks.
+        if wish is .MoveFallback { id, up } { a.1.move_fallback(id, up); return cmds }
+        if wish is .FlipFallback { id } { a.1.flip_fallback(id); return cmds }
         let next = a.1.settings.clone()
         a.2 = a.0.on(mut next, move wish)
         a.1.apply(next, [], true)
@@ -147,7 +152,7 @@ test "nothing in the window is wider than its card, at its least size and tiled"
     for s in view.SETTINGS_SAMPLES { for w in widths {
         let scene = ui.Scene.open<core.Wish>(1024, w, view.SETTINGS_LEAST_H)
         let sh = ui.FakeShell {}
-        let p = view.settings_palette()
+        let p = s.palette()
         let _ = scene.step_with(s.state(), mut sh, ui.OutlineText {}, { state, mut v => v.scope(view.SETTINGS_ROOT, { move w: core.Wish => move w }, { mut v => view.preferences(state, p, [], view.LOOK, .Linux, mut v) }) })
         for g in 0..6u64 {
             for i in 0..3u64 {
@@ -199,4 +204,20 @@ test "Quit has no keys to record, and Wayland says why the rows have none" {
     assert o.scene.rect_of(listed_row(core.QUIT).child("keys")) is .None && o.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .Some
     let w = Office.open(core.Preferences { open: true, tab: .Commands, keys_way: .Desktop })
     assert w.scene.rect_of(listed_row(core.CLIPBOARD).child("keys")) is .None && w.scene.rect_of(listed_row(core.CLIPBOARD).child("press")) is .Some
+}
+
+priv fn fallback_ids(o: Office) -> Vec<str> { [o.palette.entries[at].id.clone() for at in o.palette.fallbacks()] }
+
+test "the fallbacks' tab moves one with its arrows and switches one with its tick" {
+    let o = Office.with(view.SettingsSample.Fallbacks.state(), view.SettingsSample.Fallbacks.palette())
+    let list = rows_id().child("list")
+    assert fallback_ids(o) == ["quicklink:google", core.SEARCH_FILES.clone(), "quicklink:wikipedia", "quicklink:youtube"]
+    o.click(list.child("one-${core.SEARCH_FILES}").child("up").child("press"))
+    assert fallback_ids(o)[0] == core.SEARCH_FILES
+    // The first has no way up.
+    o.click(list.child("one-${core.SEARCH_FILES}").child("up").child("press"))
+    assert fallback_ids(o)[0] == core.SEARCH_FILES
+    assert !o.palette.fallback_on("quicklink:youtube")
+    o.click(list.child("one-quicklink:youtube").child("tick"))
+    assert o.palette.fallback_on("quicklink:youtube") && o.last == .Nothing
 }

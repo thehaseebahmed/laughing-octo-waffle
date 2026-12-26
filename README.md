@@ -51,7 +51,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Emoji and symbols** | `Search Emoji & Symbols`, then `rocket` or `:+1:`. Return pastes it, and the main key with a period pins it |
 | **Find files** | `Search Files`. By name, and off until you switch it on. In the launcher too, if you like |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
-| **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them. `Export Quicklinks` and `Import Quicklinks` take them to and from a file |
+| **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them. `Export Quicklinks` and `Import Quicklinks` take them to and from a file. Under every search, `Use “…” with…` offers Search Files and each quicklink that takes words, in the order set under Settings ▸ Fallbacks |
 | **System actions** | `lock`, `sleep`, `restart`, `volume 25`, `mute`, `dark`, `empty trash`. Whatever ends or deletes something asks first |
 
 Escape goes back or closes it. The main key (Command on a Mac, Control elsewhere) with K shows what else you can do with a row,

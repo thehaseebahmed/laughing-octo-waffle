@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 62] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 63] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -59,6 +59,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .CompactSearch => "compact-search"
         .LauncherFiles => "launcher-files"
         .Words => "web-search"
+        .Fallbacks => "fallbacks"
         .Arguments => "quicklink-arguments"
         .Links => "quicklinks"
         .LinkActions => "quicklinks-actions"
@@ -237,13 +238,22 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if s == .FilesActions { let _ = p.on(.ToggleActions) }
             if s == .FilesTrash { let _ = p.on(.DropRow) }
         }
-        .Words | .Arguments | .Links | .LinkActions | .LinkForm | .LinkFormWrong => {
+        .Words | .Fallbacks | .Arguments | .Links | .LinkActions | .LinkForm | .LinkFormWrong => {
             let q = core.Quicklinks.first()
             q.put(core.Quicklink { id: "quicklink:repo", name: "GitHub Issues", link: "https://github.com/{argument name=Owner}/{argument name=Project}/issues", created: p.now - 200000.0, pinned: 1.0 })
             q.put(core.Quicklink { id: "quicklink:notes", name: "Notes", link: "~/Documents/Notes", created: p.now - 400000.0 })
             p.set_quicklinks(move q)
             match s {
                 .Words => { let _ = p.on(.Query { text: "ma" }) }
+                // Nothing found, file search on, and one moved up and one switched off.
+                .Fallbacks => {
+                    p.set_entries(core.own_commands())
+                    p.settings.files = true
+                    p.move_fallback("quicklink:wikipedia", true)
+                    p.flip_fallback("quicklink:youtube")
+                    let _ = p.on(.Query { text: "night train to berlin" })
+                    let _ = p.on(.Move { down: true })
+                }
                 .Arguments => {
                     let _ = p.on(.Query { text: "github" })
                     let _ = p.on(.Value { at: 0, text: "anomalyco" })
@@ -374,9 +384,9 @@ pub fn sample_icon(at: u64, e: core.Entry) -> Option<Vec<u8>> {
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Clipboard, Files, Emoji, Welcome, Find, FindNothing }
+pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 14] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Clipboard, .Files, .Emoji, .Welcome, .Find, .FindNothing]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 15] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -390,6 +400,7 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .Commands => "settings-commands"
         .Clipboard => "settings-clipboard"
         .Files => "settings-files"
+        .Fallbacks => "settings-fallbacks"
         .Find => "settings-find"
         .FindNothing => "settings-find-nothing"
         .Emoji => "settings-emoji"
@@ -409,6 +420,18 @@ pub fn settings_palette() -> core.Palette {
     p
 }
 
+/// The launcher behind one of them. The fallbacks' tab needs file search on, and a few quicklinks.
+pub fn SettingsSample.palette(s: view.SettingsSample) -> core.Palette {
+    let p = view.settings_palette()
+    if s != .Fallbacks { return p }
+    p.settings.files = true
+    p.set_quicklinks(core.Quicklinks.first())
+    p.move_fallback(core.SEARCH_FILES, true)
+    p.move_fallback(core.SEARCH_FILES, true)
+    p.flip_fallback("quicklink:youtube")
+    p
+}
+
 pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
     let p = core.Preferences { open: true }
     match s {
@@ -422,6 +445,7 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Commands => p.tab = .Commands
         .Clipboard => p.tab = .Clipboard
         .Files => p.tab = .Files
+        .Fallbacks => p.tab = .Fallbacks
         .Emoji => p.tab = .Emoji
         .Welcome => p.tab = .Welcome
         .Find => p.search = "keep"

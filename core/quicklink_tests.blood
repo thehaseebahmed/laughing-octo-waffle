@@ -75,7 +75,7 @@ priv fn section_of(p: core.Palette, title: str) -> Vec<str> { for s in p.section
 test "what is typed can go to a web search, below everything that was found" {
     let p = with_links()
     let _ = p.on(.Query { text: "night trains & more" })
-    assert p.sections.len() == 1 && section_of(p, "Use “night trains & more” with…") == ["Google", "Wikipedia", "YouTube"]
+    assert p.sections.len() == 1 && section_of(p, "Use “night trains & more” with…") == ["Google", "Wikipedia", "YouTube", "Repo"]
     let values = [("Words", "night trains & more")].to_vec()
     assert p.on(.Activate) == .OpenLink { link: "https://www.google.com/search?q={argument name=\"Words\"}", values: values.clone() }
     assert p.leads_to("https://www.google.com/search?q={argument name=\"Words\"}", values, []) == .Ok((.Web, "https://www.google.com/search?q=night%20trains%20%26%20more"))

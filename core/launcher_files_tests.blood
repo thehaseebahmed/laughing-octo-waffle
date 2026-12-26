@@ -18,7 +18,7 @@ priv fn launcher_with_files(on: bool) -> core.Palette {
 test "the launcher shows the best five files under Files, after what was ranked, with that setting on" {
     let p = launcher_with_files(true)
     let _ = p.on(.Query { text: "letter" })
-    assert section_titles(p) == ["Results", "Files"] && p.sections[1].entries.len() == core.LAUNCHER_FILES
+    assert section_titles(p) == ["Results", "Files", "Use “letter” with…"] && p.sections[1].entries.len() == core.LAUNCHER_FILES
     // Return on the app's name opens the app, and a file row opens the file.
     assert p.on(.Activate) == .Launch { id: "letters.app" }
     let _ = p.on(.Query { text: "letter" })
@@ -34,13 +34,13 @@ test "files wait for three letters, or for a place typed in full" {
     assert !section_titles(p).contains("Files")
     p.set_direct(.Some(core.FoundFile { name: "hosts", folder: "/etc", path: "/etc/hosts", kind: .Document, modified: 0 }))
     let _ = p.on(.Query { text: "/etc/hosts" })
-    assert section_titles(p) == ["Files"] && (p.chosen_file() ?? return).path == "/etc/hosts"
+    assert section_titles(p) == ["Files", "Use “/etc/hosts” with…"] && (p.chosen_file() ?? return).path == "/etc/hosts"
 }
 
 test "with the setting off, or file search off, the launcher has no files" {
     let p = launcher_with_files(false)
     let _ = p.on(.Query { text: "letter" })
-    assert section_titles(p) == ["Results"]
+    assert section_titles(p) == ["Results", "Use “letter” with…"]
     let q = launcher_with_files(true)
     q.settings.files = false
     let _ = q.on(.Query { text: "letter" })
