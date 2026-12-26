@@ -262,6 +262,15 @@ n=0; until see | grep -qE "^hidden (Safari|Google Chrome|Firefox|Microsoft Edge)
 pkill -x Safari || true
 again "it did not open for My Schedule"; press 'keystroke "my schedule"'; press 'key code 36'; sleep 1; shot 82-schedule
 press 'key code 53'; press 'key code 53'; press 'key code 53'; sleep 0.5
+# Widgets: with the Agenda and World Clocks on, the row of cards leads the empty launcher. Up goes into it, the arrows
+# go along it, and Return on World Clocks copies its first place's time. A note would open in the app for Markdown,
+# which a fresh Mac does not have, so the note is opened by the Linux drive.
+edit 's.setdefault("widgets", {})["layout"] = {"cards": [{"id": "agenda", "span": 6}, {"id": "worldClocks", "span": 6}], "hidden": False, "hideTitles": False, "zones": ["Europe/London", "Asia/Tokyo"]}'; sleep 1
+again "it did not open for the widgets"; sleep 0.5
+press 'key code 126'; press 'key code 124'; shot 83-widgets
+press 'key code 123'; press 'key code 124'; press 'key code 36'
+n=0; until pbpaste | grep -qE '^[0-9]{1,2}:[0-9]{2}( [AP]M)?$'; do n=$((n + 1)); [ $n -lt 50 ] || fail "Return on World Clocks did not copy the time, the clipboard has '$(pbpaste)'"; sleep 0.1; done
+edit 's["widgets"]["layout"]["hidden"] = True'; sleep 0.5
 # A mistake is said, and costs nothing. An editor that writes in place is noticed as well.
 python3 -c 'import sys; f = sys.argv[1]; t = open(f).read().replace("\"light\"", "\"blue\"").replace("\"showInTray\": false", "\"showInTray\": true"); open(f, "w").write(t)' "$set"
 said "“appearance.theme” has a value" "it did not say what is wrong in the file"
