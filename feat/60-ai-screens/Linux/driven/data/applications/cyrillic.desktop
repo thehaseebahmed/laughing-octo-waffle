@@ -1,4 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Телеграм
-Exec=sh -c "echo opened > '/home/runner/work/laughing-octo-waffle/laughing-octo-waffle/out/driven/cyrillic.txt'"
