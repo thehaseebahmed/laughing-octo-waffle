@@ -1,0 +1,30 @@
+// The hand-off a row id goes through between two copies of the program.
+namespace platform
+
+priv const CALLS_ENV: [(str, str); 6] = [
+    ("HOME", "/home/sam"), ("XDG_CONFIG_HOME", ""), ("XDG_CACHE_HOME", ""), ("XDG_DATA_DIRS", "")
+    ("LANG", "en_US.UTF-8"), ("XDG_CURRENT_DESKTOP", "")
+]
+
+test "a handed over row id is taken once, and then there is none" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(CALLS_ENV)?) } {
+        let folder = platform.cache_folder()
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write(core.joined(folder, "row-7.txt"), std.bytes.of_str("orlok.clipboard-history"))?
+        assert platform.take_row() == "orlok.clipboard-history"
+        assert platform.take_row().is_empty()
+    }
+}
+
+test "two hand-offs at once leave two row ids, each taken once" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from(CALLS_ENV)?) } {
+        let folder = platform.cache_folder()
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write(core.joined(folder, "row-1.txt"), std.bytes.of_str("first"))?
+        std.sys.Fs.write(core.joined(folder, "row-2.txt"), std.bytes.of_str("second"))?
+        let a = platform.take_row()
+        let b = platform.take_row()
+        assert (a == "first" && b == "second") || (a == "second" && b == "first")
+        assert platform.take_row().is_empty()
+    }
+}

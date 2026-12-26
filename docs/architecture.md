@@ -295,7 +295,7 @@ its Blood service.
 | Layout tests | everywhere, headless | every frame, inset and height in the visual spec |
 | Screenshots | each system's CI runner | the real renderer, compared with a stored picture within a tolerance |
 | End to end | Linux in CI | the real program under Xvfb, driven by real key events |
-| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.dev |
+| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.thehaseebahmed.com |
 
 ## Gates
 
