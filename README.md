@@ -18,19 +18,19 @@ Paste one line. It installs Orlok for you alone and opens it. Run it again to up
 **macOS**, in Terminal:
 
 ```sh
-curl -fsSL https://orlok.dev/install.sh | sh
+curl -fsSL https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Linux**, in a terminal:
 
 ```sh
-wget -qO- https://orlok.dev/install.sh | sh
+wget -qO- https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-irm https://orlok.dev/install.ps1 | iex
+irm https://orlok.thehaseebahmed.com/install.ps1 | iex
 ```
 
 [More about installing](docs/install.md): what the line does, how to remove Orlok, and how to do it by hand.
@@ -53,6 +53,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Find files** | `Search Files`. By name, and off until you switch it on. In the launcher too, if you like |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
 | **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them. `Export Quicklinks` and `Import Quicklinks` take them to and from a file. Under every search, `Use “…” with…` offers Search Files and each quicklink that takes words, in the order set under Settings ▸ Fallbacks |
+| **Dictionary** | `Define Word`, then a word, on a Mac. Its page comes from the dictionaries turned on in Dictionary.app. Return copies it, the main key with Return opens Dictionary.app, and it is a fallback under every search too |
 | **Switch windows** | `Switch Windows`, once switched on under Settings ▸ Commands. Every open window, last used first, found by title or app. Give it a shortcut, and pressing it again steps down the list as Alt and Tab do; letting go switches |
 | **Move windows** | `Left Half`, `Center Third`, `Maximize`, `Next Display`, `Toggle Fullscreen`, `Restore` and 31 more for the window in front, once switched on under Settings ▸ Windows. Each can have its own shortcut, and so can sizes of your own, written in the settings file. A gap between windows, and a half pressed again can step through thirds or on to the next display. Not on Wayland |
 | **System actions** | `lock`, `sleep`, `restart`, `volume 25`, `mute`, `microphone`, `hidden files`, `quit all`, `dark`, `empty trash`, and on a Mac `eject`, `hide others`, `stage manager` and `bluetooth`. Whatever ends or deletes something asks first |
@@ -99,7 +100,10 @@ send what you typed.
   sets them up there. [What it changes](docs/install.md#the-shortcut-on-ubuntu), and how to do it by hand.
 - Other desktops with X11 may use Alt+Space themselves too. Orlok then says so, and you pick other keys in the settings.
 - On Wayland the desktop decides who gets a shortcut. Make one in the desktop's own settings that runs `orlok toggle`. In sway that is
-  `bindsym $mod+space exec orlok toggle`.
+  `bindsym $mod+space exec orlok toggle`. In GNOME, a row's key button in the settings is a keyboard icon that opens GNOME's
+  Keyboard settings, where shortcuts are made; on KDE Plasma it opens Shortcuts, and on Hyprland, sway and niri it opens their
+  config file. Elsewhere on Wayland a row has no key control. For a shortcut to one row, such as Clipboard History, use a desktop
+  shortcut that runs `orlok run orlok.clipboard-history` — any row's entry id works, the same ones the settings file uses.
 - On Wayland it was seen running in sway and in GNOME 46, which Ubuntu 24.04 has. KDE and Hyprland still need somebody to try them.
 - GNOME shows copies to no Wayland app, so there the clipboard history hears them over XWayland, which Ubuntu has. Orlok
   cannot press keys in another app there, so picking an old copy puts it on the clipboard, and you press Ctrl+V.
@@ -112,6 +116,7 @@ orlok                          # open it, and stay ready
 orlok start                    # only get ready, as at login. A switch in the settings does this for you
 orlok start --shortcut ctrl+f9 # with other keys
 orlok toggle                   # open or hide the copy that is running
+orlok run orlok.clipboard-history # run one row, as its own shortcut does
 orlok quit
 orlok unhook                   # end starting with the computer, and give GNOME its keys back
 ```

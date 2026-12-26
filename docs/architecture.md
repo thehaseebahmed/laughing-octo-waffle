@@ -288,6 +288,40 @@ part that panels, the taskbar, the menu bar and the Dock leave free.
 | Linux, X11 | `_NET_ACTIVE_WINDOW`, its place with `_NET_FRAME_EXTENTS`, RandR monitors cut to `_NET_WORKAREA` | out of maximized, then `_NET_MOVERESIZE_WINDOW` from a pager, and up to 0.4 s for the window manager to answer |
 | Linux, Wayland | none: no app may move another's windows, so the commands are hidden | |
 
+## The dictionary
+
+`Define Word` opens a screen whose search field is the word and whose page fills the panel. On a Mac the page comes from
+the dictionaries turned on in Dictionary.app. Elsewhere the command is not offered yet, and nor is its fallback.
+
+- **The record's XHTML, not one line of text.** The public `DCSCopyTextDefinition` gives one unbroken line, so
+  `platform/native/dictionary_mac.m` asks for each record through `DCSGetActiveDictionaries`,
+  `DCSCopyRecordsForSearchString` and `DCSRecordCopyData`, what Dictionary.app itself reads. They are found with `dlsym`,
+  never linked: a macOS without one keeps the plain text and still starts.
+- **`core/dictionary.blood` is the only reader of the span classes,** with Blood's own `xml` package for the tags. Markup
+  that is not well formed reads as nothing, and unknown classes read as plain text in the nearest block. The first
+  dictionary whose records read into blocks answers, in Dictionary.app's order, then the plain text.
+- **Never on the window's thread.** Another copy of the program (`orlok define --into FILE WORD`) looks the word up once
+  typing has rested for 90 ms, and writes the answer into `word.txt` in the cache. An answer for a word that is no
+  longer typed is dropped, and the page before stays until the next one is there.
+- **The command gates the fallback.** Hiding Define Word, or every command, takes its fallback away too. The fallback's
+  own switch hides only the fallback.
+- Blood's ui draws one style per text, so each block of the page takes one colour. The copy keeps every part.
+
+## Apps that run
+
+`core/app_actions.blood` gives an app's row Show in Folder (the main key and Return), and, only while the app runs,
+Restart (main key and R), Quit (Control, Shift and Q) and Force Quit (with Option or Alt too). On Linux Blood's window
+takes Control and Q with any other key as its own Quit, so there Quit and Force Quit are in the actions only. `core/running.blood` tells
+which apps run from the system's list of the person's programs, which `orlok_running_list` in `platform/native/apps_*`
+gives: on a Mac by the bundle, on Windows by the program that the Start menu's entry starts (a Store app has none, so it
+gets none of these), and on Linux by the desktop file's program, its file name or its 15-byte short name. A program that
+only starts another, as `env`, `sh`, `python3` or `flatpak` do, says nothing, so such apps get none of them either.
+
+- **Quit asks.** A Mac app gets `terminate`, a Windows app `WM_CLOSE` on each of its windows, and a Linux app
+  `_NET_CLOSE_WINDOW` on each of its X11 windows, or `SIGTERM` when it has none. Only Force Quit ends it at once.
+- **Restart waits at most five seconds** for every one of the app's processes to end, and opens it again only then.
+- The launcher looks at what runs when it opens and after it finds new apps, which takes a few milliseconds.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
@@ -486,7 +520,7 @@ its Blood service.
 | Layout tests | everywhere, headless | every frame, inset and height in the visual spec |
 | Screenshots | each system's CI runner | the real renderer, compared with a stored picture within a tolerance |
 | End to end | Linux in CI | the real program under Xvfb, driven by real key events |
-| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.dev |
+| Installer | each system's CI runner, and fresh Ubuntu, Debian and Fedora in containers | the pasted line against what was just packed: first time, update, wrong file, remove. After a release, the same lines from orlok.thehaseebahmed.com |
 
 ## Gates
 

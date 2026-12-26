@@ -178,6 +178,23 @@ test "keys that a person made in GNOME are shown among the others" {
     assert first_row(p).control == .Pick { options: ["None", "Alt+Space", "Super+Space", "Ctrl+Space", "Ctrl+Alt+K"], at: 4 }
 }
 
+test "on GNOME a row's keys open GNOME's Keyboard settings" {
+    let s = core.Settings {}
+    let p = core.Preferences { open: true, tab: .Commands, keys_way: .Gnome, keys_place: .Some(core.gnome_keyboard_settings()) }
+    assert p.on(mut s, .OpenKeyboard) == .OpenKeyboard && s == core.Settings {}
+    assert core.gnome_keyboard_settings() == core.Run.Program { argv: ["gnome-control-center", "keyboard"], dir: "" }
+}
+
+test "each desktop has its own place for shortcut settings, and unknown ones none" {
+    let config = "/home/sam/.config"
+    assert core.shortcut_settings("ubuntu:GNOME", config) == .Some(core.Run.Program { argv: ["gnome-control-center", "keyboard"], dir: "" })
+    assert core.shortcut_settings("KDE", config) == .Some(core.Run.Program { argv: ["kcmshell6", "kcm_keys"], dir: "" })
+    assert core.shortcut_settings("Hyprland", config) == .Some(core.Run.File { path: "/home/sam/.config/hypr/hyprland.conf" })
+    assert core.shortcut_settings("sway", config) == .Some(core.Run.File { path: "/home/sam/.config/sway/config" })
+    assert core.shortcut_settings("niri", config) == .Some(core.Run.File { path: "/home/sam/.config/niri/config.kdl" })
+    assert core.shortcut_settings("Xfce", config) is .None
+}
+
 test "the welcome proposes keys, and asks GNOME for them only after Start" {
     let p = core.Preferences { open: true, tab: .Welcome, keys_way: .Gnome }
     let s = core.Settings {}

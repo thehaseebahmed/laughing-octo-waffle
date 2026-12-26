@@ -1,0 +1,111 @@
+// The dictionary's screen, its command and its fallback, as Tinycast's dictionary.md describes them.
+namespace core
+
+priv fn words_palette() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.now = 1784898300.0
+    p.settings.dictionary_able = true
+    p.arrange()
+    p
+}
+
+priv fn words_record(word: str) -> str { "<d:entry xmlns:d=\"x\" class=\"entry\"><span class=\"hg\"><span class=\"hw\">$word</span></span><span class=\"se2\"><span class=\"msDict\"><span class=\"df\">a $word</span></span></span></d:entry>" }
+
+priv fn words_meaning(word: str) -> core.Meaning { core.meaning_of_answer(word, words_record(word)) ?? core.Meaning { term: "", blocks: [] } }
+
+priv fn words_fallbacks(p: core.Palette) -> Vec<str> { [p.entries[at].id.clone() for at in p.fallbacks()] }
+
+test "the first dictionary whose records read wins, then the plain text, then nothing" {
+    let answer = "<broken${core.DICTIONARY_BREAK}${words_record("mango")}${core.RECORD_BREAK}${words_record("mangos")}${core.PLAIN_BREAK}mango | x | a fruit"
+    let m = core.meaning_of_answer("mango", answer) ?? return
+    assert m.term == "mango" && m.blocks.len() == 4 && m.blocks[0] == .Headword { word: "mango", homograph: "", pronunciation: "" }
+    let plain = core.meaning_of_answer("mango", "${core.PLAIN_BREAK}mango | ˈmaNGɡō | a fruit • a tree") ?? return
+    assert plain.blocks.len() == 3 && plain.blocks[2] == .Paragraph { runs: [core.MeaningRun { text: "a tree", style: .Plain }] }
+    assert core.meaning_of_answer("zzz", core.PLAIN_BREAK) is .None
+    assert core.meaning_of_answer("zzz", "") is .None
+}
+
+test "define takes the words, and the running copy names a file to answer in" {
+    assert Command.parse(["define", "look", "up"]) == .Define { term: "look up", into: "" }
+    assert Command.parse(["define", "--into", "/cache/word", "mango"]) == .Define { term: "mango", into: "/cache/word" }
+    assert Command.parse(["define"]) is .Refused
+    assert Command.parse(["define", "--into", "/cache/word"]) is .Refused
+}
+
+test "the command is there only where the system has dictionaries" {
+    let p = core.Palette.new(core.own_commands(), [])
+    let at = p.place_of(core.DEFINE_WORD) ?? return
+    assert !p.settings.shows(p.entries[at])
+    p.settings.dictionary_able = true
+    assert p.settings.shows(p.entries[at])
+    assert Mode.of(core.DEFINE_WORD) == .Some(.Dictionary)
+}
+
+test "the command gates the fallback, never the other way" {
+    let p = words_palette()
+    p.set_query("mango")
+    assert words_fallbacks(p).contains(core.DEFINE_WORD)
+    // Its own switch hides only the fallback.
+    p.flip_fallback(core.DEFINE_WORD)
+    assert !p.fallback_on(core.DEFINE_WORD) && p.place_of(core.DEFINE_WORD) is .Some(at) && p.settings.shows(p.entries[at])
+    p.flip_fallback(core.DEFINE_WORD)
+    p.settings.set_shown(core.DEFINE_WORD, false)
+    assert !words_fallbacks(p).contains(core.DEFINE_WORD)
+    p.settings.set_shown(core.DEFINE_WORD, true)
+    p.settings.commands = false
+    assert !words_fallbacks(p).contains(core.DEFINE_WORD)
+    p.settings.commands = true
+    p.settings.dictionary_able = false
+    assert !words_fallbacks(p).contains(core.DEFINE_WORD)
+}
+
+test "the fallback opens the screen on what was typed, and the command opens it empty" {
+    let p = words_palette()
+    p.set_query("serendipity")
+    let at = p.place_of(core.DEFINE_WORD) ?? return
+    let e = p.entries[at].clone()
+    assert p.run_fallback(e) == .None
+    assert p.mode == .Dictionary && p.query == "serendipity" && p.wanted_word() == .Some("serendipity")
+    assert core.fallback_verb(core.DEFINE_WORD) == "Define Word"
+    let q = words_palette()
+    let entry = q.entries[at].clone()
+    assert q.run_entry(move entry) == .None
+    assert q.mode == .Dictionary && q.query.is_empty() && q.wanted_word() is .None && q.nothing() == "Type a word to define"
+}
+
+test "a late answer is dropped, and the page before stays until the next one is there" {
+    let p = words_palette()
+    p.push(.Dictionary)
+    p.set_query("mango")
+    assert p.take_meaning("mango", .Some(words_meaning("mango")))
+    assert p.wanted_word() is .None && p.verb() == .Some("Copy Definition")
+    p.set_query("papaya")
+    assert p.wanted_word() == .Some("papaya")
+    // The answer for a word that is no longer typed changes nothing.
+    assert !p.take_meaning("mango", .None)
+    assert p.chosen_meaning() is .Some(m) && m.term == "mango"
+    assert p.take_meaning("papaya", .None)
+    assert p.chosen_meaning() is .None && p.nothing() == "No definition found" && p.verb() is .None
+    // An empty field forgets the page.
+    p.set_query("")
+    assert p.lookup == core.WordLookup {} && p.nothing() == "Type a word to define"
+    // A screen that closed takes nothing.
+    p.set_query("kiwi")
+    assert p.pop()
+    assert !p.take_meaning("kiwi", .Some(words_meaning("kiwi")))
+}
+
+test "Return copies the page that is shown, and the main key with Return opens the system's dictionary" {
+    let p = words_palette()
+    p.push(.Dictionary)
+    p.set_query("café au lait")
+    assert p.on(.Activate) == .None
+    let _ = p.take_meaning("café au lait", .Some(words_meaning("café au lait")))
+    assert p.on(.Activate) == .Copy { text: "café au lait\na café au lait" }
+    let open = p.on(.UseAnswer)
+    let .OpenLink { link, values } = open else { assert false; return }
+    assert p.leads_to(link, values, []) == .Ok((.App, "dict://caf%C3%A9%20au%20lait"))
+    let _ = p.on(.ToggleActions)
+    let menu = p.menu_content() ?? return
+    assert menu.header == "café au lait" && [i.title.clone() for i in menu.items] == ["Copy Definition", "Open in Dictionary"]
+}

@@ -22,7 +22,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Compact bar: only the search field until something is typed | Yes | Yes | Yes | Yes | On GNOME's Wayland the compositor may place it again when it grows |
 | Quit, Force Quit, Restart and Show in Folder for apps | Native | Native | Native | Partly | Windows: not for Store apps. Linux: not for apps started through `env`, a shell, Python or Flatpak. Linux: Quit and Force Quit have no keys, since Blood's window keeps Control and Q. Wayland: no window to close, so Quit sends `SIGTERM` |
 | Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present. In GNOME it writes the shortcut into GNOME's settings, once keys are picked. Else a desktop shortcut runs `orlok toggle` |
-| A shortcut for any app, command or system action | Yes | Yes | Native | No | X11 grabs each one. Wayland lets a program have one shortcut through the desktop, and that one opens the launcher. Quicklinks get theirs with their own form |
+| A shortcut for any app, command or system action | Yes | Yes | Native | No | X11 grabs each one. Wayland lets a program have one shortcut through the desktop, and that one opens the launcher. In GNOME a row's key button is a keyboard icon that opens GNOME's Keyboard settings, where shortcuts are made; on KDE Plasma it opens Shortcuts and on Hyprland, sway and niri their config file; elsewhere on Wayland a row has no key control. A desktop shortcut can run one row with `orlok run <id>`; Quicklinks get theirs with their own form |
 | Double-tap and single-modifier shortcuts | Native | Native | Native | No | Wayland hides key events from other apps |
 | Tray icon | Native | Native | Native | Partly | GNOME needs an extension, on X11 too |
 | Settings window, settings file | Yes | Yes | Yes | Yes | A search above the tabs finds a setting in any of them |
@@ -40,11 +40,11 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Clipboard history | Native | Native | Native | Partly | Text, pictures, files, and colours drawn as colours. Wayland outside GNOME keeps text only. In GNOME over XWayland |
 | Colours | Yes | Yes | Yes | Yes | A typed colour gets a card, and copies as hex, `rgba()`, `hsl()` or `oklch()` |
 | Quicklinks | Yes | Yes | Yes | Yes | Web addresses, folders and searches by name. What is selected cannot be filled in yet. Import and export through the system's own file window; on Linux zenity or kdialog, the desktop portal not yet |
-| Fallbacks under every search | Yes | Yes | Yes | Yes | Search Files and quicklinks that take words, in an order of your own, each can be switched off. The shell command and the dictionary come with their own issues |
+| Fallbacks under every search | Yes | Yes | Yes | Yes | Search Files, Define Word on a Mac, and quicklinks that take words, in an order of your own, each can be switched off. The shell command comes with its own issue |
 | Snippets from the launcher | Yes | Yes | Yes | Yes | |
 | Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |
 | Paste into the previous app | Native | Native | Native | Partly | Wayland: sway, Hyprland, niri and others made with wlroots. Elsewhere it copies |
-| Dictionary | Native | No | No | No | Uses Apple's dictionaries. Elsewhere, a web lookup |
+| Dictionary | Native | No | No | No | `Define Word`, and a fallback under every search. Reads the dictionaries turned on in Dictionary.app, in another copy of the program, never on the window's thread. Each block of the page is drawn in one colour, and the copy keeps all of it. The Thesaurus switch is left out. Windows and Linux wait on the owner's choice of a word list, so the command is not there |
 
 ## Commands and windows
 

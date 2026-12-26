@@ -97,8 +97,8 @@ test "what is hidden is in no list, and a kind can be switched off" {
     let p = palette(core.Settings { choices: [core.Choice { id: "Files.app", shown: false }] }, [])
     assert found(p, "files") == ["Search Files"]
     for s in p.sections { assert s.title != "Favorites" }
-    // The switching of windows is off at first.
-    assert palette(core.Settings { apps: false }, []).row_count() == own_commands().len() - 2
+    // The switching of windows is off at first, and the dictionary is there only where the system has one.
+    assert palette(core.Settings { apps: false }, []).row_count() == own_commands().len() - 3
     // The settings can always be opened, or there would be no way back.
     let q = palette(core.Settings { commands: false }, [])
     assert found(q, "quit").is_empty() && found(q, "settings") == ["Settings", "Open Settings File"]

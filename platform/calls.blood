@@ -34,6 +34,36 @@ pub extern service Keys {
     fn way(mut out: [u8]) -> u32 = "orlok_keys_way"
 }
 
+const ROW_PREFIX: str = "row-"
+
+/// Puts a row id in a file of its own, where the running copy will find it when the call arrives.
+pub fn save_row(id: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let folder = platform.cache_folder()
+    let path = core.joined(folder, "${ROW_PREFIX}${std.sys.Process.pid()}.txt")
+    if (try std.sys.Fs.make_dir_all(folder)).is_err() { return false }
+    (try std.sys.Fs.write(path, std.bytes.of_str(id))).is_ok()
+}
+
+/// Sends a row id to the running copy with call `number`. Answers whether it took it.
+pub fn hand_row(number: u32, id: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, platform.Calls } {
+    if !save_row(id) { return false }
+    platform.Calls.tell(number) > 0
+}
+
+/// The next row id that a call brought, and takes it away. Each hand-off has a file of its own, so
+/// two copies asking at once leave two ids for two calls.
+pub fn take_row() -> str needs { std.sys.Fs, std.sys.Env } {
+    let folder = platform.cache_folder()
+    for e in std.sys.Fs.list(folder) ?? [] {
+        if !e.name.starts_with(ROW_PREFIX) || !e.name.ends_with(".txt") { continue }
+        let path = core.joined(folder, e.name)
+        let text = std.sys.Fs.read_text(path) ?? ""
+        let _ = (try std.sys.Fs.remove(path)).is_ok()
+        return text
+    }
+    ""
+}
+
 /// Who takes the shortcut here, and what the desktop calls the keys that it took.
 pub fn keys_way() -> (core.KeysWay, str) needs { platform.Keys } {
     let out: Vec<u8> = Vec.filled(128, 0)

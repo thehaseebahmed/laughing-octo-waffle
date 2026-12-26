@@ -1,0 +1,401 @@
+// Follows DictionaryEntry.swift and DictionaryMarkup.swift in Tinycast's Features/Dictionary/Model.
+/// What a word means, as a dictionary of the system wrote it: its page read into blocks. The page is the XHTML that
+/// Dictionary Services keeps for a record, and its span classes are its only structure.
+namespace core
+
+/// How a part of a block is drawn.
+@derive(Copy, Eq, Show)
+pub enum MeaningStyle {
+    Plain
+    Example
+    /// Grammar, register and region labels: `[with object]`, `informal`.
+    Label
+    /// A form the entry names: an inflection, a variant, a phrase.
+    Strong
+    /// A taxonomic or foreign word.
+    Italic
+}
+
+@derive(Eq, Show)
+pub struct MeaningRun { pub text: str, pub style: core.MeaningStyle }
+
+/// One line of the page. An empty `homograph`, `pronunciation` or `number` is not there.
+@derive(Eq, Show)
+pub enum MeaningBlock {
+    Headword { word: str, homograph: str, pronunciation: str }
+    /// The part of speech and its inflections: `noun (plural mangoes)`.
+    PartOfSpeech { runs: Vec<core.MeaningRun> }
+    Sense { number: str, runs: Vec<core.MeaningRun> }
+    /// A `•` refinement of the sense above it.
+    Subsense { runs: Vec<core.MeaningRun> }
+    /// A scientific or usage aside, drawn apart from the definition it follows.
+    Note { runs: Vec<core.MeaningRun> }
+    /// A titled part after the senses: `ORIGIN`, `PHRASES`, `DERIVATIVES`.
+    Section { title: str }
+    Phrase { runs: Vec<core.MeaningRun> }
+    Example { runs: Vec<core.MeaningRun> }
+    Paragraph { runs: Vec<core.MeaningRun> }
+}
+
+/// A word and its page.
+@derive(Eq, Show)
+pub struct Meaning { pub term: str, pub blocks: Vec<core.MeaningBlock> }
+
+/// What a copy carries: one line per block, so the pasted text keeps the page's shape.
+pub fn Meaning.text(m: core.Meaning) -> str { std.text.join([b.text() for b in m.blocks], "\n") }
+
+/// The block as one line of text.
+pub fn MeaningBlock.text(b: core.MeaningBlock) -> str {
+    match b {
+        .Headword { word, homograph, pronunciation } => {
+            let out = word.clone()
+            if !homograph.is_empty() { out.push(" $homograph") }
+            if !pronunciation.is_empty() { out.push(" | $pronunciation |") }
+            out
+        }
+        .Sense { number, runs } => if number.is_empty() { core.runs_text(runs) } else { "$number ${core.runs_text(runs)}" }
+        .Subsense { runs } => "• ${core.runs_text(runs)}"
+        .Section { title } => "\n$title"
+        .PartOfSpeech { runs } | .Note { runs } | .Phrase { runs } | .Example { runs } | .Paragraph { runs } => core.runs_text(runs)
+    }
+}
+
+/// The parts of a block, without their styles.
+pub fn runs_text(runs: [core.MeaningRun]) -> str {
+    let out = ""
+    for r in runs { out.push(r.text) }
+    out
+}
+
+/// The public call's plain text, `headword | pronunciation | body`, with `•` between senses.
+pub fn meaning_of_plain_text(term: str, text: str) -> core.Meaning {
+    let pronunciation = ""
+    let body = text.clone()
+    if (try text.find("|")) is .Ok(first) && (try text.find_from("|", first + 1)) is .Ok(second) {
+        pronunciation = text[first + 1..second].trim()
+        body = text[second + 1..text.len()].clone()
+    }
+    let blocks: Vec<core.MeaningBlock> = [.Headword { word: term.clone(), homograph: "", pronunciation }]
+    for part in body.split("•") {
+        let sense = part.trim()
+        if !sense.is_empty() { blocks.push(.Paragraph { runs: [core.MeaningRun { text: sense, style: .Plain }] }) }
+    }
+    core.Meaning { term: term.clone(), blocks }
+}
+
+/// Reads one record's XHTML into blocks. Markup that is not well formed reads as nothing.
+pub fn meaning_blocks(xhtml: str) -> Vec<core.MeaningBlock> {
+    let s = xml.Scanner.new()
+    s.push(std.bytes.of_str(xhtml))
+    s.finish()
+    let reader = PageReader {}
+    let names: Vec<str> = []
+    loop {
+        let .Ok(step) = try s.next() else { return [] }
+        let token = match step { .Token { token } => token, .NeedMore | .Eof => break }
+        let buf = s.buffer()
+        match token.kind {
+            .StartTag | .EmptyTag => {
+                let name = std.text.from_utf8_lossy(token.qualified(buf))
+                let class = if token.attr(buf, "class") is .Some(a) { a.value(buf) } else { "" }
+                reader.start(name.clone(), class)
+                if token.kind is .EmptyTag { reader.end() } else { names.push(name) }
+            }
+            .EndTag => {
+                let name = std.text.from_utf8_lossy(token.qualified(buf))
+                let .Ok(open) = try names.pop() else { return [] }
+                if open != name { return [] }
+                reader.end()
+            }
+            .Text => reader.characters(xml.decode(token.content(buf)))
+            .Cdata => reader.characters(std.text.from_utf8_lossy(token.content(buf)))
+            _ => {}
+        }
+    }
+    if !names.is_empty() { return [] }
+    reader.close()
+    reader.blocks
+}
+
+priv enum PageKind { PartOfSpeech, Sense { number: Option<str> }, Subsense, Note, Phrase, Example, Paragraph }
+
+/// What an element started, so its end knows what to close.
+@derive(Copy, Eq)
+priv enum PageRole { Nothing, Ignored, HeadGroup, Title, Headword, Syllables, Homograph, Pronunciation, SenseNumber, SectionLabel, Block, Container }
+
+@derive(Copy)
+priv struct PageFrame { role: PageRole, style: Option<core.MeaningStyle>, definition: bool }
+
+priv struct PageOpen { kind: PageKind, runs: Vec<core.MeaningRun>, depth: u64 }
+
+priv struct PageReader {
+    blocks: Vec<core.MeaningBlock> = []
+    stack: Vec<PageFrame> = []
+    open: Option<PageOpen> = .None
+    headword_due: bool = false
+    headword: str = ""
+    syllables: str = ""
+    homograph: str = ""
+    pronunciation: Option<str> = .None
+    section_label: str = ""
+    sense_number: Option<str> = .None
+    word_break_due: bool = false
+    definition_ended: bool = false
+}
+
+/// Elements that end a paragraph that opened by itself: the etymology, a sub-entry, a sense group.
+priv const PAGE_CONTAINERS: [str; 13] = ["entry", "sg", "se1", "se2", "etym", "subEntry", "subEntryBlock", "semb", "idmsec", "pvsec", "csec", "drvsec", "x_xo1"]
+priv const PAGE_BLOCKS: [str; 13] = ["posg", "gramb", "msDict", "msThes", "note", "box", "cn", "exg", "x_xoh", "idm", "pvg", "cwg", "drvg"]
+priv const PAGE_SECTION_LABELS: [str; 3] = ["tg_idmb", "tg_pvb", "tg_cb"]
+/// Spans the stylesheets set apart by margin alone, so their text abuts its neighbour's.
+priv const PAGE_SPACED_BEFORE: [str; 7] = ["trg", "ind", "frmg", "ps", "u", "xrg", "xrlabelGroup"]
+priv const PAGE_UNSPACED_BEFORE: str = ",.;:!?)]、，。；：！？）】〕"
+priv const PAGE_LABELS: [str; 16] = ["gg", "lg", "reg", "ge", "sy", "pos", "ps", "ind", "co", "lev", "fld", "gr", "cnt", "usage", "oup_label", "ty_pinyin"]
+priv const PAGE_STRONG: [str; 10] = ["inf", "f", "v", "l", "bold", "frm", "idm", "pv", "cw", "drv"]
+
+priv fn page_any(classes: [str], names: [str]) -> bool {
+    for c in classes { for n in names { if c == n { return true } } }
+    false
+}
+
+priv fn page_has(classes: [str], name: str) -> bool { for c in classes { if c == name { return true } }; false }
+
+priv fn page_style(class: str) -> Option<core.MeaningStyle> {
+    if class == "eg" || class == "ex" { return .Some(.Example) }
+    for n in PAGE_LABELS { if class == n { return .Some(.Label) } }
+    for n in PAGE_STRONG { if class == n { return .Some(.Strong) } }
+    if class == "ff" || class == "tx" || class == "italic" { return .Some(.Italic) }
+    .None
+}
+
+fn PageReader.start(mut r: PageReader, element: str, class: str) {
+    let classes = [c.clone() for c in class.split(" ") if !c.is_empty()]
+    let follows_definition = r.definition_ended
+    r.definition_ended = false
+    let role = r.role(classes, element)
+    // A colon runs examples on from their definition; without one they start their own line.
+    if role == .Nothing && page_has(classes, "eg") && follows_definition && !r.open_ends_with_colon() { role = .Block }
+    let style: Option<core.MeaningStyle> = .None
+    for c in classes { if style is .None { style = page_style(c) } }
+    if page_any(classes, PAGE_SPACED_BEFORE) { r.word_break_due = true }
+    match role {
+        .HeadGroup | .Title => {
+            r.headword_due = true
+            r.headword = ""
+            r.syllables = ""
+            r.homograph = ""
+            r.pronunciation = .None
+        }
+        .SenseNumber => {
+            r.close()
+            // A sense nested before any text of its parent's shares its line: `1 a`.
+            r.sense_number = .Some(if r.sense_number.clone() is .Some(n) { "$n " } else { "" })
+        }
+        .SectionLabel => { r.close(); r.section_label = "" }
+        .Block => r.open_block(page_kind(classes, mut r))
+        .Container => if r.open is .Some(o) && o.kind is .PartOfSpeech { r.close() }
+        _ => {}
+    }
+    r.stack.push(PageFrame { role, style, definition: page_has(classes, "df") })
+}
+
+fn PageReader.end(mut r: PageReader) {
+    let .Ok(frame) = try r.stack.pop() else { return }
+    r.definition_ended = frame.definition
+    match frame.role {
+        .HeadGroup | .Title => { r.emit_headword(); r.close() }
+        .SenseNumber => if r.sense_number.clone() is .Some(n) { let c = page_collapsed(n); r.sense_number = if c.is_empty() { .None } else { .Some(c) } }
+        .SectionLabel => r.blocks.push(.Section { title: page_collapsed(r.section_label) })
+        .Block => r.close()
+        .Container => if r.open is .Some(o) && o.depth >= r.stack.len() { r.close() }
+        _ => {}
+    }
+}
+
+fn PageReader.characters(mut r: PageReader, text: str) {
+    let role: PageRole = .Nothing
+    for f in r.stack { if f.role != .Nothing { role = f.role } }
+    match role {
+        .Headword | .Title => r.headword.push(text)
+        .Syllables => r.syllables.push(text)
+        .Homograph => r.homograph.push(text)
+        .Pronunciation => r.pronunciation = .Some("${r.pronunciation.clone() ?? ""}$text")
+        .SenseNumber => if r.sense_number.clone() is .Some(n) {
+            let kept = n.clone()
+            for c in text.chars() { if std.text.is_alphanumeric(c) || c == ' ' { std.text.push_char(mut kept, c) } }
+            r.sense_number = .Some(kept)
+        }
+        .SectionLabel => r.section_label.push(text)
+        .Ignored => {}
+        .HeadGroup => {
+            // A usage note or cross-reference in the head group follows the headword it qualifies.
+            if !page_blank(text) { r.emit_headword() }
+            r.append(text)
+        }
+        _ => r.append(text)
+    }
+}
+
+/// A record built from the plain Dictionary Development Kit template has no classes at all.
+fn PageReader.role(r: PageReader, classes: [str], element: str) -> PageRole {
+    let in_head = false
+    for f in r.stack { if f.role == .HeadGroup { in_head = true } }
+    if in_head {
+        if page_has(classes, "ty_hom") { return .Homograph }
+        if page_any(classes, ["hw", "hvg"]) { return .Headword }
+        if page_has(classes, "syl_txt") { return .Syllables }
+        if page_any(classes, ["prx", "pr"]) { return .Pronunciation }
+        return .Nothing
+    }
+    if page_any(classes, ["hg", "hwg"]) { return .HeadGroup }
+    if element == "h1" { return .Title }
+    if page_has(classes, "x_xoLblBlk") { return .SectionLabel }
+    if page_has(classes, "ty_label") && page_any(classes, PAGE_SECTION_LABELS) { return .SectionLabel }
+    // A sense's `sn` is its number; a sub-sense's or an example's is the bullet its block implies.
+    if page_has(classes, "sn") { return if page_has(classes, "tg_msDict") || r.in_example() { .Ignored } else { .SenseNumber } }
+    if page_has(classes, "ty_label") && page_any(classes, ["tg_semb", "tg_se2"]) { return .SenseNumber }
+    if page_has(classes, "tg_se1") { return .Ignored }
+    if page_any(classes, PAGE_BLOCKS) { return .Block }
+    if page_any(classes, PAGE_CONTAINERS) || element == "p" { return .Container }
+    .Nothing
+}
+
+priv fn page_kind(classes: [str], mut r: PageReader) -> PageKind {
+    if page_any(classes, ["posg", "gramb"]) { return .PartOfSpeech }
+    if page_any(classes, ["note", "box", "cn"]) { return .Note }
+    if page_any(classes, ["x_xoh", "idm", "pvg", "cwg", "drvg"]) { return .Phrase }
+    if page_has(classes, "t_subsense") { return .Subsense }
+    if page_has(classes, "eg") { return .Example }
+    if page_has(classes, "exg") { return r.pending_sense(.Example) }
+    let number = r.sense_number.clone()
+    r.sense_number = .None
+    .Sense { number }
+}
+
+fn PageReader.open_ends_with_colon(r: PageReader) -> bool {
+    let o = r.open.clone() ?? return false
+    let last = o.runs.get_cloned(o.runs.len().saturating_sub(1)) ?? return false
+    last.text.trim().ends_with(":")
+}
+
+fn PageReader.in_example(r: PageReader) -> bool { r.open is .Some(o) && o.kind is .Example }
+
+fn PageReader.pending_sense(mut r: PageReader, move fallback: PageKind) -> PageKind {
+    let number = r.sense_number.clone() ?? return fallback
+    r.sense_number = .None
+    .Sense { number: .Some(number) }
+}
+
+fn PageReader.emit_headword(mut r: PageReader) {
+    if !r.headword_due { return }
+    r.headword_due = false
+    r.close()
+    let word = if r.syllables.is_empty() { r.headword.clone() } else { r.syllables.clone() }
+    let pronunciation = if r.pronunciation.clone() is .Some(p) { page_collapsed(page_framed_off(p)) } else { "" }
+    r.blocks.push(.Headword { word: page_collapsed(word), homograph: page_collapsed(r.homograph), pronunciation })
+}
+
+fn PageReader.open_block(mut r: PageReader, move kind: PageKind) {
+    r.close()
+    r.open = .Some(PageOpen { kind: move kind, runs: [], depth: r.stack.len() })
+}
+
+fn PageReader.append(mut r: PageReader, text: str) {
+    let piece = text.clone()
+    if r.word_break_due && page_first_visible(text) is .Some(c) {
+        r.word_break_due = false
+        if !PAGE_UNSPACED_BEFORE.contains(std.text.from_scalar(c)) { piece = " $text" }
+    }
+    if r.open is .None {
+        if page_blank(piece) { return }
+        // Loose text belongs to the nearest container, so it closes when that does.
+        let depth: u64 = 0
+        for i in 0..r.stack.len() { if r.stack[i].role == .Container { depth = i } }
+        let kind = r.pending_sense(.Paragraph)
+        r.open = .Some(PageOpen { kind: move kind, runs: [], depth })
+    }
+    let style: core.MeaningStyle = .Plain
+    for f in r.stack { if f.style is .Some(s) { style = s } }
+    let .Some(block) = r.open.take() else { return }
+    let n = block.runs.len()
+    if n > 0 && block.runs[n - 1].style == style { block.runs[n - 1].text.push(piece) } else { block.runs.push(core.MeaningRun { text: piece, style }) }
+    r.open = .Some(move block)
+}
+
+fn PageReader.close(mut r: PageReader) {
+    let .Some(block) = r.open.take() else { return }
+    let runs = page_trimmed(block.runs)
+    if runs.is_empty() { return }
+    match block.kind {
+        .PartOfSpeech => r.blocks.push(.PartOfSpeech { runs })
+        .Sense { number } => r.blocks.push(.Sense { number: number.clone() ?? "", runs })
+        .Subsense => r.blocks.push(.Subsense { runs })
+        .Note => r.blocks.push(.Note { runs })
+        .Phrase => r.blocks.push(.Phrase { runs })
+        .Example => r.blocks.push(.Example { runs })
+        .Paragraph => r.blocks.push(.Paragraph { runs })
+    }
+}
+
+/// Whitespace collapsed across the parts, and none left at either end.
+priv fn page_trimmed(runs: [core.MeaningRun]) -> Vec<core.MeaningRun> {
+    let out: Vec<core.MeaningRun> = []
+    let ends_in_space = true
+    for run in runs {
+        let text = ""
+        for c in run.text.chars() {
+            // A separator that trailed the previous block's text never leads this one.
+            if out.is_empty() && text.is_empty() && (c == ',' || c == ';') { continue }
+            if std.text.is_whitespace(c) {
+                if !ends_in_space { text.push(" ") }
+                ends_in_space = true
+            } else {
+                std.text.push_char(mut text, c)
+                ends_in_space = false
+            }
+        }
+        if !text.is_empty() { out.push(core.MeaningRun { text, style: run.style }) }
+    }
+    let n = out.len()
+    if ends_in_space && n > 0 {
+        let last = out[n - 1].text.clone()
+        let cut = last[0..last.len() - 1].clone()
+        if cut.is_empty() { out = [out[i].clone() for i in 0..n - 1] } else { out[n - 1].text = cut }
+    }
+    out
+}
+
+priv fn page_blank(text: str) -> bool { page_first_visible(text) is .None }
+
+priv fn page_first_visible(text: str) -> Option<u32> {
+    for c in text.chars() { if !std.text.is_whitespace(c) { return .Some(c) } }
+    .None
+}
+
+priv fn page_collapsed(text: str) -> str {
+    let words: Vec<str> = []
+    let word = ""
+    for c in text.chars() {
+        if std.text.is_whitespace(c) {
+            if !word.is_empty() { words.push(word.clone()); word = "" }
+        } else {
+            std.text.push_char(mut word, c)
+        }
+    }
+    if !word.is_empty() { words.push(word) }
+    std.text.join(words, " ")
+}
+
+/// The `| … |` or `/ … /` a pronunciation is printed between, taken off.
+priv fn page_framed_off(text: str) -> str {
+    let chars: Vec<std.text.Char> = [c for c in text.chars()]
+    let from: u64 = 0
+    let to = chars.len()
+    while from < to && page_framing(chars[from]) { from += 1 }
+    while to > from && page_framing(chars[to - 1]) { to -= 1 }
+    let out = ""
+    for i in from..to { std.text.push_char(mut out, chars[i]) }
+    out
+}
+
+priv fn page_framing(c: std.text.Char) -> bool { c == 0x7C || c == 0x2F || c == 0x20 || c == 0x09 || c == 0xA0 || (c >= 0x2000 && c <= 0x200A) || c == 0x202F || c == 0x205F || c == 0x3000 }

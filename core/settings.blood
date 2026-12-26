@@ -78,6 +78,8 @@ pub struct Settings {
     /// Whether windows here have a full screen of the system's own, from the platform. Not in the file.
     pub window_full_able: bool = true
     pub window_moves_able: bool = true
+    /// Whether this system has dictionaries that Orlok can read. Not in the file.
+    pub dictionary_able: bool = false
     /// Whether AI is on, whether Pi keeps the chats, and which Pi the person chose when one was found.
     pub ai: bool = false
     pub ai_keeps_chats: bool = true
@@ -380,7 +382,7 @@ pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool { s.allows(e) && 
 
 /// Whether its feature is on, hidden from the search or not. A row's own shortcut needs no more.
 pub fn Settings.allows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings, .Window => s.window_moves && s.window_moves_able && (s.window_full_able || e.id != core.WindowCommand.ToggleFullscreen.entry_id()) }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.windows && s.windows_able || e.id != core.SWITCH_WINDOWS && e.id != core.SWITCH_WINDOWS_BACK) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK && e.id != core.IMPORT_QUICKLINKS && e.id != core.EXPORT_QUICKLINKS)
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings, .Window => s.window_moves && s.window_moves_able && (s.window_full_able || e.id != core.WindowCommand.ToggleFullscreen.entry_id()) }) && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.dictionary_able || e.id != core.DEFINE_WORD) && (s.windows && s.windows_able || e.id != core.SWITCH_WINDOWS && e.id != core.SWITCH_WINDOWS_BACK) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK && e.id != core.IMPORT_QUICKLINKS && e.id != core.EXPORT_QUICKLINKS)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }

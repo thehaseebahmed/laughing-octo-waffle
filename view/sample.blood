@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode, ChatHistory, ToolQuestion, ChatTool, McpServers }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, Dictionary, DictionaryNothing, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode, ChatHistory, ToolQuestion, ChatTool, McpServers }
 
-pub const SAMPLES: [view.Sample; 82] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode, .ChatHistory, .ToolQuestion, .ChatTool, .McpServers]
+pub const SAMPLES: [view.Sample; 84] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .Dictionary, .DictionaryNothing, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode, .ChatHistory, .ToolQuestion, .ChatTool, .McpServers]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -75,6 +75,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .EmojiSearch => "emoji-search"
         .EmojiEmpty => "emoji-empty"
         .EmojiTones => "emoji-tones"
+        .Dictionary => "dictionary"
+        .DictionaryNothing => "dictionary-nothing"
         .HistoryEmpty => "history-empty"
         .Question => "question"
         .AskAi => "ai-hint"
@@ -105,6 +107,8 @@ const LONG: [str; 2] = [
 
 const SAMPLE_NOW: f64 = 2000000000.0
 
+/// A made-up dictionary record, in the classes that the system's dictionaries use.
+const SAMPLE_PAGE: str = r#"<d:entry xmlns:d="x" class="entry"><span class="hg"><span class="hw">lantern</span><span class="syl_txt">lan·tern</span><span class="prx"> | <span class="ph">ˈlan(t)ərn</span> | </span></span><span class="sg"><span class="se1"><span class="posg"><span class="pos">noun </span><span class="infg">(<span class="sy">plural </span><span class="inf">lanterns</span>)</span></span><span class="se2"><span class="sn ty_label tg_se2">1 </span><span class="msDict"><span class="df">a lamp with a case that keeps its flame out of the wind: </span><span class="eg"><span class="ex">she lit the lantern and went out to the shed.</span></span></span><span class="msDict t_subsense"><span class="sn tg_msDict">• </span><span class="lg"><span class="reg">archaic </span></span><span class="df">the room at the top of a lighthouse that holds its light.</span></span></span><span class="se2"><span class="sn ty_label tg_se2">2 </span><span class="msDict"><span class="df">a small tower with windows on top of a dome, letting light into the room below. </span><span class="note">Seen on many churches built after 1600.</span></span></span></span></span><span class="etym"><span class="x_xoLblBlk">ORIGIN </span><span class="x_xo1">Middle English: from Old French <span class="ff">lanterne</span>, from Latin <span class="ff">lanterna</span>.</span></span></d:entry>"#
 /// What Pi might offer someone with two keys and Ollama running.
 const SAMPLE_MODELS: [core.PiModel; 7] = [
     core.PiModel { provider: "anthropic", id: "claude-sonnet-5", name: "Claude Sonnet 5" }
@@ -425,6 +429,13 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
         .Money | .Fetching => {
             if s == .Money { p.reprice(core.Exchange { quotes: [core.Quote { code: "EUR", rate: 0.92 }, core.Quote { code: "GBP", rate: 0.79 }], taken: p.now - 4000.0 }) } else { p.asking = true }
             let _ = p.on(.Query { text: "€20 to pounds" })
+        }
+        .Dictionary | .DictionaryNothing => {
+            p.settings.dictionary_able = true
+            p.push(.Dictionary)
+            let word = if s == .Dictionary { "lantern" } else { "qwzx" }
+            let _ = p.on(.Query { text: word.clone() })
+            let _ = p.take_meaning(word, if s == .Dictionary { core.meaning_of_answer(word, SAMPLE_PAGE) } else { .None })
         }
         .LongSum => { let _ = p.on(.Query { text: "average of 12.5, 18.25, 31.75, 44.125 and 1200000 / 7" }) }
         .ColourCard | .ColourActions => {

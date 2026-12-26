@@ -216,6 +216,7 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
     let c = look.colors()
     let lines = p.lines()
     if p.form.clone() is .Some(f) { view.link_form(mut v, p, f, look); return }
+    if p.mode == .Dictionary { view.meaning_page(mut v, p, look); return }
     if p.mode == .Chat { view.chat(mut v, p, look); return }
     if p.row_count() == 0 { empty(mut v, p, look); return }
     if p.has_pane() {
