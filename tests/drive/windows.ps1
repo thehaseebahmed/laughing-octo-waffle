@@ -398,7 +398,8 @@ $bitmap.Save("$Out\copied.png", [System.Drawing.Imaging.ImageFormat]::Png)
 $png = [System.IO.File]::ReadAllBytes("$Out\copied.png")
 $data = New-Object System.Windows.Forms.DataObject
 $data.SetData("PNG", (New-Object System.IO.MemoryStream (, $png)))
-[System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
+# The watcher may have the clipboard open for a moment, so it is tried again.
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
 Until-True { Select-String -Quiet -Pattern '"picture":"[0-9a-f]' $clips -ErrorAction SilentlyContinue } "a copied picture was not kept"
 Until-True { (Get-ChildItem "$env:APPDATA\Orlok\clips\*-small.png" -ErrorAction SilentlyContinue).Count -gt 0 } "the picture has no small copy"
 Reopen; Press 0x09; Start-Sleep -Milliseconds 600; $null = Shot "47-clipboard-image"
@@ -407,7 +408,9 @@ $back = [System.Windows.Forms.Clipboard]::GetData("PNG")
 if (-not $back -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$back.ToArray(), [byte[]]$png)) { Fail "the clipboard does not have the picture that was copied" }
 # A file, as Explorer copies it: kept by its path, put back as a file, and when it is gone that is said.
 $report = "$Out\Quarterly Report.txt"; Set-Content $report "quarterly"; $report = (Resolve-Path $report).Path
-Set-Clipboard -Path $report
+$drop = New-Object System.Collections.Specialized.StringCollection; $null = $drop.Add($report)
+$data = New-Object System.Windows.Forms.DataObject; $data.SetFileDropList($drop)
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
 Kept "Quarterly Report.txt"
 if (Select-String -Quiet -SimpleMatch "quarterly" $clips) { Fail "what is in a copied file was kept" }
 Reopen; Press 0x09; Start-Sleep -Milliseconds 500; $null = Shot "48-clipboard-file"

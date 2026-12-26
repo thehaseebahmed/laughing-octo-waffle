@@ -1066,13 +1066,15 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
         }
         s.serve_window(mut r)
+        // What was copied comes before writing down, because nothing may wake the loop again soon: a picture that is
+        // ready ends its own timer.
+        s.collect(mut r)
+        readying = s.tend_pictures(move readying, mut r)
+        s.drop_pictures()
         s.remember()
         s.save()
         s.keep_links()
         if s.icons.done.len() != s.palette.entries.len() { s.icons = s.icons.sized(s.palette.entries.len()) }
-        s.collect(mut r)
-        readying = s.tend_pictures(move readying, mut r)
-        s.drop_pictures()
         s.act_on_file(mut r)
         let (had, was) = (s.palette.files.count, s.palette.indexing)
         making = s.tend_files(move making)
