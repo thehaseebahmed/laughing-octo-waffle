@@ -3,7 +3,7 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Devices }
+pub enum Mode { Launcher, CalculatorHistory, Clipboard, Files, Quicklinks, LinkForm, Emoji, Devices }
 
 /// What the empty search field says.
 pub fn Mode.prompt(m: core.Mode) -> str {
@@ -15,6 +15,7 @@ pub fn Mode.prompt(m: core.Mode) -> str {
         .Quicklinks => "Search quicklinks…"
         .LinkForm => ""
         .Devices => "Search devices…"
+        .Emoji => "Search emoji and symbols…"
     }
 }
 
@@ -27,6 +28,7 @@ pub fn Mode.nothing(m: core.Mode, searching: bool) -> str {
         .Files => "No files found"
         .Quicklinks | .LinkForm => if searching { "No matching quicklinks" } else { "No quicklinks yet" }
         .Devices => if searching { "No matching devices" } else { "No devices" }
+        .Emoji => "No emoji found"
     }
 }
 
@@ -44,7 +46,7 @@ pub fn Palette.has_pane(p: core.Palette) -> bool { p.mode == .Clipboard || p.mod
 
 /// The screen that a command opens inside the launcher, when it opens one.
 pub fn Mode.of(command: str) -> Option<core.Mode> {
-    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else if command == core.PAIR_DEVICE { .Some(.Devices) } else { .None }
+    if command == core.CALCULATOR_HISTORY { .Some(.CalculatorHistory) } else if command == core.CLIPBOARD { .Some(.Clipboard) } else if command == core.SEARCH_FILES { .Some(.Files) } else if command == core.QUICKLINKS { .Some(.Quicklinks) } else if command == core.EMOJI_SEARCH { .Some(.Emoji) } else if command == core.PAIR_DEVICE { .Some(.Devices) } else { .None }
 }
 
 /// A screen that waits under the one that is open.
@@ -90,6 +92,7 @@ fn Palette.enter(mut p: core.Palette, mode: core.Mode) {
     p.form = .None
     p.asked = .None
     p.menu = .None
+    if mode == .Emoji { p.load_emoji() }
     p.arrange()
     p.land()
 }

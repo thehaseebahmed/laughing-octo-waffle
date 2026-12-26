@@ -1,0 +1,224 @@
+// Follows Tinycast's EmojiScreen.swift, EmojiGridView.swift and EmojiCoordinator.swift.
+/// The emoji and symbols as a screen of the launcher.
+namespace core
+
+/// How many cells can stand in a row.
+pub const COLUMNS: [i64; 5] = [6, 7, 8, 9, 10]
+const FREQUENT: str = "Frequently Used"
+/// How many rows of emoji that were used before.
+const FREQUENT_ROWS: u64 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Zoom { Actual, In, Out }
+
+/// The cells of a row now: what the settings say, or what the person chose until the launcher closes.
+pub fn Palette.columns(p: core.Palette) -> u64 { p.emoji_columns ?? p.settings.emoji_columns.to_u64() }
+
+/// The number of cells after a zoom. Larger means fewer of them. None when nothing would change.
+fn Palette.zoomed(p: core.Palette, zoom: core.Zoom) -> Option<u64> {
+    let next = match zoom { .Actual => p.settings.emoji_columns.to_u64(), .In => p.columns() - 1, .Out => p.columns() + 1 }
+    if next == p.columns() || !COLUMNS.any({ n => n == next.to_i64() }) { .None } else { .Some(next) }
+}
+
+fn Palette.zoom(mut p: core.Palette, zoom: core.Zoom) {
+    if p.mode != .Emoji { return }
+    let next = p.zoomed(zoom) ?? return
+    p.rewrite_emoji({ mut q => q.emoji_columns = if next == q.settings.emoji_columns.to_u64() { .None } else { .Some(next) } })
+}
+
+/// Reads the table when it is not there yet.
+fn Palette.load_emoji(mut p: core.Palette) {
+    if p.settings.emoji && p.emoji.all.is_empty() { p.emoji = EmojiTable.whole(if std.os.target_os() == 1 { .Mac } else { .Linux }) }
+}
+
+/// Without the picker there is no screen to stay on, and no use for its table.
+fn Palette.drop_emoji(mut p: core.Palette) {
+    p.emoji = core.EmojiTable {}
+    p.below = [f.clone() for f in p.below if f.mode != .Emoji]
+    if p.mode == .Emoji && !p.pop() { p.summon(.Launcher) }
+}
+
+/// The matches of a search. Without one: the pins, what was used last, and then everything by kind. An emoji can stand in
+/// more than one of them.
+fn Palette.emoji_sections(p: core.Palette) -> Vec<core.Section> {
+    let out: Vec<core.Section> = []
+    if !p.query.trim().is_empty() {
+        let found = p.emoji.search(p.query, p.emoji_uses)
+        if !found.is_empty() { out.push(core.Section { title: "Results", entries: found }) }
+        return out
+    }
+    let pins = p.shown_pins()
+    if !pins.is_empty() { out.push(core.Section { title: core.PINNED, entries: pins }) }
+    let used: Vec<u64> = []
+    for u in p.emoji_uses { if used.len() < FREQUENT_ROWS * p.columns() && p.emoji.place(u.glyph) is .Some(at) { used.push(at) } }
+    if !used.is_empty() { out.push(core.Section { title: FREQUENT, entries: used }) }
+    let kinds: Vec<Vec<u64>> = [[] for _ in core.EMOJI_KINDS]
+    for i in 0..p.emoji.all.len() { kinds[p.emoji.all[i].kind.index()].push(i) }
+    for k in 0..kinds.len() { if !kinds[k].is_empty() { out.push(core.Section { title: core.EMOJI_KINDS[k].0.title(), entries: kinds[k].clone() }) } }
+    out
+}
+
+/// The pins that the table knows. The others are kept, because a newer version may know them.
+priv fn Palette.shown_pins(p: core.Palette) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for glyph in p.emoji_pins { if p.emoji.place(glyph) is .Some(at) { out.push(at) } }
+    out
+}
+
+/// The rows of cells, each section under its title.
+fn Palette.grid_lines(p: core.Palette) -> Vec<core.Placed> {
+    let out: Vec<core.Placed> = []
+    let top = core.LIST_TOP
+    let row: u64 = 0
+    let columns = p.columns()
+    for i in 0..p.sections.len() {
+        let height = if i == 0 { core.FIRST_GRID_HEAD_H } else { core.GRID_HEAD_H }
+        out.push(core.Placed { line: .Head { section: i }, top, height })
+        top += height
+        let count = p.sections[i].entries.len()
+        let first: u64 = 0
+        while first < count {
+            let cells = std.num.min<u64>(columns, count - first)
+            let height = core.CELL_H + (if first + cells < count { core.CELL_GAP } else { 0.0 })
+            out.push(core.Placed { line: .Cells { section: i, first, row: row + first, count: cells }, top, height })
+            top += height
+            first += cells
+        }
+        row += count
+    }
+    out
+}
+
+/// The emoji that is selected.
+pub fn Palette.chosen_emoji(p: core.Palette) -> Option<core.Emoji> { if p.mode == .Emoji { .Some(p.emoji.all[p.index_at(p.selected)?].clone()) } else { .None } }
+
+/// Something that the system has to draw.
+@derive(Eq, Show)
+pub struct Drawable {
+    pub text: str
+    /// With the font of coloured pictures. The others are drawn like text.
+    pub picture: bool
+}
+
+/// The glyphs whose cells touch the panel now, in their tones and each once, and what a menu about tones shows.
+pub fn Palette.glyphs_in_view(p: core.Palette) -> Vec<core.Drawable> {
+    let out: Vec<core.Drawable> = []
+    if p.mode != .Emoji { return out }
+    for placed in p.lines() {
+        let top = core.HEADER_H + placed.top - p.scroll
+        if top + placed.height <= 0.0 || top >= core.PANEL_H { continue }
+        if placed.line is .Cells { section, first, count, .. } {
+            for at in p.sections[section].entries[first..first + count] {
+                let glyph = core.Drawable { text: p.emoji.all[at].in_tone(p.settings.emoji_tone), picture: p.emoji.all[at].kind.is_picture() }
+                if !out.contains(glyph) { out.push(glyph) }
+            }
+        }
+    }
+    if p.menu is .Some(open) && open.kind == .Tone {
+        for tone in core.TONES {
+            let glyph = core.Drawable { text: p.in_tone_of(.PasteTone { tone }), picture: true }
+            if !out.contains(glyph) { out.push(glyph) }
+        }
+    }
+    out
+}
+
+/// The selected emoji as an action of the menu about tones would paste it.
+pub fn Palette.in_tone_of(p: core.Palette, action: core.Action) -> str {
+    if action is .PasteTone { tone } && p.chosen_emoji() is .Some(e) { e.in_tone(tone) } else { "" }
+}
+
+/// One step through the cells. An arrow to the side with nowhere to go does nothing.
+fn Palette.step_cell(mut p: core.Palette, way: core.Way) {
+    let counts = [s.entries.len() for s in p.sections]
+    p.selected = match way {
+        .Up => core.cell_above(counts, p.columns(), p.selected)
+        .Down => core.cell_below(counts, p.columns(), p.selected)
+        .Left => core.cell_beside(p.row_count(), p.selected, false) ?? return
+        .Right => core.cell_beside(p.row_count(), p.selected, true) ?? return
+    }
+    p.follow()
+}
+
+fn Palette.emoji_menu(p: core.Palette, e: core.Emoji) -> core.Menu {
+    let pins = p.shown_pins()
+    let pinned: Option<u64> = .None
+    for i in 0..pins.len() { if p.emoji.all[pins[i]].glyph == e.glyph { pinned = .Some(i) } }
+    let items = [
+        core.MenuItem { title: p.paste_words(), action: .PasteClip, chord: .Some(Chord.enter()) }
+        core.MenuItem { title: "Copy to Clipboard", action: .CopyClip, chord: .Some(Chord.main("⏎")) }
+        core.MenuItem { title: "Paste and Keep Window Open", action: .PasteKeep, chord: .Some(core.Chord { key: "⏎", option: true }) }
+    ].to_vec()
+    if e.toned { items.push(core.MenuItem { title: "Paste in Another Skin Tone…", action: .AskTone }) }
+    items.push(core.MenuItem { title: "${if pinned is .Some { "Unpin" } else { "Pin" }} ${e.kind.noun()}", action: .TogglePin, chord: .Some(Chord.main(".")), starts_section: true })
+    if pinned is .Some(at) && at > 0 { items.push(core.MenuItem { title: "Move Up in Pinned", action: .FavoriteUp, chord: .Some(core.Chord { key: "↑", main: true, option: true }) }) }
+    if pinned is .Some(at) && at + 1 < pins.len() { items.push(core.MenuItem { title: "Move Down in Pinned", action: .FavoriteDown, chord: .Some(core.Chord { key: "↓", main: true, option: true }) }) }
+    let first = true
+    let zooms: Vec<(str, core.Zoom, str)> = if p.zoomed(.Actual) is .Some { [("Actual Size", .Actual, "0")] } else { [("Larger Cells", .In, "+"), ("Smaller Cells", .Out, "-")] }
+    // The menu has room for nine. Once the size is changed, only the way back is in it, and the keys still work.
+    for (title, zoom, key) in zooms {
+        if p.zoomed(zoom) is .None { continue }
+        items.push(core.MenuItem { title: title.clone(), action: .Zoom { zoom }, chord: .Some(Chord.main(key)), starts_section: first })
+        first = false
+    }
+    core.Menu { header: e.title(), items }
+}
+
+/// The selected emoji in every tone, to paste it in one of them this time.
+fn Palette.tone_menu(p: core.Palette) -> Option<core.Menu> {
+    let e = p.chosen_emoji()?
+    if !e.toned { return .None }
+    .Some(core.Menu { header: e.title(), items: [core.MenuItem { title: t.title(), action: .PasteTone { tone: t } } for t in core.TONES] })
+}
+
+/// Puts the selected emoji into the app in front, or on the clipboard, and remembers that it was used.
+fn Palette.use_chosen_emoji(mut p: core.Palette, action: core.Action) -> core.Outcome {
+    let e = p.chosen_emoji() ?? return .None
+    p.rewrite_emoji({ mut q => core.use_emoji(mut q.emoji_uses, e.glyph, q.now) })
+    p.changes += 1
+    match action {
+        .CopyClip => .Copy { text: e.in_tone(p.settings.emoji_tone) }
+        .PasteTone { tone } => .Paste { text: e.in_tone(tone), stay: false }
+        _ => .Paste { text: e.in_tone(p.settings.emoji_tone), stay: action == .PasteKeep }
+    }
+}
+
+/// Changes what is above the kinds, and keeps the highlight on its cell while that moves. What a search found stays as
+/// it is, so that one after the other can be used.
+priv fn Palette.rewrite_emoji(mut p: core.Palette, change: |mut core.Palette| -> ()) {
+    let before = [p.titled(core.PINNED), p.titled(FREQUENT)]
+    change(mut p)
+    if !p.query.trim().is_empty() { p.follow(); return }
+    p.arrange()
+    let after = [p.titled(core.PINNED), p.titled(FREQUENT)]
+    // From the lower section to the upper one, so that the upper one's place is still the old one.
+    p.selected = core.cell_after(p.selected, before[0].len(), before[1], after[1])
+    p.selected = core.cell_after(p.selected, 0, before[0], after[0])
+    p.follow()
+}
+
+/// The glyphs of the section with this title.
+priv fn Palette.titled(p: core.Palette, title: str) -> Vec<str> {
+    for s in p.sections { if s.title == title { return [p.emoji.all[i].glyph.clone() for i in s.entries] } }
+    []
+}
+
+/// Pins the selected emoji or lets it go. The highlight stays on its cell, and among the pins it goes to the neighbour.
+fn Palette.toggle_emoji_pin(mut p: core.Palette) {
+    let e = p.chosen_emoji() ?? return
+    p.rewrite_emoji({ mut q => if q.emoji_pins.contains(e.glyph) { q.emoji_pins = [g.clone() for g in q.emoji_pins if g != e.glyph] } else { q.emoji_pins.push(e.glyph.clone()) } })
+    p.changes += 1
+}
+
+/// Swaps the selected emoji with its neighbour among the pins that are shown.
+fn Palette.move_emoji_pin(mut p: core.Palette, down: bool) {
+    let e = p.chosen_emoji() ?? return
+    let pins = [p.emoji.all[i].glyph.clone() for i in p.shown_pins()]
+    for i in 0..pins.len() {
+        if pins[i] != e.glyph || (if down { i + 1 == pins.len() } else { i == 0 }) { continue }
+        let other = pins[if down { i + 1 } else { i - 1 }].clone()
+        p.rewrite_emoji({ mut q => q.emoji_pins = [if g == e.glyph { other.clone() } else if g == other { e.glyph.clone() } else { g.clone() } for g in q.emoji_pins] })
+        p.changes += 1
+        return
+    }
+}

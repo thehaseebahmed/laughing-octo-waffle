@@ -220,4 +220,4 @@ pub fn head_of(text: str, most: u64) -> str {
     text[0..end].clone()
 }
 
-priv fn sooner(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+fn sooner(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }

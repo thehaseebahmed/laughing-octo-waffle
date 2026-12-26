@@ -124,6 +124,21 @@ here, over Tailscale. `docs/companion.md` has the whole design, the phone app in
 - **What runs while hidden.** The loop wakes for the sync's sockets, and every five seconds for pings and redials.
 - `peers.json`, beside `memory.json`, holds this device's id and each paired device's key. Only its owner can read it.
 
+## Emoji and symbols
+
+`core/emoji.blood` reads the table and searches it, `core/emoji_screen.blood` is the screen, and `core/grid.blood` moves
+through its cells. `scripts/make-emoji-table.py` makes the table from Unicode's own files.
+
+- **The system draws every glyph.** Blood's `ui` draws letters in one colour, and on Linux it showed boxes, outlines and
+  families that fall apart. So `platform/native/glyphs_*` asks Core Text, DirectWrite, or Pango with Cairo for a picture.
+- **Never on the window's thread.** One thread draws and sleeps in between. A cell is empty until its picture is there.
+- **Only what is on the panel.** A window has room for 256 pictures, so `app/glyphs.blood` keeps 140, lets the oldest go,
+  and gives all of them back when the panel hides.
+- **Linux loads Pango and Cairo when they are there.** Without them it draws the letters like any text.
+- **Used often** is by when, two rows of it. In a search, use decides only between two that match equally well.
+- **The history and the pins** are in `memory.json`. A pin that the table does not know is kept there and not shown.
+- Switched off, the command is gone and the table is let go. It is read when the screen opens, never before.
+
 ## File search
 
 It is off until somebody switches it on. Then Orlok starts itself once more as `orlok index`, a program that goes

@@ -48,6 +48,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
 | **Clipboard history** | Tab. Return pastes what you pick into the app you came from |
 | **Clipboard sync** | `Pair a Device`. What you copy goes to your phone and your other computers on your Tailscale network, and theirs comes here. Off until you turn it on |
+| **Emoji and symbols** | `Search Emoji & Symbols`, then `rocket` or `:+1:`. Return pastes it, and the main key with a period pins it |
 | **Find files** | `Search Files`. By name, and off until you switch it on |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |
 | **Quicklinks** | `New Quicklink`. Your own names for addresses, folders and searches, with `{argument}`, `{clipboard}` and `{date}` in them |
@@ -63,8 +64,9 @@ and with a comma it opens the settings.
 
 ## Settings
 
-The settings window has the shortcut, the theme, other names for apps and system settings pages, what to leave out of
-the search and how numbers are written. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
+The settings window has the shortcut, the theme, the style, other names for apps and system settings pages, what to leave out of
+the search, how numbers are written and the skin tone of emoji. The style is Orlok's own, or one after Apple's Liquid Glass,
+Microsoft's Fluent or Google's Material. Everything counts at once. It is also one file, if you prefer that: `orlok settings` prints where it is.
 
 ```json
 {

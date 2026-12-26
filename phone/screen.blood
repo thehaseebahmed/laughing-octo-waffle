@@ -113,7 +113,7 @@ priv fn style_of(mut v: ui.View<phone.Msg>, face: view.Face, size: f32, ink: u32
 }
 
 pub fn draw(m: phone.Model, mut v: ui.View<phone.Msg>) {
-    let c = view.Colors.of(m.theme)
+    let c = view.Colors.of(.Orlok, m.theme)
     let ground = v.style(ui.Style { bg: .Some(view.solid(c.ground)) })
     let title = phone.style_of(mut v, .Bold, 28.0, c.ink)
     let head = phone.style_of(mut v, .Bold, 13.0, c.ink_dim)
