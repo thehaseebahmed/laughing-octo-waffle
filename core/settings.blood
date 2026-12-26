@@ -82,11 +82,13 @@ pub struct Settings {
     pub ai: bool = false
     pub ai_keeps_chats: bool = true
     pub ai_pi: core.PiChoice = .Ask
+    /// The model chosen in Orlok, as Pi's provider and id with a slash between them. Empty leaves it to Pi.
+    pub ai_model: str = ""
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 41] = [
+const KEYS: [(str, str); 42] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -94,7 +96,7 @@ const KEYS: [(str, str); 41] = [
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
-    ("ai", "enabled"), ("ai", "keepsChats"), ("ai", "pi")
+    ("ai", "enabled"), ("ai", "keepsChats"), ("ai", "pi"), ("ai", "model")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -242,6 +244,7 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "ai.enabled" => s.ai = v.as_bool() ?? return .Useless
         "ai.keepsChats" => s.ai_keeps_chats = v.as_bool() ?? return .Useless
         "ai.pi" => s.ai_pi = match v.as_str() ?? "" { "ask" => .Ask, "own" => .Own, "linked" => .Linked, _ => return .Useless }
+        "ai.model" => s.ai_model = if v is .Null { "" } else { core.model_named(v.as_str() ?? return .Useless) ?? return .Useless }
         _ => return .Unknown
     }
     .Taken
@@ -335,6 +338,7 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "ai.enabled" => "${s.ai}"
         "ai.keepsChats" => "${s.ai_keeps_chats}"
         "ai.pi" => match s.ai_pi { .Ask => "\"ask\"", .Own => "\"own\"", .Linked => "\"linked\"" }
+        "ai.model" => if s.ai_model.is_empty() { "null" } else { std.json.encode(s.ai_model) }
         "emoji.columns" => "${s.emoji_columns}"
         "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {

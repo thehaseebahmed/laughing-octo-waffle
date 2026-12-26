@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 41 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 42 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -770,6 +770,8 @@ while IFS= read -r line; do
       printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"A stand-in answer."}}\n'
       printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"A stand-in answer."}],"stopReason":"stop"}}\n'
       printf '{"type":"agent_settled","aborted":false}\n' ;;
+    *'"type":"get_available_models"'*)
+      printf '{"id":"%s","type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"echo-one","name":"Echo One","provider":"fake"},{"id":"echo-two","name":"Echo Two","provider":"fake"}]}}\n' "$id" ;;
     *) printf '{"id":"%s","type":"response","command":"other","success":true}\n' "$id" ;;
   esac
 done
@@ -804,6 +806,13 @@ sleep 0.5; shot 82-chat-answered
 xdotool type --delay 20 "and more"; xdotool key Return
 until_true 50 heard '"message":"and more"' || { cat "$out/pi-heard.txt"; fail "Return did not send the follow-up"; }
 sleep 0.5; shot 83-chat-follow-up
+# The actions open the models that Pi offers, and Return uses one: in Pi, and in the file.
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "model"; xdotool key Return
+until_true 50 heard '"type":"get_available_models"' || { cat "$out/pi-heard.txt"; fail "the models were not asked of Pi"; }
+sleep 0.5; shot 84-ai-models
+xdotool type --delay 20 "two"; sleep 0.3; xdotool key Return
+until_true 50 ai_is model '"fake/echo-two"' || { cat "$set"; fail "the chosen model is not in the file"; }
+until_true 50 heard '"type":"set_model","provider":"fake","modelId":"echo-two"' || { cat "$out/pi-heard.txt"; fail "Pi was not told to use the chosen model"; }
 xdotool key ctrl+shift+c
 until_true 10 copied "A stand-in answer." || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the answer"
 "$bin" quit; ended 0 quit

@@ -16,7 +16,7 @@ pub struct AiView {
 
 /// What a press in the AI tab asks the app to do.
 @derive(Copy, Eq, Show)
-pub enum AiAsk { UseFound, SetUp, Cancel, Update, Remove, DeleteChats, OpenSite }
+pub enum AiAsk { UseFound, SetUp, Cancel, Update, Remove, DeleteChats, OpenSite, ChooseModel }
 
 pub fn ai_ask(setting: core.Setting) -> core.AiAsk {
     match setting {
@@ -26,6 +26,7 @@ pub fn ai_ask(setting: core.Setting) -> core.AiAsk {
         .AiRemove => .Remove
         .AiDeleteChats => .DeleteChats
         .AiCredit => .OpenSite
+        .AiModel => .ChooseModel
         _ => .SetUp
     }
 }
@@ -49,6 +50,8 @@ pub fn Settings.ai_groups(s: core.Settings, p: core.Preferences) -> Vec<core.Gro
         let rows = core.ai_set_up_rows(a, p.sure)
         if !rows.is_empty() { out.push(core.Group { title: if a.stage == .Ready { "Pi" } else { "Set-up" }, rows }) }
         if a.stage == .Ready {
+            let model = if s.ai_model.is_empty() { "Pi's own choice, until you pick one." } else { s.ai_model.clone() }
+            out.push(core.Group { title: "Model", rows: [core.Row { setting: .AiModel, title: "Model", note: model, control: .Press { label: "Choose…", able: true } }] })
             out.push(core.Group { title: "Chats", rows: [
                 core.Row { setting: .AiKeepsChats, title: "Keep chats", note: "On this computer, so that earlier chats can be opened again.", control: .Switch { on: s.ai_keeps_chats } }
                 core.Row { setting: .AiDeleteChats, title: "Delete all chats", control: .Press { label: if p.sure { "Really delete?" } else { "Delete…" }, able: true } }

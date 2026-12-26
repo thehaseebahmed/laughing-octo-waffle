@@ -12,6 +12,8 @@ pub enum ChatAsk {
     Retry
     CopyAnswer
     CopyAll
+    /// Opens the list of models.
+    Models
 }
 
 /// Whether Tab in the launcher asks a model: AI is on, and Orlok has a Pi to ask.
@@ -49,6 +51,7 @@ pub fn Palette.chat_do(mut p: core.Palette, ask: core.ChatAsk) -> core.Outcome {
         .Retry => if p.chat.retry() is .Some(line) { p.to_pi.push(line); p.chat_lift = 0.0 }
         .CopyAnswer => if p.last_answer() is .Some(text) { return .Copy { text } }
         .CopyAll => if !p.chat.turns.is_empty() { return .Copy { text: p.chat.transcript() } }
+        .Models => p.open_models()
     }
     .None
 }
@@ -75,6 +78,7 @@ fn Palette.chat_menu(p: core.Palette) -> core.Menu {
     if !p.chat.turns.is_empty() { items.push(core.MenuItem { title: "Copy Chat", action: .Chat { ask: .CopyAll } }) }
     // Pi takes a new chat only once the answer has stopped.
     if !busy && !p.chat.turns.is_empty() { items.push(core.MenuItem { title: "New Chat", action: .Chat { ask: .Fresh }, chord: .Some(Chord.main("N")), starts_section: items.len() > 0 }) }
+    items.push(core.MenuItem { title: "Change Model…", action: .Chat { ask: .Models }, detail: p.model_in_use(), starts_section: items.len() > 0 })
     core.Menu { header: "Chat", items }
 }
 

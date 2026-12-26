@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models }
 
-pub const SAMPLES: [view.Sample; 73] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions]
+pub const SAMPLES: [view.Sample; 74] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -83,6 +83,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .ChatAnswering => "chat-answering"
         .ChatFailed => "chat-failed"
         .ChatActions => "chat-actions"
+        .Models => "ai-models"
     }
 }
 
@@ -95,6 +96,17 @@ const LONG: [str; 2] = [
 ]
 
 const SAMPLE_NOW: f64 = 2000000000.0
+
+/// What Pi might offer someone with two keys and Ollama running.
+const SAMPLE_MODELS: [core.PiModel; 7] = [
+    core.PiModel { provider: "anthropic", id: "claude-sonnet-5", name: "Claude Sonnet 5" }
+    core.PiModel { provider: "anthropic", id: "claude-haiku-5", name: "Claude Haiku 5" }
+    core.PiModel { provider: "anthropic", id: "claude-opus-5", name: "Claude Opus 5" }
+    core.PiModel { provider: "openai", id: "gpt-6", name: "GPT-6" }
+    core.PiModel { provider: "openai", id: "gpt-6-mini", name: "GPT-6 mini" }
+    core.PiModel { provider: "ollama", id: "llama4:8b", name: "llama4:8b" }
+    core.PiModel { provider: "ollama", id: "qwen3:14b", name: "qwen3:14b" }
+]
 
 /// A chat that has gone on for a while: more than fits, with an answer of several paragraphs at the end.
 const SAMPLE_CHAT: [core.ChatTurn; 5] = [
@@ -324,6 +336,16 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if s == .ChatAnswering { p.chat.turns[last].answer = "Press Tab in the launcher, type your question and"; p.chat.turns[last].asked = .Answering }
             if s == .ChatFailed { p.chat.turns[last].answer = ""; p.chat.turns[last].asked = .Failed { why: .Service { said: "401: Incorrect API key provided" } } }
             if s == .ChatActions { let _ = p.on(.Query { text: "and on Windows?" }); let _ = p.on(.ToggleActions) }
+        }
+        .Models => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.settings.ai_model = "anthropic/claude-sonnet-5"
+            p.open_models()
+            p.to_pi = []
+            p.chat.models = SAMPLE_MODELS.to_vec()
+            p.chat.models_state = .Known
+            p.arrange()
         }
         .Windows | .WindowsSearch | .WindowsPermission => {
             p.settings.windows = true
