@@ -45,7 +45,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Calculate** | `20% off 1,249`, `72 f to c`, `5'10" in cm`, `average of 3, 9 and 12` |
 | **Dates and places** | `days until christmas`, `9:15 to 17:45`, `time in tokyo`, `5pm london in sf` |
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
-| **Clipboard history** | Tab. Return pastes what you pick into the app you came from |
+| **Clipboard history** | Tab. Return pastes what you pick into the app you came from, pictures included |
 | **Colours** | `#FF5733` or `rgb(255 87 51)`. The actions copy it as hex, `rgba()`, `hsl()` or `oklch()` |
 | **Find files** | `Search Files`. By name, and off until you switch it on |
 | **Search the web** | Anything you type. Google, Wikipedia and YouTube are under the results |

@@ -15,7 +15,8 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
             defer sh.close()
             let scene = ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H)
             let icons = made_up(p, mut sh)
-            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, icons, look, mut v) })
+            let pictures = made_up_pictures(p, mut sh)
+            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, icons, pictures, look, mut v) })
             let _ = sh.present_offscreen(mut scene, kind, false)
             if !save(mut sh, dir, s.name(), theme) { return .None }
             written += 1
@@ -58,6 +59,18 @@ priv fn made_up(p: core.Palette, mut sh: ui.Window) -> Vec<ui.ImageId> needs { u
     for i in 0..p.entries.len() {
         let pixels = view.sample_icon(i, p.entries[i])
         out.push(if pixels is .Some(rgba) { sh.upload_image(rgba, view.ICON_SIDE, view.ICON_SIDE) } else { ui.ImageId.none() })
+    }
+    out
+}
+
+/// The copied pictures of a sample screen, made up as small copies are.
+priv fn made_up_pictures(p: core.Palette, mut sh: ui.Window) -> Vec<view.Shown> needs { ui.WindowHost } {
+    let out: Vec<view.Shown> = []
+    for c in p.clips.all {
+        if c.picture.is_empty() { continue }
+        let size = view.fitted_size(c.width, c.height, view.SAMPLE_PICTURE_SIDE.to_f32(), view.SAMPLE_PICTURE_SIDE.to_f32())
+        let (w, h) = (size.w.to_u64(), size.h.to_u64())
+        out.push(view.Shown { name: c.picture.clone(), image: sh.upload_image(view.sample_picture(w, h), w, h) })
     }
     out
 }

@@ -29,6 +29,9 @@ pub enum Command {
     Rates { from: str }
     /// Draw every sample screen to PNG files in `dir`, with no window.
     Pictures { dir: str }
+    /// Make a copied picture ready in the clips folder, and write what it became into `answer`. The running copy starts
+    /// this, so that it never decodes a picture on the window's thread.
+    Picture { from: str, folder: str, answer: str }
     /// Print why the arguments make no sense, and fail.
     Refused { why: str }
 }
@@ -70,6 +73,7 @@ pub fn Command.parse(args: [str]) -> core.Command {
     if args[0] == "files" && args.len() > 1 { return .Files { query: joined_words(args[1..args.len()]) } }
     if args[0] == "files" { return .Refused { why: "files needs words to look for" } }
     if args[0] == "rates" && args.len() == 2 && is_address(args[1]) { return .Rates { from: args[1].clone() } }
+    if args[0] == "picture" { return if args.len() == 4 { .Picture { from: args[1].clone(), folder: args[2].clone(), answer: args[3].clone() } } else { .Refused { why: "picture needs a file, a folder and a file to answer in" } } }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
     if args.len() < want { return .Refused { why: "pictures needs a folder" } }
     if args.len() > want { return .Refused { why: "unexpected '${args[want]}'" } }

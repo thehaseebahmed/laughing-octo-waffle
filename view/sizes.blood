@@ -106,3 +106,6 @@ pub const SWATCH_H: f32 = 130.0
 pub const CARD_SWATCH_W: f32 = 108.0
 pub const CARD_SWATCH_H: f32 = 64.0
 pub const CHECKER: f32 = 5.0
+
+/// A copied picture in the preview: at most this high, and as wide as the pane allows.
+pub const PICTURE_H: f32 = 260.0

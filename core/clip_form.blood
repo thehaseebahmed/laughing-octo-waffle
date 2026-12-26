@@ -3,17 +3,18 @@
 namespace core
 
 @derive(Copy, Eq, Show)
-pub enum Form { Prose, Colour, Link, Email }
+pub enum Form { Prose, Picture, Colour, Link, Email }
 
 @derive(Copy, Eq, Show)
-pub enum ClipFilter { All, Text, Colours, Links, Emails }
+pub enum ClipFilter { All, Text, Images, Colours, Links, Emails }
 
-pub const CLIP_FILTERS: [core.ClipFilter; 5] = [.All, .Text, .Colours, .Links, .Emails]
+pub const CLIP_FILTERS: [core.ClipFilter; 6] = [.All, .Text, .Images, .Colours, .Links, .Emails]
 
 pub fn ClipFilter.title(f: core.ClipFilter) -> str {
     match f {
         .All => "All Types"
         .Text => "Text Only"
+        .Images => "Images Only"
         .Colours => "Colors Only"
         .Links => "Links Only"
         .Emails => "Emails Only"
@@ -25,19 +26,21 @@ pub fn ClipFilter.nothing(f: core.ClipFilter) -> str {
     match f {
         .All => "Nothing copied yet"
         .Text => "No text in the clipboard history"
+        .Images => "No images in the clipboard history"
         .Colours => "No colors in the clipboard history"
         .Links => "No links in the clipboard history"
         .Emails => "No email addresses in the clipboard history"
     }
 }
 
-fn ClipFilter.lets(f: core.ClipFilter, text: str) -> bool {
+pub fn ClipFilter.lets(f: core.ClipFilter, form: core.Form) -> bool {
     match f {
         .All => true
-        .Text => Form.of(text) == .Prose
-        .Colours => Form.of(text) == .Colour
-        .Links => Form.of(text) == .Link
-        .Emails => Form.of(text) == .Email
+        .Text => form == .Prose
+        .Images => form == .Picture
+        .Colours => form == .Colour
+        .Links => form == .Link
+        .Emails => form == .Email
     }
 }
 

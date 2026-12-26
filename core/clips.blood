@@ -66,6 +66,12 @@ fn Palette.filter_menu(p: core.Palette) -> core.Menu {
 fn Palette.use_clip(mut p: core.Palette, action: core.Action) -> core.Outcome {
     let c = p.chosen_clip() ?? return .None
     if action != .PasteKeep { p.clips.promote(c.id, p.now) }
+    if !c.picture.is_empty() {
+        return match action {
+            .CopyClip => .CopyPicture { name: c.picture.clone() }
+            _ => .PastePicture { name: c.picture.clone(), stay: action == .PasteKeep }
+        }
+    }
     match action {
         .CopyClip => .Copy { text: c.text.clone() }
         _ => .Paste { text: c.text.clone(), stay: action == .PasteKeep }
@@ -100,8 +106,30 @@ pub fn Palette.copied(mut p: core.Palette, text: str, app: str) {
     if chosen is .Some(c) { p.select_clip(c.id) } else { p.land() }
 }
 
-/// Forgets everything but what is pinned.
+/// A picture was copied, and made ready under this name. The search and the selected row stay where they are.
+pub fn Palette.copied_picture(mut p: core.Palette, name: str, width: u64, height: u64, app: str) {
+    if !p.settings.clipboard || p.settings.clipboard_ignores.contains(app) { return }
+    let chosen = p.chosen_clip()
+    if !p.clips.add_picture(name, width, height, app, p.now) || p.mode != .Clipboard { return }
+    p.arrange()
+    if chosen is .Some(c) { p.select_clip(c.id) } else { p.land() }
+}
+
+/// The pictures whose rows touch the panel now, and the selected one first, for whoever draws them.
+pub fn Palette.pictures_in_view(p: core.Palette) -> Vec<str> {
+    let out: Vec<str> = []
+    if p.mode != .Clipboard { return out }
+    if p.chosen_clip() is .Some(c) && !c.picture.is_empty() { out.push(c.picture.clone()) }
+    for placed in p.lines() {
+        let top = core.HEADER_H + placed.top - p.scroll
+        if placed.line is .Row { entry, .. } && top + placed.height > 0.0 && top < core.PANEL_H && !p.clips.all[entry].picture.is_empty() { out.push(p.clips.all[entry].picture.clone()) }
+    }
+    out
+}
+
+/// Forgets everything but what is pinned. A picture that is still being made ready from before is not kept.
 pub fn Palette.clear_clips(mut p: core.Palette) {
+    p.clears += 1
     p.clips.clear(false)
     if p.mode == .Clipboard { p.arrange(); p.land() }
 }
@@ -131,10 +159,11 @@ fn Palette.switch_screen(mut p: core.Palette) {
 pub fn Palette.clip_facts(p: core.Palette, c: core.Clip) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     if !c.app.is_empty() { out.push(("Source", c.app.clone())) }
-    let form = Form.of(c.text)
-    out.push(("Type", match form { .Prose => "Text", .Colour => "Color", .Link => "Link", .Email => "Email address" }))
-    // A colour's length is not what anybody came for.
-    if form != .Colour {
+    let form = c.form()
+    out.push(("Type", match form { .Prose => "Text", .Picture => "Image", .Colour => "Color", .Link => "Link", .Email => "Email address" }))
+    if form == .Picture { out.push(("Dimensions", "${p.place.numbers.write(core.grouped(c.width))} × ${p.place.numbers.write(core.grouped(c.height))}")) }
+    // A colour's length is not what anybody came for, and a picture has none.
+    if form != .Colour && form != .Picture {
         out.push(("Characters", p.place.numbers.write(core.grouped(core.letters_in(c.text)))))
         out.push(("Words", p.place.numbers.write(core.grouped(c.text.split_whitespace().len()))))
     }
