@@ -8,6 +8,12 @@ pub const MENU_PLACEHOLDER: str = "Search for actions…"
 /// pictures that are drawn already, and `glyphs` the pictures of emoji.
 pub fn launcher(p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], look: view.Look, mut v: ui.View<core.Event>) {
     let panel = view.open_panel(mut v, look)
+    // The compact bar is the search field alone.
+    if p.compact() {
+        v.col("bars", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v => header(mut v, p, look) }
+        v.end(move panel)
+        return
+    }
     list(mut v, p, icons, pictures, glyphs, look)
     fades(mut v, p, look)
     v.col("bars", ui.Box { w: .Fill, h: .Fill }) { mut v =>

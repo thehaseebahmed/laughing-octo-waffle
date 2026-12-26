@@ -4,6 +4,8 @@ namespace core
 
 pub const PANEL_W: f32 = 750.0
 pub const PANEL_H: f32 = 475.0
+/// The compact bar: only the search field, until something is typed.
+pub const COMPACT_H: f32 = 56.0
 
 /// The search row and the footer float over the list, which runs the panel's whole height.
 pub const HEADER_H: f32 = 46.0
@@ -26,3 +28,11 @@ pub const GRID_HEAD_H: f32 = 38.0
 
 /// The part of the list that no bar covers.
 pub const BAND_H: f32 = core.PANEL_H - core.HEADER_H - core.FOOTER_H
+
+/// Whether the launcher shows only its search field: the compact bar is on, nothing is typed, and nothing else is open.
+pub fn Palette.compact(p: core.Palette) -> bool {
+    p.settings.compact && !p.expanded && p.mode == .Launcher && p.query.is_empty() && p.menu is .None && p.question is .None && p.form is .None && p.below.is_empty()
+}
+
+/// How high the panel is now. It grows downwards, so its top edge stays where it is.
+pub fn Palette.height(p: core.Palette) -> f32 { if p.compact() { core.COMPACT_H } else { core.PANEL_H } }

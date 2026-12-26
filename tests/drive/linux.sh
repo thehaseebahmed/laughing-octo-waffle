@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 32 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 33 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -542,6 +542,19 @@ until_true 50 front QuitMe || fail "the app to force to quit did not open"
 again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 'force'; sleep 0.2; xdotool key Return
 until_true 60 ended_pid $first || fail "Force Quit did not end the app"
 rm "$XDG_DATA_HOME/applications/quitme.desktop"
+# The compact bar: the search field alone, 56 high, which grows downwards once something is typed.
+edit 's["appearance"]["compactMode"] = True'; sleep 1
+panel() { xdotool search --onlyvisible --name '^Orlok$' | head -1; }
+high() { eval "$(xdotool getwindowgeometry --shell "$(panel)")"; [ "$HEIGHT" = "$1" ]; }
+again; until_true 30 high 56 || fail "the compact bar is not 56 high"
+eval "$(xdotool getwindowgeometry --shell "$(panel)")"; top=$Y; shot 59-compact
+xdotool type --delay 30 'ca'; until_true 30 high 475 || fail "typing did not open the whole panel"
+eval "$(xdotool getwindowgeometry --shell "$(panel)")"; [ "$Y" = "$top" ] || fail "the top edge moved from $top to $Y as it grew"
+shot 60-compact-search
+xdotool key Escape; until_true 30 high 56 || fail "Escape did not go back to the compact bar"
+xdotool key Down; until_true 30 high 475 || fail "the down arrow did not open the compact bar"
+xdotool key Escape Escape; until_true 30 gone || fail "the second Escape did not hide it"
+edit 's["appearance"]["compactMode"] = False'; sleep 1
 again; xdotool type --delay 30 'new quicklink'; sleep 0.2; xdotool key Return; sleep 0.3; xdotool key Return; sleep 0.2; shot 43-quicklink-form-empty
 xdotool type --delay 30 'https://example.com/?q={argument}'; xdotool key Tab; xdotool type --delay 30 'Mail Archive'; sleep 0.2; shot 44-quicklink-form
 xdotool key Return; until_true 30 [ -e "$links" ] || fail "the quicklink was not written down"

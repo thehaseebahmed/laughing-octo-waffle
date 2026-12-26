@@ -132,6 +132,8 @@ pub struct Palette {
     pub running: Vec<str> = []
     /// For each app the system gives a file for: its id, and the file to show in the file manager.
     pub places: Vec<(str, str)> = []
+    /// The down arrow opened the compact bar, though nothing is typed.
+    pub expanded: bool = false
 }
 
 pub enum Event {
@@ -279,6 +281,7 @@ pub fn Palette.reset(mut p: core.Palette) {
     p.question = .None
     p.hover = false
     p.scroll = 0.0
+    p.expanded = false
     p.arrange()
     p.selected = 0
 }
@@ -286,6 +289,8 @@ pub fn Palette.reset(mut p: core.Palette) {
 /// Opens again with the last search still there.
 pub fn Palette.resume(mut p: core.Palette) {
     p.menu = .None
+    // Opening with an empty search goes back to the compact bar.
+    if p.query.is_empty() { p.expanded = false }
     p.question = .None
     p.hover = false
     let selected = p.entry_at(p.selected)
@@ -831,6 +836,9 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
                 let count = (p.menu_content() ?? return .None).items.len()
                 let next = core.stepped(open.selected, count, down)
                 p.menu = .Some(core.OpenMenu { selected: next, ..open })
+            } else if p.compact() {
+                // The down arrow opens the bar. The up arrow has nothing above to go to.
+                if down { p.expanded = true }
             } else if p.mode == .Emoji {
                 p.step_cell(if down { .Down } else { .Up })
             } else {
@@ -839,18 +847,21 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
                 p.follow()
             }
         }
+        // The compact bar shows no row, so Return has nothing to open.
         .Side { right } => if p.mode == .Emoji && p.menu is .None { p.step_cell(if right { .Right } else { .Left }) }
         .Zoom { zoom } => return p.do_action(.Zoom { zoom })
-        .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else { p.run() }
+        .Activate => return if p.menu.clone() is .Some(open) { p.pick_menu_item(open.selected) } else if p.compact() { .None } else { p.run() }
         .Escape => {
             if p.menu is .None && p.caret() is .Some { p.asked = .None; return .None }
             let menu_query: str = if p.menu.clone() is .Some(open) { open.query } else { "" }
             match Escape.resolve(p.menu is .Some, menu_query, p.query, !p.below.is_empty()) {
                 .ClearMenuQuery => return p.on(.MenuQuery { text: "" })
                 .CloseMenu => p.menu = .None
-                .ClearQuery => p.set_query("")
+                // One press goes back to the compact bar, whether typing or the down arrow opened it.
+                .ClearQuery => { p.expanded = false; p.set_query("") }
                 .Back => { let _ = p.pop() }
                 .Hide => {
+                    if p.settings.compact && p.expanded && p.mode == .Launcher { p.expanded = false; return .None }
                     if p.settings.escape_forgets { p.reset() }
                     return .Hide
                 }

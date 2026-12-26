@@ -59,6 +59,7 @@ and with a comma it opens the settings. Control with N or J moves down and with 
 Control is the main key and already does something else with that letter: K for the actions, N for a new quicklink and P for the filter.
 Several lines pasted into the search become one.
 An app that runs has a dot beside its name, and its actions can restart it, quit it or force it to quit.
+In the settings, Window mode can be Compact: then only the search field shows until you type or press the down arrow.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="tests/pictures/linux/money-light.png">

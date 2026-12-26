@@ -15,9 +15,9 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
         for s in screens {
             let p = s.palette()
             p.dark = theme is .Dark
-            let sh = blank(core.PANEL_W, core.PANEL_H, theme, fonts) ?? return .None
+            let sh = blank(core.PANEL_W, p.height(), theme, fonts) ?? return .None
             defer sh.close()
-            let scene = ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H)
+            let scene = ui.Scene.open<core.Event>(512, core.PANEL_W, p.height())
             let icons = made_up(p, mut sh)
             let pictures = made_up_pictures(p, mut sh)
             let glyphs = app.Glyphs {}

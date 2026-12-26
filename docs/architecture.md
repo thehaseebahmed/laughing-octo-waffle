@@ -183,6 +183,13 @@ that can be filled in is handed to it. What it cannot understand stays as it was
   clipboard nor the clock.
 - Three searches are there until somebody changes one. Nothing is sent before Return.
 
+## The compact bar
+
+With `appearance.compactMode`, `Palette.compact` says when only the search field shows: nothing typed, nothing else open,
+and the down arrow not pressed since the launcher opened. `Palette.height` is then 56, and the panel's window takes that
+height. Blood places a floating panel by its top edge again whenever its height changes, so the top edge stays put. One
+Escape goes back to the compact bar and the next hides it. Return does nothing there, since no row shows.
+
 ## Apps that run
 
 `core/app_actions.blood` gives an app's row Show in Folder (the main key and Return), and, only while the app runs,
