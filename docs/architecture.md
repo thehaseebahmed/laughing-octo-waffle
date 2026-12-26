@@ -288,6 +288,21 @@ part that panels, the taskbar, the menu bar and the Dock leave free.
 | Linux, X11 | `_NET_ACTIVE_WINDOW`, its place with `_NET_FRAME_EXTENTS`, RandR monitors cut to `_NET_WORKAREA` | out of maximized, then `_NET_MOVERESIZE_WINDOW` from a pager, and up to 0.4 s for the window manager to answer |
 | Linux, Wayland | none: no app may move another's windows, so the commands are hidden | |
 
+## How fast windows move, for tiling
+
+`spikes/moves` (`out/moves.exe`) moves up to six open windows ten times each, one after another as a layout would, and
+prints how long each move took and how long a round of six took. The drives run it after they open their windows, and
+it only prints. The numbers decide the limits of tiling (#65): a round of six has to be in place within 50 ms.
+
+| System | One move | A round of six | Where |
+| --- | --- | --- | --- |
+| Linux, X11 | 1.5 ms, a terminal 8 ms | 16 ms | Xvfb and Openbox, five `xmessage` windows and one `xterm` |
+| macOS | | | the CI Mac, from its drive's log |
+| Windows | | | the CI machine, from its drive's log |
+
+A move counts until the window is where it was sent, or on X11 until it has stood still for 5 ms, since a terminal keeps
+to whole letters and never lands exactly.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
