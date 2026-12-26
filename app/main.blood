@@ -924,7 +924,7 @@ const WORD_WAIT: f64 = 0.09
 /// The dictionary's screen: looks up the word that has no page yet, away from the window, once typing has rested. An
 /// answer for a word that is no longer typed is dropped, and the page before stays until the next one is there.
 priv fn State.tend_words(mut s: State, move busy: Option<platform.Defining>, mut r: ui.app.Runner<Win, Msg>) -> Option<platform.Defining> needs { platform.Words, std.sys.Process, std.sys.Fs, std.sys.Clock, ui.WindowHost } {
-    if s.words_able is .None && !s.demo { s.words_able = .Some(platform.Words.able() > 0) }
+    if s.words_able is .None && !s.demo { s.words_able = .Some(platform.dictionary_able()) }
     s.palette.settings.dictionary_able = s.words_able ?? false
     let wanted: Option<str> = if s.panel.shown { s.palette.wanted_word() } else { .None }
     match move busy {
@@ -1338,9 +1338,9 @@ enum Way {
 }
 
 /// `orlok define`: prints what the system's dictionaries say a word means, or writes their answer for the running copy.
-priv fn define(term: str, into: str) -> u8 needs { platform.Words, std.sys.Stdio, std.sys.Fs } {
+priv fn define(term: str, into: str) -> u8 needs { platform.Words, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
     if !into.is_empty() { return if platform.write_definition(term, into) { 0 } else { 1 } }
-    if platform.Words.able() == 0 { say("${core.SLUG}: this system has no dictionary that ${core.NAME} can read yet"); return 1 }
+    if !platform.dictionary_able() { say("${core.SLUG}: no dictionary was found beside the program"); return 1 }
     let m = core.meaning_of_answer(term, platform.define(term)) ?? { say("No definition found"); return 1 }
     answer(m.text())
 }

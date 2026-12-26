@@ -95,17 +95,20 @@ test "a late answer is dropped, and the page before stays until the next one is 
     assert !p.take_meaning("kiwi", .Some(words_meaning("kiwi")))
 }
 
-test "Return copies the page that is shown, and the main key with Return opens the system's dictionary" {
+test "Return copies the page that is shown, and on a Mac the main key with Return opens Dictionary.app" {
     let p = words_palette()
     p.push(.Dictionary)
     p.set_query("café au lait")
     assert p.on(.Activate) == .None
     let _ = p.take_meaning("café au lait", .Some(words_meaning("café au lait")))
     assert p.on(.Activate) == .Copy { text: "café au lait\na café au lait" }
-    let open = p.on(.UseAnswer)
+    let open = p.open_meaning_on(.Mac)
     let .OpenLink { link, values } = open else { assert false; return }
     assert p.leads_to(link, values, []) == .Ok((.App, "dict://caf%C3%A9%20au%20lait"))
-    let _ = p.on(.ToggleActions)
-    let menu = p.menu_content() ?? return
-    assert menu.header == "café au lait" && [i.title.clone() for i in menu.items] == ["Copy Definition", "Open in Dictionary"]
+    // WordNet has no app of its own.
+    assert p.open_meaning_on(.Linux) == .None && p.open_meaning_on(.Windows) == .None
+    let mac = p.meaning_menu_on(.Mac) ?? return
+    assert mac.header == "café au lait" && [i.title.clone() for i in mac.items] == ["Copy Definition", "Open in Dictionary"]
+    let other = p.meaning_menu_on(.Linux) ?? return
+    assert [i.title.clone() for i in other.items] == ["Copy Definition"]
 }

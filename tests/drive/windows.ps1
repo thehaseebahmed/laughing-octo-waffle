@@ -426,6 +426,13 @@ Open-To-Type; Press 0x1B
 Open-Emoji; $null = Shot "63-emoji-pinned"
 Press 0x0D; Arrived "$rocket$rocket"; Pinned "the pin is gone after a restart"
 $paper.Kill()
+# The dictionary: WordNet, which comes in the package. Return copies the page that the command line prints too.
+Reopen; [System.Windows.Forms.SendKeys]::SendWait("define word"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("bank"); Start-Sleep -Milliseconds 1000; $null = Shot "78-dictionary"
+$page = (& $Bin define bank) -join "`n"
+if ($LASTEXITCODE -ne 0) { Fail "the command line found no page for bank" }
+Press 0x0D; Start-Sleep -Milliseconds 500
+if (((Get-Clipboard) -join "`n") -ne $page) { Fail "the clipboard has '$((Get-Clipboard) | Select-Object -First 3)' and not the page for bank" }
 function Until-True($test, $why) { for ($i = 0; $i -lt 100; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; $null = Shot "failed"; Fail $why }
 # A picture: kept with a small copy, and put back on the clipboard byte for byte.
 $bitmap = New-Object System.Drawing.Bitmap 900, 500

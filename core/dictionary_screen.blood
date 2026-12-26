@@ -21,8 +21,9 @@ pub const DICTIONARY_BREAK: str = "\u{1e}"
 pub const PLAIN_BREAK: str = "\u{1d}"
 
 /// The page for a word from what the system answered: the first dictionary whose records read into blocks, else the
-/// plain text, else none.
+/// plain text, else none. An answer from WordNet says so with its first byte.
 pub fn meaning_of_answer(term: str, answer: str) -> Option<core.Meaning> {
+    if answer.starts_with(core.WORDNET_MARK) { return core.meaning_of_wordnet(term, answer) }
     let parts = answer.split(core.PLAIN_BREAK)
     let records = if parts.is_empty() { "" } else { parts[0].clone() }
     for group in records.split(core.DICTIONARY_BREAK) {
@@ -61,16 +62,21 @@ pub fn Palette.meaning_note(p: core.Palette) -> str {
     ""
 }
 
-/// The system's own dictionary on the word, with every dictionary that the person turned on there.
-fn Palette.open_meaning(p: core.Palette) -> core.Outcome {
+/// A Mac's Dictionary.app on the word, with every dictionary that the person turned on there. WordNet, elsewhere, has
+/// no app of its own to open.
+fn Palette.open_meaning(p: core.Palette) -> core.Outcome { p.open_meaning_on(core.this_system()) }
+
+pub fn Palette.open_meaning_on(p: core.Palette, system: core.System) -> core.Outcome {
     let m = p.chosen_meaning() ?? return .None
+    if system != .Mac { return .None }
     .OpenLink { link: "dict://{argument name=word}", values: [("word", m.term.clone())] }
 }
 
-fn Palette.meaning_menu(p: core.Palette) -> Option<core.Menu> {
+fn Palette.meaning_menu(p: core.Palette) -> Option<core.Menu> { p.meaning_menu_on(core.this_system()) }
+
+pub fn Palette.meaning_menu_on(p: core.Palette, system: core.System) -> Option<core.Menu> {
     let m = p.chosen_meaning() ?? return .None
-    .Some(core.Menu { header: m.term.clone(), items: [
-        core.MenuItem { title: "Copy Definition", action: .Run, chord: .Some(core.Chord.enter()) }
-        core.MenuItem { title: "Open in Dictionary", action: .UseAnswer, chord: .Some(core.Chord.main("⏎")) }
-    ] })
+    let items: Vec<core.MenuItem> = [core.MenuItem { title: "Copy Definition", action: .Run, chord: .Some(core.Chord.enter()) }]
+    if system == .Mac { items.push(core.MenuItem { title: "Open in Dictionary", action: .UseAnswer, chord: .Some(core.Chord.main("⏎")) }) }
+    .Some(core.Menu { header: m.term.clone(), items })
 }

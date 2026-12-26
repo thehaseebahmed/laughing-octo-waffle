@@ -40,11 +40,11 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | Clipboard history | Native | Native | Native | Partly | Text, pictures, files, and colours drawn as colours. Wayland outside GNOME keeps text only. In GNOME over XWayland |
 | Colours | Yes | Yes | Yes | Yes | A typed colour gets a card, and copies as hex, `rgba()`, `hsl()` or `oklch()` |
 | Quicklinks | Yes | Yes | Yes | Yes | Web addresses, folders and searches by name. What is selected cannot be filled in yet. Import and export through the system's own file window; on Linux zenity or kdialog, the desktop portal not yet |
-| Fallbacks under every search | Yes | Yes | Yes | Yes | Search Files, Define Word on a Mac, and quicklinks that take words, in an order of your own, each can be switched off. The shell command comes with its own issue |
+| Fallbacks under every search | Yes | Yes | Yes | Yes | Search Files, Define Word, and quicklinks that take words, in an order of your own, each can be switched off. The shell command comes with its own issue |
 | Snippets from the launcher | Yes | Yes | Yes | Yes | |
 | Snippets by typed keyword | Native | Native | Native | No | Wayland hides key events from other apps |
 | Paste into the previous app | Native | Native | Native | Partly | Wayland: sway, Hyprland, niri and others made with wlroots. Elsewhere it copies |
-| Dictionary | Native | No | No | No | `Define Word`, and a fallback under every search. Reads the dictionaries turned on in Dictionary.app, in another copy of the program, never on the window's thread. Each block of the page is drawn in one colour, and the copy keeps all of it. The Thesaurus switch is left out. Windows and Linux wait on the owner's choice of a word list, so the command is not there |
+| Dictionary | Native | Yes | Yes | Yes | `Define Word`, and a fallback under every search, looked up in another copy of the program, never on the window's thread. A Mac reads the dictionaries turned on in Dictionary.app. Windows and Linux read WordNet 3.0, English only, which comes in the package (15 MB), with its irregular forms and rules for plurals and tenses. Each block of the page is drawn in one colour, and the copy keeps all of it. The Thesaurus switch is left out |
 
 ## Commands and windows
 

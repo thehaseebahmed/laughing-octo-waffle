@@ -1,0 +1,2 @@
+# WordNet is read by byte offsets, so its files must keep their bytes on every system, line endings too.
+assets/wordnet/** -text

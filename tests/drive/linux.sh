@@ -394,6 +394,12 @@ emoji; shot 63-emoji-pinned
 xdotool key Return; until_true 30 pasted 🚀🚀 || { shot failed; fail "the app got '$(cat "$out/paper.txt")', so the rocket is not first after a restart"; }
 grep -q '"emoji_pins":\["🚀"\]' "$memory" || { cat "$memory"; fail "the pin is gone after a restart"; }
 kill $paper
+# The dictionary: WordNet, which comes in the package. Return copies the page that the command line prints too.
+summon; xdotool type --delay 30 'define word'; sleep 0.2; xdotool key Return; sleep 0.3
+xdotool type --delay 30 bank; sleep 1; shot 78-dictionary
+page=$("$bin" define bank) || fail "the command line found no page for bank"
+xdotool key Return; until_true 30 gone || fail "copying the page did not hide it"
+until_true 10 copied "$page" || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard | head -3)' and not the page for bank"
 "$bin" quit; ended 0 quit
 
 # The settings file: written at the first start, and followed from then on while the program runs.

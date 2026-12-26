@@ -89,6 +89,15 @@ authorization of the copyright holder.
 SPDX-License-Identifier: Unicode-3.0
 ```
 
+## WordNet
+
+The dictionary on Windows and Linux, in `assets/wordnet/`, is made by `scripts/make-wordnet.py` from WordNet 3.0 of
+Princeton University, <https://wordnet.princeton.edu>. Its license is in `assets/wordnet/WORDNET-LICENSE`, and goes with every copy:
+
+```text
+WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.
+```
+
 ## Blood
 
 The compiler, standard library and `ui` package come from
