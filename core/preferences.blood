@@ -454,7 +454,7 @@ pub fn no_calendar_note(on: core.System) -> str {
 
 pub fn calendar_note(on: core.System) -> str {
     match on {
-        .Mac => "This system's calendar cannot be read here yet."
+        .Mac => "A card before a meeting, Join Meeting and My Schedule. macOS asks first."
         .Linux => "A card before a meeting, Join Meeting and My Schedule, from GNOME's calendars."
         .Windows => "A card before a meeting, Join Meeting and My Schedule, from the .ics address in the settings file."
     }

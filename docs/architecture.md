@@ -285,7 +285,9 @@ repeat it does not know shows its first time only, never a wrong one.
 
 `core/calendar_screen.blood` puts it in the launcher: the card is one more kind of card, which only an empty search
 shows, as the calculator's only a typed one, so the flat selection still has one card at most. Join Meeting and My
-Schedule, one section a day. `platform/calendar.blood` says where the events come from: on Linux Evolution Data Server,
+Schedule, one section a day. `platform/calendar.blood` says where the events come from: on macOS EventKit
+(`platform/native/calendar_mac.m`, which hands back each occurrence of a repeating event as an event of its own, and
+says when the person did not allow it); on Linux Evolution Data Server,
 whose source registry lists the calendars that are switched on and whose calendar factory opens each one; on Windows
 an `.ics` address from the settings file, which the app fetches with curl every 15 minutes into the cache; and
 `ORLOK_CALENDAR` on any system. `platform/native/calendar_linux.c` asks Evolution Data Server over the session bus on a

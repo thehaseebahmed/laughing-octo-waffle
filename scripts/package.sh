@@ -54,6 +54,8 @@ Darwin)
 <key>LSMinimumSystemVersion</key><string>$oldest</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSCalendarsUsageDescription</key><string>Orlok shows a card before your next meeting and lists the week in My Schedule.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Orlok shows a card before your next meeting and lists the week in My Schedule.</string>
 </dict></plist>
 END
     plutil -lint -s "$app/Info.plist"

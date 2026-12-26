@@ -327,6 +327,12 @@ pub fn system_calendars(text: str) -> Vec<core.SystemCalendar> {
     out
 }
 
+/// What the system's reader says when the person did not let Orlok read the calendars.
+pub const CALENDAR_DENIED: str = "X-ORLOK-DENIED"
+
+/// What My Schedule says then.
+pub const DENIED_WORDS: str = "Orlok may not read your calendars. Allow it under Privacy & Security ▸ Calendars in System Settings"
+
 /// The meetings of every calendar the system's reader gave, in the order they start.
 pub fn system_meetings(text: str, from: f64, to: f64, place: calc.Place) -> Vec<core.Meeting> {
     let all: Vec<core.Meeting> = []

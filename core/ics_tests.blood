@@ -94,3 +94,9 @@ test "a moment is written as a UTC time for the system's reader" {
     assert core.ics_utc(0.0) == "19700101T000000Z"
     assert core.ics_time(core.ics_utc(1798281234.0)) is .Some(t) && t.moment(.None, calc.Place {}) == 1798281234.0
 }
+
+test "a calendar that may not be read gives no meetings" {
+    let text = "${core.CALENDAR_DENIED}\r\n"
+    assert core.system_calendars(text).is_empty()
+    assert core.system_meetings(text, 0.0, 1.0, calc.Place {}).is_empty()
+}
