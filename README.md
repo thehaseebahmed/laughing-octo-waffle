@@ -18,19 +18,19 @@ Paste one line. It installs Orlok for you alone and opens it. Run it again to up
 **macOS**, in Terminal:
 
 ```sh
-curl -fsSL https://orlok.dev/install.sh | sh
+curl -fsSL https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Linux**, in a terminal:
 
 ```sh
-wget -qO- https://orlok.dev/install.sh | sh
+wget -qO- https://orlok.thehaseebahmed.com/install.sh | sh
 ```
 
 **Windows**, in PowerShell:
 
 ```powershell
-irm https://orlok.dev/install.ps1 | iex
+irm https://orlok.thehaseebahmed.com/install.ps1 | iex
 ```
 
 [More about installing](docs/install.md): what the line does, how to remove Orlok, and how to do it by hand.
@@ -93,7 +93,10 @@ send what you typed.
   sets them up there. [What it changes](docs/install.md#the-shortcut-on-ubuntu), and how to do it by hand.
 - Other desktops with X11 may use Alt+Space themselves too. Orlok then says so, and you pick other keys in the settings.
 - On Wayland the desktop decides who gets a shortcut. Make one in the desktop's own settings that runs `orlok toggle`. In sway that is
-  `bindsym $mod+space exec orlok toggle`.
+  `bindsym $mod+space exec orlok toggle`. In GNOME, a row's key button in the settings is a keyboard icon that opens GNOME's
+  Keyboard settings, where shortcuts are made; on KDE Plasma it opens Shortcuts, and on Hyprland, sway and niri it opens their
+  config file. Elsewhere on Wayland a row has no key control. For a shortcut to one row, such as Clipboard History, use a desktop
+  shortcut that runs `orlok run orlok.clipboard-history` — any row's entry id works, the same ones the settings file uses.
 - On Wayland it was seen running in sway and in GNOME 46, which Ubuntu 24.04 has. KDE and Hyprland still need somebody to try them.
 - GNOME shows copies to no Wayland app, so there the clipboard history hears them over XWayland, which Ubuntu has. Orlok
   cannot press keys in another app there, so picking an old copy puts it on the clipboard, and you press Ctrl+V.
@@ -106,6 +109,7 @@ orlok                          # open it, and stay ready
 orlok start                    # only get ready, as at login. A switch in the settings does this for you
 orlok start --shortcut ctrl+f9 # with other keys
 orlok toggle                   # open or hide the copy that is running
+orlok run orlok.clipboard-history # run one row, as its own shortcut does
 orlok quit
 orlok unhook                   # end starting with the computer, and give GNOME its keys back
 ```
