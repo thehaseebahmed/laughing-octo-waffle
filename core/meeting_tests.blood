@@ -1,0 +1,26 @@
+namespace core
+
+priv fn linked_meeting(start: f64, end: f64) -> core.Meeting {
+    core.Meeting { id: "m", title: "Standup", start, end, link: core.meeting_link(["https://meet.google.com/abc-defg-hij"], .None) }
+}
+
+test "the next change of the card is when it comes, each minute while it counts down, and when it goes" {
+    let m = linked_meeting(10000.0, 11800.0)
+    // Long before: when the card comes, five minutes ahead.
+    assert core.next_card_change([m.clone()], 0.0, 5) == .Some(9700.0)
+    // Shown, four and a half minutes ahead: the countdown says "in 5 min" until four minutes are left.
+    assert core.next_card_change([m.clone()], 9730.0, 5) == .Some(9760.0)
+    // Exactly four minutes ahead: the next turn is a minute on.
+    assert core.next_card_change([m.clone()], 9760.0, 5) == .Some(9820.0)
+    // Begun: it goes five minutes after the start.
+    assert core.next_card_change([m.clone()], 10100.0, 5) == .Some(10300.0)
+    // Over, or with no link: nothing to wait for.
+    assert core.next_card_change([m.clone()], 12000.0, 5) is .None
+    assert core.next_card_change([core.Meeting { link: .None, ..m }], 0.0, 5) is .None
+}
+
+test "addresses in text are found, and their ends trimmed" {
+    assert core.web_links("see https://a.example/x, and http://b.example/y.") == ["https://a.example/x", "http://b.example/y"]
+    assert core.web_links("http:// and https://") == []
+    assert core.web_links("nothing here") == []
+}
