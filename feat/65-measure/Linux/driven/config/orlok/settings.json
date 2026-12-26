@@ -66,5 +66,17 @@
     "gap": 0,
     "cycle": "off",
     "customSizes": []
+  },
+  "ai": {
+    "enabled": true,
+    "keepsChats": true,
+    "pi": "linked",
+    "model": "fake/echo-two",
+    "keys": [
+      "anthropic"
+    ],
+    "tools": true,
+    "toolsAllowed": [],
+    "mcpTokens": []
   }
 }
