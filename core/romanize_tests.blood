@@ -1,0 +1,34 @@
+namespace core
+
+test "Cyrillic names are spelled by the BGN table" {
+    assert core.latin("Телеграм") == .Some("telegram")
+    assert core.latin("Яндекс Музыка") == .Some("yandeks muzyka")
+    assert core.latin("Щука и Ёж") == .Some("shchuka i ezh")
+    assert core.latin("Київ") == .Some("kiyiv")
+}
+
+test "Japanese kana are spelled in Hepburn, and the kanji beside them left out" {
+    assert core.latin("メモ帳") == .Some("memo")
+    assert core.latin("ファイル") == .Some("fairu")
+    assert core.latin("きっぷ") == .Some("kippu")
+    assert core.latin("しゃしん") == .Some("shashin")
+    assert core.latin("コーヒー") == .Some("kohi")
+    assert core.latin("マッチ") == .Some("matchi")
+    assert core.latin("ウィンドウ") == .Some("windou")
+    assert core.latin("キャノン・カメラ") == .Some("kyanon kamera")
+}
+
+test "a Latin name has no other spelling, and nor has Han without kana" {
+    assert core.latin("Café Noir") is .None && core.latin("Adobe Creative Cloud") is .None
+    assert core.latin("微信") is .None && core.latin("") is .None
+}
+
+test "an app with a name in another script is found by its Latin spelling, and by its own" {
+    let p = core.Palette.new([core.Entry { id: "app.tg", title: "Телеграм", kind: .Application }, core.Entry { id: "app.memo", title: "メモ帳", kind: .Application }, core.Entry { id: "app.notes", title: "Notes", kind: .Application }].to_vec(), [])
+    let _ = p.on(.Query { text: "telegr" })
+    assert (p.entry_at(p.selected) ?? return).id == "app.tg"
+    let _ = p.on(.Query { text: "memo" })
+    assert (p.entry_at(p.selected) ?? return).id == "app.memo"
+    let _ = p.on(.Query { text: "Телег" })
+    assert (p.entry_at(p.selected) ?? return).id == "app.tg"
+}

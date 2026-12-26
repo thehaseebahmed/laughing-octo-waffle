@@ -21,7 +21,12 @@ pub fn Entry.names(e: core.Entry) -> core.Names {
         if text.letters != title.letters { subtitle = .Some(text) }
     }
     let seen: Vec<str> = [core.fold(e.title)]
-    let others = usable(e.others, mut seen)
+    // A name in another script is also found by its Latin spelling, ranked as the name itself.
+    let raw: Vec<str> = []
+    for name in e.others { raw.push(name.clone()) }
+    if core.latin(e.title) is .Some(spelled) { raw.push(spelled) }
+    for name in e.others { if core.latin(name) is .Some(spelled) { raw.push(spelled) } }
+    let others = usable(raw, mut seen)
     let keywords = usable(e.keywords, mut seen)
     if subtitle.clone() is .Some(s) {
         keywords.push(title.joined(s))
