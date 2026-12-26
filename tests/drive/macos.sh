@@ -482,6 +482,19 @@ else
     near "$(placed)" "$began" || fail "Restore put the window at $(placed), not back at $began"
     shot 75-restored
     echo "moved TextEdit's window to the left half, the right half and back"
+    # Tiling (#65): switched on, the windows share the free area, so TextEdit's window moves into it; switched off, it
+    # goes back where it was. Which other windows this Mac has open decides the tiles, so only that is looked at.
+    inside() { python3 -c 'import sys; x, y, w, h = map(float, sys.argv[1].split()); fx, fy, fw, fh = map(float, sys.argv[2].split()); sys.exit(0 if x >= fx - 1 and y >= fy - 1 and x + w <= fx + fw + 1 and y + h <= fy + fh + 1 else 1)' "$1" "$2"; }
+    edit 's.setdefault("tiling", {})["enabled"] = True'
+    n=0; while near "$(placed)" "$began" && [ $n -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+    sleep 1
+    near "$(placed)" "$began" && fail "tiling did not move TextEdit's window"
+    inside "$(placed)" "$free" || fail "tiling put TextEdit's window at $(placed), outside the free area $free"
+    shot 78-tiled
+    edit 's["tiling"]["enabled"] = False'
+    n=0; while ! near "$(placed)" "$began" && [ $n -lt 50 ]; do sleep 0.2; n=$((n + 1)); done
+    near "$(placed)" "$began" || fail "switching tiling off put TextEdit's window at $(placed), not back at $began"
+    echo "tiled TextEdit's window into the free area and put it back"
 fi
 pkill -x TextEdit || true
 HOME="$home" "$bin" quit; ended quit

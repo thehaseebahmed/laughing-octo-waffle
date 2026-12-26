@@ -50,5 +50,17 @@ void orlok_hide_tray(void) {
     tray = nil;
 }
 
-// Tiling (#65) shows its workspace in the tray once it comes to this system.
-uint32_t orlok_tray_label(const uint8_t *what, uint64_t len) { (void)what; (void)len; return 0; }
+// The workspace in view, for tiling (#65): beside the mark in the menu bar, and in its tooltip. Empty takes it away.
+static void label_now(NSString *label) {
+    if (!tray) return;
+    tray.item.length = label.length ? NSVariableStatusItemLength : NSSquareStatusItemLength;
+    tray.item.button.title = label;
+    tray.item.button.imagePosition = label.length ? NSImageLeft : NSImageOnly;
+    tray.item.button.toolTip = label.length ? [NSString stringWithFormat:@"Orlok, workspace %@", label] : @"Orlok";
+}
+
+uint32_t orlok_tray_label(const uint8_t *what, uint64_t len) {
+    NSString *label = [[NSString alloc] initWithBytes:what length:len encoding:NSUTF8StringEncoding] ?: @"";
+    if (NSThread.isMainThread) label_now(label); else dispatch_async(dispatch_get_main_queue(), ^{ label_now(label); });
+    return tray ? 1 : 0;
+}
