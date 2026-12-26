@@ -92,7 +92,8 @@ Never turn off a protection of your whole computer for it.
 On Ubuntu and Debian:
 
 ```sh
-sudo apt install mesa-vulkan-drivers libxcb-xtest0 libxcb-randr0 libxcb-xfixes0 libxkbcommon0 libwayland-client0 libfontconfig1 libfreetype6 libharfbuzz0b
+sudo apt install mesa-vulkan-drivers libxcb-xtest0 libxcb-randr0 libxcb-xfixes0 libxkbcommon0 libwayland-client0 libfontconfig1 libfreetype6 libharfbuzz0b \
+  libpangocairo-1.0-0 fonts-noto-color-emoji
 ```
 
 Unpack it into `~/.local`, for yourself alone:

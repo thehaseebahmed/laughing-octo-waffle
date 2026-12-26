@@ -1,0 +1,224 @@
+// Follows Tinycast's EmojiSearchTests.swift and EmojiTests.swift where they are about the screen.
+namespace core
+
+const FROM: str = "Search Emoji & Symbols"
+
+/// The picker as a command opens it, with these pins and with these used before, the last one first.
+priv fn picker(pins: [str], used: [str]) -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    let uses: Vec<core.EmojiUse> = []
+    for i in 0..used.len() { uses.push(core.EmojiUse { glyph: used[i].clone(), count: 1, at: 1000.0 - i.to_f64() }) }
+    p.restore(core.Saved { emoji_pins: pins.to_vec(), emoji_uses: uses }, 2000.0)
+    let _ = p.on(.Query { text: FROM.clone() })
+    let _ = p.on(.Activate)
+    p
+}
+
+priv fn chosen(p: core.Palette) -> str { if p.chosen_emoji() is .Some(e) { e.glyph } else { "" } }
+
+priv fn glyphs_of(p: core.Palette, at: u64) -> Vec<str> { [p.emoji.all[i].glyph.clone() for i in p.sections[at].entries] }
+
+priv fn headings(p: core.Palette) -> Vec<str> { [s.title.clone() for s in p.sections] }
+
+/// Goes along the cells to this emoji, in the first section that has it.
+priv fn Palette.go_to(mut p: core.Palette, glyph: str) {
+    for _ in 0..p.row_count() { if chosen(p) == glyph { return }; let _ = p.on(.Side { right: true }) }
+}
+
+priv fn drawn(p: core.Palette) -> Vec<str> { [g.text.clone() for g in p.glyphs_in_view()] }
+
+priv fn paste(text: str) -> core.Outcome { .Paste { text: text.clone(), stay: false } }
+
+test "the pins come first, then what was used, then every kind" {
+    let p = picker(["missing", "🚀"], ["👍", "gone"])
+    assert p.mode == .Emoji && headings(p)[0..3] == ["Pinned", "Frequently Used", "Smileys & People"]
+    assert glyphs_of(p, 0) == ["🚀"] && glyphs_of(p, 1) == ["👍"] && p.sections.len() == 16
+    // A pin that the table does not know is kept.
+    assert p.saved().emoji_pins == ["missing", "🚀"]
+    // Nothing pinned and nothing used: no empty titles.
+    assert headings(picker([], []))[0] == "Smileys & People"
+}
+
+test "at most two rows of what was used" {
+    let t = EmojiTable.whole(.Linux)
+    let p = picker([], [e.glyph.clone() for e in t.all[0..30]])
+    assert p.sections[0].entries.len() == 16
+    let _ = p.on(.Zoom { zoom: .In })
+    assert p.columns() == 7 && p.sections[0].entries.len() == 14
+}
+
+test "Return pastes, and the main key and Option change how" {
+    let p = picker([], [])
+    p.go_to("👋")
+    assert p.on(.Activate) == paste("👋")
+    assert p.on(.UseAnswer) == .Copy { text: "👋" }
+    assert p.on(.PasteAnswer) == .Paste { text: "👋", stay: true }
+    assert p.emoji_uses.len() == 1 && p.emoji_uses[0].count == 3 && p.emoji_uses[0].at == 2000.0
+    // The first use put a section above it, and the highlight went along.
+    assert headings(p)[0] == "Frequently Used" && chosen(p) == "👋" && p.selected > 1
+}
+
+test "a use is remembered and shown the next time" {
+    let p = picker([], [])
+    let _ = p.on(.Query { text: "rocket" })
+    let before = p.changes
+    assert p.on(.Activate) == paste("🚀") && p.changes > before
+    let next = core.Palette.new(core.own_commands(), [])
+    next.restore(p.saved(), 3000.0)
+    next.summon(.Emoji)
+    assert headings(next)[0] == "Frequently Used" && glyphs_of(next, 0) == ["🚀"]
+}
+
+test "the skin tone is applied to what is pasted and not to what is remembered" {
+    let p = picker([], [])
+    p.apply(core.Settings { emoji_tone: .Dark }, [], true)
+    let _ = p.on(.Query { text: "waving hand" })
+    assert p.on(.Activate) == paste("👋🏿") && p.emoji_uses[0].glyph == "👋"
+    let _ = p.on(.Query { text: "rocket" })
+    assert p.on(.Activate) == paste("🚀")
+}
+
+test "another tone counts once" {
+    let p = picker([], [])
+    let _ = p.on(.Query { text: "waving hand" })
+    assert p.on(.ToggleActions) == .None && p.on(.MenuQuery { text: "tone" }) == .None && p.on(.Activate) == .None
+    assert (p.menu ?? return).kind == .Tone
+    // The pictures that the menu shows are asked for as well.
+    assert drawn(p).contains("👋🏽")
+    let _ = p.on(.MenuQuery { text: "medium dark" })
+    assert p.on(.Activate) == paste("👋🏾")
+    assert p.on(.Activate) == paste("👋")
+    // What has no tone has no such action.
+    let _ = p.on(.Query { text: "rocket" })
+    let _ = p.on(.ToggleActions)
+    assert !(p.menu_content() ?? return).items.any({ i => i.action == .AskTone })
+}
+
+test "pinning keeps the highlight on its cell" {
+    let p = picker([], ["🚀"])
+    p.go_to("😀")
+    let _ = p.on(.TogglePin)
+    assert glyphs_of(p, 0) == ["😀"] && chosen(p) == "😀" && p.selected == 2
+    let _ = p.on(.TogglePin)
+    assert headings(p)[0] == "Frequently Used" && chosen(p) == "😀" && p.selected == 1
+}
+
+test "a pin that goes leaves the highlight to its neighbour" {
+    let p = picker(["🚀", "👍", "🎉"], [])
+    let _ = p.on(.Side { right: true })
+    let _ = p.on(.TogglePin)
+    assert chosen(p) == "🎉" && p.emoji_pins == ["🚀", "🎉"]
+    let _ = p.on(.TogglePin)
+    assert chosen(p) == "🚀" && p.selected == 0
+}
+
+test "pins move among those that are shown" {
+    let p = picker(["🚀", "missing", "👍"], [])
+    assert p.on(.MoveFavorite { down: false }) == .None && p.emoji_pins == ["🚀", "missing", "👍"]
+    let _ = p.on(.MoveFavorite { down: true })
+    assert p.emoji_pins == ["👍", "missing", "🚀"] && chosen(p) == "🚀" && p.selected == 1
+    // The same emoji further down moves its pin as well, and the highlight stays there.
+    let _ = p.on(.Move { down: true })
+    p.go_to("👍")
+    let at = p.selected
+    let _ = p.on(.MoveFavorite { down: true })
+    assert at > 2 && p.emoji_pins == ["🚀", "missing", "👍"] && p.selected == at
+}
+
+test "a search keeps its cells while they are used and pinned" {
+    let p = picker([], [])
+    let _ = p.on(.Query { text: "heart" })
+    let _ = p.on(.Side { right: true })
+    let before = p.sections.clone()
+    let _ = p.on(.TogglePin)
+    let _ = p.on(.PasteAnswer)
+    assert p.sections == before && p.selected == 1 && p.emoji_pins.len() == 1
+}
+
+test "the size of the cells is for now, between six and ten in a row" {
+    let p = picker([], [])
+    p.apply(core.Settings { emoji_columns: 9 }, [], true)
+    let _ = p.on(.Zoom { zoom: .Actual })
+    assert p.columns() == 9 && p.emoji_columns is .None
+    for _ in 0..3 { let _ = p.on(.Zoom { zoom: .Out }) }
+    assert p.columns() == 10
+    for _ in 0..9 { let _ = p.on(.Zoom { zoom: .In }) }
+    assert p.columns() == 6 && p.settings.emoji_columns == 9 && p.settings_changes == 0
+    let _ = p.on(.Zoom { zoom: .Actual })
+    assert p.columns() == 9
+    let _ = p.on(.Zoom { zoom: .In })
+    p.reset()
+    assert p.columns() == 9
+}
+
+test "off, the command is gone, and the table with it" {
+    let p = picker(["🚀"], ["👍"])
+    p.apply(core.Settings { emoji: false }, [], true)
+    assert p.mode == .Launcher && p.emoji.all.is_empty() && p.below.is_empty()
+    let _ = p.on(.Query { text: FROM.clone() })
+    assert !p.sections.any({ s => s.entries.any({ i => p.entries[i].id == core.EMOJI_SEARCH }) })
+    assert p.emoji_pins == ["🚀"] && p.emoji_uses.len() == 1
+    p.apply(core.Settings {}, [], true)
+    p.summon(.Emoji)
+    assert glyphs_of(p, 0) == ["🚀"] && p.emoji.search("rocket", []).len() > 0
+}
+
+test "every cell is on one line, and the lines are as high as the list" {
+    let p = picker(["🚀"], ["👍"])
+    let next: u64 = 0
+    let bottom = core.LIST_TOP
+    let wrong: u64 = 0
+    for l in p.lines() {
+        if l.top != bottom { wrong += 1 }
+        bottom = l.top + l.height
+        if l.line is .Cells { row, count, .. } { if row != next || count > 8 { wrong += 1 }; next += count }
+    }
+    assert wrong == 0 && next == p.row_count() && p.content_height() == bottom + core.CELL_GAP
+}
+
+test "the highlight is always on the screen, and only its rows are drawn" {
+    let p = picker([], [])
+    let hidden: u64 = 0
+    for _ in 0..300 {
+        let _ = p.on(.Move { down: true })
+        if !drawn(p).contains(chosen(p)) || drawn(p).len() > 90 { hidden += 1 }
+    }
+    assert hidden == 0 && p.selected >= p.row_count() - 8 && p.scroll_limit() - p.scroll <= core.CELL_GAP
+    for _ in 0..300 { let _ = p.on(.Move { down: false }) }
+    assert p.selected < 8 && p.scroll == 0.0
+}
+
+test "with nothing found there is nothing to do" {
+    let p = picker([], [])
+    let _ = p.on(.Query { text: "quuxxyz" })
+    assert p.nothing() == "No emoji found" && p.verb() is .None && p.on(.Activate) == .None && p.on(.TogglePin) == .None
+    let _ = p.on(.ToggleActions)
+    assert p.menu is .None
+}
+
+test "no order of events breaks the grid" (seed: u64, mut t: std.Tape) {
+    let p = picker(["🚀", "missing"], ["👍", "👋"])
+    for _ in 0..40u64 {
+        let event: core.Event = match t.pick(16) {
+            0 => .Query { text: ["", "heart", "zzzzz", "rocket"][t.pick(4)].clone() }
+            1 | 2 => .Move { down: true }
+            3 => .Move { down: false }
+            4 | 5 => .Side { right: true }
+            6 => .Side { right: false }
+            7 => .TogglePin
+            8 => .MoveFavorite { down: t.pick(2) == 1 }
+            9 => .Zoom { zoom: [core.Zoom.In, core.Zoom.Out, core.Zoom.Actual][t.pick(3)] }
+            10 => .PasteAnswer
+            11 => .ToggleActions
+            12 => .PickMenuItem { item: t.pick(9) }
+            13 => .Scroll { by: t.pick(4000).to_f32() - 2000.0 }
+            14 => .PickRow { row: t.pick(2200) }
+            _ => .Escape
+        }
+        let _ = p.on(move event)
+        assert p.selected == 0 || p.selected < p.row_count()
+        assert p.scroll >= 0.0 && p.scroll <= p.scroll_limit()
+        let columns = p.columns()
+        assert columns >= 6 && columns <= 10
+    }
+}

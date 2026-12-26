@@ -47,3 +47,11 @@ pub fn Icons.sized(i: app.Icons, n: u64) -> app.Icons {
     for at in 0..std.num.min<u64>(n, i.done.len()) { out.images[at] = i.images[at]; out.done[at] = i.done[at] }
     out
 }
+
+/// Gives the room of all icons back. They are looked up again when their rows are on the screen. Answers whether there were any.
+pub fn Icons.let_go(mut i: app.Icons, mut sh: ui.Window) -> bool needs { ui.WindowHost } {
+    let any = false
+    for image in i.images { if !image.is_none() { let _ = sh.release_image(image); any = true } }
+    i = Icons.for_entries(i.done.len())
+    any
+}

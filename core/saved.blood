@@ -8,9 +8,11 @@ pub struct Saved {
     pub favorites: Vec<str> = []
     pub visits: Vec<core.Visit> = []
     pub history: Vec<core.Past> = []
+    pub emoji_uses: Vec<core.EmojiUse> = []
+    pub emoji_pins: Vec<str> = []
 }
 
-pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now), history: p.history.clone() } }
+pub fn Palette.saved(p: core.Palette) -> core.Saved { core.Saved { favorites: p.favorites.clone(), visits: core.live_visits(p.visits, p.now), history: p.history.clone(), emoji_uses: p.emoji_uses.clone(), emoji_pins: p.emoji_pins.clone() } }
 
 /// Starts from what was remembered.
 pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
@@ -18,5 +20,7 @@ pub fn Palette.restore(mut p: core.Palette, move saved: core.Saved, now: f64) {
     p.visits = core.live_visits(saved.visits, now)
     p.favorites = saved.favorites
     p.history = saved.history
+    p.emoji_uses = core.sound_uses(saved.emoji_uses)
+    p.emoji_pins = core.sound_pins(saved.emoji_pins)
     p.reset()
 }

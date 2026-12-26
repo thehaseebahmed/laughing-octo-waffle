@@ -50,16 +50,21 @@ pub struct Settings {
     /// Which of `core.SKIPPED` are found after all.
     pub file_keeps: Vec<str> = []
     pub file_hidden: bool = false
+    /// Whether emoji and symbols can be searched, how many stand in a row, and the skin tone of those that have one.
+    pub emoji: bool = true
+    pub emoji_columns: i64 = 8
+    pub emoji_tone: core.SkinTone = .Plain
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 27] = [
+const KEYS: [(str, str); 30] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "followCursorAcrossDisplays"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
     ("clipboard", "enabled"), ("clipboard", "retentionDays"), ("clipboard", "defaultAction"), ("clipboard", "disabledApps")
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles")
+    ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -171,6 +176,13 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
         "fileSearch.ignorePatterns" => s.file_ignores = words_of(v) ?? return .Useless
         "fileSearch.removedDefaultPatterns" => s.file_keeps = words_of(v) ?? return .Useless
         "fileSearch.includesHiddenFiles" => s.file_hidden = v.as_bool() ?? return .Useless
+        "emoji.enabled" => s.emoji = v.as_bool() ?? return .Useless
+        "emoji.columns" => {
+            let columns = v.as_i64() ?? return .Useless
+            if !core.COLUMNS.any({ n => n == columns }) { return .Useless }
+            s.emoji_columns = columns
+        }
+        "emoji.skinTone" => s.emoji_tone = SkinTone.of(v.as_str() ?? "") ?? return .Useless
         _ => return .Unknown
     }
     .Taken
@@ -246,6 +258,9 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "fileSearch.ignorePatterns" => std.json.encode(s.file_ignores)
         "fileSearch.removedDefaultPatterns" => std.json.encode(s.file_keeps)
         "fileSearch.includesHiddenFiles" => "${s.file_hidden}"
+        "emoji.enabled" => "${s.emoji}"
+        "emoji.columns" => "${s.emoji_columns}"
+        "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {
             let out = "{"
             for c in s.choices {
@@ -266,7 +281,7 @@ pub fn Settings.choice(s: core.Settings, id: str) -> core.Choice {
 
 /// Whether an entry is to be found at all.
 pub fn Settings.shows(s: core.Settings, e: core.Entry) -> bool {
-    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
+    (match e.kind { .Application => s.apps, .Command => s.commands, .Quicklink => s.quicklinks, .SystemAction => s.actions, .SystemSetting => s.system_settings }) && s.choice(e.id).shown && (s.clipboard || e.id != core.CLIPBOARD) && (s.emoji || e.id != core.EMOJI_SEARCH) && (s.quicklinks || e.id != core.QUICKLINKS && e.id != core.NEW_QUICKLINK)
 }
 
 pub fn Settings.set_shown(mut s: core.Settings, id: str, shown: bool) { s.choose(core.Choice { shown, ..s.choice(id) }) }

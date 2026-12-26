@@ -88,6 +88,7 @@ pub const NAME_W: f32 = 150.0
 pub const SWITCH_W: f32 = 36.0
 pub const SWITCH_H: f32 = 20.0
 pub const TICK: f32 = 18.0
+pub const SWATCH: f32 = 12.0
 
 /// The clipboard history's list, and a row of what is known about a copy.
 pub const CLIPS_W: f32 = 290.0
@@ -95,6 +96,17 @@ pub const FACT_H: f32 = 25.0
 
 /// The large sign of a file.
 pub const FILE_TILE: f32 = 96.0
+
+/// The emoji grid: the room to the panel's sides, a cell and the glyph in it, and the most that a name takes of the footer.
+pub const GRID_INSET: f32 = 16.0
+pub const GRID_HEAD_PAD: f32 = 10.0
+pub const CELL_RADIUS: f32 = 12.0
+pub const CELL_EDGE: f32 = 2.0
+pub const GLYPH: f32 = 32.0
+pub const MENU_GLYPH: f32 = 24.0
+/// Letters are higher than their size says.
+pub const LETTERS_SHARE: f32 = 0.8
+pub const EMOJI_NAME_W: f32 = 300.0
 
 /// The form that makes a quicklink.
 pub const FORM_PAD: f32 = 90.0

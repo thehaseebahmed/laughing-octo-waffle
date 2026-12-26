@@ -2,7 +2,7 @@ namespace app
 
 /// Draws every sample screen in both themes with the real renderer and no window, one PNG each.
 /// Answers how many it wrote, or none when this machine has no renderer.
-pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.WindowHost } {
+pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.WindowHost, platform.Glyphs, std.sys.Clock } {
     // Every system draws the same key names, so its pictures differ only by how it draws.
     let mac = false
     let written: u64 = 0
@@ -15,7 +15,10 @@ pub fn draw_pictures(dir: str, fonts: ui.app.FontSet) -> Option<u64> needs { ui.
             defer sh.close()
             let scene = ui.Scene.open<core.Event>(512, core.PANEL_W, core.PANEL_H)
             let icons = made_up(p, mut sh)
-            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, icons, look, mut v) })
+            let glyphs = app.Glyphs {}
+            // Nobody waits for a picture that nobody sees.
+            while glyphs.serve(p.glyphs_in_view(), look.colors().ink, mut sh) || glyphs.waits() { std.sys.Clock.sleep(std.time.millis(1)) }
+            let kind = scene.step_host_with(p, mut sh, { p, mut v => view.launcher(p, icons, glyphs.images(), look, mut v) })
             let _ = sh.present_offscreen(mut scene, kind, false)
             if !save(mut sh, dir, s.name(), theme) { return .None }
             written += 1
