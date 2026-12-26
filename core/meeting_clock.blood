@@ -1,0 +1,22 @@
+/// When the meeting card has to change next, so that one timer runs, and only while the launcher is open or a card is due.
+namespace core
+
+/// The next moment after `now` when what the card shows changes: a card comes or goes, or its countdown turns over to
+/// the next minute. None when nothing in these events will change it.
+pub fn next_card_change(events: [core.Meeting], now: f64, lead_minutes: i64) -> Option<f64> {
+    let lead = (lead_minutes * 60).to_f64()
+    let best: Option<f64> = .None
+    for m in core.agenda(events, now) {
+        if m.link is .None { continue }
+        for at in [m.start - lead, std.num.min<f64>(m.start + lead, m.end), m.start] {
+            if at > now && (best is .None || at < (best ?? at)) { best = .Some(at) }
+        }
+    }
+    if core.carded(events, now, lead_minutes) is .Some(m) && m.start > now {
+        let left = m.start - now
+        let turn = m.start - 60.0 * (std.f64.ceil(left / 60.0) - 1.0)
+        let at = if turn > now { turn } else { now + 60.0 }
+        if best is .None || at < (best ?? at) { best = .Some(at) }
+    }
+    best
+}

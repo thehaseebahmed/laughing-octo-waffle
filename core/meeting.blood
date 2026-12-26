@@ -1,0 +1,349 @@
+// Follows Tinycast's MeetingLink.swift, MeetingEvent.swift, UpcomingWindow.swift and MeetingDay.swift.
+/// Meetings: the link to join in an event, which events count, when the card shows, which meeting the shortcut joins,
+/// countdowns, and the days of the schedule. Every clock is an argument.
+namespace core
+
+/// The service a meeting link belongs to. `Generic` is any other web address the event carries: joinable, not named.
+@derive(Copy, Eq, Show)
+pub enum Provider { Zoom, GoogleMeet, Teams, Webex, Jitsi, Whereby, Chime, GoToMeeting, BlueJeans, Skype, Telemost, Generic }
+
+const PROVIDERS: [core.Provider; 11] = [.Zoom, .GoogleMeet, .Teams, .Webex, .Jitsi, .Whereby, .Chime, .GoToMeeting, .BlueJeans, .Skype, .Telemost]
+
+pub fn Provider.title(p: core.Provider) -> str {
+    match p {
+        .Zoom => "Zoom"
+        .GoogleMeet => "Google Meet"
+        .Teams => "Microsoft Teams"
+        .Webex => "Webex"
+        .Jitsi => "Jitsi"
+        .Whereby => "Whereby"
+        .Chime => "Amazon Chime"
+        .GoToMeeting => "GoTo Meeting"
+        .BlueJeans => "BlueJeans"
+        .Skype => "Skype"
+        .Telemost => "Yandex Telemost"
+        .Generic => "Meeting Link"
+    }
+}
+
+/// The host names of a service, matched whole or as the end after a dot.
+priv fn Provider.hosts(p: core.Provider) -> Vec<str> {
+    match p {
+        .Zoom => ["zoom.us", "zoom.com", "zoomgov.com"].to_vec()
+        .GoogleMeet => ["meet.google.com"].to_vec()
+        .Teams => ["teams.microsoft.com", "teams.microsoft.us", "teams.live.com"].to_vec()
+        .Webex => ["webex.com", "webex.com.cn"].to_vec()
+        .Jitsi => ["meet.jit.si", "8x8.vc"].to_vec()
+        .Whereby => ["whereby.com"].to_vec()
+        .Chime => ["chime.aws"].to_vec()
+        .GoToMeeting => ["gotomeeting.com", "gotomeet.me", "app.goto.com"].to_vec()
+        .BlueJeans => ["bluejeans.com"].to_vec()
+        .Skype => ["join.skype.com"].to_vec()
+        .Telemost => ["telemost.yandex.ru", "telemost.yandex.com", "telemost.360.yandex.ru"].to_vec()
+        .Generic => []
+    }
+}
+
+/// Whether the path is a meeting, and not a download page or a dial-in helper.
+priv fn Provider.admits(p: core.Provider, segments: [str]) -> bool {
+    match p {
+        .Zoom => segments.any({ s => s == "j" || s == "w" || s == "s" || s == "my" })
+        .GoogleMeet => segments.len() == 1 && segments[0] != "tel"
+        .Teams => segments.any({ s => s == "meetup-join" || s == "meet" })
+        .Telemost => segments.len() > 1 && segments[0] == "j"
+        _ => segments.len() > 0
+    }
+}
+
+/// A link to join, the service it belongs to, and the account whose calendar carried it.
+@derive(Eq, Show)
+pub struct MeetingLink {
+    pub provider: core.Provider
+    /// As written in the event. Copy Meeting Link copies this.
+    pub url: str
+    pub account: Option<str> = .None
+}
+
+/// The link of an event from its fields, in the order they win: the address, the place, the notes. A named service
+/// anywhere beats a bare link found earlier; with none, the first bare link. A known host whose path is no meeting is skipped.
+pub fn meeting_link(fields: [str], account: Option<str>) -> Option<core.MeetingLink> {
+    let fallback: Option<core.MeetingLink> = .None
+    for field in fields {
+        for url in core.web_links(field) {
+            let provider = core.classify_link(url) ?? continue
+            if provider != .Generic { return .Some(core.MeetingLink { provider, url: url.clone(), account: account.clone() }) }
+            if fallback is .None { fallback = .Some(core.MeetingLink { provider, url: url.clone(), account: account.clone() }) }
+        }
+    }
+    fallback
+}
+
+/// The `http` and `https` addresses in a text. One ends at a space, a quote or an angle bracket, and loses the
+/// punctuation after it.
+pub fn web_links(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let lower = core.lower_ascii(text)
+    let at: u64 = 0
+    while at < text.len() {
+        let start = lower.find_from("http", at) ?? break
+        let end = start
+        while end < text.len() && !core.ends_link(text, end) { end = core.after_char(text, end) }
+        let stop = end
+        while stop > start && ".,;:)]}!?".contains(text[stop - 1..stop]) { stop -= 1 }
+        let candidate = text[start..stop].clone()
+        let low = core.lower_ascii(candidate)
+        if (low.starts_with("http://") && low.len() > 7) || (low.starts_with("https://") && low.len() > 8) { out.push(candidate) }
+        at = if end > start { end } else { start + 1 }
+    }
+    out
+}
+
+priv fn ends_link(text: str, at: u64) -> bool {
+    let b = text.byte(at)
+    if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '"' || b == '\'' || b == '<' || b == '>' { return true }
+    let rest = text[at..std.num.min<u64>(at + 2, text.len())].clone()
+    rest == "\u{00A0}" || rest == "«" || rest == "»"
+}
+
+priv fn after_char(text: str, at: u64) -> u64 {
+    let i = at + 1
+    while i < text.len() && !text.is_char_boundary(i) { i += 1 }
+    i
+}
+
+/// Letters A to Z in lower case, and everything else as it is, so that places in it are places in the original.
+pub fn lower_ascii(text: str) -> str {
+    let out = std.bytes.of_str(text)
+    for i in 0..out.len() { if out[i] >= 'A' && out[i] <= 'Z' { out[i] = out[i] + 32 } }
+    std.text.from_utf8(out) ?? text.clone()
+}
+
+/// The host of a web address in lower case, and its path cut at the slashes.
+priv fn link_parts(url: str) -> (str, Vec<str>) {
+    let rest = url[(url.find("://") ?? 0) + 3..url.len()].clone()
+    let end = rest.len()
+    for mark in ["/", "?", "#"] { let i = rest.find(mark) ?? end; if i < end { end = i } }
+    let authority = rest[0..end].clone()
+    let host_at = (authority.find("@") ?? authority.len()) + 1
+    if host_at > authority.len() { host_at = 0 }
+    let host = authority[host_at..authority.len()].clone()
+    let colon = host.find(":") ?? host.len()
+    host = host[0..colon].clone()
+    let path = rest[end..rest.len()].clone()
+    let path_end = path.len()
+    for mark in ["?", "#"] { let i = path.find(mark) ?? path_end; if i < path_end { path_end = i } }
+    let segments: Vec<str> = []
+    let walk = path[0..path_end].clone()
+    for part in walk.split("/") { if !part.is_empty() { segments.push(core.lower_ascii(part)) } }
+    (core.lower_ascii(host), segments)
+}
+
+/// The service of a link, `Generic` for any other host, and None for a known host whose path is no meeting.
+pub fn classify_link(url: str) -> Option<core.Provider> {
+    let (host, segments) = core.link_parts(url)
+    if host.is_empty() { return .None }
+    for p in PROVIDERS {
+        for h in p.hosts() {
+            if host == h || host.ends_with(".$h") { return if p.admits(segments) { .Some(p) } else { .None } }
+        }
+    }
+    .Some(.Generic)
+}
+
+/// The address the app of the service opens without guessing: Zoom's `zoommtg:` and Teams' `msteams:`. None opens the web.
+pub fn MeetingLink.app_url(l: core.MeetingLink) -> Option<str> {
+    let (host, _) = core.link_parts(l.url)
+    let after = l.url[(l.url.find("://") ?? 0) + 3..l.url.len()].clone()
+    let path_at = after.find("/") ?? return .None
+    let path_query = after[path_at..after.len()].clone()
+    let query_at = path_query.find("?") ?? path_query.len()
+    let path = path_query[0..query_at].clone()
+    let query = if query_at < path_query.len() { path_query[query_at + 1..path_query.len()].clone() } else { "" }
+    match l.provider {
+        .Zoom => {
+            let parts: Vec<str> = []
+            for part in path.split("/") { if !part.is_empty() { parts.push(part.clone()) } }
+            for i in 0..parts.len() {
+                let low = core.lower_ascii(parts[i])
+                if (low == "j" || low == "w" || low == "s") && i + 1 < parts.len() {
+                    let out = "zoommtg://zoom.us/join?confno=${parts[i + 1]}"
+                    for pair in query.split("&") { if pair.starts_with("pwd=") { out.push("&$pair") } }
+                    return .Some(out)
+                }
+            }
+            .None
+        }
+        .Teams => if host.ends_with("teams.microsoft.com") { .Some(if query.is_empty() { "msteams:$path" } else { "msteams:$path?$query" }) } else { .None }
+        _ => .None
+    }
+}
+
+/// The address to open on the web. Google Meet gets the account whose calendar carried it, unless the link names one.
+pub fn MeetingLink.web_url(l: core.MeetingLink) -> str {
+    if l.provider != .GoogleMeet { return l.url.clone() }
+    let account = l.account.clone() ?? return l.url.clone()
+    let query_at = l.url.find("?") ?? l.url.len()
+    let query = if query_at < l.url.len() { l.url[query_at + 1..l.url.len()].clone() } else { "" }
+    for pair in query.split("&") { if pair.starts_with("authuser=") { return l.url.clone() } }
+    let encoded = core.account_encoded(account)
+    if query_at < l.url.len() { "${l.url}&authuser=$encoded" } else { "${l.url}?authuser=$encoded" }
+}
+
+/// Meet keeps `@` readable, but `+`, `&` and `=` would change what the address says.
+priv fn account_encoded(account: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(account) {
+        let plain = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '@' || b == '.' || b == '-' || b == '_' || b == '~'
+        if plain && b < 128 { out.push_byte(b & 127) } else { out.push("%"); out.push(core.hex_byte(b)) }
+    }
+    out
+}
+
+priv fn hex_byte(b: u8) -> str {
+    let digits = "0123456789ABCDEF"
+    "${digits[(b / 16).to_u64()..(b / 16).to_u64() + 1]}${digits[(b % 16).to_u64()..(b % 16).to_u64() + 1]}"
+}
+
+/// The address in a guest's `mailto:` link, decoded once. None for anything else.
+pub fn participant_address(url: str) -> Option<str> {
+    if !core.lower_ascii(url).starts_with("mailto:") { return .None }
+    let raw = url[7..url.len()].clone()
+    let out: Vec<u8> = []
+    let bytes = std.bytes.of_str(raw)
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] == '%' && i + 2 < bytes.len() + 0 && core.hex_nibble(bytes[i + 1]) is .Some(hi) && core.hex_nibble(bytes[i + 2]) is .Some(lo) {
+            out.push(hi * 16 + lo)
+            i += 3
+            continue
+        }
+        out.push(bytes[i])
+        i += 1
+    }
+    let address = std.text.from_utf8(out) ?? raw.clone()
+    if address.contains("@") { .Some(address) } else { .None }
+}
+
+priv fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
+    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
+    .None
+}
+
+/// One occurrence of an event: a repeating event is one `Meeting` per time it happens. Notes and guests are not in it:
+/// they are read only when its page is opened.
+@derive(Eq, Show)
+pub struct Meeting {
+    /// The event's own identity and the start of this occurrence, so that every time a series happens has its own.
+    pub id: str
+    pub title: str
+    /// Seconds since 1970.
+    pub start: f64
+    pub end: f64
+    pub all_day: bool = false
+    pub declined: bool = false
+    pub calendar_id: str = ""
+    pub calendar_name: str = ""
+    pub link: Option<core.MeetingLink> = .None
+}
+
+pub fn Meeting.is_running(m: core.Meeting, now: f64) -> bool { m.start <= now && now < m.end }
+
+/// The one place that says which events count: with a time, not declined, not over, in the order they start.
+pub fn agenda(events: [core.Meeting], now: f64) -> Vec<core.Meeting> {
+    let out: Vec<core.Meeting> = []
+    for e in events { if !e.all_day && !e.declined && e.end > now { out.push(e.clone()) } }
+    out.sort_by({ a, b => if a.start < b.start { Ordering.Less } else if a.start > b.start { Ordering.Greater } else { a.id.cmp(b.id) } })
+    out
+}
+
+/// The meeting the card shows: one with a link, from `lead` minutes before it starts until `lead` minutes after,
+/// or its end when that comes first.
+pub fn carded(events: [core.Meeting], now: f64, lead_minutes: i64) -> Option<core.Meeting> {
+    let lead = (lead_minutes * 60).to_f64()
+    for m in core.agenda(events, now) {
+        if m.link is .Some(_) && now >= m.start - lead && now < std.num.min<f64>(m.start + lead, m.end) { return .Some(m.clone()) }
+    }
+    .None
+}
+
+/// The meeting the shortcut joins: what the card shows, else one with a link that runs now, else the next with a link.
+pub fn joinable(events: [core.Meeting], now: f64, lead_minutes: i64) -> Option<core.Meeting> {
+    if core.carded(events, now, lead_minutes) is .Some(m) { return .Some(m) }
+    let linked: Vec<core.Meeting> = []
+    for m in core.agenda(events, now) { if m.link is .Some(_) { linked.push(m.clone()) } }
+    for m in linked { if m.is_running(now) { return .Some(m.clone()) } }
+    for m in linked { if m.start > now { return .Some(m.clone()) } }
+    .None
+}
+
+/// "in 4 min", rounded up to the minute, "in 3 hr" past the hour, and "Now" once it has begun.
+pub fn countdown(start: f64, now: f64) -> str {
+    let delta = start - now
+    if delta > 0.0 { "in ${core.duration_words(delta, true)}" } else { "Now" }
+}
+
+/// Minutes up to an hour, then whole hours.
+priv fn duration_words(seconds: f64, up: bool) -> str {
+    let raw = seconds / 60.0
+    let minutes = std.num.max<i64>(1, (if up { std.f64.ceil(raw) } else { std.f64.floor(raw) }).to_i64())
+    if minutes <= 60 { return "$minutes min" }
+    let hours = std.num.max<i64>(1, std.f64.floor(minutes.to_f64() / 60.0 + 0.5).to_i64())
+    "$hours hr"
+}
+
+/// What a row of the schedule says at its end: "Now" while it runs, a countdown within the hour or later today, then
+/// its day, so that tomorrow never passes for today. The second value says whether it is within the hour.
+pub fn row_pill(m: core.Meeting, now: f64, place: calc.Place) -> Option<(str, bool)> {
+    if m.is_running(now) { return .Some(("Now", true)) }
+    let delta = m.start - now
+    if delta <= 0.0 { return .None }
+    let soon = delta <= 3600.0
+    if !soon && place.day(m.start) != place.day(now) { return .Some((core.short_day(place.day(m.start)), false)) }
+    .Some((core.countdown(m.start, now), soon))
+}
+
+/// "Wed, 23 Sep".
+pub fn short_day(day: i64) -> str {
+    let d = calc.civil(day)
+    "${std.time.weekday_short(std.time.weekday(d))}, ${d.day.to_i64()} ${std.time.month_short(d.month)}"
+}
+
+/// The days of the schedule: whole days after today, a meeting still running from before midnight being today's.
+@derive(Eq, Show)
+pub struct MeetingDay {
+    pub offset: i64
+    /// The day number, as `calc.Place.day` counts.
+    pub day: i64
+    pub meetings: Vec<core.Meeting> = []
+}
+
+/// The day a meeting falls on, counted from today.
+pub fn meeting_day(at: f64, now: f64, place: calc.Place) -> (i64, i64) {
+    let today = place.day(now)
+    let day = place.day(at)
+    let offset = std.num.max<i64>(0, day - today)
+    (offset, if offset == 0 { today } else { day })
+}
+
+/// "Today, 23 August", "Tomorrow, 24 August", then "Tuesday, 25 August".
+pub fn MeetingDay.title(d: core.MeetingDay) -> str {
+    match d.offset {
+        0 => "Today, ${calc.day_month(d.day)}"
+        1 => "Tomorrow, ${calc.day_month(d.day)}"
+        _ => "${calc.weekday_name(d.day)}, ${calc.day_month(d.day)}"
+    }
+}
+
+/// The agenda cut into days. It is in the order meetings start, so a change of day begins a group.
+pub fn meeting_days(agenda: [core.Meeting], now: f64, place: calc.Place) -> Vec<core.MeetingDay> {
+    let out: Vec<core.MeetingDay> = []
+    for m in agenda {
+        let (offset, day) = core.meeting_day(m.start, now, place)
+        let n = out.len()
+        if n > 0 && out[n - 1].day == day { out[n - 1].meetings.push(m.clone()); continue }
+        out.push(core.MeetingDay { offset, day, meetings: [m.clone()].to_vec() })
+    }
+    out
+}

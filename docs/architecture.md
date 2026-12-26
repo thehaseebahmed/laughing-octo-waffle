@@ -269,6 +269,16 @@ There is no note window yet. Blood 0.0.23 draws a multi-line `View.editor`, but 
 typing, and a `SharedDocument` gives no way to read its text back, so a note could not be saved. Both are open issues in
 Blood, and the owner chose to wait for them rather than write an editor here.
 
+## Meetings
+
+`core/meeting.blood` has the calendar's decisions, ported from Tinycast's `MeetingLink`, `UpcomingWindow` and
+`MeetingDay` with their tests: the link to join in an event's address, place or notes (eleven named services and any
+other web address, a named one winning over a bare link found earlier, a known host whose path is no meeting skipped),
+the app's own address for Zoom and Teams, Google Meet opened as the calendar's account, which events count (with a
+time, not declined, not over), when the card shows (`start - lead` to `min(start + lead, end)`), which meeting the
+shortcut joins, countdowns and the days of the schedule. `core/meeting_clock.blood` says when the card changes next,
+so that one timer is enough. Reading a calendar, the card and the schedule come in the next pull requests.
+
 ## Moving windows
 
 `core/window_command.blood` lists the 36 commands, `core/tiles.blood` works out where one puts a window, and
