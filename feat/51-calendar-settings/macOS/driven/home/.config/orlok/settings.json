@@ -1,13 +1,13 @@
 {
   "general": {
-    "launcherShortcut": "ctrl+option+j",
+    "launcherShortcut": "option+space",
     "showInTray": true,
     "launchAtLogin": false,
     "popToRootSeconds": 0,
     "escapeKeyBehavior": "navigateBackOrClose"
   },
   "appearance": {
-    "theme": "dark",
+    "theme": "system",
     "style": "orlok",
     "followCursorAcrossDisplays": true,
     "compactMode": false
@@ -21,13 +21,7 @@
   },
   "applications": {
     "enabled": true,
-    "apps": {
-      "/System/Applications/Calculator.app": {
-        "shortcut": "ctrl+shift+j",
-        "alias": "qq",
-        "showInLauncher": true
-      }
-    }
+    "apps": {}
   },
   "systemSettings": {
     "enabled": true,
@@ -35,11 +29,7 @@
   },
   "commands": {
     "builtInEnabled": true,
-    "builtIn": {
-      "orlok.calculator-history": {
-        "shortcut": "ctrl+shift+u"
-      }
-    }
+    "builtIn": {}
   },
   "quicklinks": {
     "enabled": true
@@ -82,7 +72,7 @@
     "folder": null
   },
   "calendar": {
-    "enabled": true,
+    "enabled": false,
     "joinWindowMinutes": 5,
     "icsAddress": null,
     "hiddenCalendars": []
