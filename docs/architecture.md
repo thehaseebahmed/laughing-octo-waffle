@@ -335,6 +335,18 @@ window once: its place, whether it is in view, and whether it is over the tiled 
   rule says so. A rule can also name the workspace an app opens on.
 - **The scratchpad** is a tenth workspace that comes over the one in view on the display with the focus.
 
+## Tiling: matching the plan to the system
+
+`core/reconcile.blood` takes what the desk wants and what the system says of each window, and gives the shortest list
+of steps: place, put aside, bring back. It keeps how often it sent each window to each place.
+
+- **Never fight an app in a loop.** A window that is not within 2 points of its place after two tries keeps what it
+  took, and is not asked again until its place changes.
+- **A window the desk knows and the system no longer shows** closed, even halfway through; it gets no step, and the
+  desk lets it go. One the system shows and the desk does not know is taken in on the next round.
+- **What the person does wins.** A tiled window dropped over another trades places with it; dropped anywhere else it
+  floats where it was left. A floating window keeps where it was put.
+
 ## The system's own actions
 
 `core/system_action.blood` has the list, what is asked first, and the programs that do each one on a Mac and on Linux. On
