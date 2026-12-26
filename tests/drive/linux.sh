@@ -348,6 +348,16 @@ xdotool key alt+Return; until_true 30 pasted 'first from outsidehttps://example.
 until_true 30 front Orlok || fail "the launcher did not come back after pasting"
 sleep 0.3; shot 35-clipboard-stays
 kill $paper; xdotool key Escape Escape Escape; until_true 30 gone || fail "it did not hide after the clipboard history"
+# A picture: kept with a small copy, and put back on the clipboard byte for byte, in parts since it is large.
+convert -size 900x500 gradient:'#3B6FE0'-'#E8743B' "$out/copied.png"
+xclip -i -selection clipboard -t image/png "$out/copied.png"
+until_true 100 grep -q '"picture":"[0-9a-f]' "$clips" || { cat "$clips"; fail "a copied picture was not kept"; }
+pictures="$XDG_DATA_HOME/orlok/clips"
+until_true 50 sh -c "ls '$pictures'/*-small.png" || fail "the picture has no small copy"
+[ "$(stat -c %a "$(ls "$pictures"/*.png | grep -v small | head -1)")" = 600 ] || fail "others can read a copied picture"
+summon; xdotool key Tab; sleep 0.6; shot 51-clipboard-image
+xdotool key ctrl+Return; until_true 30 gone || fail "copying the picture did not hide it"
+until_true 30 sh -c "timeout 2 xclip -o -selection clipboard -t image/png > '$out/pasted.png' && cmp -s '$out/copied.png' '$out/pasted.png'" || fail "the clipboard does not have the picture that was copied"
 "$bin" quit; ended 0 quit; "$bin" > "$out/log.txt" 2>&1 & app=$!
 until_true 100 on_screen; until_true 20 front Orlok; sleep 0.5
 xdotool key Tab; sleep 0.3; shot 36-clipboard-next-run

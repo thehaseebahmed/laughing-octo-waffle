@@ -425,8 +425,24 @@ Open-To-Type; Press 0x1B
 Open-Emoji; $null = Shot "63-emoji-pinned"
 Press 0x0D; Arrived "$rocket$rocket"; Pinned "the pin is gone after a restart"
 $paper.Kill()
-# Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 function Until-True($test, $why) { for ($i = 0; $i -lt 100; $i++) { if (& $test) { return }; Start-Sleep -Milliseconds 100 }; $null = Shot "failed"; Fail $why }
+# A picture: kept with a small copy, and put back on the clipboard byte for byte.
+$bitmap = New-Object System.Drawing.Bitmap 900, 500
+$brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush ((New-Object System.Drawing.Point 0, 0), (New-Object System.Drawing.Point 900, 0), [System.Drawing.Color]::FromArgb(59, 111, 224), [System.Drawing.Color]::FromArgb(232, 116, 59))
+[System.Drawing.Graphics]::FromImage($bitmap).FillRectangle($brush, 0, 0, 900, 500)
+$bitmap.Save("$Out\copied.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$png = [System.IO.File]::ReadAllBytes("$Out\copied.png")
+$data = New-Object System.Windows.Forms.DataObject
+$data.SetData("PNG", (New-Object System.IO.MemoryStream (, $png)))
+# The watcher may have the clipboard open for a moment, so it is tried again.
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 100)
+Until-True { Select-String -Quiet -Pattern '"picture":"[0-9a-f]' $clips -ErrorAction SilentlyContinue } "a copied picture was not kept"
+Until-True { (Get-ChildItem "$env:APPDATA\Orlok\clips\*-small.png" -ErrorAction SilentlyContinue).Count -gt 0 } "the picture has no small copy"
+Reopen; Press 0x09; Start-Sleep -Milliseconds 600; $null = Shot "47-clipboard-image"
+Chord 0x11 0x0D; Start-Sleep -Milliseconds 800
+$back = [System.Windows.Forms.Clipboard]::GetData("PNG")
+if (-not $back -or -not [System.Linq.Enumerable]::SequenceEqual([byte[]]$back.ToArray(), [byte[]]$png)) { Fail "the clipboard does not have the picture that was copied" }
+# Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 function Finder { Reopen; [System.Windows.Forms.SendKeys]::SendWait("search files"); Start-Sleep -Milliseconds 300; Press 0x0D; Start-Sleep -Milliseconds 300 }
 $docs = "$Out\docs"; New-Item -ItemType Directory -Force "$docs\letters" | Out-Null; $docs = (Resolve-Path $docs).Path
 1..9 | ForEach-Object { Set-Content "$docs\letters\letter $_.txt" $_ }; Set-Content "$docs\Quarterly Report.txt" "quarterly"

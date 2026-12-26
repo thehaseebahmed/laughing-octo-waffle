@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, Words, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Emoji, EmojiSearch, EmojiEmpty, EmojiTones }
 
-pub const SAMPLES: [view.Sample; 54] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
+pub const SAMPLES: [view.Sample; 55] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .Words, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -43,6 +43,7 @@ pub fn Sample.name(s: view.Sample) -> str {
         .ClipsFilter => "clipboard-filter"
         .ClipsEmpty => "clipboard-empty"
         .ClipsColour => "clipboard-colour"
+        .ClipsPicture => "clipboard-image"
         .ColourCard => "colour-card"
         .ColourActions => "colour-actions"
         .Files => "files"
@@ -162,13 +163,14 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if s == .HistoryActions { let _ = p.on(.Move { down: true }); let _ = p.on(.ToggleActions) }
             if s == .Question { let _ = p.on(.DropAll) }
         }
-        .Clips | .ClipsSearch | .ClipsActions | .ClipsFilter | .ClipsEmpty | .ClipsColour => {
+        .Clips | .ClipsSearch | .ClipsActions | .ClipsFilter | .ClipsEmpty | .ClipsColour | .ClipsPicture => {
             if s != .ClipsEmpty {
                 for (text, from, ago) in SAMPLE_CLIPS { let _ = p.clips.add(text, from, p.now - ago) }
                 for at in [6u64, 4] { p.clips.toggle_pin(p.clips.all[at].id, p.now - 100000.0) }
             }
             // The newest lets light through, so the squares under it show.
             if s == .ClipsColour { for (text, ago) in [("#E8743B", 120.0f64), ("rgba(59, 111, 224, 0.5)", 60.0)] { let _ = p.clips.add(text, "Inkscape", p.now - ago) } }
+            if s == .ClipsPicture { let _ = p.clips.add_picture("5a1e0c3f9b2d7e41.png", 1600, 900, "Firefox", p.now - 60.0) }
             p.in_front = "Firefox"
             p.push(.Clipboard)
             match s {
@@ -267,6 +269,34 @@ priv fn sample_files(now: f64) -> core.FileIndex {
         if folder == "Pictures" { w.add(at, "Berlin trip", true, 0, true) }
     }
     core.FileIndex.of((move w).finish(now.to_u64())) ?? core.FileIndex.none()
+}
+
+/// The longest side of a made-up picture's small copy.
+pub const SAMPLE_PICTURE_SIDE: u64 = 520
+
+/// A made-up photo as RGBA pixels: a sky that fades into a sea, a sun, and two hills.
+pub fn sample_picture(w: u64, h: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            let fx = x.to_f32() / std.num.max<u64>(w, 1).to_f32()
+            let fy = y.to_f32() / std.num.max<u64>(h, 1).to_f32()
+            let (sx, sy) = (fx - 0.7, (fy - 0.35) * h.to_f32() / std.num.max<u64>(w, 1).to_f32())
+            let sun = ui.clamp01((0.08 - std.f32.sqrt(sx * sx + sy * sy)) * 60.0)
+            let far = ui.clamp01((fy - (0.62 - 0.08 * std.f32.cos(fx * 6.0))) * 80.0)
+            let near = ui.clamp01((fy - (0.75 - 0.1 * std.f32.sin(fx * 4.0 + 1.0))) * 80.0)
+            let sky = (0.30 + 0.5 * fy, 0.45 + 0.35 * fy, 0.85 - 0.2 * fy)
+            let r = (sky.0 * (1.0 - sun) + 1.0 * sun) * (1.0 - far) + 0.25 * far
+            let g = (sky.1 * (1.0 - sun) + 0.85 * sun) * (1.0 - far) + 0.42 * far
+            let b = (sky.2 * (1.0 - sun) + 0.45 * sun) * (1.0 - far) + 0.36 * far
+            let rr = r * (1.0 - near) + 0.16 * near
+            let gg = g * (1.0 - near) + 0.30 * near
+            let bb = b * (1.0 - near) + 0.22 * near
+            for v in [rr, gg, bb] { out.push((ui.clamp01(v) * 255.0).to_u8()) }
+            out.push(255)
+        }
+    }
+    out
 }
 
 const SAMPLE_COLORS: [u32; 7] = [0x3B6FE0, 0xE8743B, 0x2FA8D5, 0x7A5AE0, 0xE0A92F, 0x3BAA6B, 0xC94F8C]

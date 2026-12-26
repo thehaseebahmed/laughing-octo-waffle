@@ -1,0 +1,51 @@
+// Follows Tinycast's ClipboardView.swift for images.
+/// Copied pictures, drawn from their small copies. The app loads those onto the graphics card and names them here.
+namespace view
+
+/// A picture of the clipboard history that is on the graphics card, by the name of its file.
+@derive(Eq, Show)
+pub struct Shown {
+    pub name: str
+    pub image: ui.ImageId
+}
+
+/// The picture's place on the card, or none while it is not loaded.
+pub fn shown_picture(pictures: [view.Shown], name: str) -> Option<ui.ImageId> {
+    for p in pictures { if p.name == name { return .Some(p.image) } }
+    .None
+}
+
+/// A width and a height that fit inside `w` by `h` with the picture's own shape. Never larger than it is.
+pub fn fitted_size(width: u64, height: u64, w: f32, h: f32) -> ui.Size {
+    if width == 0 || height == 0 { return ui.Size { w, h } }
+    let (pw, ph) = (width.to_f32(), height.to_f32())
+    let scale = std.num.min<f32>(1.0, std.num.min<f32>(w / pw, h / ph))
+    ui.Size { w: std.f32.round(pw * scale), h: std.f32.round(ph * scale) }
+}
+
+/// The row's tile: the small copy, in the middle of the plate, or a sign for a picture while it loads.
+fn picture_tile(mut v: ui.View<core.Event>, e: core.Clip, pictures: [view.Shown], plate: ui.StyleId, c: view.Colors) {
+    v.row("tile", ui.Box { w: .Fixed { pt: view.ROW_ICON }, h: .Fixed { pt: view.ROW_ICON }, align: .Center, justify: .Center, style: plate }) { mut v =>
+        if view.shown_picture(pictures, e.picture) is .Some(image) {
+            v.image("picture", view.fitted_size(e.width, e.height, view.ROW_ICON - 2.0, view.ROW_ICON - 2.0), image)
+        } else {
+            view.file_sign(mut v, "sign", .Image, 14.0, view.solid(if e.pinned == 0.0 { c.ink_dim } else { c.blood_text }))
+        }
+    }
+}
+
+/// The preview of a copied picture: as large as the pane allows above its `facts` lines, up to 260 high.
+fn picture_preview(mut v: ui.View<core.Event>, e: core.Clip, pictures: [view.Shown], facts: u64, c: view.Colors) {
+    let room = core.PANEL_W - view.CLIPS_W - view.HAIRLINE - 2.0 * view.CARD_PAD - view.LIST_INSET
+    let below = core.FIRST_HEAD_H + facts.to_f32() * (view.HAIRLINE + view.FACT_H)
+    let high = std.num.min<f32>(view.PICTURE_H, core.PANEL_H - core.HEADER_H - view.LIST_INSET - core.FOOTER_H - below - 2.0 * view.CARD_PAD)
+    let frame = v.style(ui.Style { border_w: view.HAIRLINE, border: .Some(view.solid(c.line)), radius: c.skin.card, clip_children: true })
+    v.col("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: view.CARD_PAD, ..ui.Insets.all(0.0) } }) { mut v =>
+        let size = view.fitted_size(e.width, e.height, room, high)
+        if view.shown_picture(pictures, e.picture) is .Some(image) {
+            v.stack("frame", ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h }, style: frame }) { mut v => v.image("image", size, image) }
+        } else {
+            view.file_sign(mut v, "sign", .Image, 48.0, view.solid(c.ink_faint))
+        }
+    }
+}

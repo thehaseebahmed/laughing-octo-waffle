@@ -343,6 +343,24 @@ emoji; shot 63-emoji-pinned
 press 'key code 36'; arrived 🚀🚀
 grep -q '"emoji_pins":\["🚀"\]' "$memory" || { cat "$memory"; fail "the pin is gone after a restart"; }
 pkill -x TextEdit || true
+# A picture: kept with a small copy, and put back on the clipboard byte for byte.
+python3 - "$out/copied.png" <<'END'
+import struct, sys, zlib
+w, h = 900, 500
+rows = b"".join(b"\0" + bytes(v for x in range(w) for v in (59 + (232 - 59) * x // w, 111 + (116 - 111) * x // w, 224 - (224 - 59) * x // w)) for _ in range(h))
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+END
+osascript -e "set the clipboard to (read (POSIX file \"$out/copied.png\") as «class PNGf»)"
+# Another copy of the program makes it small, which takes longer than a text. What is in the folder says how far it got.
+n=0; until grep -q '"picture":"[0-9a-f]' "$clips"; do n=$((n + 1)); [ $n -lt 150 ] || { ls -la "$(dirname "$clips")/clips" 2>&1; tail -3 "$clips"; fail "a copied picture was not kept"; }; sleep 0.1; done
+pictures="$home/Library/Application Support/Orlok/clips"
+wait_for "the picture has no small copy" sh -c "ls '$pictures'/*-small.png > /dev/null 2>&1"
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the picture"
+press 'key code 48'; sleep 0.6; shot 47-clipboard-image
+press 'key code 36 using command down'; sleep 0.8
+osascript -e "set f to open for access POSIX file \"$out/pasted.png\" with write permission" -e 'write (the clipboard as «class PNGf») to f' -e 'close access f'
+cmp -s "$out/copied.png" "$out/pasted.png" || fail "the clipboard does not have the picture that was copied"
 # Files: Return switches the search on, the list is made, and what it finds opens or goes to the trash.
 finder() { press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the files"; press 'keystroke "search files"'; press 'key code 36'; }
 mkdir -p "$home/Documents/letters"; for i in 1 2 3 4 5 6 7 8 9; do echo "$i" > "$home/Documents/letters/letter $i.txt"; done

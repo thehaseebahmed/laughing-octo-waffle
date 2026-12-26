@@ -24,14 +24,14 @@ test "every notation that is recognised comes to its colour in sRGB" {
 test "six hex digits with a letter are a colour without the hash" {
     for (text, hex) in [("FF5733", "#FF5733"), ("abcdef", "#ABCDEF"), ("12345a", "#12345A"), (" \t0aBcD0\n", "#0ABCD0")] {
         assert core.Colour.parse(text) == core.Colour.parse(hex) && core.Colour.parse(text) is .Some
-        assert core.Form.of(text) == .Colour && core.ClipFilter.Colours.lets(text) && !core.ClipFilter.Text.lets(text)
+        assert core.Form.of(text) == .Colour && core.ClipFilter.Colours.lets(core.Form.of(text)) && !core.ClipFilter.Text.lets(core.Form.of(text))
     }
 }
 
 test "six digits without a hash stay plain text" {
     for text in ["645075", "127606", "859367", "123456", "000000", " \t012345\n"] {
         assert core.Colour.parse(text) == .None
-        assert core.Form.of(text) == .Prose && core.ClipFilter.Text.lets(text) && !core.ClipFilter.Colours.lets(text)
+        assert core.Form.of(text) == .Prose && core.ClipFilter.Text.lets(core.Form.of(text)) && !core.ClipFilter.Colours.lets(core.Form.of(text))
     }
 }
 

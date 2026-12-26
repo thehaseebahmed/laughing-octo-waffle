@@ -4,11 +4,11 @@ namespace view
 
 pub const MENU_PLACEHOLDER: str = "Search for actions…"
 
-/// `icons` has one image per entry, in the same order, or none where there is no picture for it. `glyphs` has the
-/// pictures of emoji that are there already.
-pub fn launcher(p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], look: view.Look, mut v: ui.View<core.Event>) {
+/// `icons` has one image per entry, in the same order, or none where there is no picture for it. `pictures` has the copied
+/// pictures that are drawn already, and `glyphs` the pictures of emoji.
+pub fn launcher(p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], look: view.Look, mut v: ui.View<core.Event>) {
     let panel = view.open_panel(mut v, look)
-    list(mut v, p, icons, glyphs, look)
+    list(mut v, p, icons, pictures, glyphs, look)
     fades(mut v, p, look)
     v.col("bars", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         header(mut v, p, look)
@@ -143,7 +143,7 @@ priv fn header(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     }
 }
 
-priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], look: view.Look) {
+priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], look: view.Look) {
     let c = look.colors()
     let lines = p.lines()
     if p.form.clone() is .Some(f) { view.link_form(mut v, p, f, look); return }
@@ -151,16 +151,16 @@ priv fn list(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], g
     if p.has_pane() {
         let rule = v.style(ui.Style { bg: .Some(view.solid(c.line)) })
         v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, glyphs, lines, look) }
+            v.col("left", ui.Box { w: .Fixed { pt: view.CLIPS_W }, h: .Fill }) { mut v => rows(mut v, p, icons, pictures, glyphs, lines, look) }
             v.col("middle", ui.Box { w: .Fixed { pt: view.HAIRLINE }, h: .Fill, pad: ui.Insets { left: 0.0, top: core.HEADER_H, right: 0.0, bottom: core.FOOTER_H, specified: true } }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fill, style: rule }) }
-            if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, look) }
+            if p.mode == .Files { view.file_pane(mut v, p, look) } else if p.mode == .Quicklinks { view.link_pane(mut v, p, look) } else { view.clip_pane(mut v, p, pictures, look) }
         }
         return
     }
-    rows(mut v, p, icons, glyphs, lines, look)
+    rows(mut v, p, icons, pictures, glyphs, lines, look)
 }
 
-priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], glyphs: [view.Glyph], lines: [core.Placed], look: view.Look) {
+priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], pictures: [view.Shown], glyphs: [view.Glyph], lines: [core.Placed], look: view.Look) {
     let c = look.colors()
     // Only lines that touch the panel are drawn.
     let first: u64 = 0
@@ -177,7 +177,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], g
                 .Card => if p.answer.clone() is .Some(a) { view.card(mut v, i, a, p, look) } else if p.colour is .Some(colour) { colour_card(mut v, i, colour, p, look) }
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
-                .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, c)
+                .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)
                 .Row { row, entry } => row_of(mut v, i, p.entries[entry], if entry < icons.len() { icons[entry] } else { ui.ImageId.none() }, row, p, c)
             }

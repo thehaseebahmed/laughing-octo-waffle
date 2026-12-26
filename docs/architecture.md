@@ -111,6 +111,14 @@ time they are drawn, so a better rule needs no new file.
 - macOS never says that something was copied, so there it looks twice a second. On Windows and X11 it sleeps until then.
 - To leave out an app, put its name under `clipboard.disabledApps` in `settings.json`, as the history shows it.
 
+A copied picture never passes through the window's thread. The watcher writes it as it came into `clips/` beside the
+history, as PNG, or as BMP from a Windows bitmap, and hands on only the file's name. Another copy of this program
+(`orlok picture`) then decodes it, names it after its pixels so that the same picture is there once, keeps a PNG byte for
+byte, and writes a small copy of at most 520 pixels for the row and the preview. Deleting an entry deletes its picture,
+and only names that this program gives are ever deleted. A picture copied before "Delete All Entries" is not kept when it
+is ready. Putting one back on the clipboard offers PNG everywhere, with TIFF on macOS and a bitmap on Windows; on X11 the
+watcher's own window hands it out, in parts when it is large. On Wayland outside GNOME only text is seen for now.
+
 `core/colour.blood` reads the colours that people copy (the four lengths of hex, and `rgb()`, `hsl()` and `oklch()` with
 or without alpha) into sRGB, and writes each notation from those four numbers alone. A colour is refused rather than
 guessed: `hsl(120, 100, 50)` without `%` is not one, six digits without `#` are a colour only with a letter among them,

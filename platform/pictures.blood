@@ -1,0 +1,169 @@
+// Follows Tinycast's ClipboardStore.swift for images, and ClipboardThumbnailTests.swift for the small copy.
+/// Copied pictures in the clips folder: made ready by another copy of this program, so that the window never decodes
+/// one, then drawn small, put back on the clipboard, and deleted with their entry.
+namespace platform
+
+/// The folder of the pictures, inside the folder where everything is remembered.
+pub fn clips_folder(folder: str) -> str { std.path.join_in(std.path.host_flavor(), folder, "clips") }
+
+/// The small copy beside a picture: `3fa2c1.png` has `3fa2c1-small.png`.
+pub fn small_name(name: str) -> str { "${if name.ends_with(".png") { name[0..name.len() - 4].clone() } else { name.clone() }}-small.png" }
+
+/// The longest side of the small copy, in pixels: the preview's 260 points on a sharp screen, which the row shrinks.
+pub const SMALL_SIDE: u64 = 520
+
+/// A picture that was made ready: its file in the clips folder, and its size in pixels.
+@derive(Eq, Show)
+pub struct Made {
+    pub name: str
+    pub w: u64
+    pub h: u64
+}
+
+/// The work of the other copy of this program: reads the file the watcher wrote, names it by what it shows, keeps it
+/// as PNG, and writes its small copy. The same picture gets the same name, so that a second copy is the first one.
+/// A PNG is kept byte for byte. What the watcher wrote is gone afterwards in every case.
+pub fn make_picture(incoming: str, folder: str) -> Option<platform.Made> needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(incoming)
+    let _ = try std.sys.Fs.remove(incoming)
+    let bytes = read ?? return .None
+    let whole = image.decode(bytes, image.Caps.default()) ?? return .None
+    let name = "${platform.picture_digest(whole)}.png"
+    let path = std.path.join_in(std.path.host_flavor(), folder, name)
+    let small = std.path.join_in(std.path.host_flavor(), folder, platform.small_name(name))
+    if !(std.sys.Fs.exists(path) ?? false) {
+        let png = if incoming.ends_with(".png") { bytes } else { image.png_encode(whole) ?? return .None }
+        if !platform.write_picture(path, png) { return .None }
+    }
+    if !(std.sys.Fs.exists(small) ?? false) {
+        let fitted = platform.shrunk(whole, SMALL_SIDE) ?? return .None
+        let png = image.png_encode(fitted) ?? return .None
+        if !platform.write_picture(small, png) { return .None }
+    }
+    .Some(platform.Made { name, w: whole.w.to_u64(), h: whole.h.to_u64() })
+}
+
+/// What a picture shows, as 16 letters: the same pixels give the same name, whatever the file looked like.
+pub fn picture_digest(p: image.Image) -> str {
+    let h = std.hash.Blake3.new()
+    h.update(std.bytes.of_str("${p.w}x${p.h}"))
+    h.update(p.pixels)
+    let raw = h.finish()
+    let out = ""
+    for i in 0..8 { out.push(std.text.fmt_hex_u64(raw[i].to_u64(), 2)) }
+    out
+}
+
+/// At most `side` pixels on its longest side, never larger than it was.
+pub fn shrunk(source: image.Image, side: u64) -> image.Image fails { image.Error } {
+    let longest = std.num.max<u64>(source.w.to_u64(), source.h.to_u64())
+    if longest <= side { return source.clone() }
+    let w = std.num.max<u64>(1, (source.w.to_u64() * side + longest / 2) / longest)
+    let h = std.num.max<u64>(1, (source.h.to_u64() * side + longest / 2) / longest)
+    image.resize(source, w.to_u32(), h.to_u32())?
+}
+
+/// Written beside its place and then moved there, and only for the person to read.
+fn write_picture(path: str, bytes: [u8]) -> bool needs { std.sys.Fs } {
+    let fresh = "$path.new"
+    let _ = try std.sys.Fs.remove(fresh)
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(fresh), .CreateNew, PRIVATE) ?? return false
+    let written = try std.sys.Fs.write_all(fd, bytes)
+    let closed = try std.sys.Fs.close(move fd)
+    if written.is_err() || closed.is_err() { let _ = try std.sys.Fs.remove(fresh); return false }
+    (try std.sys.Fs.rename(fresh, path)).is_ok()
+}
+
+/// What the other copy of this program says when it is done: the name, the width and the height, on one line.
+pub fn made_line(m: platform.Made) -> str { "${m.name} ${m.w} ${m.h}" }
+
+pub fn Made.read(line: str) -> Option<platform.Made> {
+    let parts = line.trim().split(" ")
+    if parts.len() != 3 || !parts[0].ends_with(".png") { return .None }
+    .Some(platform.Made { name: parts[0].clone(), w: std.num.parse_u64(parts[1]) ?? return .None, h: std.num.parse_u64(parts[2]) ?? return .None })
+}
+
+/// Another copy of this program that makes one picture ready.
+pub struct Picturing {
+    priv child: std.sys.IoChild
+    /// The file the watcher wrote, and what the other copy writes when it is done.
+    pub incoming: str
+    pub answer: str
+}
+
+pub fn start_picture(incoming: str, folder: str) -> Option<platform.Picturing> needs { std.sys.Process } {
+    let answer = "$incoming.made"
+    let cmd = std.sys.command(std.sys.Process.self_path() ?? return .None)
+    for a in ["picture", incoming.clone(), folder.clone(), answer.clone()] { std.sys.arg(mut cmd, a) }
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    if (try std.sys.spawn_io(cmd, options)) is .Ok(child) { .Some(platform.Picturing { child: move child, incoming: incoming.clone(), answer }) } else { .None }
+}
+
+/// Whether it has ended. It never waits.
+pub fn Picturing.has_ended(mut p: platform.Picturing) -> bool { !((try p.child.try_wait()) is .Ok(.None)) }
+
+/// What it made, if anything. Nothing it was given is left behind.
+pub fn Picturing.end(move p: platform.Picturing) -> Option<platform.Made> needs { std.sys.Process, std.sys.Fs } {
+    let platform.Picturing { child, incoming, answer } = move p
+    let _ = try child.close_exit()
+    let _ = try std.sys.Fs.remove(incoming)
+    platform.Made.read(platform.take_incoming(answer))
+}
+
+pub fn Picturing.stop(move p: platform.Picturing) needs { std.sys.Process, std.sys.Fs } {
+    let platform.Picturing { child, incoming, answer } = move p
+    child.abort()
+    let _ = try std.sys.Fs.remove(incoming)
+    let _ = try std.sys.Fs.remove(answer)
+}
+
+/// Deletes a picture that this program wrote, with its small copy. Only names that this program gives are taken, so
+/// that no file of the person's own can be deleted by a broken line in the history.
+pub fn drop_picture(folder: str, name: str) needs { std.sys.Fs } {
+    if !platform.is_picture_name(name) { return }
+    let _ = try std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), folder, name))
+    let _ = try std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), folder, platform.small_name(name)))
+}
+
+/// 16 hex digits and `.png`, and nothing that could lead out of the folder.
+pub fn is_picture_name(name: str) -> bool {
+    if name.len() != 20 || !name.ends_with(".png") { return false }
+    for b in std.bytes.of_str(name[0..16]) { if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false } }
+    true
+}
+
+/// The small copy, to draw. A small copy that cannot be read is deleted, and the picture itself is shrunk instead. None
+/// when the picture is gone.
+pub fn small_picture(folder: str, name: str) -> Option<image.Image> needs { std.sys.Fs } {
+    if !platform.is_picture_name(name) { return .None }
+    let small = std.path.join_in(std.path.host_flavor(), folder, platform.small_name(name))
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(small)
+    if read is .Some(bytes) {
+        let decoded: Option<image.Image> = try image.decode(bytes, image.Caps.default())
+        if decoded is .Some(p) { return .Some(p) }
+        let _ = try std.sys.Fs.remove(small)
+    }
+    let bytes = std.sys.Fs.read(std.path.join_in(std.path.host_flavor(), folder, name)) ?? return .None
+    let whole = image.decode(bytes, image.Caps.default()) ?? return .None
+    .Some(platform.shrunk(whole, SMALL_SIDE) ?? return .None)
+}
+
+/// Puts a picture on the clipboard again, in the forms that other apps read. False when it is gone, or the system took
+/// none of it.
+pub fn put_picture(folder: str, name: str) -> bool needs { std.sys.Fs, platform.Clipboard } {
+    if !platform.is_picture_name(name) { return false }
+    let bytes = std.sys.Fs.read(std.path.join_in(std.path.host_flavor(), folder, name)) ?? return false
+    let whole = image.decode(bytes, image.Caps.default()) ?? return false
+    platform.Clipboard.put_picture(bytes, whole.pixels, whole.w, whole.h) > 0
+}
+
+/// Pictures that nothing in the history names any more, such as those of a run that ended before it could write its
+/// history, and what the watcher wrote that nobody took.
+pub fn tidy_pictures(folder: str, kept: [str]) needs { std.sys.Fs } {
+    for entry in std.sys.Fs.list(folder) ?? [] {
+        let n = entry.name.clone()
+        let keep = for k in kept { if n == k || n == platform.small_name(k) { break true } } else { false }
+        let ours = platform.is_picture_name(n) || (n.len() == 26 && n.ends_with("-small.png") && platform.is_picture_name("${n[0..16]}.png")) || n.starts_with("incoming-")
+        if ours && !keep { let _ = try std.sys.Fs.remove(std.path.join_in(std.path.host_flavor(), folder, n)) }
+    }
+}

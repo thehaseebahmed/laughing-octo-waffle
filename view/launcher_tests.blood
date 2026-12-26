@@ -15,13 +15,13 @@ fn Desk.open(move palette: core.Palette) -> Desk {
 
 fn Desk.draw(mut d: Desk) {
     let sh = ui.FakeShell {}
-    let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], view.LOOK, mut v) }) })
+    let _ = d.scene.step_with(d.palette, mut sh, ui.OutlineText {}, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], view.LOOK, mut v) }) })
 }
 
 fn Desk.send(mut d: Desk, input: ui.Input) {
     let before = d.palette.selected
     let state = (d.palette.clone(), core.Outcome.None)
-    d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, [], [], view.LOOK, mut v) }) }, { mut s, move event, move cmds =>
+    d.scene.input_with(mut state, input, { s, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(s.0, [], [], [], view.LOOK, mut v) }) }, { mut s, move event, move cmds =>
         let outcome = s.0.on(move event)
         if outcome != .None { s.1 = outcome }
         cmds
@@ -37,7 +37,7 @@ fn Desk.send(mut d: Desk, input: ui.Input) {
 /// What the app does after every event.
 priv fn Desk.focus(mut d: Desk) {
     let state = d.palette.clone()
-    d.scene.input_with(mut state, .Focus { id: view.focus_target(state) }, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], view.LOOK, mut v) }) }, { mut _s, move _event, move cmds => cmds })
+    d.scene.input_with(mut state, .Focus { id: view.focus_target(state) }, { p, mut v => v.scope(view.ROOT, { move e: core.Event => move e }, { mut v => view.launcher(p, [], [], [], view.LOOK, mut v) }) }, { mut _s, move _event, move cmds => cmds })
     d.draw()
 }
 

@@ -19,7 +19,7 @@ step() { printf '\n== %s\n' "$*"; "$@"; }
 step blood pkg fetch # the packages in package.lock, checked against their hashes
 step blood check
 step blood lint $ours
-step blood test $ours
+step blood test --all-reaching $ours
 [ "${1:-}" != quick ] || exit 0
 
 rm -rf out

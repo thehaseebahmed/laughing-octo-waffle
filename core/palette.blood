@@ -66,6 +66,8 @@ pub struct Palette {
     /// What was copied, and which kinds of it are shown.
     pub clips: core.Clips = core.Clips {}
     pub clip_filter: core.ClipFilter = .All
+    /// How often the history was cleared. A picture that was copied before then is not kept when it is ready.
+    pub clears: u64 = 0
     /// The list of files, what was found in it, and which kinds are shown.
     pub files: core.FileIndex = core.FileIndex {}
     pub found: Vec<core.FoundFile> = []
@@ -203,6 +205,9 @@ pub enum Outcome {
     /// Hide, and put this into the app that was in front.
     /// With `stay` the launcher comes back afterwards, as it was.
     Paste { text: str, stay: bool }
+    /// The same with a picture of the clipboard history, by the name of its file.
+    CopyPicture { name: str }
+    PastePicture { name: str, stay: bool }
     FetchRates
     Quit
 }
@@ -744,7 +749,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .CopyQuestion => if p.chosen_past() is .Some(e) { return .Copy { text: e.question.clone() } }
         .CopyColour { notation } => if p.chosen_colour() is .Some(c) { return .Copy { text: c.written(notation) } }
         .DropRow => { if p.chosen_file() is .Some(f) { return .Trash { path: f.path.clone() } }; if p.mode == .Quicklinks { p.drop_link() } else { p.drop_row() } }
-        .DropAll => if p.mode == .Clipboard { p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
+        .DropAll => if p.mode == .Clipboard { p.clears += 1; p.clips.clear(true); p.arrange(); p.land() } else { p.drop_all_past() }
         .HideEntry => p.hide_entry()
         .ToggleTheme => p.switch_theme()
         .OpenSettings => return .Launch { id: core.SETTINGS.clone() }

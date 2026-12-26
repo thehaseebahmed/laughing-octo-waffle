@@ -14,6 +14,8 @@ enum Msg {
     Rates
     /// Time to look whether the list of files is done.
     Files
+    /// Time to look whether a copied picture is ready.
+    Pictures
     /// Time to look whether the app to paste into is in front.
     Paste
     /// Time to look whether the notice has stood long enough.
@@ -51,6 +53,14 @@ struct State {
     pasted_at: Option<f64> = .None
     /// The last text put on the clipboard here, so that it does not count as copied somewhere else.
     own: str = ""
+    /// A picture of the clipboard history to put on the clipboard in place of words, and the last one put there.
+    picture: Option<str> = .None
+    own_picture: str = ""
+    /// Copied pictures that wait to be made ready: the watcher's file, the app, and how often the history was cleared then.
+    incoming: Vec<(str, str, u64)> = []
+    /// The small copies of pictures on the graphics card, and those that could not be loaded.
+    pictures: Vec<view.Shown> = []
+    unloadable: Vec<str> = []
     /// What to do with a file next: open it, show it in its folder, or move it to the trash.
     file_wish: core.Outcome = .None
     /// Whether the list of files was read since the panel opened, when its age was looked at last, and what it was
@@ -154,6 +164,23 @@ priv fn State.take(mut s: State, move event: core.Event, mut cmds: ui.Cmds<Msg>)
             s.turn = .Quit
         } else {
             s.copying = .Some(move text)
+            s.turn = .Hide { give_back: true }
+        }
+        .CopyPicture { name } => if s.demo {
+            s.picked = .Some(move name)
+            s.turn = .Quit
+        } else {
+            s.picture = .Some(move name)
+            s.copying = .Some("")
+            s.turn = .Hide { give_back: true }
+        }
+        .PastePicture { name, stay } => if s.demo {
+            s.picked = .Some(move name)
+            s.turn = .Quit
+        } else {
+            s.picture = .Some(move name)
+            s.handing = .Some("")
+            s.staying = stay
             s.turn = .Hide { give_back: true }
         }
         .Paste { text, stay } => if s.demo {
@@ -291,6 +318,8 @@ priv fn State.recall(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Stdi
         .Nothing => {}
     }
     s.palette.clips = platform.recall_clips(s.folder)
+    // Pictures of a run that ended before it wrote its history, and what the watcher wrote that nobody took.
+    platform.tidy_pictures(platform.clips_folder(s.folder), [c.picture.clone() for c in s.palette.clips.all if !c.picture.is_empty()])
     s.palette.home = platform.home_folder()
     s.palette.set_quicklinks(core.Quicklinks.first())
     s.read_links()
@@ -344,6 +373,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
     }
     if settings.clipboard != s.watching {
         s.watching = settings.clipboard
+        if !s.demo { let _ = platform.Clipboard.folder(std.bytes.of_str(platform.clips_folder(s.folder))) }
         s.palette.blind = platform.Clipboard.watch(if settings.clipboard { 1 } else { 0 }) == 0
         if s.palette.blind { say("${core.SLUG}: copies cannot be seen on this desktop, so there is no clipboard history") }
     }
@@ -627,8 +657,15 @@ priv fn State.hide(mut s: State, give_back: bool, mut r: ui.app.Runner<Win, Msg>
 }
 
 /// Puts words on the clipboard before the panel hides: Wayland takes them only from the window that has the keyboard.
-priv fn State.write_down(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost } {
+/// A picture goes by the system's own clipboard, where the window plays no part.
+priv fn State.write_down(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Clipboard, std.sys.Fs } {
     if s.on_clipboard is .Some { return }
+    if s.picture.clone() is .Some(name) {
+        let done = platform.put_picture(platform.clips_folder(s.folder), name)
+        if done { s.own_picture = name.clone() }
+        s.on_clipboard = .Some(done)
+        return
+    }
     let text = if s.copying is .Some(t) { t.clone() } else if s.handing is .Some(t) { t.clone() } else { return }
     let copied = false
     r.with_window(if s.window.open { .Settings } else { .Launcher }) { mut sh => copied = sh.clipboard_write(text) }
@@ -646,17 +683,111 @@ priv fn State.hand_over(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { st
 /// How long an app may take to read the clipboard before the panel comes back over it.
 const SWALLOWS: f64 = 0.15
 
-/// Takes in what was copied in other apps, and adds it to the file.
+/// Takes in what was copied in other apps, and adds it to the file. A picture waits for another copy of this program to
+/// make it ready.
 priv fn State.collect(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, platform.Clipboard, platform.FileActs, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     while s.heard {
-        let .Some((app, text)) = platform.next_clip() else { s.heard = false; break }
+        let .Some(copy) = platform.next_clip() else { s.heard = false; break }
         s.palette.now = now()
-        // What this program put there itself is in the history already, unless it was an answer.
-        if text != s.own { s.palette.copied(text, platform.title_of(app, s.apps)) } else if !s.palette.clips.has(text) { s.palette.copied(text, core.NAME) }
+        match copy {
+            .Text { app, text } => {
+                // What this program put there itself is in the history already, unless it was an answer.
+                if text != s.own { s.palette.copied(text, platform.title_of(app, s.apps)) } else if !s.palette.clips.has(text) { s.palette.copied(text, core.NAME) }
+            }
+            .Picture { app, path } => {
+                let from = platform.title_of(app, s.apps)
+                if s.demo || !s.palette.settings.clipboard || s.palette.settings.clipboard_ignores.contains(from) { let _ = try std.sys.Fs.remove(path) } else { s.incoming.push((path, from, s.palette.clears)) }
+            }
+        }
         s.palette.prune_clips()
         r.invalidate(.Launcher)
     }
+    s.drop_pictures()
     if !s.demo && !platform.keep_clips(s.folder, mut s.palette.clips) { say("${core.SLUG}: cannot write in ${s.folder}, so it will forget what was copied") }
+}
+
+/// Deletes the pictures of entries that went, with their small copies.
+priv fn State.drop_pictures(mut s: State) needs { std.sys.Fs } {
+    if s.palette.clips.dropped.is_empty() { return }
+    let gone = s.palette.clips.dropped.clone()
+    s.palette.clips.dropped = []
+    // The same picture can be gone and back at once.
+    for name in gone { if !s.demo && !s.palette.clips.has_picture(name) { platform.drop_picture(platform.clips_folder(s.folder), name) } }
+}
+
+/// One copied picture that another copy of this program makes ready, the app it came from, and how often the history
+/// was cleared when it came.
+struct Readying {
+    work: platform.Picturing
+    app: str
+    clears: u64
+}
+
+priv fn Readying.stop(move b: Readying) needs { std.sys.Process, std.sys.Fs } {
+    let Readying { work, app: _, clears: _ } = move b
+    work.stop()
+}
+
+/// Takes in the picture that is ready, and starts on the next one.
+priv fn State.tend_pictures(mut s: State, move busy: Option<Readying>, mut r: ui.app.Runner<Win, Msg>) -> Option<Readying> needs { std.sys.Process, std.sys.Fs, std.sys.Clock, ui.WindowHost } {
+    let kept: Option<Readying> = match move busy {
+        .Some(b) => if !b.work.has_ended() { .Some(move b) } else {
+            let Readying { work, app, clears } = move b
+            if work.end() is .Some(made) {
+                s.palette.now = now()
+                // Clearing the history in the meantime means that nothing copied before it is kept. And what this program
+                // put there itself is in the history already.
+                let own = made.name == s.own_picture && s.palette.clips.has_picture(made.name)
+                if clears == s.palette.clears && !own { s.palette.copied_picture(made.name.clone(), made.w, made.h, app) }
+                if !s.palette.clips.has_picture(made.name) { platform.drop_picture(platform.clips_folder(s.folder), made.name) }
+                // Written down at once: nothing may wake the loop again soon, as on a Mac while the launcher is hidden.
+                if !s.demo { let _ = platform.keep_clips(s.folder, mut s.palette.clips) }
+                r.invalidate(.Launcher)
+            }
+            .None
+        }
+        .None => .None
+    }
+    match move kept { .Some(b) => .Some(move b), .None => s.next_picture() }
+}
+
+/// Starts on the next copied picture that waits, if any.
+priv fn State.next_picture(mut s: State) -> Option<Readying> needs { std.sys.Process, std.sys.Fs } {
+    if s.incoming.is_empty() { return .None }
+    let next = s.incoming[0].clone()
+    s.incoming = [s.incoming[i].clone() for i in 1..s.incoming.len()]
+    let started = platform.start_picture(next.0, platform.clips_folder(s.folder))
+    if started is .None { let _ = try std.sys.Fs.remove(next.0) }
+    match move started { .Some(work) => .Some(Readying { work: move work, app: next.1.clone(), clears: next.2 }), .None => .None }
+}
+
+/// The next small copy that a row on the screen still misses.
+priv fn State.wanted_picture(s: State) -> Option<str> {
+    for name in s.palette.pictures_in_view() {
+        if view.shown_picture(s.pictures, name) is .None && !s.unloadable.contains(name) { return .Some(name.clone()) }
+    }
+    .None
+}
+
+/// How many small copies may stay on the graphics card. Past this they all go, and those on the screen come back.
+const PICTURES_KEPT: u64 = 64
+
+/// Loads a few small copies that the rows on the screen still miss.
+priv fn State.load_pictures(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { ui.WindowHost, std.sys.Fs } {
+    for _ in 0..4 {
+        let name = s.wanted_picture() ?? return
+        let small = platform.small_picture(platform.clips_folder(s.folder), name)
+        let .Some(p) = small else { s.unloadable.push(name); continue }
+        if s.pictures.len() >= PICTURES_KEPT {
+            let old = s.pictures.clone()
+            r.with_window(.Launcher) { mut sh => for o in old { sh.release_image(o.image) } }
+            s.pictures = []
+        }
+        let image = ui.ImageId.none()
+        r.with_window(.Launcher) { mut sh => image = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) }
+        s.pictures.push(view.Shown { name: name.clone(), image })
+        r.invalidate(.Launcher)
+    }
 }
 
 /// Presses the paste keys once the app is in front, or says why not.
@@ -775,6 +906,8 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move download is .Some(d) { d.stop() }
     let making: Option<platform.Indexing> = .None
     defer if move making is .Some(m) { m.stop() }
+    let readying: Option<Readying> = .None
+    defer if move readying is .Some(b) { b.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
@@ -806,9 +939,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.pasting is .Some || s.pasted_at is .Some { shell.every("paste", std.time.millis(10), .Paste) }
         if s.lost_at is .Some { shell.every("lost", std.time.millis(20), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
+        if readying is .Some || !s.incoming.is_empty() { shell.every("pictures", std.time.millis(40), .Pictures) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
         if s.presses >= 0 { shell.fd(s.presses, .Arrived) }
-        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some || s.glyphs.is_due(s.palette.glyphs_in_view(), s.look().colors().ink)
+        let busy = s.focus_tries > 0 || s.field_due || s.scan_due || s.scanning || s.icons.wanted(s.palette) is .Some || s.wanted_picture() is .Some || s.glyphs.is_due(s.palette.glyphs_in_view(), s.look().colors().ink)
         if s.panel.shown && busy { shell.every("soon", std.time.millis(10), .Tick) }
         if s.palette.asking || s.asked || (s.panel.shown && !s.demo && s.palette.wants_rates()) { shell.every("rates", std.time.millis(50), .Rates) }
     }, { id, s, mut v =>
@@ -821,7 +955,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             return
         }
         for call in core.CALLS { v.key(ui.KeyIn.Hotkey { id: call.number() }, ui.Mods {}, .Call { call }) }
-        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.glyphs.images(), s.look(), mut v) })
+        v.scope(view.ROOT, { move event => .Palette { event: move event } }, { mut v => view.launcher(s.palette, s.icons.images, s.pictures, s.glyphs.images(), s.look(), mut v) })
     }, { mut s, move msg, mut cmds =>
         match move msg {
             .Tick => if s.field_due {
@@ -830,7 +964,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
             .Rates => s.palette.now = now()
             // The loop looks at it after every message.
-            .Paste | .Files => {}
+            .Paste | .Files | .Pictures => {}
             .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
@@ -885,11 +1019,15 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
         }
         s.serve_window(mut r)
+        // What was copied comes before writing down, because nothing may wake the loop again soon: a picture that is
+        // ready ends its own timer.
+        s.collect(mut r)
+        readying = s.tend_pictures(move readying, mut r)
+        s.drop_pictures()
         s.remember()
         s.save()
         s.keep_links()
         if s.icons.done.len() != s.palette.entries.len() { s.icons = s.icons.sized(s.palette.entries.len()) }
-        s.collect(mut r)
         s.act_on_file(mut r)
         let (had, was) = (s.palette.files.count, s.palette.indexing)
         making = s.tend_files(move making)
@@ -911,6 +1049,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.panel.shown || turn is .Show {
             let from = now()
             s.load_icons(mut r)
+            s.load_pictures(mut r)
             if s.panel.shown { s.load_glyphs(s.palette.glyphs_in_view(), mut r) }
             if now() - from >= SLOW { say("${core.SLUG}: the pictures of the apps took ${(now() - from).to_i64()} s") }
         }
@@ -924,9 +1063,10 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if demo && turn is .Hide { break }
         if !(turn is .Stay) { r.invalidate(.Launcher); continue }
         if s.copying.take() is .Some {
+            s.picture = .None
             if s.on_clipboard.take() ?? false { s.tell("Copied", .Done, mut r) } else { s.tell("It could not be copied", .Failed, mut r) }
         }
-        if s.handing.take() is .Some { s.hand_over(mut r) }
+        if s.handing.take() is .Some { s.picture = .None; s.hand_over(mut r) }
         s.go_on_pasting(mut r)
         if s.acting.take() is .Some(act) {
             let done = platform.perform(act, system(), s.system_dark)
@@ -1010,6 +1150,13 @@ priv fn list_rates(from: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.E
     answer(text.trim_end())
 }
 
+/// Makes one copied picture ready, for the copy that is running. Its answer is written whole or not at all.
+priv fn make_picture(from: str, folder: str, answer: str) -> u8 needs { std.sys.Fs } {
+    let made = platform.make_picture(from, folder) ?? return 1
+    if (try std.sys.Fs.write_atomic(answer, std.bytes.of_str(platform.made_line(made)))).is_err() { return 1 }
+    0
+}
+
 /// Takes back what was set up in the system. Where there is nothing of it, that is fine too.
 priv fn unhook() -> u8 needs { platform.Login, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let done = platform.start_at_login(std.sys.Process.self_path() ?? "", false)
@@ -1033,6 +1180,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Index => return index()
         .Files { query } => return list_files(query)
         .Ask { call } => return ask(call)
+        .Picture { from, folder, answer } => return make_picture(from, folder, answer)
         .Open | .Start | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {

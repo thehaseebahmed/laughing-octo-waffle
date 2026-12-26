@@ -17,7 +17,32 @@ static void look(void) {
         for (int i = 0; i < 3; i++) if ([board.types containsObject:SECRET[i]]) return;
         NSData *text = [[board stringForType:NSPasteboardTypeString] dataUsingEncoding:NSUTF8StringEncoding];
         NSString *app = NSWorkspace.sharedWorkspace.frontmostApplication.localizedName;
-        if (text) orlok_clip_push(app.UTF8String ?: "", text.bytes, text.length);
+        if (text) { orlok_clip_push(app.UTF8String ?: "", text.bytes, text.length); return; }
+        // Text first, then a picture: as PNG, or as TIFF made into PNG.
+        NSData *png = [board dataForType:NSPasteboardTypePNG];
+        if (!png) {
+            NSData *tiff = [board dataForType:NSPasteboardTypeTIFF];
+            NSBitmapImageRep *rep = tiff ? [NSBitmapImageRep imageRepWithData:tiff] : nil;
+            png = rep ? [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : nil;
+        }
+        if (png) orlok_clip_push_picture(app.UTF8String ?: "", png.bytes, png.length, COPY_PNG);
+    }
+}
+
+// Puts a picture on the clipboard as PNG, and as TIFF for the apps that read only that. The change it makes is seen
+// like any other, and the launcher knows the picture as its own.
+uint32_t orlok_clip_put_picture(const uint8_t *bytes, uint64_t length, const uint8_t *pixels, uint64_t room, uint32_t w, uint32_t h) {
+    (void)pixels; (void)room; (void)w; (void)h;
+    @autoreleasepool {
+        NSData *png = [NSData dataWithBytes:bytes length:length];
+        NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:png];
+        if (!rep) return 0;
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        [board clearContents];
+        BOOL done = [board setData:png forType:NSPasteboardTypePNG];
+        NSData *tiff = rep.TIFFRepresentation;
+        if (done && tiff) [board setData:tiff forType:NSPasteboardTypeTIFF];
+        return done ? 1 : 0;
     }
 }
 
