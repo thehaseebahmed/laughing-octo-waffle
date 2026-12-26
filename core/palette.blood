@@ -148,6 +148,8 @@ pub struct Palette {
     pub early_steps: i64 = 0
     /// The shortcut stepped through the windows while the screen was open. The app takes it.
     pub window_step: bool = false
+    /// The dictionary's page while its screen is open.
+    pub lookup: core.WordLookup = core.WordLookup {}
 }
 
 pub enum Event {
@@ -365,6 +367,7 @@ pub fn Palette.verb(p: core.Palette) -> Option<str> {
     if p.chosen_clip() is .Some { return .Some(if p.settings.clipboard_copies { "Copy to Clipboard" } else { p.paste_words() }) }
     if p.files_are_off() { return .Some("Turn On File Search") }
     if p.mode == .LinkForm { return .Some("Save") }
+    if p.mode == .Dictionary { return if p.chosen_meaning() is .Some { .Some("Copy Definition") } else { .None } }
     if p.mode == .Windows { return if p.windows_locked { .Some("Allow") } else if p.chosen_window() is .Some { .Some("Switch to Window") } else { .None } }
     if p.mode == .Quicklinks { return if p.chosen_link() is .Some { .Some("Open Quicklink") } else if p.quicklinks.locked { .None } else { .Some("New Quicklink") } }
     if p.chosen_file() is .Some { return .Some("Open") }
@@ -496,6 +499,7 @@ priv fn Palette.whole_menu(p: core.Palette, kind: core.MenuKind) -> Option<core.
             if p.chosen_emoji() is .Some(e) { return .Some(p.emoji_menu(e)) }
             if p.mode == .Quicklinks || p.mode == .LinkForm { return p.link_menu() }
             if p.mode == .Windows { return p.window_menu() }
+            if p.mode == .Dictionary { return p.meaning_menu() }
             let e = p.entry_at(p.selected) ?? return .None
             // A fallback is not the row it opens: nothing about it is learned, pinned or hidden here.
             if p.takes_words(p.selected) { return .Some(core.Menu { header: e.title.clone(), items: [core.MenuItem { title: core.fallback_verb(e.id), action: .Run, chord: .Some(Chord.enter()) }] }) }
@@ -552,8 +556,9 @@ pub fn Palette.reprice(mut p: core.Palette, move exchange: core.Exchange) {
 /// everything else by kind, and no entry appears twice. A typed one shows matches, best first.
 fn Palette.arrange(mut p: core.Palette) {
     let sections: Vec<core.Section> = []
-    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows { p.answer = .None; p.colour = .None }
+    if p.mode == .Clipboard || p.mode == .Files || p.mode == .Quicklinks || p.mode == .LinkForm || p.mode == .Emoji || p.mode == .Windows || p.mode == .Dictionary { p.answer = .None; p.colour = .None }
     if p.mode == .Windows { p.sections = p.window_sections(); return }
+    if p.mode == .Dictionary { p.sections = []; if p.word().is_empty() { p.lookup = core.WordLookup {} }; return }
     if p.mode == .Clipboard { p.sections = p.clip_sections(); return }
     if p.mode == .Files { p.sections = p.file_sections(); return }
     if p.mode == .Quicklinks || p.mode == .LinkForm { p.sections = if p.mode == .Quicklinks { p.link_sections() } else { [] }; return }
@@ -696,6 +701,7 @@ priv fn Palette.run(mut p: core.Palette) -> core.Outcome {
     if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .CopyClip } else { .PasteClip }) }
     if p.mode == .Emoji { return p.use_chosen_emoji(.PasteClip) }
     if p.mode == .Windows { return p.window_outcome(.Switch) }
+    if p.mode == .Dictionary { return if p.chosen_meaning() is .Some(m) { .Copy { text: m.text() } } else { .None } }
     if p.files_are_off() { p.settings.files = true; p.settings_changes += 1; p.arrange(); return .None }
     if p.chosen_file() is .Some(f) { return .OpenFile { path: f.path.clone() } }
     if p.mode == .LinkForm { p.save_form(); return .None }
@@ -842,6 +848,7 @@ priv fn Palette.carry_out(mut p: core.Palette, action: core.Action) -> core.Outc
         .UseAnswer => {
             if p.chosen_file() is .Some || p.chosen_app() is .Some { return p.do_action(.ShowFile) }
             if p.mode == .LinkForm { return p.run() }
+            if p.mode == .Dictionary { return p.open_meaning() }
             if p.mode == .Emoji { return p.use_chosen_emoji(.CopyClip) }
             // The main key with Return does whatever Return alone does not.
             if p.mode == .Clipboard { return p.use_clip(if p.settings.clipboard_copies { .PasteClip } else { .CopyClip }) }

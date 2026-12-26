@@ -8,7 +8,7 @@ namespace core
 pub const FALLBACK_TITLE_MOST: u64 = 50
 
 /// The fallbacks that come with the launcher, by their commands' ids. A quicklink is one by its own id.
-pub const BUILTIN_FALLBACKS: [str; 1] = [core.SEARCH_FILES]
+pub const BUILTIN_FALLBACKS: [str; 2] = [core.SEARCH_FILES, core.DEFINE_WORD]
 
 /// `Use “…” with…`, with the middle of long words left out.
 pub fn fallback_title(query: str, most: u64) -> str {
@@ -25,7 +25,7 @@ pub fn fallback_title(query: str, most: u64) -> str {
 }
 
 /// What Return does on a fallback's row.
-pub fn fallback_verb(id: str) -> str { if id == core.SEARCH_FILES { "Search Files" } else { "Open Quicklink" } }
+pub fn fallback_verb(id: str) -> str { if id == core.SEARCH_FILES { "Search Files" } else if id == core.DEFINE_WORD { "Define Word" } else { "Open Quicklink" } }
 
 /// The ones on offer, in the stored order: stored ones first, then those that it has never seen, in the order they are
 /// offered. A stored id with nothing behind it, as a deleted quicklink, is skipped.
@@ -53,6 +53,8 @@ pub fn Palette.fallbacks(p: core.Palette) -> Vec<u64> {
         }
     }
     if p.settings.files && p.place_of(core.SEARCH_FILES) is .Some(at) && p.settings.shows(p.entries[at]) { offered.push(core.SEARCH_FILES.clone()) }
+    // Hiding the command, or all commands, takes this away too: the command is its only switch.
+    if p.place_of(core.DEFINE_WORD) is .Some(at) && p.settings.shows(p.entries[at]) { offered.push(core.DEFINE_WORD.clone()) }
     let out: Vec<u64> = []
     for id in core.ordered_fallbacks(offered, p.fallback_order) { if p.place_of(id) is .Some(at) { out.push(at) } }
     out
@@ -96,8 +98,8 @@ pub fn Palette.move_fallback(mut p: core.Palette, id: str, up: bool) {
 /// Runs a fallback's row with the words: a search of the files, or a quicklink with them as its first value.
 fn Palette.run_fallback(mut p: core.Palette, e: core.Entry) -> core.Outcome {
     let words = p.query.trim().clone()
-    if e.id == core.SEARCH_FILES {
-        p.push(.Files)
+    if e.id == core.SEARCH_FILES || e.id == core.DEFINE_WORD {
+        p.push(if e.id == core.SEARCH_FILES { .Files } else { .Dictionary })
         p.query = move words
         p.arrange()
         p.land()

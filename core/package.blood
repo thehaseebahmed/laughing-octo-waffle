@@ -3,5 +3,5 @@ Package {
     name: "core"
     src: "."
     caps: []
-    deps: [Dep { name: "calc" }]
+    deps: [Dep { name: "calc" }, Dep { name: "xml", source: .Blood }]
 }

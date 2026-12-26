@@ -30,6 +30,7 @@ pub fn own_commands() -> Vec<core.Entry> {
         core.Entry { id: core.EMOJI_SEARCH.clone(), title: "Search Emoji & Symbols", kind: .Command, keywords: ["smileys", "arrows"] }
         core.Entry { id: core.SWITCH_WINDOWS.clone(), title: "Switch Windows", kind: .Command, keywords: ["window", "alt tab", "raise"] }
         core.Entry { id: core.SWITCH_WINDOWS_BACK.clone(), title: "Switch Windows Backwards", kind: .Command, keywords: ["window", "previous"] }
+        core.Entry { id: core.DEFINE_WORD.clone(), title: "Define Word", kind: .Command, keywords: ["dictionary", "meaning", "definition"] }
         core.Entry { id: core.QUIT.clone(), title: "Quit ${core.NAME}", kind: .Command }
     ]
 }

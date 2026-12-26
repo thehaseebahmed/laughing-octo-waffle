@@ -493,6 +493,18 @@ else
     echo "moved TextEdit's window to the left half, the right half and back"
 fi
 pkill -x TextEdit || true
+# The dictionary: Define Word, then a word. Return copies the page that the command line prints too. A Mac with no
+# dictionary turned on says so on the screen, and that is all there is to check.
+press 'key code 38 using {control down, option down}'; sees "shown Orlok" "it did not open for the dictionary"
+press 'keystroke "define word"'; press 'key code 36'; sleep 0.5; press 'keystroke "window"'; sleep 2; shot 90-dictionary
+if page=$(HOME="$home" "$bin" define window 2>&1); then
+    press 'key code 36'; sleep 0.8
+    [ "$(pbpaste)" = "$page" ] || fail "the clipboard has '$(pbpaste)' and not the page for window"
+    echo "copied the page for window"
+else
+    echo "NOT CHECKED: this Mac's dictionaries do not know window: $page"
+    press 'key code 53'; press 'key code 53'; press 'key code 53'
+fi
 HOME="$home" "$bin" quit; ended quit
 # The very first start says welcome, and the launcher comes when that is done.
 rm "$set"; open; shot 45-welcome; see | grep -q "^shown" && fail "the launcher is in front of the welcome"
