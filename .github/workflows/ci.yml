@@ -38,6 +38,18 @@ jobs:
         if: runner.os == 'Linux'
         run: ./scripts/install-linux-tools.sh
       - run: ./scripts/check.sh
+      # The real set-up of AI's own Pi, against nodejs.org and npm, by the packaged app from another folder, so that it
+      # finds Pi's lock files in the package and not in the source tree.
+      - name: Set up Orlok's own Pi
+        if: always() && hashFiles('out/package/**') != ''
+        run: |
+          case $RUNNER_OS in
+            Linux) app=out/package/bin/orlok ;;
+            macOS) app=out/package/Orlok.app/Contents/MacOS/orlok ;;
+            *) app=out/package/orlok.exe ;;
+          esac
+          app="$PWD/$app"
+          cd "$RUNNER_TEMP" && "$app" ai-setup "$RUNNER_TEMP/orlok-ai"
       # Somebody else's service, so this only shows whether it answers here and never fails the build.
       - name: Ask for real exchange rates
         if: always()

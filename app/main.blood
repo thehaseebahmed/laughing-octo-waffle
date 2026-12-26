@@ -26,6 +26,8 @@ enum Msg {
     Arrived
     /// The shortcut of the row at this place in `rows_held` was pressed.
     Row { at: u64 }
+    /// Time to look at AI's set-up.
+    Ai
 }
 
 struct State {
@@ -162,6 +164,7 @@ struct State {
     dressed: Option<(core.Style, bool)> = .None
     /// The settings window, and its own copies of the icons: a picture belongs to one window.
     window: core.Preferences = core.Preferences {}
+    ai: app.Ai = app.Ai {}
     window_icons: app.Icons = Icons.for_entries(0)
     /// What the settings window asks for next.
     wanted: Option<core.Settings> = .None
@@ -322,6 +325,8 @@ priv fn State.grant(mut s: State, move wish: core.Wish, mut cmds: ui.Cmds<Msg>) 
         .CopyCommand => s.copying = .Some(s.window.keys_words.clone())
         .AskGnome => s.for_gnome = .Some(s.window.gnome_wish())
         .OpenKeyboard => if s.window.keys_place.clone() is .Some(run) { s.opening = .Some(run) }
+        // Carried out by the loop, which may touch files.
+        .Ai { ask } => s.ai.asked = .Some(ask)
     }
     // The first thing after the welcome is the launcher itself.
     if welcome && !s.window.open { s.window.tab = .General; s.turn = .Show }
@@ -475,6 +480,7 @@ priv fn State.follow(mut s: State, settings: core.Settings, problems: [str], mut
     let program = std.sys.Process.self_path() ?? ""
     if !program.is_empty() && settings.login != platform.starts_at_login(program) && !platform.start_at_login(program, settings.login) { all.push("${core.NAME} could not be set to start with the computer") }
     if settings.tray != s.in_tray { s.switch_tray(settings.tray) }
+    s.follow_ai(settings.ai)
     s.palette.settings.english_numbers = settings.english_numbers
     s.settle_in()
     s.palette.apply(settings, all, s.system_dark)
@@ -1365,7 +1371,7 @@ priv fn define(term: str, into: str) -> u8 needs { platform.Words, std.sys.Stdio
 }
 
 /// Opens the window and runs until it is told to stop.
-priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, platform.Secrets, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let demo = way is .Demo
     let first_row = if way is .Resident { row, .. } { row.clone() } else { "" }
     let apps = if demo { [] } else { platform.find_apps() }
@@ -1389,6 +1395,18 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
     defer if move previewing is .Some(p) { p.stop() }
     let defining: Option<platform.Defining> = .None
     defer if move defining is .Some(d) { d.stop() }
+    let ai_step: Option<platform.AiStep> = .None
+    defer if move ai_step is .Some(a) { a.stop() }
+    let pi: Option<platform.Pi> = .None
+    defer if move pi is .Some(p) { p.end() }
+    let key_check: Option<platform.KeyCheck> = .None
+    defer if move key_check is .Some(k) { k.stop() }
+    let local_look: Option<platform.LocalLook> = .None
+    defer if move local_look is .Some(l) { l.stop() }
+    let sign_pi: Option<platform.Pi> = .None
+    defer if move sign_pi is .Some(p) { p.end() }
+    let mcp_run: Option<platform.McpRun> = .None
+    defer if move mcp_run is .Some(m) { m.stop() }
     let calls = if demo { -1 } else { platform.Calls.arrivals() }
     let ready = false
     s.window.bare = platform.Chrome.bare_windows() > 0
@@ -1424,6 +1442,13 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
         if s.armed != 0 || s.windows_again_at > 0.0 { shell.every("windows", std.time.millis(20), .Tick) }
         if s.restarting is .Some { shell.every("restart", std.time.millis(100), .Tick) }
         if s.palette.indexing { shell.every("files", std.time.millis(100), .Files) }
+        if s.ai.running { shell.every("ai", std.time.millis(100), .Ai) }
+        if s.ai.checking { shell.every("key", std.time.millis(100), .Ai) }
+        if s.ai.looking { shell.every("local", std.time.millis(100), .Ai) }
+        if s.ai.signing { shell.every("sign-in", std.time.millis(100), .Ai) }
+        if s.ai.mcp_doing is .Some { shell.every("mcp", std.time.millis(150), .Ai) }
+        // Quick while an answer arrives; now and then while Pi waits, to see that it still runs and to end it after a while.
+        if s.ai.answering { shell.every("pi", std.time.millis(30), .Ai) } else if s.ai.talking { shell.every("pi", std.time.millis(5000), .Ai) }
         if readying is .Some || !s.incoming.is_empty() || previewing is .Some { shell.every("pictures", std.time.millis(40), .Pictures) }
         if defining is .Some || s.panel.shown && s.palette.wanted_word() is .Some { shell.every("words", std.time.millis(30), .Words) }
         if calls >= 0 { shell.fd(calls, .Arrived) }
@@ -1451,7 +1476,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
             .Rates => s.palette.now = now()
             // The loop looks at it after every message.
-            .Paste | .Files | .Pictures | .Words => {}
+            .Paste | .Files | .Pictures | .Words | .Ai => {}
             .Fade => if s.notice.clone() is .Some(n) && n.is_over(now()) { s.notice = .None }
             .Palette { event } => {
                 if !s.demo { s.palette.now = now() }
@@ -1504,6 +1529,13 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
             }
         }
         s.serve_window(mut r)
+        ai_step = s.tend_ai(move ai_step, mut r)
+        s.tend_history(mut r)
+        local_look = s.tend_local(move local_look, mut r)
+        sign_pi = s.tend_sign_in(move sign_pi, mut r)
+        pi = s.tend_pi(move pi, mut r)
+        key_check = s.tend_keys(move key_check, mut r)
+        mcp_run = s.tend_mcp(move mcp_run, mut r)
         // What was copied comes before writing down, because nothing may wake the loop again soon: a picture that is
         // ready ends its own timer.
         s.collect(mut r)
@@ -1598,7 +1630,7 @@ priv fn open(move fonts: ui.app.FontSet, way: Way) -> u8 needs { platform.Login,
 }
 
 /// Becomes the running copy, or asks the one there is to show itself. With a row, it runs that row.
-priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool, row: str) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn begin(move fonts: ui.app.FontSet, shortcut: str, rates: str, hidden: bool, row: str) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, std.sys.Process, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, platform.Secrets, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if platform.Calls.claim() == 0 {
         if !row.is_empty() {
             if platform.hand_row(core.Call.Run.number(), row) { return 0 }
@@ -1677,7 +1709,7 @@ priv fn unhook() -> u8 needs { platform.Login, std.sys.Fs, std.sys.Env, std.sys.
     1
 }
 
-priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Random, std.sys.Clock, ui.WindowHost, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, platform.Secrets, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
     let command = core.Command.parse(args)
     match command {
         .Version => return answer("${core.SLUG} ${core.VERSION}")
@@ -1694,6 +1726,7 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
         .Picture { from, folder, answer } => return make_picture(from, folder, answer)
         .Preview { from, to } => return if platform.make_preview(from, to) { 0 } else { 1 }
         .Define { term, into } => return define(term, into)
+        .AiSetup { folder } => return app.set_up_ai(folder)
         .Open | .Start | .Demo | .Pictures => {}
     }
     let .Some(folder) = app.find_fonts(app.font_folders(std.sys.Process.self_path() ?? "")) else {
@@ -1713,5 +1746,5 @@ priv fn run(args: [str]) -> u8 needs { platform.Login, platform.Acts, std.sys.Ra
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, std.sys.Host } { run(std.os.args()) }
+    provide { ui.WindowHost, platform.Login, platform.Acts, platform.Chrome, platform.Paste, platform.Clipboard, platform.FileActs, platform.Calls, platform.Here, platform.Keys, platform.Tray, platform.Watch, platform.Apps, platform.Icons, platform.Glyphs, platform.Words, platform.Secrets, std.sys.Host } { run(std.os.args()) }
 }

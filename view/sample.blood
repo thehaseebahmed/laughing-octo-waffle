@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, Dictionary, DictionaryNothing }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, Dictionary, DictionaryNothing, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode, ChatHistory, ToolQuestion, ChatTool, McpServers }
 
-pub const SAMPLES: [view.Sample; 69] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .Dictionary, .DictionaryNothing]
+pub const SAMPLES: [view.Sample; 84] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .Dictionary, .DictionaryNothing, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode, .ChatHistory, .ToolQuestion, .ChatTool, .McpServers]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -79,6 +79,21 @@ pub fn Sample.name(s: view.Sample) -> str {
         .DictionaryNothing => "dictionary-nothing"
         .HistoryEmpty => "history-empty"
         .Question => "question"
+        .AskAi => "ai-hint"
+        .ChatEmpty => "chat-empty"
+        .Chat => "chat"
+        .ChatAnswering => "chat-answering"
+        .ChatFailed => "chat-failed"
+        .ChatActions => "chat-actions"
+        .Models => "ai-models"
+        .Keys => "ai-keys"
+        .KeyTyped => "ai-key-typed"
+        .SignIn => "ai-sign-in"
+        .SignInCode => "ai-sign-in-code"
+        .ChatHistory => "chat-history"
+        .ToolQuestion => "mcp-question"
+        .ChatTool => "chat-tool"
+        .McpServers => "settings-mcp"
     }
 }
 
@@ -94,6 +109,25 @@ const SAMPLE_NOW: f64 = 2000000000.0
 
 /// A made-up dictionary record, in the classes that the system's dictionaries use.
 const SAMPLE_PAGE: str = r#"<d:entry xmlns:d="x" class="entry"><span class="hg"><span class="hw">lantern</span><span class="syl_txt">lan·tern</span><span class="prx"> | <span class="ph">ˈlan(t)ərn</span> | </span></span><span class="sg"><span class="se1"><span class="posg"><span class="pos">noun </span><span class="infg">(<span class="sy">plural </span><span class="inf">lanterns</span>)</span></span><span class="se2"><span class="sn ty_label tg_se2">1 </span><span class="msDict"><span class="df">a lamp with a case that keeps its flame out of the wind: </span><span class="eg"><span class="ex">she lit the lantern and went out to the shed.</span></span></span><span class="msDict t_subsense"><span class="sn tg_msDict">• </span><span class="lg"><span class="reg">archaic </span></span><span class="df">the room at the top of a lighthouse that holds its light.</span></span></span><span class="se2"><span class="sn ty_label tg_se2">2 </span><span class="msDict"><span class="df">a small tower with windows on top of a dome, letting light into the room below. </span><span class="note">Seen on many churches built after 1600.</span></span></span></span></span><span class="etym"><span class="x_xoLblBlk">ORIGIN </span><span class="x_xo1">Middle English: from Old French <span class="ff">lanterne</span>, from Latin <span class="ff">lanterna</span>.</span></span></d:entry>"#
+/// What Pi might offer someone with two keys and Ollama running.
+const SAMPLE_MODELS: [core.PiModel; 7] = [
+    core.PiModel { provider: "anthropic", id: "claude-sonnet-5", name: "Claude Sonnet 5" }
+    core.PiModel { provider: "anthropic", id: "claude-haiku-5", name: "Claude Haiku 5" }
+    core.PiModel { provider: "anthropic", id: "claude-opus-5", name: "Claude Opus 5" }
+    core.PiModel { provider: "openai", id: "gpt-6", name: "GPT-6" }
+    core.PiModel { provider: "openai", id: "gpt-6-mini", name: "GPT-6 mini" }
+    core.PiModel { provider: "ollama", id: "llama4:8b", name: "llama4:8b" }
+    core.PiModel { provider: "ollama", id: "qwen3:14b", name: "qwen3:14b" }
+]
+
+/// A chat that has gone on for a while: more than fits, with an answer of several paragraphs at the end.
+const SAMPLE_CHAT: [core.ChatTurn; 5] = [
+    core.ChatTurn { question: "What is a keyboard launcher?", answer: "A keyboard launcher is a small window that opens with a shortcut. You type a few letters and it finds apps, files and commands, so your hands stay on the keys.", asked: .Done }
+    core.ChatTurn { question: "Name two on Linux.", answer: "Ulauncher and Albert are two well known ones. GNOME's own search does some of the same.", asked: .Done }
+    core.ChatTurn { question: "Which is faster?", answer: "Both open in well under a second on a usual computer. What you notice more is how quickly they find what you type, and that depends on how many apps and files they look through.", asked: .Done }
+    core.ChatTurn { question: "Thanks. One more thing.", answer: "Of course. What would you like to know?", asked: .Done }
+    core.ChatTurn { question: "How do I ask you something from Orlok?", answer: "Press Tab in the launcher, type your question and press Return. The answer arrives here as it is written.\n\nPress Return again while it arrives to stop it. What came so far stays, and you can ask a follow-up straight away.\n\nThe Actions menu copies the last answer or the whole chat, and starts a new chat.", asked: .Done }
+]
 
 /// A palette as someone who has used it for a while sees it.
 pub fn sample_palette() -> core.Palette { palette_with([]) }
@@ -302,6 +336,89 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
                 _ => {}
             }
         }
+        .AskAi | .ChatEmpty | .Chat | .ChatAnswering | .ChatFailed | .ChatActions => {
+            p.settings.ai = true
+            p.ai_ready = true
+            if s == .AskAi { let _ = p.on(.Query { text: "how do I" }); return p }
+            let _ = p.on(.SwitchScreen)
+            p.to_pi = []
+            if s == .ChatEmpty { return p }
+            p.chat.turns = SAMPLE_CHAT.to_vec()
+            let last = p.chat.turns.len() - 1
+            if s == .ChatAnswering { p.chat.turns[last].answer = "Press Tab in the launcher, type your question and"; p.chat.turns[last].asked = .Answering }
+            if s == .ChatFailed { p.chat.turns[last].answer = ""; p.chat.turns[last].asked = .Failed { why: .Service { said: "401: Incorrect API key provided" } } }
+            if s == .ChatActions { let _ = p.on(.Query { text: "and on Windows?" }); let _ = p.on(.ToggleActions) }
+        }
+        .Models => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.settings.ai_model = "anthropic/claude-sonnet-5"
+            p.open_models()
+            p.to_pi = []
+            p.chat.models = SAMPLE_MODELS.to_vec()
+            p.chat.models_state = .Known
+            p.arrange()
+            p.land_on_model_in_use()
+        }
+        .Keys | .KeyTyped => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.settings.ai_keys = ["openai"]
+            p.open_keys()
+            if s == .Keys { p.key_done(.Kept { provider: "openai" }); return p }
+            let _ = p.on(.Activate)
+            let _ = p.on(.Query { text: "sk-ant-api03-made-up-for-the-picture" })
+        }
+        .McpServers => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.open_mcp()
+            p.mcp.wish = .None
+            p.take_mcp(core.mcp_servers("{\"servers\":[{\"name\":\"adder\",\"transport\":\"node adder.js\",\"state\":\"connected\",\"tools\":[\"add\",\"subtract\"]},{\"name\":\"docs\",\"transport\":\"https://docs.example/mcp\",\"state\":\"needs-auth\",\"tools\":[]},{\"name\":\"tickets\",\"transport\":\"https://tickets.example/mcp\",\"state\":\"failed\",\"tools\":[],\"error\":\"The server answered 503\"}]}"))
+            p.mcp_said("adder is added.")
+        }
+        .ToolQuestion | .ChatTool => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.settings.ai_tools = true
+            let _ = p.on(.Query { text: "What is 1234 plus 5678?" })
+            let _ = p.on(.SwitchScreen)
+            p.to_pi = []
+            p.hear("{\"type\":\"tool_execution_start\",\"toolCallId\":\"c1\",\"toolName\":\"mcp__adder__add\",\"args\":{\"a\":1234,\"b\":5678}}")
+            p.hear("{\"type\":\"extension_ui_request\",\"id\":\"d1\",\"method\":\"select\",\"title\":${std.json.encode("{\"orlok_tool\":{\"name\":\"mcp__adder__add\",\"input\":{\"a\":1234,\"b\":5678}}}")},\"options\":[\"Allow\",\"Decline\"]}")
+            if s == .ToolQuestion { p.to_pi = []; return p }
+            let _ = p.on(.Chat { ask: .AllowChat })
+            p.to_pi = []
+            p.hear("{\"type\":\"tool_execution_end\",\"toolCallId\":\"c1\",\"toolName\":\"mcp__adder__add\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"6912\"}]},\"isError\":false}")
+            p.hear("{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")
+            p.hear("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"1234 plus 5678 is 6912.\"}],\"stopReason\":\"stop\"}}")
+            p.hear("{\"type\":\"agent_settled\",\"aborted\":false}")
+            let _ = p.on(.FlipTool { turn: 0, tool: 0 })
+        }
+        .ChatHistory => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.open_history()
+            p.take_past([
+                core.PastChat { path: "/s/1.jsonl", when: "2026-12-26T11:19:36Z", title: "What is a keyboard launcher?", questions: 5 }
+                core.PastChat { path: "/s/2.jsonl", when: "2026-12-24T08:02:10Z", title: "Write a short note to the landlord about the boiler", questions: 2 }
+                core.PastChat { path: "/s/3.jsonl", when: "2026-12-19T17:45:00Z", title: "How long do I boil an egg for a soft yolk?", questions: 1 }
+                core.PastChat { path: "/s/4.jsonl", when: "2026-12-02T21:30:12Z", title: "Translate \"good morning\" into Urdu", questions: 3 }
+            ])
+        }
+        .SignIn | .SignInCode => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.open_sign_in()
+            if s == .SignIn {
+                p.sign_in.step = .Starting { provider: "github-copilot" }
+                p.hear_sign_in(sign_in_told("{\"type\":\"done\",\"provider\":\"github-copilot\"}"))
+                p.hear_sign_in(sign_in_told("{\"type\":\"list\",\"providers\":[\"github-copilot\"]}"))
+                return p
+            }
+            p.sign_in.step = .Starting { provider: "github-copilot" }
+            p.hear_sign_in(sign_in_told("{\"type\":\"device_code\",\"userCode\":\"AB12-CD34\",\"verificationUri\":\"https://github.com/login/device\"}"))
+        }
         .Windows | .WindowsSearch | .WindowsPermission => {
             p.settings.windows = true
             let _ = p.on(.Shortcut { id: core.SWITCH_WINDOWS.clone(), shown: false })
@@ -422,9 +539,9 @@ const SAMPLE_WINDOWS: [core.OpenWindow; 6] = [
 
 /// The settings window as somebody has it who changed a few things.
 @derive(Copy, Eq, Show)
-pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing }
+pub enum SettingsSample { General, Recording, Applications, Searched, Shortcuts, Clash, Pages, Commands, Windows, Clipboard, Files, Emoji, Fallbacks, Welcome, Find, FindNothing, AiFound, AiOffer, AiProgress, AiFailed, Ai }
 
-pub const SETTINGS_SAMPLES: [view.SettingsSample; 16] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing]
+pub const SETTINGS_SAMPLES: [view.SettingsSample; 21] = [.General, .Recording, .Applications, .Searched, .Shortcuts, .Clash, .Pages, .Commands, .Windows, .Clipboard, .Files, .Emoji, .Fallbacks, .Welcome, .Find, .FindNothing, .AiFound, .AiOffer, .AiProgress, .AiFailed, .Ai]
 
 pub fn SettingsSample.name(s: view.SettingsSample) -> str {
     match s {
@@ -444,6 +561,11 @@ pub fn SettingsSample.name(s: view.SettingsSample) -> str {
         .FindNothing => "settings-find-nothing"
         .Emoji => "settings-emoji"
         .Welcome => "welcome"
+        .AiFound => "ai-setup-found"
+        .AiOffer => "ai-setup-download"
+        .AiProgress => "ai-setup-progress"
+        .AiFailed => "ai-setup-failed"
+        .Ai => "settings-ai"
     }
 }
 
@@ -470,6 +592,7 @@ pub fn SettingsSample.palette(s: view.SettingsSample) -> core.Palette {
         w.window_sizes = [core.WindowSize { name: "Writing", width: core.SizeLength.of(1200.0, .Points), height: core.SizeLength.of(90.0, .Percent) }, core.WindowSize { name: "Side Notes", width: core.SizeLength.of(25.0, .Percent), height: core.SizeLength.of(100.0, .Percent), spot: .Right }]
         p.apply(w, [], false)
     }
+    if s == .AiFound || s == .AiOffer || s == .AiProgress || s == .AiFailed || s == .Ai { p.settings.ai = true }
     if s != .Fallbacks { return p }
     p.settings.files = true
     p.set_quicklinks(core.Quicklinks.first())
@@ -498,6 +621,18 @@ pub fn SettingsSample.state(s: view.SettingsSample) -> core.Preferences {
         .Welcome => p.tab = .Welcome
         .Find => p.search = "keep"
         .FindNothing => p.search = "zzz"
+        .AiFound => { p.tab = .Ai; p.ai = core.AiView { stage: .Found { pi: core.PiLook { path: "/usr/local/bin/pi", version: "1.12.3" } }, megabytes: 86 } }
+        .AiOffer => { p.tab = .Ai; p.ai = core.AiView { stage: .Offer, megabytes: 86 } }
+        .AiProgress => { p.tab = .Ai; p.ai = core.AiView { stage: .Fetching { got: 25000000, of: 58536341 }, megabytes: 86 } }
+        .AiFailed => { p.tab = .Ai; p.ai = core.AiView { stage: .Failed { why: .WrongHash }, megabytes: 86 } }
+        .Ai => {
+            p.tab = .Ai
+            let places = core.AiPlaces { ai: "/home/sam/.local/share/orlok/ai", system: .Linux }
+            let setup = core.Setup.new(core.Machine { system: .Linux, cpu: .X64 })
+            let _ = setup.on(.TurnedOn)
+            let _ = setup.on(.Looked { found: .None, copies: core.copies_of([(core.copy_name(), true)]), choice: .Own })
+            p.ai = setup.view(places)
+        }
     }
     p
 }
@@ -517,3 +652,6 @@ const SAMPLE_CLIPS: [(str, str, f64); 9] = [
     ("example.com/recipes/tomato-soup", "Firefox", 4000.0)
     ("The night train leaves at 19:34 from platform 15 and arrives in Berlin at 6:58.\n\nBring:\n  - passports\n  - the blue bag\n  - something to read\n\nMeet at the flower shop in the station hall, ten minutes before.", "Notes", 240.0)
 ]
+
+/// What Orlok's Pi extension writes for one step of a sign-in, as Pi wraps it.
+fn sign_in_told(o: str) -> str { "{\"type\":\"extension_ui_request\",\"id\":\"n\",\"method\":\"notify\",\"message\":${std.json.encode("{\"orlok\":$o}")}}" }

@@ -1,0 +1,208 @@
+// #60's "Keys and sign-ins": an API key is kept in the system's own store, given to Pi in its environment, and checked
+// with `pi auth check` before it is kept. Pi's providers and their variables are from Pi 1.12's docs/providers.md.
+/// The screen of API keys inside the launcher, and what the app is asked to keep, check or forget.
+namespace core
+
+/// A provider that takes an API key, by Pi's id for it, with the variable Pi reads the key from.
+@derive(Eq, Show)
+pub struct KeyProvider {
+    pub id: str
+    pub name: str
+    pub env: str
+}
+
+pub const KEY_PROVIDERS: [core.KeyProvider; 8] = [
+    core.KeyProvider { id: "anthropic", name: "Anthropic", env: "ANTHROPIC_API_KEY" }
+    core.KeyProvider { id: "openai", name: "OpenAI", env: "OPENAI_API_KEY" }
+    core.KeyProvider { id: "google", name: "Google Gemini", env: "GEMINI_API_KEY" }
+    core.KeyProvider { id: "mistral", name: "Mistral", env: "MISTRAL_API_KEY" }
+    core.KeyProvider { id: "groq", name: "Groq", env: "GROQ_API_KEY" }
+    core.KeyProvider { id: "xai", name: "xAI", env: "XAI_API_KEY" }
+    core.KeyProvider { id: "openrouter", name: "OpenRouter", env: "OPENROUTER_API_KEY" }
+    core.KeyProvider { id: "deepseek", name: "DeepSeek", env: "DEEPSEEK_API_KEY" }
+]
+
+pub fn key_provider(id: str) -> Option<core.KeyProvider> {
+    for k in KEY_PROVIDERS { if k.id == id { return .Some(k.clone()) } }
+    .None
+}
+
+/// What the app is asked to do with a key. The key itself is only ever in `Keep`, on its way to the store.
+@derive(Eq, Show)
+pub enum KeyWish {
+    Keep { provider: str, key: str }
+    Forget { provider: str }
+}
+
+/// What the screen says about the last key that was kept, checked or forgotten.
+@derive(Eq, Show)
+pub enum KeyNote {
+    Idle
+    Checking { provider: str }
+    Kept { provider: str }
+    Forgot { provider: str }
+    Refused { provider: str, why: str }
+}
+
+/// What `pi auth check --json` said.
+@derive(Eq, Show)
+pub enum KeyAnswer {
+    Ready
+    /// Pi found no key, or does not know the provider.
+    Missing { reason: str }
+    Invalid
+    Unreadable
+}
+
+pub fn key_answer(text: str) -> core.KeyAnswer {
+    let .Ok(v) = try std.json.Value.parse(text.trim()) else { return .Unreadable }
+    let .Object { keys, values } = v else { return .Unreadable }
+    let status = for i in 0..keys.len() { if keys[i] == "status" { break values[i].as_str() ?? "" } } else { "" }
+    let reason = for i in 0..keys.len() { if keys[i] == "reason" { break values[i].as_str() ?? "" } } else { "" }
+    match status {
+        "ready" => .Ready
+        "not_ready" => .Missing { reason }
+        "invalid" => .Invalid
+        _ => .Unreadable
+    }
+}
+
+/// How the person reads Pi's answer about a key that was not kept.
+pub fn KeyAnswer.said(a: core.KeyAnswer) -> str {
+    match a {
+        .Ready => ""
+        .Missing { reason } => if reason == "provider_not_found" { "This Pi does not know the provider." } else { "Pi did not find the key." }
+        .Invalid => "Pi says the key is not valid."
+        .Unreadable => "Pi did not say whether the key works."
+    }
+}
+
+/// How to run `pi auth check` for `provider` with `key` in its variable, on the Pi in use. None without a Pi.
+pub fn pi_key_check(using: core.PiInUse, places: core.AiPlaces, provider: core.KeyProvider, key: str) -> Option<core.PiStart> {
+    let base = core.pi_start(using, places, [(provider.env.clone(), key.clone())], false)?
+    // The same program and environment, with Pi's own arguments in place of the chat's.
+    let args: Vec<str> = []
+    if base.args.len() > 0 && !base.args[0].starts_with("--") { args.push(base.args[0].clone()) }
+    for a in ["auth", "check", "--provider", provider.id.clone(), "--json"] { args.push(a.clone()) }
+    .Some(core.PiStart { program: base.program.clone(), args, folder: base.folder.clone(), env: base.env.clone() })
+}
+
+/// Opens the providers that take a key.
+pub fn Palette.open_keys(mut p: core.Palette) {
+    p.push(.Keys)
+    p.key_for = ""
+    p.key_note = .Idle
+}
+
+fn Palette.key_sections(p: core.Palette) -> Vec<core.Section> {
+    if !p.key_for.is_empty() { return [] }
+    let needle = core.fold_letters(p.query.trim())
+    let found: Vec<u64> = []
+    for i in 0..KEY_PROVIDERS.len() { if needle.is_empty() || core.Fuzzy.find(needle, core.fold_letters(KEY_PROVIDERS[i].name)) is .Some { found.push(i) } }
+    if found.is_empty() { [] } else { [core.Section { title: "API Keys", entries: found }] }
+}
+
+/// The provider that is selected on its screen.
+pub fn Palette.chosen_key(p: core.Palette) -> Option<core.KeyProvider> {
+    if p.mode != .Keys || !p.key_for.is_empty() { return .None }
+    .Some(KEY_PROVIDERS[p.index_at(p.selected)?].clone())
+}
+
+/// Whether a key is kept for this provider, as the settings file says. The key itself stays in the store.
+pub fn Palette.has_key(p: core.Palette, provider: str) -> bool { p.settings.ai_keys.contains(provider) }
+
+/// Return: on a provider, the field takes its key; with a key typed, the app is asked to check and keep it.
+fn Palette.keys_enter(mut p: core.Palette) -> core.Outcome {
+    if p.key_for.is_empty() {
+        let k = p.chosen_key() ?? return .None
+        p.key_for = k.id.clone()
+        p.query = ""
+        p.key_note = .Idle
+        p.arrange()
+        return .None
+    }
+    let key = p.query.trim().clone()
+    if key.is_empty() { return .None }
+    p.key_wish = .Some(.Keep { provider: p.key_for.clone(), key })
+    p.key_note = .Checking { provider: p.key_for.clone() }
+    p.query = ""
+    .None
+}
+
+/// Back from typing a key to the list, with nothing typed kept. True when it was typing one.
+fn Palette.leave_key(mut p: core.Palette) -> bool {
+    if p.mode != .Keys || p.key_for.is_empty() { return false }
+    p.key_for = ""
+    p.query = ""
+    p.arrange()
+    p.land()
+    true
+}
+
+/// What the app found when it checked and kept a key, or forgot one.
+pub fn Palette.key_done(mut p: core.Palette, move note: core.KeyNote) {
+    match note.clone() {
+        .Kept { provider } => {
+            if !p.settings.ai_keys.contains(provider) { p.settings.ai_keys.push(provider.clone()); p.settings_changes += 1 }
+            if p.key_for == provider { p.key_for = "" }
+        }
+        .Forgot { provider } => {
+            p.settings.ai_keys = [k.clone() for k in p.settings.ai_keys if k != provider]
+            p.settings_changes += 1
+        }
+        _ => {}
+    }
+    p.key_note = note
+    if p.mode == .Keys { p.arrange() }
+}
+
+fn Palette.key_menu(p: core.Palette) -> Option<core.Menu> {
+    let k = p.chosen_key() ?? return .None
+    let items: Vec<core.MenuItem> = [core.MenuItem { title: if p.has_key(k.id) { "Replace Key" } else { "Add Key" }, action: .Run, chord: .Some(Chord.enter()) }]
+    if p.has_key(k.id) { items.push(core.MenuItem { title: "Forget Key", action: .ForgetKey, starts_section: true, danger: true }) }
+    .Some(core.Menu { header: k.name.clone(), items })
+}
+
+fn Palette.forget_chosen_key(mut p: core.Palette) {
+    let k = p.chosen_key() ?? return
+    if p.has_key(k.id) { p.key_wish = .Some(.Forget { provider: k.id.clone() }) }
+}
+
+/// What the screen says in place of rows: while a key is typed, only how long it is.
+fn Palette.no_keys(p: core.Palette) -> str {
+    if p.key_for.is_empty() { return "No matching providers" }
+    let n = [c for c in p.query.trim().chars()].len()
+    let name = core.provider_name(p.key_for)
+    if n == 0 { "Paste the $name key, then press Return. It is kept in ${core.key_store_name()} and nowhere else." } else { "The $name key, $n characters. Press Return to check and keep it." }
+}
+
+/// The prompt of the field, while it takes a key.
+pub fn Palette.key_prompt(p: core.Palette) -> str {
+    let k = core.key_provider(p.key_for) ?? return core.Mode.Keys.prompt()
+    "${k.name} API key…"
+}
+
+/// What the system's store is called, for this system.
+pub fn key_store_name() -> str {
+    match core.this_system() { .Mac => "your keychain", .Windows => "Windows' Credential Manager", .Linux => "your keyring" }
+}
+
+/// A line about the last key, for the footer of the screen. Empty when there is nothing to say.
+pub fn Palette.key_line(p: core.Palette) -> str {
+    match p.key_note.clone() {
+        .Idle => ""
+        .Checking { provider } => "Checking the ${core.provider_name(provider)} key…"
+        .Kept { provider } => "The ${core.provider_name(provider)} key is kept."
+        .Forgot { provider } => "The ${core.provider_name(provider)} key is forgotten."
+        .Refused { provider, why } => "The ${core.provider_name(provider)} key was not kept: $why"
+    }
+}
+
+/// Names in a sentence: "Anthropic", "Anthropic and OpenAI", "Anthropic, OpenAI and Groq".
+pub fn key_names(names: [str]) -> str {
+    let out = ""
+    for i in 0..names.len() {
+        out = if i == 0 { names[i].clone() } else if i + 1 == names.len() { "$out and ${names[i]}" } else { "$out, ${names[i]}" }
+    }
+    out
+}

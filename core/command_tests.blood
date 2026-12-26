@@ -77,3 +77,9 @@ test "the preview of a picture file is drawn by another copy, from two paths" {
     assert Command.parse(["preview", "/home/sam/a.png", "/cache/previews/preview-1.png"]) == .Preview { from: "/home/sam/a.png", to: "/cache/previews/preview-1.png" }
     assert Command.parse(["preview", "/home/sam/a.png"]) is .Refused
 }
+
+test "ai-setup takes a folder, or none" {
+    assert Command.parse(["ai-setup"]) == .AiSetup { folder: "" }
+    assert Command.parse(["ai-setup", "/tmp/ai"]) == .AiSetup { folder: "/tmp/ai" }
+    assert Command.parse(["ai-setup", "a", "b"]) is .Refused
+}

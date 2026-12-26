@@ -1,0 +1,443 @@
+// Not a Tinycast file: Tinycast talks to providers itself. This is issue #60's set-up of Pi, decided with the owner.
+/// Turning AI on: finding a Pi or setting up Orlok's own copy, as a state machine that does nothing itself.
+/// `platform/ai_setup.blood` carries out each `core.SetupWork` and reports back with a `core.SetupEvent`.
+namespace core
+
+/// The Node.js and Pi that Orlok's own copy is made of. Raising either sets up a new copy beside the old one.
+pub const NODE_VERSION: str = "24.24.0"
+pub const PI_VERSION: str = "1.12.0"
+/// The oldest Pi that Orlok links. Older ones lack parts of the RPC protocol that the chat waits for.
+pub const PI_OLDEST: str = "1.12.0"
+/// What Pi's packages in `ai/pi/package-lock.json` weigh together, as npm downloads them.
+pub const PI_DOWNLOAD_BYTES: u64 = 26806335
+
+/// A processor family that Node.js builds for.
+@derive(Copy, Eq, Show)
+pub enum Cpu { X64, Arm64, Other }
+
+/// The computer, as far as the set-up cares.
+@derive(Copy, Eq, Show)
+pub struct Machine {
+    pub system: core.System
+    pub cpu: core.Cpu
+    /// A Linux whose C library is musl, as Alpine's. Node.js has no official build for it.
+    pub musl: bool = false
+}
+
+/// One official Node.js archive, with the SHA-256 that nodejs.org's SHASUMS256.txt gives for it.
+@derive(Eq, Show)
+pub struct NodeBuild {
+    /// As nodejs.org names it, such as `darwin-arm64`.
+    pub platform: str
+    pub zip: bool
+    pub sha256: str
+    pub bytes: u64
+}
+
+/// A Pi that is already on the computer.
+@derive(Eq, Show)
+pub struct PiLook {
+    pub path: str
+    pub version: str
+    /// On Windows npm installs Pi as a batch file, so `path` is then Pi's own `cli.js` and this is the `node.exe` that
+    /// runs it. Empty where `path` runs by itself.
+    pub node: str = ""
+}
+
+/// What the person chose when a Pi was found. Kept in the settings.
+@derive(Copy, Eq, Show)
+pub enum PiChoice { Ask, Own, Linked }
+
+/// Orlok's own copies, by the folders in `ai/`.
+@derive(Eq, Show)
+pub struct Copies {
+    /// The one made of the pinned versions, when it is there.
+    pub current: Option<str> = .None
+    /// The newest of the others, which works until the current one is ready.
+    pub older: Option<str> = .None
+    /// Every other one, to delete: older copies and parts that a crash or a cancel left.
+    pub leftovers: Vec<str> = []
+}
+
+/// Where the set-up stands.
+@derive(Eq, Show)
+pub enum Stage {
+    /// AI is off. Nothing of it exists and nothing runs.
+    Off
+    Looking
+    /// "Pi is already on this computer. Use it?"
+    Found { pi: core.PiLook }
+    /// A Pi too old to link. Orlok offers its own copy and never updates that one.
+    TooOld { pi: core.PiLook }
+    /// No Pi: Orlok offers to set one up, and says how much it downloads.
+    Offer
+    /// This computer has no Node.js build, so only a Pi that is already there can be linked.
+    Unsupported
+    Fetching { got: u64, of: u64 }
+    Checking
+    Unpacking
+    Installing
+    Verifying
+    Ready
+    Failed { why: core.SetupProblem }
+}
+
+/// What went wrong. Each one says what, and offers Retry.
+@derive(Eq, Show)
+pub enum SetupProblem {
+    Offline
+    Download
+    /// The archive is not the one whose hash Orlok carries.
+    WrongHash
+    NoSpace
+    Unpack
+    /// npm could not install Pi's packages.
+    Install
+    /// The new Pi did not answer `pi --version`.
+    Silent
+}
+
+/// What the platform has to do next.
+@derive(Eq, Show)
+pub enum SetupWork {
+    Nothing
+    /// Find a Pi on the computer and Orlok's own copies.
+    Look
+    /// Fetch Node.js into a part folder beside the copies. `of` is what it weighs.
+    Fetch { url: str, of: u64 }
+    Check { sha256: str }
+    /// Unpack it, with the system's own tar, into the part folder.
+    Unpack
+    /// `npm ci --ignore-scripts` with that Node, from the lock file Orlok carries.
+    Install
+    Verify
+    /// Rename the part folder into place, then delete the older copies.
+    Settle { copy: str }
+    /// Stop whatever runs for the set-up, and delete the part folder.
+    Clear
+    /// Note the choice in the settings.
+    Choose { choice: core.PiChoice }
+}
+
+/// What the platform, or the person, reports.
+@derive(Eq, Show)
+pub enum SetupEvent {
+    TurnedOn
+    Looked { found: Option<core.PiLook>, copies: core.Copies, choice: core.PiChoice }
+    /// "Use It" on a Pi that was found.
+    UseFound
+    /// "Set Up", or "No" on a Pi that was found, or Retry.
+    SetUp
+    Progress { got: u64 }
+    Fetched
+    Checked { ok: bool }
+    Unpacked { ok: bool }
+    Installed { ok: bool }
+    /// What the new Pi said to `--version`, or None.
+    Answered { version: Option<str> }
+    Trouble { why: core.SetupProblem }
+    Cancel
+    TurnedOff
+}
+
+/// Which Pi the chat runs, once it is ready.
+@derive(Eq, Show)
+pub enum PiInUse {
+    None
+    Linked { pi: core.PiLook }
+    /// The folder of Orlok's own copy in `ai/`, and its Pi's version.
+    Own { copy: str, version: str }
+}
+
+@derive(Eq, Show)
+pub struct Setup {
+    pub stage: core.Stage = .Off
+    pub machine: core.Machine
+    pub using: core.PiInUse = .None
+    /// A newer own copy is being set up beside the one in use, which keeps working.
+    pub beside: bool = false
+    /// An update could not be set up yet, and Settings say so.
+    pub update_waiting: bool = false
+    /// Where the offer stood before the download started, to go back to on Cancel.
+    priv before: core.Stage = .Offer
+}
+
+pub fn node_build(m: core.Machine) -> Option<core.NodeBuild> {
+    match (m.system, m.cpu) {
+        (.Mac, .Arm64) => .Some(core.NodeBuild { platform: "darwin-arm64", zip: false, sha256: "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14", bytes: 53188409 })
+        (.Mac, .X64) => .Some(core.NodeBuild { platform: "darwin-x64", zip: false, sha256: "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272", bytes: 54598457 })
+        (.Windows, .X64) => .Some(core.NodeBuild { platform: "win-x64", zip: true, sha256: "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc", bytes: 37858374 })
+        (.Windows, .Arm64) => .Some(core.NodeBuild { platform: "win-arm64", zip: true, sha256: "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f", bytes: 33985219 })
+        (.Linux, .X64) => if m.musl { .None } else { .Some(core.NodeBuild { platform: "linux-x64", zip: false, sha256: "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937", bytes: 58536341 }) }
+        (.Linux, .Arm64) => if m.musl { .None } else { .Some(core.NodeBuild { platform: "linux-arm64", zip: false, sha256: "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8", bytes: 58151492 }) }
+        _ => .None
+    }
+}
+
+/// The folder that nodejs.org's archive unpacks into.
+pub fn NodeBuild.folder(b: core.NodeBuild) -> str { "node-v${core.NODE_VERSION}-${b.platform}" }
+
+pub fn NodeBuild.url(b: core.NodeBuild) -> str {
+    "https://nodejs.org/dist/v${core.NODE_VERSION}/${b.folder()}.${if b.zip { "zip" } else { "tar.gz" }}"
+}
+
+/// The folder in `ai/` of a copy made of the pinned versions.
+pub fn copy_name() -> str { "runtime-${core.NODE_VERSION}-${core.PI_VERSION}" }
+
+/// The folder in `ai/` that a copy is put together in before it is renamed into place.
+pub fn part_name() -> str { ".part-${core.copy_name()}" }
+
+/// Sorts the folders of `ai/`. Only a copy whose Pi answered has `ready` set; the platform says which.
+pub fn copies_of(folders: [(str, bool)]) -> core.Copies {
+    let out = core.Copies {}
+    let current = core.copy_name()
+    for (name, ready) in folders {
+        if name == current && ready { out.current = .Some(name.clone()); continue }
+        if name.starts_with("runtime-") && ready {
+            if out.older is .Some(o) && !core.version_before(core.copy_pi(o), core.copy_pi(name)) { out.leftovers.push(name.clone()); continue }
+            if out.older is .Some(o) { out.leftovers.push(o.clone()) }
+            out.older = .Some(name.clone())
+            continue
+        }
+        if name.starts_with("runtime-") || name.starts_with(".part-") { out.leftovers.push(name.clone()) }
+    }
+    // The current one makes an older one a leftover too.
+    if out.current is .Some && out.older is .Some(o) { out.leftovers.push(o.clone()); out.older = .None }
+    out
+}
+
+/// The Pi version in a copy's folder name.
+pub fn copy_pi(name: str) -> str {
+    let parts: Vec<str> = []
+    for p in name.split("-") { parts.push(p.clone()) }
+    if parts.len() == 3 { parts[2].clone() } else { "" }
+}
+
+/// The version that `pi --version` printed: the first word that looks like one.
+pub fn pi_version_of(said: str) -> Option<str> {
+    for w in said.split_whitespace() {
+        let v = if w.starts_with("v") { w[1..w.len()].clone() } else { w.clone() }
+        if core.version_parts(v).len() >= 2 { return .Some(v) }
+    }
+    .None
+}
+
+/// Whether version `a` comes before `b`. Each part counts as a number; what follows a `-` does not count.
+pub fn version_before(a: str, b: str) -> bool {
+    let x = core.version_parts(a)
+    let y = core.version_parts(b)
+    for i in 0..std.num.max<u64>(x.len(), y.len()) {
+        let p = if i < x.len() { x[i] } else { 0 }
+        let q = if i < y.len() { y[i] } else { 0 }
+        if p != q { return p < q }
+    }
+    false
+}
+
+priv fn version_parts(v: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let main = ""
+    for p in v.split("-") { main = p.clone(); break }
+    for p in main.split(".") {
+        let n = p.parse_u64() ?? return []
+        out.push(n)
+    }
+    out
+}
+
+pub fn Setup.new(m: core.Machine) -> core.Setup { core.Setup { machine: m } }
+
+/// What the offer to set up downloads, in whole megabytes, rounded up.
+pub fn Setup.megabytes(s: core.Setup) -> u64 {
+    let node = if core.node_build(s.machine) is .Some(b) { b.bytes } else { 0 }
+    (node + core.PI_DOWNLOAD_BYTES + 999999) / 1000000
+}
+
+/// Whether the chat can run now. An update beside the copy in use does not stop it.
+pub fn Setup.is_usable(s: core.Setup) -> bool { s.using != .None && (s.stage == .Ready || s.beside) }
+
+/// Whether the set-up is busy fetching, checking or installing.
+pub fn Stage.is_working(s: core.Stage) -> bool {
+    match s {
+        .Fetching { .. } | .Checking | .Unpacking | .Installing | .Verifying => true
+        _ => false
+    }
+}
+
+pub fn Setup.on(mut s: core.Setup, e: core.SetupEvent) -> core.SetupWork {
+    match e {
+        .TurnedOn => {
+            if s.stage != .Off { return .Nothing }
+            s.stage = .Looking
+            .Look
+        }
+        .TurnedOff => {
+            let was = s.stage.is_working()
+            s = core.Setup.new(s.machine)
+            if was { .Clear } else { .Nothing }
+        }
+        .Looked { found, copies, choice } => {
+            if s.stage != .Looking { return .Nothing }
+            s.looked(found, copies, choice)
+        }
+        .UseFound => {
+            let .Found { pi } = s.stage.clone() else { return .Nothing }
+            s.using = .Linked { pi }
+            s.stage = .Ready
+            .Choose { choice: .Linked }
+        }
+        .SetUp => s.set_up()
+        .Progress { got } => {
+            if s.stage is .Fetching { of, .. } { s.stage = .Fetching { got: std.num.min<u64>(got, of), of } }
+            .Nothing
+        }
+        .Fetched => s.next_if(s.stage is .Fetching, .Checking, s.check())
+        .Checked { ok } => if ok { s.next_if(s.stage == .Checking, .Unpacking, .Unpack) } else { s.fail(.WrongHash) }
+        .Unpacked { ok } => if ok { s.next_if(s.stage == .Unpacking, .Installing, .Install) } else { s.fail(.Unpack) }
+        .Installed { ok } => if ok { s.next_if(s.stage == .Installing, .Verifying, .Verify) } else { s.fail(.Install) }
+        .Answered { version } => {
+            if s.stage != .Verifying { return .Nothing }
+            let .Some(v) = version else { return s.fail(.Silent) }
+            s.using = .Own { copy: core.copy_name(), version: v.clone() }
+            s.stage = .Ready
+            s.beside = false
+            s.update_waiting = false
+            .Settle { copy: core.copy_name() }
+        }
+        .Trouble { why } => if s.stage.is_working() { s.fail(why) } else { .Nothing }
+        .Cancel => {
+            if !s.stage.is_working() { return .Nothing }
+            if s.beside { s.stage = .Ready; s.beside = false; s.update_waiting = true } else { s.stage = s.before.clone() }
+            .Clear
+        }
+    }
+}
+
+priv fn Setup.looked(mut s: core.Setup, found: Option<core.PiLook>, copies: core.Copies, choice: core.PiChoice) -> core.SetupWork {
+    // A linked Pi that is still there and new enough wins, since the person chose it.
+    if choice == .Linked && found is .Some(pi) && !core.version_before(pi.version, core.PI_OLDEST) {
+        s.using = .Linked { pi: pi.clone() }
+        s.stage = .Ready
+        return .Nothing
+    }
+    if copies.current is .Some(c) {
+        s.using = .Own { copy: c.clone(), version: core.PI_VERSION }
+        s.stage = .Ready
+        return .Nothing
+    }
+    if copies.older is .Some(o) {
+        // The older copy works while the new one is set up beside it.
+        s.using = .Own { copy: o.clone(), version: core.copy_pi(o) }
+        s.stage = .Ready
+        if core.node_build(s.machine) is .None { s.update_waiting = true; return .Nothing }
+        s.beside = true
+        return s.fetch()
+    }
+    s.stage = match found {
+        .Some(pi) => if core.version_before(pi.version, core.PI_OLDEST) { .TooOld { pi: pi.clone() } } else { .Found { pi: pi.clone() } }
+        .None => if core.node_build(s.machine) is .Some { .Offer } else { .Unsupported }
+    }
+    .Nothing
+}
+
+priv fn Setup.set_up(mut s: core.Setup) -> core.SetupWork {
+    match s.stage {
+        .Found { .. } | .TooOld { .. } | .Offer | .Failed { .. } => {}
+        .Ready => if !s.update_waiting { return .Nothing } else { s.beside = true }
+        _ => return .Nothing
+    }
+    if core.node_build(s.machine) is .None { return .Nothing }
+    // Retry after a failure goes back to where the offer was, as Cancel does.
+    if !(s.stage is .Failed) && !s.beside { s.before = s.stage.clone() }
+    s.fetch()
+}
+
+priv fn Setup.fetch(mut s: core.Setup) -> core.SetupWork {
+    let b = core.node_build(s.machine) ?? return .Nothing
+    s.stage = .Fetching { got: 0, of: b.bytes }
+    .Fetch { url: b.url(), of: b.bytes }
+}
+
+priv fn Setup.check(s: core.Setup) -> core.SetupWork {
+    if core.node_build(s.machine) is .Some(b) { .Check { sha256: b.sha256 } } else { .Clear }
+}
+
+priv fn Setup.next_if(mut s: core.Setup, ok: bool, move stage: core.Stage, move work: core.SetupWork) -> core.SetupWork {
+    if !ok { return .Nothing }
+    s.stage = stage
+    work
+}
+
+/// A failure leaves what worked before: an update keeps the copy in use and says so in Settings.
+priv fn Setup.fail(mut s: core.Setup, move why: core.SetupProblem) -> core.SetupWork {
+    if !s.stage.is_working() { return .Nothing }
+    if s.beside { s.stage = .Ready; s.beside = false; s.update_waiting = true } else { s.stage = .Failed { why } }
+    .Clear
+}
+
+pub fn SetupProblem.said(p: core.SetupProblem) -> str {
+    match p {
+        .Offline => "There is no connection to the internet."
+        .Download => "The download failed."
+        .WrongHash => "The download is not the file it should be, so it was thrown away."
+        .NoSpace => "There is not enough space on the disk."
+        .Unpack => "Node.js could not be unpacked."
+        .Install => "Pi's packages could not be installed."
+        .Silent => "The new Pi did not answer."
+    }
+}
+
+/// The processor that `uname -m`, `/proc/sys/kernel/arch` or Windows' `PROCESSOR_ARCHITECTURE` names.
+pub fn cpu_named(name: str) -> core.Cpu {
+    let n = name.trim()
+    if n.eq_ignore_ascii_case("x86_64") || n.eq_ignore_ascii_case("amd64") || n.eq_ignore_ascii_case("x64") { return .X64 }
+    if n.eq_ignore_ascii_case("aarch64") || n.eq_ignore_ascii_case("arm64") { return .Arm64 }
+    .Other
+}
+
+/// The SHA-256 in what `shasum`, `sha256sum` or `certutil` printed: the first 64 hex digits on one line, spaces
+/// left out, in lower case.
+pub fn sha256_in(said: str) -> Option<str> {
+    for line in said.split("\n") {
+        let digits: Vec<u8> = []
+        for b in std.bytes.of_str(line).view_of() {
+            if b == 32 || b == 9 || b == 13 { if digits.len() == 64 { break } else { continue } }
+            let hex = (b >= 48 && b <= 57) || (b >= 97 && b <= 102)
+            if hex { digits.push(b) } else if b >= 65 && b <= 70 { digits.push(b + 32) } else { break }
+        }
+        if digits.len() == 64 { return .Some(std.text.from_utf8_lossy(digits)) }
+    }
+    .None
+}
+
+/// Where a Pi installed with npm can be, in the order to look: each folder of `PATH`, then npm's global folder.
+pub fn pi_candidates(system: core.System, path: str, home: str, appdata: str, npm_prefix: str) -> Vec<str> {
+    let windows = system == .Windows
+    let sep = if windows { ";" } else { ":" }
+    let slash = if windows { "\\" } else { "/" }
+    let name = if windows { "pi.cmd" } else { "pi" }
+    let folders: Vec<str> = []
+    for f in path.split(sep) { if !f.trim().is_empty() { folders.push(core.without_end(f.trim(), slash)) } }
+    if windows {
+        if !appdata.is_empty() { folders.push("$appdata\\npm") }
+    } else {
+        if !npm_prefix.is_empty() { folders.push("$npm_prefix/bin") }
+        if !home.is_empty() { folders.push("$home/.npm-global/bin") }
+        folders.push("/usr/local/bin")
+        if system == .Mac { folders.push("/opt/homebrew/bin") }
+    }
+    let out: Vec<str> = []
+    for f in folders {
+        let file = "$f$slash$name"
+        if !out.contains(file) { out.push(file) }
+    }
+    out
+}
+
+/// Pi's own program beside the batch file that npm makes on Windows.
+pub fn pi_cli_beside(cmd_file: str) -> str {
+    let folder = if (try cmd_file.rfind("\\")) is .Ok(i) { cmd_file[0..i].clone() } else { "." }
+    "$folder\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"
+}
+
+priv fn without_end(s: str, end: str) -> str { if s.len() > end.len() && s.ends_with(end) { s[0..s.len() - end.len()].clone() } else { s.clone() } }

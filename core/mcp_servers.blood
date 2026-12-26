@@ -1,0 +1,369 @@
+// #62's "Servers in Settings": Orlok runs `pi mcp list --json`, `add`, `remove`, `login` and `logout` on the Pi in use,
+// and never writes mcp.json itself. A server's token is kept in the system's store and reaches Pi only in a variable
+// that the server's entry names (`--bearer-token-env-var`), as an API key does.
+/// The screen of MCP servers inside the launcher, and what the app is asked to run for it.
+namespace core
+
+/// A server as `pi mcp list --json` reports it: its name, its command or address, Pi's state for it, its tools, and why
+/// it failed.
+@derive(Eq, Show)
+pub struct McpServer {
+    pub name: str
+    pub address: str = ""
+    pub state: str = ""
+    pub tools: Vec<str> = []
+    pub error: str = ""
+}
+
+/// Whether Pi needs the person to sign in before it can connect.
+pub fn McpServer.needs_sign_in(s: core.McpServer) -> bool { s.state == "needs-auth" }
+
+/// Whether it is reached at an address, so that signing in and a token apply to it.
+pub fn McpServer.is_remote(s: core.McpServer) -> bool { core.is_mcp_address(s.address) }
+
+/// What its row says under its name.
+pub fn McpServer.note(s: core.McpServer) -> str {
+    match s.state {
+        "connected" => if s.tools.is_empty() { "Connected, with no tools" } else { "${s.tools.len()} ${if s.tools.len() == 1 { "tool" } else { "tools" }}: ${std.text.join(s.tools, ", ")}" }
+        "needs-auth" => "Sign in to use it"
+        "failed" => if s.error.is_empty() { "Could not connect" } else { "Could not connect: ${core.first_line(s.error)}" }
+        "disabled" => "Turned off in Pi"
+        other => other.clone()
+    }
+}
+
+/// Why Pi said a change did not happen: the last line it wrote about it.
+pub fn mcp_why(err: str, out: str) -> str {
+    for text in [err.clone(), out.clone()] {
+        let lines = [l.trim().clone() for l in text.split("\n") if !l.trim().is_empty()]
+        if lines.len() > 0 { return lines[lines.len() - 1].clone() }
+    }
+    "Pi did not say why."
+}
+
+pub fn first_line(text: str) -> str {
+    let at = text.find("\n") ?? return text.trim().clone()
+    text[0..at].trim().clone()
+}
+
+/// The servers in what `pi mcp list --json` printed, in its order. It exits 1 when one fails, and still prints them.
+pub fn mcp_servers(text: str) -> Vec<core.McpServer> {
+    let v = std.json.Value.parse(text.trim()) ?? return []
+    let .List { items } = core.tool_field(v, "servers") ?? return [] else { return [] }
+    let out: Vec<core.McpServer> = []
+    for i in 0..items.len() {
+        let name = core.tool_word(items[i], "name")
+        if name.is_empty() { continue }
+        let tools: Vec<str> = []
+        if core.tool_field(items[i], "tools") is .Some(.List { items: names }) { for j in 0..names.len() { if names[j].as_str() is .Some(n) { tools.push(n.clone()) } } }
+        out.push(core.McpServer { name, address: core.tool_word(items[i], "transport"), state: core.tool_word(items[i], "state"), tools, error: core.tool_word(items[i], "error") })
+    }
+    out
+}
+
+/// Whether what was typed is an address Pi can reach a server at: https, or http on this computer only, so that a token
+/// is never sent in the clear across a network.
+pub fn is_mcp_address(text: str) -> bool {
+    if text.starts_with("https://") { return text.len() > 8 }
+    for local in ["http://localhost", "http://127.0.0.1", "http://[::1]"] {
+        if text.starts_with(local) && (text.len() == local.len() || text[local.len()..local.len() + 1] == ":" || text[local.len()..local.len() + 1] == "/") { return true }
+    }
+    false
+}
+
+/// The words of a command as a shell would split them: on spaces, with quoted parts kept whole.
+pub fn command_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let started = false
+    let quote: u32 = 0
+    let quoted = false
+    for c in text.chars() {
+        let n: u32 = c
+        if quoted {
+            if n == quote { quoted = false } else { std.text.push_char(mut word, c) }
+        } else if c == '"' || c == '\'' {
+            quote = n
+            quoted = true
+            started = true
+        } else if c == ' ' || c == '\t' || c == '\n' {
+            if started { out.push(word.clone()) }
+            word = ""
+            started = false
+        } else {
+            std.text.push_char(mut word, c)
+            started = true
+        }
+    }
+    if started { out.push(word) }
+    out
+}
+
+/// The variable a server's token reaches Pi in.
+pub fn mcp_token_env(name: str) -> str {
+    let out = "ORLOK_MCP_TOKEN_"
+    for b in std.bytes.of_str(name.upper()) { out = if b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' { "$out${std.text.from_utf8_lossy([b])}" } else { "${out}_" } }
+    out
+}
+
+/// What a server's token is kept under in the system's store, beside the API keys.
+pub fn mcp_secret(name: str) -> str { "mcp-$name" }
+
+/// Pi's arguments to add a server: a command, or an address with or without a token. None when it cannot be added.
+pub fn mcp_add_args(name: str, target: str, has_token: bool) -> Option<Vec<str>> {
+    if !core.is_server_name(name) { return .None }
+    let args: Vec<str> = ["mcp", "add", name.clone()]
+    let t = target.trim()
+    if core.is_mcp_address(t) {
+        args.push("--url")
+        args.push(t.clone())
+        if has_token { args.push("--bearer-token-env-var"); args.push(core.mcp_token_env(name)) }
+        return .Some(args)
+    }
+    if has_token { return .None }
+    let words = core.command_words(t)
+    if words.is_empty() { return .None }
+    args.push("--")
+    for w in words { args.push(w.clone()) }
+    .Some(args)
+}
+
+/// How to run Pi with `args` in place of the chat's own, with the same program and environment. None without a Pi.
+pub fn pi_command(using: core.PiInUse, places: core.AiPlaces, env: [(str, str)], args: [str]) -> Option<core.PiStart> {
+    let base = core.pi_start(using, places, env, false)?
+    let out: Vec<str> = []
+    if base.args.len() > 0 && !base.args[0].starts_with("--") { out.push(base.args[0].clone()) }
+    for a in args { out.push(a.clone()) }
+    .Some(core.PiStart { program: base.program.clone(), args: out, folder: base.folder.clone(), env: base.env.clone() })
+}
+
+/// What the app is asked to run. A token is only ever in `Add`, on its way to the store.
+@derive(Eq, Show)
+pub enum McpWish {
+    List
+    Add { name: str, target: str, token: str }
+    Remove { name: str }
+    SignIn { name: str }
+    SignOut { name: str }
+}
+
+/// Pi's arguments for a wish.
+pub fn McpWish.args(w: core.McpWish) -> Option<Vec<str>> {
+    match w {
+        .List => .Some(["mcp", "list", "--json"])
+        .Add { name, target, token } => core.mcp_add_args(name, target, !token.is_empty())
+        .Remove { name } => .Some(["mcp", "remove", name.clone()])
+        // Pi opens the sign-in page itself, and waits for the browser to come back.
+        .SignIn { name } => .Some(["mcp", "login", name.clone(), "--timeout", "300"])
+        .SignOut { name } => .Some(["mcp", "logout", name.clone()])
+    }
+}
+
+/// The step of adding a server, while the field takes what it needs.
+@derive(Eq, Show)
+pub enum McpAdding {
+    No
+    Name
+    Target { name: str }
+    Token { name: str, target: str }
+}
+
+/// The servers' screen: what Pi said, whether it has answered, the step of adding one, what the app is asked to run,
+/// whether something runs, and what came of the last thing.
+@derive(Eq, Show)
+pub struct McpPage {
+    pub servers: Vec<core.McpServer> = []
+    pub known: bool = false
+    pub adding: core.McpAdding = .No
+    pub wish: Option<core.McpWish> = .None
+    pub busy: bool = false
+    pub line: str = ""
+}
+
+/// Opens the servers, and has the app ask Pi for them.
+pub fn Palette.open_mcp(mut p: core.Palette) {
+    p.push(.McpServers)
+    p.mcp.adding = .No
+    p.mcp.line = ""
+    p.mcp.wish = .Some(.List)
+}
+
+fn Palette.mcp_sections(p: core.Palette) -> Vec<core.Section> {
+    if p.mcp.adding != .No { return [] }
+    let needle = core.fold_letters(p.query.trim())
+    let found: Vec<u64> = []
+    for i in 0..p.mcp.servers.len() { if needle.is_empty() || core.Fuzzy.find(needle, core.fold_letters(p.mcp.servers[i].name)) is .Some { found.push(i) } }
+    if found.is_empty() { [] } else { [core.Section { title: "MCP Servers", entries: found }] }
+}
+
+/// The server that is selected on its screen.
+pub fn Palette.chosen_mcp(p: core.Palette) -> Option<core.McpServer> {
+    if p.mode != .McpServers || p.mcp.adding != .No { return .None }
+    .Some(p.mcp.servers[p.index_at(p.selected)?].clone())
+}
+
+/// What Pi said: the servers, and that it answered.
+pub fn Palette.take_mcp(mut p: core.Palette, move servers: Vec<core.McpServer>) {
+    p.mcp.servers = servers
+    p.mcp.known = true
+    if p.mode == .McpServers { p.arrange(); p.land() }
+}
+
+/// What came of something the app ran, for the screen's footer.
+pub fn Palette.mcp_said(mut p: core.Palette, line: str) { p.mcp.line = line.clone() }
+
+/// The server's token is kept, so that a new Pi gets it, or forgotten.
+pub fn Palette.mcp_token_kept(mut p: core.Palette, name: str, kept: bool) {
+    let had = p.settings.ai_mcp_tokens.contains(name)
+    if kept && !had { p.settings.ai_mcp_tokens.push(name.clone()); p.settings_changes += 1 }
+    if !kept && had { p.settings.ai_mcp_tokens = [n.clone() for n in p.settings.ai_mcp_tokens if n != name]; p.settings_changes += 1 }
+}
+
+fn Palette.start_adding_mcp(mut p: core.Palette) {
+    p.mcp.adding = .Name
+    p.mcp.line = ""
+    p.query = ""
+    p.arrange()
+}
+
+/// Return: a server that needs it signs in; otherwise a new server is added, a step at a time.
+fn Palette.mcp_enter(mut p: core.Palette) -> core.Outcome {
+    let typed = p.query.trim().clone()
+    match p.mcp.adding.clone() {
+        .No => {
+            if p.chosen_mcp() is .Some(s) && s.needs_sign_in() { p.sign_in_mcp(); return .None }
+            p.start_adding_mcp()
+        }
+        .Name => {
+            if typed.is_empty() { return .None }
+            if !core.is_server_name(typed) { p.mcp.line = "A name has only letters, digits, - and _."; return .None }
+            p.mcp.adding = .Target { name: typed }
+            p.mcp.line = ""
+            p.query = ""
+        }
+        .Target { name } => {
+            if typed.is_empty() { return .None }
+            if core.is_mcp_address(typed) {
+                p.mcp.adding = .Token { name, target: typed }
+                p.mcp.line = ""
+                p.query = ""
+                return .None
+            }
+            if typed.starts_with("http://") || typed.starts_with("https://") { p.mcp.line = "An address starts with https://, or http:// on this computer."; return .None }
+            p.add_mcp(name, typed, "")
+        }
+        .Token { name, target } => p.add_mcp(name, target, typed)
+    }
+    .None
+}
+
+fn Palette.add_mcp(mut p: core.Palette, name: str, target: str, token: str) {
+    let replaces = p.mcp.servers.any({ s => s.name == name })
+    p.mcp.wish = .Some(.Add { name: name.clone(), target: target.clone(), token: token.clone() })
+    p.mcp.adding = .No
+    p.mcp.line = if replaces { "Replacing $name…" } else { "Adding $name…" }
+    p.query = ""
+    p.arrange()
+}
+
+/// Back from adding a server, one step at a time, with nothing typed kept. True when it was adding one.
+fn Palette.leave_mcp_adding(mut p: core.Palette) -> bool {
+    if p.mode != .McpServers || p.mcp.adding == .No { return false }
+    p.mcp.adding = match p.mcp.adding.clone() {
+        .Token { name, .. } => .Target { name }
+        .Target { .. } => .Name
+        _ => .No
+    }
+    p.mcp.line = ""
+    p.query = ""
+    p.arrange()
+    p.land()
+    true
+}
+
+fn Palette.sign_in_mcp(mut p: core.Palette) {
+    let s = p.chosen_mcp() ?? return
+    p.mcp.wish = .Some(.SignIn { name: s.name.clone() })
+    p.mcp.line = "Sign in to ${s.name} in your browser…"
+}
+
+fn Palette.sign_out_mcp(mut p: core.Palette) {
+    let s = p.chosen_mcp() ?? return
+    p.mcp.wish = .Some(.SignOut { name: s.name.clone() })
+    p.mcp.line = "Signing out of ${s.name}…"
+}
+
+fn Palette.remove_mcp(mut p: core.Palette) {
+    let s = p.chosen_mcp() ?? return
+    p.mcp.wish = .Some(.Remove { name: s.name.clone() })
+    p.mcp.servers = [x.clone() for x in p.mcp.servers if x.name != s.name]
+    p.mcp.line = "Removing ${s.name}…"
+    p.arrange()
+}
+
+fn Palette.mcp_menu(p: core.Palette) -> Option<core.Menu> {
+    if p.mode != .McpServers || p.mcp.adding != .No { return .None }
+    let add = core.MenuItem { title: "Add Server…", action: .Mcp { ask: .Add } }
+    let s = p.chosen_mcp() ?? return .Some(core.Menu { header: "MCP Servers", items: [core.MenuItem { chord: .Some(Chord.enter()), ..add }] })
+    let items: Vec<core.MenuItem> = []
+    if s.needs_sign_in() { items.push(core.MenuItem { title: "Sign In", action: .Mcp { ask: .SignIn }, chord: .Some(Chord.enter()) }); items.push(add) } else {
+        items.push(core.MenuItem { chord: .Some(Chord.enter()), ..add })
+        if s.is_remote() { items.push(core.MenuItem { title: "Sign In", action: .Mcp { ask: .SignIn } }) }
+    }
+    if s.is_remote() { items.push(core.MenuItem { title: "Sign Out", action: .Mcp { ask: .SignOut } }) }
+    items.push(core.MenuItem { title: "Remove Server", action: .Mcp { ask: .Remove }, starts_section: true, danger: true })
+    .Some(core.Menu { header: s.name.clone(), items })
+}
+
+/// What a menu item on the servers' screen asks.
+@derive(Copy, Eq, Show)
+pub enum McpAsk { Add, SignIn, SignOut, Remove }
+
+fn Palette.mcp_do(mut p: core.Palette, ask: core.McpAsk) {
+    match ask {
+        .Add => p.start_adding_mcp()
+        .SignIn => p.sign_in_mcp()
+        .SignOut => p.sign_out_mcp()
+        .Remove => p.remove_mcp()
+    }
+}
+
+/// What Return says it will do.
+fn Palette.mcp_verb(p: core.Palette) -> Option<str> {
+    match p.mcp.adding.clone() {
+        .No => .Some(if p.chosen_mcp() is .Some(s) && s.needs_sign_in() { "Sign In" } else { "Add Server" })
+        .Name => .Some("Next")
+        .Target { .. } => .Some(if core.is_mcp_address(p.query.trim()) { "Next" } else { "Add Server" })
+        .Token { .. } => .Some("Add Server")
+    }
+}
+
+/// The prompt of the field, while a server is added.
+pub fn Palette.mcp_prompt(p: core.Palette) -> str {
+    match p.mcp.adding.clone() {
+        .No => core.Mode.McpServers.prompt()
+        .Name => "Name of the server…"
+        .Target { .. } => "Command, or https:// address…"
+        .Token { name, .. } => "Token for $name, or Return for none…"
+    }
+}
+
+/// Whether the field takes a token, which is never drawn.
+pub fn Palette.mcp_secret(p: core.Palette) -> bool { p.mode == .McpServers && p.mcp.adding is .Token }
+
+/// What the screen says in place of rows.
+fn Palette.no_mcp(p: core.Palette) -> str {
+    match p.mcp.adding.clone() {
+        .Name => "A short name for the server, with letters, digits, - and _. The model sees it beside each tool."
+        .Target { name } => "The command that starts $name, as you would type it in a terminal, or the address it answers at."
+        .Token { name, .. } => {
+            let n = [c for c in p.query.trim().chars()].len()
+            if n == 0 { "If $name needs a token, paste it. It is kept in ${core.key_store_name()}, and given only to Pi." } else { "The token, $n characters. Press Return to keep it and add $name." }
+        }
+        .No => {
+            if !p.mcp.known { return "Asking Pi for its servers…" }
+            if !p.query.trim().is_empty() { return "No matching servers" }
+            "No MCP servers yet. Press Return to add one."
+        }
+    }
+}

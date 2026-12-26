@@ -1,0 +1,236 @@
+namespace core
+
+const LINUX: core.Machine = core.Machine { system: .Linux, cpu: .X64 }
+
+fn pi(version: str) -> core.PiLook { core.PiLook { path: "/usr/local/bin/pi", version: version.clone() } }
+
+fn none_found() -> core.SetupEvent { .Looked { found: .None, copies: core.Copies {}, choice: .Ask } }
+
+/// A set-up that has offered its own copy and is fetching it.
+fn fetching() -> core.Setup {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    let _ = s.on(none_found())
+    let _ = s.on(.SetUp)
+    s
+}
+
+/// Walks a fetching set-up to the stage after `steps` steps.
+fn walked(steps: u64) -> core.Setup {
+    let s = fetching()
+    let events = [core.SetupEvent.Fetched, .Checked { ok: true }, .Unpacked { ok: true }, .Installed { ok: true }]
+    for i in 0..steps { let _ = s.on(events[i].clone()) }
+    s
+}
+
+test "every computer that Node.js builds for gets its archive, and the others are said to be unsupported" {
+    let builds = [core.Machine { system: .Mac, cpu: .Arm64 }, core.Machine { system: .Mac, cpu: .X64 }, core.Machine { system: .Windows, cpu: .X64 }, core.Machine { system: .Windows, cpu: .Arm64 }, LINUX, core.Machine { system: .Linux, cpu: .Arm64 }]
+    let good: u64 = 0
+    for m in builds { if core.node_build(m) is .Some(b) && b.sha256.len() == 64 && b.bytes > 30000000 { good += 1 } }
+    assert good == builds.len()
+    assert core.node_build(core.Machine { system: .Linux, cpu: .X64, musl: true }) is .None
+    assert core.node_build(core.Machine { system: .Mac, cpu: .Other }) is .None
+    let mac = core.node_build(core.Machine { system: .Mac, cpu: .Arm64 }) ?? return
+    assert mac.url() == "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz" && mac.folder() == "node-v24.24.0-darwin-arm64"
+    let win = core.node_build(core.Machine { system: .Windows, cpu: .X64 }) ?? return
+    assert win.url() == "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip"
+}
+
+test "nothing happens before AI is turned on, and turning it on only looks" {
+    let s = core.Setup.new(LINUX)
+    assert s.stage == .Off && !s.is_usable()
+    assert s.on(.SetUp) == .Nothing && s.on(.Fetched) == .Nothing && s.on(.UseFound) == .Nothing
+    assert s.stage == .Off
+    assert s.on(.TurnedOn) == .Look && s.stage == .Looking
+    assert s.on(.TurnedOn) == .Nothing
+}
+
+test "a Pi that is new enough is offered, and Use It links it" {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    assert s.on(.Looked { found: .Some(pi("1.12.3")), copies: core.Copies {}, choice: .Ask }) == .Nothing
+    assert s.stage == .Found { pi: pi("1.12.3") } && !s.is_usable()
+    assert s.on(.UseFound) == .Choose { choice: .Linked }
+    assert s.stage == .Ready && s.using == .Linked { pi: pi("1.12.3") } && s.is_usable()
+}
+
+test "No on a Pi that was found sets up Orlok's own copy instead" {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    let _ = s.on(.Looked { found: .Some(pi("2.0.0")), copies: core.Copies {}, choice: .Ask })
+    let .Fetch { url, of } = s.on(.SetUp) else { assert false; return }
+    assert url.ends_with("linux-x64.tar.gz") && of == 58536341 && s.stage == .Fetching { got: 0, of }
+}
+
+test "a Pi that is too old is never linked, and Orlok offers its own" {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    let _ = s.on(.Looked { found: .Some(pi("0.74.2")), copies: core.Copies {}, choice: .Ask })
+    assert s.stage == .TooOld { pi: pi("0.74.2") }
+    assert s.on(.UseFound) == .Nothing && s.stage == .TooOld { pi: pi("0.74.2") }
+    assert s.on(.SetUp) is .Fetch
+    // A linked Pi that has since become too old is not used either.
+    let t = core.Setup.new(LINUX)
+    let _ = t.on(.TurnedOn)
+    let _ = t.on(.Looked { found: .Some(pi("1.11.9")), copies: core.Copies {}, choice: .Linked })
+    assert t.stage == .TooOld { pi: pi("1.11.9") } && !t.is_usable()
+}
+
+test "without a Pi it says how much it downloads, and downloads only after Set Up" {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    assert s.on(none_found()) == .Nothing
+    assert s.stage == .Offer && s.megabytes() == 86
+    assert core.Setup.new(core.Machine { system: .Windows, cpu: .Arm64 }).megabytes() == 61
+    assert s.on(.SetUp) is .Fetch
+}
+
+test "a computer without a Node.js build can only link a Pi" {
+    let s = core.Setup.new(core.Machine { system: .Linux, cpu: .X64, musl: true })
+    let _ = s.on(.TurnedOn)
+    let _ = s.on(none_found())
+    assert s.stage == .Unsupported && s.on(.SetUp) == .Nothing && s.stage == .Unsupported
+    let t = core.Setup.new(core.Machine { system: .Linux, cpu: .Arm64, musl: true })
+    let _ = t.on(.TurnedOn)
+    let _ = t.on(.Looked { found: .Some(pi("1.12.0")), copies: core.Copies {}, choice: .Ask })
+    assert t.stage == .Found { pi: pi("1.12.0") } && t.on(.SetUp) == .Nothing
+}
+
+test "the set-up goes step by step, and settles the new copy once its Pi answers" {
+    let s = fetching()
+    assert s.on(.Progress { got: 1000 }) == .Nothing && s.stage == .Fetching { got: 1000, of: 58536341 }
+    // Progress never says more than all of it.
+    let _ = s.on(.Progress { got: 99999999999 })
+    assert s.stage == .Fetching { got: 58536341, of: 58536341 }
+    assert s.on(.Fetched) == .Check { sha256: "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937" } && s.stage == .Checking
+    assert s.on(.Checked { ok: true }) == .Unpack && s.stage == .Unpacking
+    assert s.on(.Unpacked { ok: true }) == .Install && s.stage == .Installing
+    assert s.on(.Installed { ok: true }) == .Verify && s.stage == .Verifying && !s.is_usable()
+    assert s.on(.Answered { version: .Some("1.12.0") }) == .Settle { copy: "runtime-24.24.0-1.12.0" }
+    assert s.stage == .Ready && s.using == .Own { copy: "runtime-24.24.0-1.12.0", version: "1.12.0" } && s.is_usable()
+}
+
+test "a step that arrives out of order does nothing" {
+    let s = fetching()
+    assert s.on(.Unpacked { ok: true }) == .Nothing && s.on(.Answered { version: .Some("1.12.0") }) == .Nothing
+    assert s.stage == .Fetching { got: 0, of: 58536341 }
+}
+
+test "every failure says what failed, clears the part folder and can be tried again" {
+    let fails: Vec<(u64, core.SetupEvent, core.SetupProblem)> = [(0, core.SetupEvent.Trouble { why: .Offline }, core.SetupProblem.Offline), (0, .Trouble { why: .Download }, .Download), (0, .Trouble { why: .NoSpace }, .NoSpace), (1, .Checked { ok: false }, .WrongHash), (2, .Unpacked { ok: false }, .Unpack), (3, .Installed { ok: false }, .Install), (4, .Answered { version: .None }, .Silent), (4, .Trouble { why: .NoSpace }, .NoSpace)]
+    let right: u64 = 0
+    for (steps, event, why) in fails {
+        let s = walked(steps)
+        if s.on(event) == .Clear && s.stage == (core.Stage.Failed { why: why.clone() }) && !why.said().is_empty() && s.on(.SetUp) is .Fetch { right += 1 }
+    }
+    assert right == fails.len()
+}
+
+test "Cancel at any step clears what was started and goes back to the offer" {
+    let right: u64 = 0
+    for steps in 0..5 {
+        let s = walked(steps)
+        if s.on(.Cancel) == .Clear && s.stage == .Offer && s.using == .None { right += 1 }
+    }
+    assert right == 5
+    // Cancel goes back to the offer it came from.
+    let t = core.Setup.new(LINUX)
+    let _ = t.on(.TurnedOn)
+    let _ = t.on(.Looked { found: .Some(pi("0.1.0")), copies: core.Copies {}, choice: .Ask })
+    let _ = t.on(.SetUp)
+    let _ = t.on(.Cancel)
+    assert t.stage == .TooOld { pi: pi("0.1.0") }
+    // A retry after a failure goes back there too.
+    let _ = t.on(.SetUp)
+    let _ = t.on(.Trouble { why: .Offline })
+    let _ = t.on(.SetUp)
+    let _ = t.on(.Cancel)
+    assert t.stage == .TooOld { pi: pi("0.1.0") }
+    assert t.on(.Cancel) == .Nothing
+}
+
+test "the copy of the pinned versions is used as it is" {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    let copies = core.copies_of([("runtime-24.24.0-1.12.0", true)])
+    assert s.on(.Looked { found: .Some(pi("1.12.0")), copies, choice: .Own }) == .Nothing
+    assert s.stage == .Ready && s.using == .Own { copy: "runtime-24.24.0-1.12.0", version: "1.12.0" }
+}
+
+test "a newer Orlok sets up its copy beside the old one, which works until the switch" {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    let copies = core.copies_of([("runtime-22.20.0-1.10.0", true), ("agent", false), ("sessions", false)])
+    assert s.on(.Looked { found: .None, copies, choice: .Own }) is .Fetch
+    assert s.beside && s.is_usable() && s.using == .Own { copy: "runtime-22.20.0-1.10.0", version: "1.10.0" }
+    let _ = s.on(.Fetched)
+    let _ = s.on(.Checked { ok: true })
+    let _ = s.on(.Unpacked { ok: true })
+    let _ = s.on(.Installed { ok: true })
+    assert s.is_usable()
+    assert s.on(.Answered { version: .Some("1.12.0") }) == .Settle { copy: "runtime-24.24.0-1.12.0" }
+    assert !s.beside && s.stage == .Ready && s.using == .Own { copy: "runtime-24.24.0-1.12.0", version: "1.12.0" }
+}
+
+test "an update that fails or is cancelled keeps the old copy and waits in Settings" {
+    let s = core.Setup.new(LINUX)
+    let _ = s.on(.TurnedOn)
+    let _ = s.on(.Looked { found: .None, copies: core.copies_of([("runtime-22.20.0-1.10.0", true)]), choice: .Own })
+    assert s.on(.Trouble { why: .Offline }) == .Clear
+    assert s.stage == .Ready && s.update_waiting && !s.beside && s.is_usable()
+    // Update in Settings tries again beside it.
+    assert s.on(.SetUp) is .Fetch
+    assert s.beside && s.is_usable()
+    assert s.on(.Cancel) == .Clear && s.stage == .Ready && s.update_waiting && s.using == .Own { copy: "runtime-22.20.0-1.10.0", version: "1.10.0" }
+    // Without an update waiting, Ready has nothing to set up.
+    let t = core.Setup.new(LINUX)
+    let _ = t.on(.TurnedOn)
+    let _ = t.on(.Looked { found: .None, copies: core.copies_of([("runtime-24.24.0-1.12.0", true)]), choice: .Own })
+    assert t.on(.SetUp) == .Nothing
+}
+
+test "turning AI off stops what runs and forgets the set-up" {
+    let s = walked(2)
+    assert s.on(.TurnedOff) == .Clear && s.stage == .Off && s.using == .None
+    let t = core.Setup.new(LINUX)
+    let _ = t.on(.TurnedOn)
+    assert t.on(.TurnedOff) == .Nothing && t.stage == .Off
+}
+
+test "the folders of ai/ say which copy is current, which is older, and what to delete" {
+    let c = core.copies_of([(".part-runtime-24.24.0-1.12.0", false), ("runtime-22.20.0-1.10.0", true), ("runtime-22.21.0-1.11.0", true), ("runtime-24.24.0-1.12.0", false), ("agent", false), ("sessions", false)])
+    // The current one without `ready` was cut short, so it is a leftover too.
+    assert c.current == .None && c.older == .Some("runtime-22.21.0-1.11.0")
+    assert c.leftovers == [".part-runtime-24.24.0-1.12.0", "runtime-22.20.0-1.10.0", "runtime-24.24.0-1.12.0"]
+    let d = core.copies_of([("runtime-22.21.0-1.11.0", true), ("runtime-24.24.0-1.12.0", true)])
+    assert d.current == .Some("runtime-24.24.0-1.12.0") && d.older == .None && d.leftovers == ["runtime-22.21.0-1.11.0"]
+    assert core.copy_name() == "runtime-24.24.0-1.12.0" && core.part_name() == ".part-runtime-24.24.0-1.12.0"
+}
+
+test "versions compare part by part, as numbers" {
+    assert core.version_before("1.9.0", "1.12.0") && !core.version_before("1.12.0", "1.12.0") && !core.version_before("1.12.1", "1.12.0")
+    assert core.version_before("1.12", "1.12.1") && core.version_before("0.74.2", "1.12.0") && !core.version_before("2.0.0-beta.1", "1.12.0")
+    assert core.pi_version_of("1.12.0\n") == .Some("1.12.0") && core.pi_version_of("pi v1.13.2") == .Some("1.13.2")
+    assert core.pi_version_of("") == .None && core.pi_version_of("command not found") == .None
+}
+
+test "the processor's name, however the system writes it" {
+    assert core.cpu_named("x86_64\n") == .X64 && core.cpu_named("AMD64") == .X64 && core.cpu_named("aarch64") == .Arm64 && core.cpu_named("ARM64") == .Arm64
+    assert core.cpu_named("") == .Other && core.cpu_named("riscv64") == .Other && core.cpu_named("x86") == .Other
+}
+
+test "the hash is read from what each system's tool prints" {
+    let h = "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+    assert core.sha256_in("$h  /tmp/node.tar.gz\n") == .Some(h.clone())
+    assert core.sha256_in("SHA256 hash of C:\\x\\node.zip:\r\nDDE10A3A9DC4B3A942ECD0AEF322DD9ED3AD869EEBE7988CFBA8101EFD6EA937\r\nCertUtil: -hashfile command completed successfully.\r\n") == .Some(h.clone())
+    // An older certutil puts a space between the bytes.
+    assert core.sha256_in("SHA256 hash of x:\r\ndd e1 0a 3a 9d c4 b3 a9 42 ec d0 ae f3 22 dd 9e d3 ad 86 9e eb e7 98 8c fb a8 10 1e fd 6e a9 37\r\n") == .Some(h.clone())
+    assert core.sha256_in("") == .None && core.sha256_in("sha256sum: x: No such file or directory\n") == .None && core.sha256_in("${h}0\n") == .None
+}
+
+test "a Pi is looked for on PATH first, then in npm's global folder" {
+    assert core.pi_candidates(.Linux, "/usr/bin:/home/sam/bin/::/usr/local/bin", "/home/sam", "", "") == ["/usr/bin/pi", "/home/sam/bin/pi", "/usr/local/bin/pi", "/home/sam/.npm-global/bin/pi"]
+    assert core.pi_candidates(.Mac, "/usr/bin", "/Users/sam", "", "/opt/npm") == ["/usr/bin/pi", "/opt/npm/bin/pi", "/Users/sam/.npm-global/bin/pi", "/usr/local/bin/pi", "/opt/homebrew/bin/pi"]
+    assert core.pi_candidates(.Windows, "C:\\Windows;C:\\Program Files\\nodejs\\", "", "C:\\Users\\sam\\AppData\\Roaming", "") == ["C:\\Windows\\pi.cmd", "C:\\Program Files\\nodejs\\pi.cmd", "C:\\Users\\sam\\AppData\\Roaming\\npm\\pi.cmd"]
+    assert core.pi_cli_beside("C:\\Users\\sam\\AppData\\Roaming\\npm\\pi.cmd") == "C:\\Users\\sam\\AppData\\Roaming\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"
+}

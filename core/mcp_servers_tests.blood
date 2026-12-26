@@ -1,0 +1,149 @@
+namespace core
+
+priv fn servers_page() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p.open_mcp()
+    p
+}
+
+priv const LISTED: str = "{\"servers\":[{\"name\":\"adder\",\"transport\":\"node adder.js\",\"state\":\"connected\",\"tools\":[\"add\",\"subtract\"]},{\"name\":\"docs\",\"transport\":\"https://docs.example/mcp\",\"state\":\"needs-auth\",\"tools\":[]},{\"name\":\"web\",\"transport\":\"https://web.example/mcp\",\"state\":\"failed\",\"tools\":[],\"error\":\"Failed to resolve header\\nmore\"},{\"transport\":\"x\"}],\"errors\":[]}"
+
+test "Pi's list of servers is read with each one's tools, and what its row says" {
+    let servers = core.mcp_servers(LISTED)
+    assert servers.len() == 3
+    assert servers[0].name == "adder" && servers[0].tools.len() == 2 && servers[0].note() == "2 tools: add, subtract" && !servers[0].is_remote()
+    assert servers[1].needs_sign_in() && servers[1].is_remote() && servers[1].note() == "Sign in to use it"
+    assert servers[2].note() == "Could not connect: Failed to resolve header"
+    assert core.mcp_servers("not json").is_empty()
+}
+
+test "a server is added by a command or an address, and a token goes only in a variable that its entry names" {
+    assert core.mcp_add_args("adder", "node '/my files/adder.js' --fast", false) == .Some(["mcp", "add", "adder", "--", "node", "/my files/adder.js", "--fast"])
+    assert core.mcp_add_args("docs", "https://docs.example/mcp", true) == .Some(["mcp", "add", "docs", "--url", "https://docs.example/mcp", "--bearer-token-env-var", "ORLOK_MCP_TOKEN_DOCS"])
+    assert core.mcp_add_args("docs", "https://docs.example/mcp", false) == .Some(["mcp", "add", "docs", "--url", "https://docs.example/mcp"])
+    assert core.mcp_token_env("my-docs_2") == "ORLOK_MCP_TOKEN_MY_DOCS_2"
+    assert core.mcp_add_args("bad name", "node a.js", false) is .None
+    assert core.mcp_add_args("adder", "   ", false) is .None
+    // A token is never put on a command line or in a server's file.
+    assert core.mcp_add_args("adder", "node a.js", true) is .None
+    let added = core.McpWish.Add { name: "docs", target: "https://docs.example/mcp", token: "secret-token" }.args() ?? []
+    assert !added.any({ a => a.contains("secret-token") })
+}
+
+test "a token is sent only over https, or plain http on this computer" {
+    assert core.is_mcp_address("https://docs.example/mcp")
+    assert core.is_mcp_address("http://localhost:8080/mcp") && core.is_mcp_address("http://127.0.0.1/mcp")
+    assert !core.is_mcp_address("http://docs.example/mcp") && !core.is_mcp_address("http://localhost.example/mcp") && !core.is_mcp_address("https://")
+}
+
+test "Pi is run with its mcp command in place of the chat's arguments, with the same environment" {
+    let places = core.AiPlaces { ai: "/ai", system: .Linux }
+    let how = core.pi_command(.Own { copy: "c", version: "1.12.0" }, places, [("ORLOK_MCP_TOKEN_DOCS", "t")], ["mcp", "list", "--json"]) ?? return
+    assert how.args.len() == 4 && how.args[1] == "mcp" && how.args[3] == "--json"
+    assert how.env.any({ e => e.0 == "ORLOK_MCP_TOKEN_DOCS" }) && how.env.any({ e => e.0 == "PI_CODING_AGENT_DIR" })
+    assert core.pi_command(.None, places, [], ["mcp"]) is .None
+}
+
+test "the screen asks Pi for its servers, and lists them" {
+    let p = servers_page()
+    assert p.mode == .McpServers && p.mcp.wish == .Some(.List) && p.nothing() == "Asking Pi for its servers…"
+    p.mcp.wish = .None
+    p.take_mcp(core.mcp_servers(LISTED))
+    assert p.row_count() == 3 && p.chosen_mcp() is .Some(s) && s.name == "adder" && p.verb() == .Some("Add Server")
+    let _ = p.on(.Query { text: "web" })
+    assert p.row_count() == 1
+    let _ = p.on(.Query { text: "zzz" })
+    assert p.nothing() == "No matching servers"
+    p.take_mcp([])
+    let _ = p.on(.Query { text: "" })
+    assert p.nothing() == "No MCP servers yet. Press Return to add one."
+}
+
+test "adding a server takes a name, then a command, a step at a time, and Escape steps back" {
+    let p = servers_page()
+    p.take_mcp([])
+    p.mcp.wish = .None
+    let _ = p.on(.Activate)
+    assert p.mcp.adding == .Name && p.mcp_prompt() == "Name of the server…" && p.verb() == .Some("Next")
+    let _ = p.on(.Query { text: "no spaces allowed" })
+    let _ = p.on(.Activate)
+    assert p.mcp.adding == .Name && p.mcp.line.contains("letters, digits")
+    let _ = p.on(.Query { text: "adder" })
+    let _ = p.on(.Activate)
+    assert p.mcp.adding == .Target { name: "adder" } && p.query.is_empty() && p.mcp_prompt() == "Command, or https:// address…"
+    let _ = p.on(.Back)
+    assert p.mcp.adding == .Name
+    let _ = p.on(.Query { text: "adder" })
+    let _ = p.on(.Activate)
+    let _ = p.on(.Query { text: "node adder.js" })
+    assert p.verb() == .Some("Add Server")
+    let _ = p.on(.Activate)
+    assert p.mcp.adding == .No && p.mcp.wish == .Some(.Add { name: "adder", target: "node adder.js", token: "" }) && p.mcp.line == "Adding adder…"
+}
+
+test "a server at an address asks for a token, which is never drawn" {
+    let p = servers_page()
+    p.take_mcp(core.mcp_servers(LISTED))
+    p.mcp.wish = .None
+    p.mcp.adding = .Target { name: "docs" }
+    let _ = p.on(.Query { text: "http://docs.example/mcp" })
+    let _ = p.on(.Activate)
+    assert p.mcp.adding == .Target { name: "docs" } && p.mcp.line.contains("https://")
+    let _ = p.on(.Query { text: "https://docs.example/mcp" })
+    assert p.verb() == .Some("Next")
+    let _ = p.on(.Activate)
+    assert p.mcp.adding == .Token { name: "docs", target: "https://docs.example/mcp" } && p.mcp_secret()
+    let _ = p.on(.Query { text: "abc123" })
+    assert p.nothing().contains("6 characters") && !p.nothing().contains("abc123")
+    let _ = p.on(.Activate)
+    assert p.mcp.wish == .Some(.Add { name: "docs", target: "https://docs.example/mcp", token: "abc123" }) && p.mcp.line == "Replacing docs…" && !p.mcp_secret()
+}
+
+test "a server that needs it signs in on Return, and its actions sign out and remove it" {
+    let p = servers_page()
+    p.take_mcp(core.mcp_servers(LISTED))
+    p.mcp.wish = .None
+    let _ = p.on(.Move { down: true })
+    assert p.chosen_mcp() is .Some(s) && s.name == "docs" && p.verb() == .Some("Sign In")
+    let _ = p.on(.Activate)
+    assert p.mcp.wish == .Some(.SignIn { name: "docs" }) && p.mcp.line.contains("browser")
+    p.mcp.wish = .None
+    let menu = p.mcp_menu() ?? return
+    assert menu.header == "docs" && [i.title.clone() for i in menu.items] == ["Sign In", "Add Server…", "Sign Out", "Remove Server"]
+    p.mcp_do(.Remove)
+    assert p.mcp.wish == .Some(.Remove { name: "docs" }) && p.row_count() == 2
+    let _ = p.on(.Move { down: false })
+    let local = p.mcp_menu() ?? return
+    assert [i.title.clone() for i in local.items] == ["Add Server…", "Remove Server"]
+}
+
+test "a kept token is named in the settings, and the token itself is not" {
+    let p = servers_page()
+    p.mcp_token_kept("docs", true)
+    p.mcp_token_kept("docs", true)
+    assert p.settings.ai_mcp_tokens == ["docs"]
+    let text = p.settings.written()
+    assert text.contains("\"mcpTokens\": [") && core.Settings {}.read(text).settings.ai_mcp_tokens == ["docs"]
+    p.mcp_token_kept("docs", false)
+    assert p.settings.ai_mcp_tokens.is_empty()
+}
+
+test "the words of a command keep quoted parts whole" {
+    assert core.command_words("npx -y \"@scope/server\" 'a b'") == ["npx", "-y", "@scope/server", "a b"]
+    assert core.command_words("  ").is_empty()
+    assert core.mcp_why("", "") == "Pi did not say why." && core.mcp_why("first\nlast line\n", "") == "last line"
+}
+
+test "with tools on, the chat's actions open the servers" {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p.summon(.Chat)
+    assert !p.chat_menu().items.any({ i => i.title == "MCP Servers…" })
+    p.settings.ai_tools = true
+    assert p.chat_menu().items.any({ i => i.title == "MCP Servers…" })
+    let _ = p.chat_do(.Servers)
+    assert p.mode == .McpServers && p.mcp.wish == .Some(.List)
+}

@@ -1,0 +1,105 @@
+// Pi reaches Ollama and LM Studio through its models.json ("Configure a compatible endpoint" in Pi 1.12's docs/models.md).
+// Ollama lists its models at /api/tags and LM Studio at /v1/models, each on its usual address.
+/// Models served on this computer: what Ollama and LM Studio say they have, written into the models.json of Orlok's
+/// own Pi, so that Pi offers them beside the others.
+namespace core
+
+/// A model server on this computer: Pi's provider id for it, the address that lists its models, and the address that
+/// Pi talks to.
+@derive(Eq, Show)
+pub struct LocalServer {
+    pub provider: str
+    pub list: str
+    pub api: str
+}
+
+const LOCAL_SERVERS: [(str, str, str); 2] = [
+    ("ollama", "http://127.0.0.1:11434/api/tags", "http://127.0.0.1:11434/v1")
+    ("lmstudio", "http://127.0.0.1:1234/v1/models", "http://127.0.0.1:1234/v1")
+]
+
+pub fn local_servers() -> Vec<core.LocalServer> {
+    [core.LocalServer { provider: p.clone(), list: l.clone(), api: a.clone() } for (p, l, a) in LOCAL_SERVERS]
+}
+
+/// The models of one server, by the ids that Pi sends it.
+@derive(Eq, Show)
+pub struct LocalModels {
+    pub provider: str
+    pub ids: Vec<str>
+}
+
+/// The ids in what a server answered: Ollama's `models[].name`, or `data[].id` as LM Studio answers. Models that only
+/// make embeddings cannot chat, so they are left out. None when the answer is not a list of models.
+pub fn local_model_ids(said: str) -> Option<Vec<str>> {
+    let v = std.json.Value.parse(said.trim()) ?? return .None
+    let (list, key) = if local_field(v, "models") is .Some(l) { (l, "name") } else { (local_field(v, "data") ?? return .None, "id") }
+    let .List { items } = list else { return .None }
+    let out: Vec<str> = []
+    for i in 0..items.len() {
+        let id = local_word(items[i], key).trim().clone()
+        if id.is_empty() || id.lower().contains("embed") || out.contains(id) { continue }
+        out.push(id)
+    }
+    .Some(out)
+}
+
+/// What a models file that Orlok wrote says for each local server.
+pub fn local_models_in(file: str) -> Vec<core.LocalModels> {
+    let out: Vec<core.LocalModels> = []
+    let v = std.json.Value.parse(file.trim()) ?? return out
+    let providers = local_field(v, "providers") ?? return out
+    for s in core.local_servers() {
+        let p = local_field(providers, s.provider) ?? continue
+        let .List { items } = local_field(p, "models") ?? continue else { continue }
+        let ids = [local_word(items[i], "id") for i in 0..items.len() if !local_word(items[i], "id").is_empty()]
+        if !ids.is_empty() { out.push(core.LocalModels { provider: s.provider.clone(), ids }) }
+    }
+    out
+}
+
+/// The local models after a look. A server that answered gives its list. One that did not keeps what it had, since it
+/// may only be stopped for now, and the model chosen from it should still be there when it runs again.
+pub fn local_models_after(before: [core.LocalModels], answered: [core.LocalModels]) -> Vec<core.LocalModels> {
+    let out: Vec<core.LocalModels> = []
+    for s in core.local_servers() {
+        let now: Option<core.LocalModels> = .None
+        for a in answered { if a.provider == s.provider { now = .Some(a.clone()) } }
+        if now is .None { for b in before { if b.provider == s.provider { now = .Some(b.clone()) } } }
+        if now is .Some(m) && !m.ids.is_empty() { out.push(m) }
+    }
+    out
+}
+
+/// The models file for these, as Pi reads it. Pi offers a provider's models only when it has a key for it, so each
+/// has one that the server ignores.
+pub fn local_models_file(all: [core.LocalModels]) -> str {
+    let providers: Vec<str> = []
+    for m in all {
+        let s = core.local_server(m.provider) ?? continue
+        let models = [ "{\"id\":${std.json.encode(id)}}" for id in m.ids ]
+        providers.push("    ${std.json.encode(s.provider)}: {\"name\":${std.json.encode(core.provider_name(s.provider))},\"baseUrl\":${std.json.encode(s.api)},\"api\":\"openai-completions\",\"apiKey\":${std.json.encode(s.provider)},\"models\":[${std.text.join(models, ",")}]}")
+    }
+    if providers.is_empty() { return "{\"providers\":{}}\n" }
+    "{\"providers\":{\n${std.text.join(providers, ",\n")}\n}}\n"
+}
+
+pub fn local_server(provider: str) -> Option<core.LocalServer> {
+    for s in core.local_servers() { if s.provider == provider { return .Some(s.clone()) } }
+    .None
+}
+
+/// The models file to write after a look, or None when it stays as it is. A file that was never written stays
+/// unwritten while nothing answers.
+pub fn local_file_after(before: str, answered: [core.LocalModels]) -> Option<str> {
+    let next = core.local_models_file(core.local_models_after(core.local_models_in(before), answered))
+    if next == before || before.trim().is_empty() && next == core.local_models_file([]) { return .None }
+    .Some(next)
+}
+
+priv fn local_field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == key { return .Some(values[i].clone()) } }
+    .None
+}
+priv fn local_word(v: std.json.Value, key: str) -> str { if local_field(v, key) is .Some(x) { x.as_str() ?? "" } else { "" } }

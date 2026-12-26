@@ -1,0 +1,51 @@
+namespace platform
+
+const RECORDED: str = "tests/fixtures/pi-rpc.jsonl"
+
+/// What Pi wrote, cut into pieces of `size` bytes as a pipe may hand them over.
+fn recorded_lines(size: u64) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(RECORDED)?
+    let lines = core.PiLines.new()
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min<u64>(at + size, bytes.len())
+        for l in lines.feed(bytes[at..end]) { out.push(l.clone()) }
+        at = end
+    }
+    out
+}
+
+test "however the recording is cut, it reads as the same lines" { provide { std.sys.Host } {
+    let whole = recorded_lines(1000000)?
+    assert whole.len() == 58
+    assert recorded_lines(1)? == whole && recorded_lines(7)? == whole && recorded_lines(4096)? == whole
+    let unread: u64 = 0
+    for l in whole { if core.pi_record(l) == core.PiRecord.Unreadable { unread += 1 } }
+    assert unread == 0
+} }
+
+test "the recorded session reads as the chat it was" { provide { std.sys.Host } {
+    let c = core.Chat.new()
+    let states: Vec<core.Asked> = []
+    for l in recorded_lines(512)? {
+        // Each command goes out where Orlok sent it while recording.
+        if l.contains("\"id\":\"orlok-1\"") && c.turns.is_empty() { let _ = c.ask("hi") }
+        if l.contains("\"id\":\"orlok-2\"") && c.turns.len() == 1 { let _ = c.ask("slow one") }
+        if l.contains("\"id\":\"busy\"") { let _ = c.stop() }
+        if l.contains("\"id\":\"orlok-4\"") && c.turns.len() == 2 { states.push(c.turns[0].asked.clone()); states.push(c.turns[1].asked.clone()); let _ = c.ask("fail please") }
+        if l.contains("\"id\":\"orlok-5\"") && c.turns.len() == 3 { states.push(c.turns[2].asked.clone()); let _ = c.fresh() }
+        c.heard(l)
+    }
+    assert states.len() == 3
+    assert states[0] == .Done && states[1] == .Stopped
+    assert states[2] is .Failed { why: .Service { .. } }
+    assert c.turns.is_empty() && !c.is_busy()
+} }
+
+test "the Pi that Orlok installs is the version it names" { provide { std.sys.Host } {
+    let text = std.sys.Fs.read_text("ai/pi/package.json")?
+    assert text.contains("\"@earendil-works/pi-coding-agent\": \"${core.PI_VERSION}\"")
+    let lock = std.sys.Fs.read_text("ai/pi/package-lock.json")?
+    assert lock.contains("pi-coding-agent-${core.PI_VERSION}.tgz") && lock.contains("\"integrity\"")
+} }

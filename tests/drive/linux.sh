@@ -408,7 +408,7 @@ xdotool key Escape; until_true 50 on_screen || fail "the launcher did not come a
 until_true 30 front Orlok || fail "the launcher has no keyboard after the welcome"
 xdotool key Escape; until_true 30 gone || fail "Escape did not hide the launcher after the welcome"; "$bin" quit; ended 0 quit
 grep -q '"launcherShortcut": "option+space"' "$set" || { cat "$set"; fail "the first start did not write the settings down"; }
-[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 38 ] || fail "some settings are not in the file"
+[ "$(python3 -c 'import json, sys; print(sum(len(s) for s in json.load(open(sys.argv[1])).values()))' "$set")" = 46 ] || fail "some settings are not in the file"
 # edit PYTHON: changes the settings the way an editor saves them, with a new file in the old one's place.
 edit() { python3 -c 'import json, os, sys; f = sys.argv[1]; s = json.load(open(f)); exec(sys.argv[2]); json.dump(s, open(f + "~", "w"), indent=2); os.replace(f + "~", f)' "$set" "$1"; }
 said() { grep -q "$1" "$out/log.txt"; }
@@ -753,6 +753,182 @@ move "restore"
 "$bin" quit; ended 0 quit
 rm -r "$out/config"
 "$bin" toggle 2>/dev/null && fail "toggle answered with no copy running"
+
+# AI: a Pi on PATH, here a stand-in, is offered when AI is turned on, and Use It links it. Nothing is downloaded.
+# The stand-in says its version, and in RPC mode answers each question with one line, writing down what it was sent.
+cat > "$out/bin/pi" <<'PI'
+#!/bin/sh
+[ "$1" = --version ] && { echo 1.12.3; exit 0; }
+heard="$(dirname "$0")/../pi-heard.txt"
+if [ "$1" = auth ]; then
+  [ -n "$ANTHROPIC_API_KEY" ] && { echo '{"status":"ready","provider":"anthropic"}'; exit 0; }
+  echo '{"status":"not_ready","reason":"credentials_not_configured"}'; exit 1
+fi
+# Pi's mcp commands, as the stand-in plays them: one server once it is added.
+if [ "$1" = mcp ]; then
+  echo "mcp: $*" >> "$heard"
+  case $2 in
+    list) if [ -f "$heard.added" ]; then echo '{"servers":[{"name":"adder","transport":"node adder.js","state":"connected","tools":["add"]}],"errors":[]}'; else echo '{"servers":[],"errors":[]}'; fi ;;
+    add) touch "$heard.added"; echo "Added global MCP server" ;;
+  esac
+  exit 0
+fi
+echo "started, key ${ANTHROPIC_API_KEY:+given}" >> "$heard"
+echo "args: $*" >> "$heard"
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$heard"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  case "$line" in
+    # Orlok's sign-in extension, as the stand-in plays it: the steps arrive as notifications, the question as a dialog.
+    *'"message":"/orlok-sign-ins"'*)
+      printf '%s\n' '{"type":"extension_ui_request","id":"n1","method":"notify","message":"{\"orlok\":{\"type\":\"list\",\"providers\":[]}}"}' ;;
+    *'"message":"/orlok-sign-in openai"'*)
+      printf '%s\n' '{"type":"extension_ui_request","id":"n2","method":"notify","message":"{\"orlok\":{\"type\":\"auth_url\",\"url\":\"https://auth.example.invalid/authorize?client=orlok\"}}"}'
+      printf '%s\n' '{"type":"extension_ui_request","id":"q1","method":"input","title":"Complete login in your browser, or paste the final redirect URL here:","placeholder":"http://127.0.0.1:1455/auth/callback"}' ;;
+    # Orlok's ask extension, as the stand-in plays it: a tool call waits for the person's answer.
+    *'"message":"use the tool"'*)
+      printf '{"id":"%s","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}\n' "$id"
+      printf '%s\n' '{"type":"tool_execution_start","toolCallId":"c1","toolName":"mcp__adder__add","args":{"a":2,"b":3}}'
+      printf '%s\n' '{"type":"extension_ui_request","id":"t1","method":"select","title":"{\"orlok_tool\":{\"name\":\"mcp__adder__add\",\"input\":{\"a\":2,\"b\":3}}}","options":["Allow","Decline"]}' ;;
+    *'"type":"extension_ui_response","id":"t1","value":"Allow"'*)
+      printf '%s\n' '{"type":"tool_execution_end","toolCallId":"c1","toolName":"mcp__adder__add","result":{"content":[{"type":"text","text":"5"}]},"isError":false}'
+      printf '%s\n' '{"type":"message_start","message":{"role":"assistant","content":[]}}'
+      printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"2 plus 3 is 5."}],"stopReason":"stop"}}'
+      printf '%s\n' '{"type":"agent_settled","aborted":false}' ;;
+    *'"type":"extension_ui_response","id":"q1"'*)
+      printf '%s\n' '{"type":"extension_ui_request","id":"n3","method":"notify","message":"{\"orlok\":{\"type\":\"done\",\"provider\":\"openai\"}}"}'
+      printf '%s\n' '{"type":"extension_ui_request","id":"n4","method":"notify","message":"{\"orlok\":{\"type\":\"list\",\"providers\":[\"openai\"]}}"}' ;;
+    *'"type":"prompt"'*)
+      printf '{"id":"%s","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}\n' "$id"
+      printf '{"type":"message_start","message":{"role":"assistant","content":[]}}\n'
+      printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"A stand-in answer."}}\n'
+      printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"A stand-in answer."}],"stopReason":"stop"}}\n'
+      printf '{"type":"agent_settled","aborted":false}\n' ;;
+    *'"type":"get_available_models"'*)
+      printf '{"id":"%s","type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"echo-one","name":"Echo One","provider":"fake"},{"id":"echo-two","name":"Echo Two","provider":"fake"}]}}\n' "$id" ;;
+    *) printf '{"id":"%s","type":"response","command":"other","success":true}\n' "$id" ;;
+  esac
+done
+PI
+chmod +x "$out/bin/pi"
+PATH="$out/bin:$PATH" "$bin" start > "$out/log.txt" 2>&1 & app=$!
+until_true 50 said "ready, press alt+space" || { cat "$out/log.txt"; fail "it did not get ready for AI"; }
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key ctrl+comma
+until_true 30 front "Orlok Settings" || fail "the settings window did not open for AI"
+sleep 0.5
+eval "$(xwininfo -name 'Orlok Settings' | sed -n 's/.*Absolute upper-left X: */SX=/p; s/.*Absolute upper-left Y: */SY=/p')"
+press 60 448
+shot 78-settings-ai-off
+press 850 102
+ai_is() { python3 -c 'import json, sys; s = json.load(open(sys.argv[1])); sys.exit(0 if s.get("ai", {}).get(sys.argv[2]) == json.loads(sys.argv[3]) else 1)' "$set" "$1" "$2"; }
+until_true 50 ai_is enabled true || { cat "$set"; fail "turning AI on is not in the file"; }
+sleep 1; shot 79-ai-found
+press 838 196
+until_true 50 ai_is pi '"linked"' || { cat "$set"; fail "Use It did not link the Pi that was found"; }
+sleep 0.5; shot 80-ai-linked
+[ -e "$XDG_DATA_HOME/orlok/ai" ] && fail "linking a Pi made AI's own folder"
+xdotool key Escape Escape
+# Tab asks what is typed, and the answer arrives in the launcher. Return then sends a follow-up.
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool type --delay 20 "hello pi"; sleep 0.3
+shot 81-ai-hint
+xdotool key Tab
+heard() { grep -q "$1" "$out/pi-heard.txt" 2>/dev/null; }
+until_true 50 heard '"type":"prompt","message":"hello pi"' || { cat "$out/pi-heard.txt"; fail "Tab did not ask Pi what was typed"; }
+sleep 0.5; shot 82-chat-answered
+xdotool type --delay 20 "and more"; xdotool key Return
+until_true 50 heard '"message":"and more"' || { cat "$out/pi-heard.txt"; fail "Return did not send the follow-up"; }
+sleep 0.5; shot 83-chat-follow-up
+# The actions open the models that Pi offers, and Return uses one: in Pi, and in the file.
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "model"; xdotool key Return
+until_true 50 heard '"type":"get_available_models"' || { cat "$out/pi-heard.txt"; fail "the models were not asked of Pi"; }
+sleep 0.5; shot 84-ai-models
+xdotool type --delay 20 "two"; sleep 0.3; xdotool key Return
+until_true 50 ai_is model '"fake/echo-two"' || { cat "$set"; fail "the chosen model is not in the file"; }
+until_true 50 heard '"type":"set_model","provider":"fake","modelId":"echo-two"' || { cat "$out/pi-heard.txt"; fail "Pi was not told to use the chosen model"; }
+# An API key is checked by Pi and kept by the keyring, here a stand-in secret-tool that writes it to a file. The settings
+# file names the provider only, and the next Pi has the key in its environment.
+cat > "$out/bin/secret-tool" <<'TOOL'
+#!/bin/sh
+for a; do last=$a; done
+f="$(dirname "$0")/../keyring-$last"
+case $1 in store) cat > "$f" ;; lookup) [ -f "$f" ] && cat "$f" ;; clear) rm -f "$f" ;; esac
+TOOL
+chmod +x "$out/bin/secret-tool"
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "keys"; xdotool key Return; sleep 0.5
+xdotool key Return; sleep 0.3
+xdotool type --delay 20 "sk-drive-made-up"; sleep 0.3
+shot 85-ai-key-typed
+xdotool key Return
+until_true 50 ai_is keys '["anthropic"]' || { cat "$set"; fail "the kept key is not named in the file"; }
+[ "$(cat "$out/keyring-anthropic")" = sk-drive-made-up ] || fail "the key did not reach the keyring"
+grep -q sk-drive-made-up "$set" "$out/log.txt" && fail "the key is in the settings file or the log"
+sleep 0.5; shot 86-ai-keys
+xdotool key Escape; sleep 0.3
+xdotool type --delay 20 "with a key"; xdotool key Return
+until_true 50 heard 'started, key given' || { cat "$out/pi-heard.txt"; fail "the next Pi did not get the key"; }
+xdotool key ctrl+shift+c
+until_true 10 copied "A stand-in answer." || fail "the clipboard has '$(timeout 2 xclip -o -selection clipboard)' and not the answer"
+# With tools on, Pi starts again with Orlok's ask extension and without its own file and shell tools. A tool call
+# waits for the person, and Return allows it for this chat.
+python3 -c 'import json, sys; f = sys.argv[1]; s = json.load(open(f)); s.setdefault("ai", {})["tools"] = True; json.dump(s, open(f, "w"), indent=2)' "$set"
+sleep 1
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key Tab; sleep 0.3; xdotool key ctrl+n; sleep 0.3
+xdotool type --delay 20 "use the tool"; xdotool key Return
+until_true 50 heard 'args: .*--no-builtin-tools.*orlok-ask.js' || { cat "$out/pi-heard.txt"; fail "Pi did not start with Orlok's ask extension"; }
+heard 'args: .*--no-builtin-tools.*--no-tools' && fail "Pi has tools both on and off"
+sleep 0.5; shot 87-mcp-question
+xdotool key Return
+until_true 50 heard '"type":"extension_ui_response","id":"t1","value":"Allow"' || { cat "$out/pi-heard.txt"; fail "Return did not allow the tool call"; }
+sleep 0.5; shot 88-chat-tool
+# With tools on, the chat's actions open the servers Pi knows, and a server is added by its name and command through
+# `pi mcp add`. Orlok never writes Pi's file of servers.
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "mcp servers"; xdotool key Return
+until_true 50 heard 'mcp: mcp list --json' || { cat "$out/pi-heard.txt"; fail "Pi was not asked for its servers"; }
+sleep 0.5; xdotool key Return; sleep 0.3
+xdotool type --delay 20 "adder"; xdotool key Return; sleep 0.3
+xdotool type --delay 10 "node adder.js"; xdotool key Return
+until_true 50 heard 'mcp: mcp add adder -- node adder.js' || { cat "$out/pi-heard.txt"; fail "the server was not added through Pi"; }
+until_true 50 sh -c "[ \$(grep -c 'mcp: mcp list' '$out/pi-heard.txt') -ge 2 ]" || fail "Pi was not asked for its servers again"
+sleep 0.5; shot 89-settings-mcp
+xdotool key Escape Escape Escape
+# Chat History lists the chats in the files Pi keeps, here one written as Pi would, and Return opens it in Pi.
+mkdir -p "$XDG_DATA_HOME/orlok/ai/sessions"
+past="$XDG_DATA_HOME/orlok/ai/sessions/2026-12-20T09-00-00-000Z_drive.jsonl"
+printf '%s\n' '{"type":"session","version":3,"id":"drive","timestamp":"2026-12-20T09:00:00.000Z","cwd":"/"}' \
+  '{"type":"message","id":"a1","parentId":null,"timestamp":"2026-12-20T09:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"An earlier question"}]}}' \
+  '{"type":"message","id":"a2","parentId":"a1","timestamp":"2026-12-20T09:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"An earlier answer."}]}}' > "$past"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key Tab; sleep 0.3
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "history"; xdotool key Return
+sleep 0.5; shot 90-chat-history
+xdotool key Return
+until_true 50 heard "\"type\":\"switch_session\",\"sessionPath\":\"$past\"" || { cat "$out/pi-heard.txt"; fail "Return did not open the earlier chat in Pi"; }
+sleep 0.5; shot 91-chat-reopened
+xdotool key Escape Escape
+# Sign In in the actions lists the plans. Return on one opens the provider's page, here caught by a stand-in xdg-open,
+# and the address the browser ends on can be pasted when it cannot come back.
+printf '#!/bin/sh\necho "$@" >> "$(dirname "$0")/../opened.txt"\n' > "$out/bin/xdg-open"; chmod +x "$out/bin/xdg-open"
+xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3
+xdotool key Tab; sleep 0.3
+xdotool key ctrl+k; sleep 0.3; xdotool type --delay 20 "sign in"; xdotool key Return
+until_true 50 heard '"message":"/orlok-sign-ins"' || { cat "$out/pi-heard.txt"; fail "the plans did not ask Pi which are signed in"; }
+sleep 0.5; shot 92-ai-sign-in
+xdotool key Return
+until_true 50 heard '"message":"/orlok-sign-in openai"' || { cat "$out/pi-heard.txt"; fail "Return did not start the sign-in"; }
+until_true 50 grep -q 'https://auth.example.invalid/authorize?client=orlok' "$out/opened.txt" || fail "the provider's page was not opened"
+on_screen || { xdotool key alt+space; until_true 30 on_screen; until_true 20 front Orlok; sleep 0.3; }
+xdotool type --delay 10 "http://127.0.0.1:1455/auth/callback?code=made-up"; sleep 0.3
+shot 93-ai-sign-in-paste
+xdotool key Return
+until_true 50 heard '"type":"extension_ui_response","id":"q1","value":"http://127.0.0.1:1455/auth/callback?code=made-up"' || { cat "$out/pi-heard.txt"; fail "the pasted address did not reach Pi"; }
+sleep 0.5; shot 94-ai-signed-in
+"$bin" quit; ended 0 quit
+# Quitting ends Pi too.
+sleep 0.5; pgrep -f "$out/bin/pi --mode rpc" > /dev/null && fail "Pi still runs after quitting"
+rm -f "$out/pi-heard.txt.added"; rm "$out/bin/pi" "$out/pi-heard.txt" "$out/bin/secret-tool" "$out/keyring-anthropic" "$out/bin/xdg-open" "$out/opened.txt"
 
 # Held by another program, the shortcut is refused in words, and another one works. It can start unseen.
 "$bin" start --shortcut ctrl+f9 > "$out/log.txt" 2>&1 & app=$!

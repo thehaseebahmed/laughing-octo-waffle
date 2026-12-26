@@ -80,11 +80,24 @@ pub struct Settings {
     pub window_moves_able: bool = true
     /// Whether this system has dictionaries that Orlok can read. Not in the file.
     pub dictionary_able: bool = false
+    /// Whether AI is on, whether Pi keeps the chats, and which Pi the person chose when one was found.
+    pub ai: bool = false
+    pub ai_keeps_chats: bool = true
+    pub ai_pi: core.PiChoice = .Ask
+    /// The model chosen in Orlok, as Pi's provider and id with a slash between them. Empty leaves it to Pi.
+    pub ai_model: str = ""
+    /// The providers whose API key is kept in the system's store. The keys themselves are never in this file.
+    pub ai_keys: Vec<str> = []
+    /// Whether the model may use tools of the MCP servers Pi knows, and the servers whose tools run without asking.
+    pub ai_tools: bool = false
+    pub ai_tools_allowed: Vec<str> = []
+    /// The MCP servers whose token is kept in the system's store, by name. The tokens themselves stay there.
+    pub ai_mcp_tokens: Vec<str> = []
     pub choices: Vec<core.Choice> = []
 }
 
 /// Everything the file can say, in the order it is written.
-const KEYS: [(str, str); 38] = [
+const KEYS: [(str, str); 46] = [
     ("general", "launcherShortcut"), ("general", "showInTray"), ("general", "launchAtLogin"), ("general", "popToRootSeconds"), ("general", "escapeKeyBehavior")
     ("appearance", "theme"), ("appearance", "style"), ("appearance", "followCursorAcrossDisplays"), ("appearance", "compactMode"), ("calculator", "numberStyle"), ("search", "showsSuggestions"), ("search", "sensitivity")
     ("applications", "enabled"), ("applications", "apps"), ("systemSettings", "enabled"), ("systemSettings", "panes"), ("commands", "builtInEnabled"), ("commands", "builtIn"), ("quicklinks", "enabled"), ("systemActions", "enabled")
@@ -92,6 +105,7 @@ const KEYS: [(str, str); 38] = [
     ("fileSearch", "enabled"), ("fileSearch", "scopes"), ("fileSearch", "ignorePatterns"), ("fileSearch", "removedDefaultPatterns"), ("fileSearch", "includesHiddenFiles"), ("fileSearch", "showInLauncher")
     ("emoji", "enabled"), ("emoji", "columns"), ("emoji", "skinTone"), ("windows", "enabled")
     ("windowManagement", "enabled"), ("windowManagement", "gap"), ("windowManagement", "cycle"), ("windowManagement", "customSizes")
+    ("ai", "enabled"), ("ai", "keepsChats"), ("ai", "pi"), ("ai", "model"), ("ai", "keys"), ("ai", "tools"), ("ai", "toolsAllowed"), ("ai", "mcpTokens")
 ]
 
 const KEEPS: [i64; 7] = [1, 7, 30, 90, 180, 365, 0]
@@ -236,6 +250,14 @@ priv fn Settings.take(mut s: core.Settings, key: str, v: std.json.Value) -> Verd
             s.emoji_columns = columns
         }
         "emoji.skinTone" => s.emoji_tone = SkinTone.of(v.as_str() ?? "") ?? return .Useless
+        "ai.enabled" => s.ai = v.as_bool() ?? return .Useless
+        "ai.keepsChats" => s.ai_keeps_chats = v.as_bool() ?? return .Useless
+        "ai.pi" => s.ai_pi = match v.as_str() ?? "" { "ask" => .Ask, "own" => .Own, "linked" => .Linked, _ => return .Useless }
+        "ai.keys" => s.ai_keys = [k.clone() for k in words_of(v) ?? return .Useless if core.key_provider(k) is .Some]
+        "ai.tools" => s.ai_tools = v.as_bool() ?? return .Useless
+        "ai.toolsAllowed" => s.ai_tools_allowed = [k.clone() for k in words_of(v) ?? return .Useless if core.is_server_name(k)]
+        "ai.mcpTokens" => s.ai_mcp_tokens = [k.clone() for k in words_of(v) ?? return .Useless if core.is_server_name(k)]
+        "ai.model" => s.ai_model = if v is .Null { "" } else { core.model_named(v.as_str() ?? return .Useless) ?? return .Useless }
         _ => return .Unknown
     }
     .Taken
@@ -326,6 +348,14 @@ priv fn Settings.value(s: core.Settings, key: str) -> str {
         "windowManagement.gap" => "${s.window_gap}"
         "windowManagement.cycle" => std.json.encode(s.window_cycle.word())
         "windowManagement.customSizes" => core.window_sizes_word(s.window_sizes)
+        "ai.enabled" => "${s.ai}"
+        "ai.keepsChats" => "${s.ai_keeps_chats}"
+        "ai.pi" => match s.ai_pi { .Ask => "\"ask\"", .Own => "\"own\"", .Linked => "\"linked\"" }
+        "ai.model" => if s.ai_model.is_empty() { "null" } else { std.json.encode(s.ai_model) }
+        "ai.keys" => std.json.encode(s.ai_keys)
+        "ai.tools" => "${s.ai_tools}"
+        "ai.toolsAllowed" => std.json.encode(s.ai_tools_allowed)
+        "ai.mcpTokens" => std.json.encode(s.ai_mcp_tokens)
         "emoji.columns" => "${s.emoji_columns}"
         "emoji.skinTone" => std.json.encode(s.emoji_tone.key())
         _ => {

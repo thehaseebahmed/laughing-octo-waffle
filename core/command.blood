@@ -40,11 +40,14 @@ pub enum Command {
     /// Print what the system's dictionaries say a word means, or with `into` write their answer there for the running
     /// copy, which starts this so that a look-up never runs on the window's thread. A Mac's.
     Define { term: str, into: str }
+    /// Set up Orlok's own copy of Node.js and Pi in `folder`, or in AI's own folder when it is empty, and print its Pi's
+    /// version. It never links a Pi that is already there. For CI, and for somebody who wants it done from a terminal.
+    AiSetup { folder: str }
     /// Print why the arguments make no sense, and fail.
     Refused { why: str }
 }
 
-pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok run ID                      run one row, as its own shortcut does\n       orlok --help | --version | settings | unhook | apps | files WORDS | define WORD | rates [URL] | demo | pictures DIR"
+pub const USAGE: str = "usage: orlok [start] [--shortcut KEYS] [--rates URL]\n                                         open it, or only get ready for the shortcut\n       orlok toggle | quit               ask the copy that is running\n       orlok run ID                      run one row, as its own shortcut does\n       orlok --help | --version | settings | unhook | apps | files WORDS | define WORD | rates [URL] | demo | pictures DIR\n       orlok ai-setup [DIR]              set up its own copy of Pi"
 
 /// Rates that central banks publish, gathered by an open project that wants no key and keeps no log of who asks.
 pub const RATES_URL: str = "https://api.frankfurter.dev/v2/rates?base=USD"
@@ -94,6 +97,7 @@ pub fn Command.parse(args: [str]) -> core.Command {
         if args.len() < 2 || args[1].is_empty() { return .Refused { why: "run needs a row id" } }
         return .Refused { why: "unexpected '${args[2]}'" }
     }
+    if args[0] == "ai-setup" { return if args.len() <= 2 { .AiSetup { folder: if args.len() == 2 { args[1].clone() } else { "" } } } else { .Refused { why: "unexpected '${args[2]}'" } } }
     let want: u64 = if args[0] == "pictures" { 2 } else { 1 }
     if args.len() < want { return .Refused { why: "pictures needs a folder" } }
     if args.len() > want { return .Refused { why: "unexpected '${args[want]}'" } }
