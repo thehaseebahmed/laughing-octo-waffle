@@ -56,6 +56,12 @@ pub enum PiRecord {
     Retrying { attempt: i64, of: i64, error: str }
     /// Pi will not go on by itself: the question is answered, failed or stopped.
     Settled { aborted: bool }
+    /// A tool call started, with what it is given as JSON.
+    ToolStart { call: str, name: str, input: str }
+    /// A tool call ended, with its answer as text. A call that was refused ends failed.
+    ToolEnd { call: str, result: str, failed: bool }
+    /// An extension asks through one of Pi's dialogs (docs/rpc-extension-ui.md).
+    Dialog { id: str, method: str, title: str }
     Other
     /// Not one JSON object. Pi writes only records to its output, so this is never shown.
     Unreadable
@@ -183,6 +189,9 @@ pub fn pi_record(line: str) -> core.PiRecord {
         }
         "auto_retry_start" => .Retrying { attempt: pi_whole(v, "attempt"), of: pi_whole(v, "maxAttempts"), error: pi_word(v, "errorMessage") }
         "agent_settled" => .Settled { aborted: pi_flag(v, "aborted") }
+        "tool_execution_start" => .ToolStart { call: pi_word(v, "toolCallId"), name: pi_word(v, "toolName"), input: if pi_field(v, "args") is .Some(a) { a.encode() } else { "{}" } }
+        "tool_execution_end" => .ToolEnd { call: pi_word(v, "toolCallId"), result: if pi_field(v, "result") is .Some(r) { core.tool_result_text(r) } else { "" }, failed: pi_flag(v, "isError") }
+        "extension_ui_request" => .Dialog { id: pi_word(v, "id"), method: pi_word(v, "method"), title: pi_word(v, "title") }
         _ => .Other
     }
 }

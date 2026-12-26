@@ -404,6 +404,16 @@ found, an account can be signed in, and earlier chats can be opened again:
   so Pi goes on in that file. The chat asks `get_state` for its file after its first question, and a Pi that starts
   again opens that file with `switch_session` before anything else, so a chat stays in one file. Without a file, as
   with Keep chats off, the next question brings the earlier ones along as before.
+- `core/tool_ask.blood` and `ai/pi/orlok-ask.js`: with Let the model use tools on, Pi starts with
+  `--no-extensions -e builtin:mcp -e builtin:codemode -e builtin:tool-search -e orlok-ask.js` and
+  `--no-builtin-tools`, so it has the tools of the MCP servers it knows and never its own file or shell tools. The
+  extension stops every tool call, a call from a codemode script too, at Pi's `tool_call` event and asks with a
+  `select` dialog whose title is `{"orlok_tool": {name, input}}`. The chat shows the question with Allow This Chat,
+  Always Allow and Decline; only an `Allow` answer lets the call run, and anything else blocks it with a reason the
+  model reads. A server allowed for the chat is answered without asking until the chat ends; Always Allow keeps the
+  server's name in `ai.toolsAllowed`. Any other dialog, or a question while nothing is asked, is declined. Each call
+  shows as a line under the question from Pi's `tool_execution_start` and `tool_execution_end` events, which opens to
+  what the tool was given and what it answered.
 - `core/ai_keys.blood` is the screen of API keys. A key typed there is never drawn: the field's letters take the
   panel's colour, and the list says only how many there are. Return hands it to the app, which runs
   `pi auth check --provider … --json` with the key in that one variable, and keeps it only when Pi says ready. The

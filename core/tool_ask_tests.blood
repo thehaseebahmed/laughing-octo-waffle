@@ -1,0 +1,124 @@
+// Ports the permission cases of Tinycast's MCPTests.swift: a call waits for the person unless a server is allowed
+// always or in this chat, and declining is per call. Transport and sign-in cases do not apply, since Pi does both.
+namespace core
+
+priv fn tools_on() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p.settings.ai_tools = true
+    p
+}
+
+priv fn asked_line(id: str, name: str) -> str { "{\"type\":\"extension_ui_request\",\"id\":\"$id\",\"method\":\"select\",\"title\":${std.json.encode("{\"orlok_tool\":{\"name\":\"$name\",\"input\":{\"a\":2,\"b\":3}}}")},\"options\":[\"Allow\",\"Decline\"]}" }
+
+priv fn chat_asking() -> core.Palette {
+    let p = tools_on()
+    let _ = p.on(.Query { text: "add 2 and 3" })
+    let _ = p.on(.SwitchScreen)
+    p.to_pi = []
+    p
+}
+
+test "a tool's name gives its server, and only Orlok's own dialog is a question" {
+    assert core.tool_parts("mcp__adder__add") == .Some(("adder", "add")) && core.tool_parts("mcp__dev_radius__search_all") == .Some(("dev_radius", "search_all"))
+    assert core.tool_parts("bash") == .None && core.tool_parts("mcp____x") == .None
+    let q = core.tool_question("d1", "{\"orlok_tool\":{\"name\":\"mcp__adder__add\",\"input\":{\"a\":2}}}") ?? core.ToolQuestion { id: "", name: "", server: "", tool: "", input: "" }
+    assert q.server == "adder" && q.tool == "add" && q.input == "{\"a\":2}"
+    assert core.tool_question("d1", "Allow dangerous command?") == .None
+    assert core.is_server_name("dev-radius_2") && !core.is_server_name("a b") && !core.is_server_name("") && !core.is_server_name("x/y")
+}
+
+test "with tools on, Pi runs with MCP, codemode and Orlok's extension, and never its file and shell tools" {
+    let places = core.AiPlaces { ai: "/ai", system: .Linux }
+    let plain = core.pi_start(.Own { copy: "c", version: "1.12.0" }, places, [], true) ?? core.PiStart { program: "", args: [], folder: "", env: [] }
+    assert plain.args.contains("--no-tools") && plain.args.contains("--no-mcp")
+    let tools = core.with_tools(plain, "/opt/orlok/pi/orlok-ask.js") ?? plain
+    assert !tools.args.contains("--no-tools") && !tools.args.contains("--no-mcp") && tools.args.contains("--no-builtin-tools")
+    assert tools.args.contains("--no-extensions") && tools.args.contains("builtin:mcp") && tools.args.contains("builtin:codemode") && tools.args.contains("/opt/orlok/pi/orlok-ask.js")
+    // Without the extension there is no Pi with tools at all.
+    assert core.with_tools(plain, "") == .None
+}
+
+test "a call waits for the person, and Allow This Chat lets that server's next calls run" {
+    let p = chat_asking()
+    p.hear(asked_line("d1", "mcp__adder__add"))
+    assert p.to_pi.is_empty() && p.chat.question is .Some(q) && q.server == "adder" && p.verb() == .Some("Allow")
+    let _ = p.on(.Activate)
+    assert p.to_pi == ["{\"type\":\"extension_ui_response\",\"id\":\"d1\",\"value\":\"Allow\"}\n"] && p.chat.question == .None
+    p.to_pi = []
+    p.hear(asked_line("d2", "mcp__adder__add"))
+    assert p.to_pi == ["{\"type\":\"extension_ui_response\",\"id\":\"d2\",\"value\":\"Allow\"}\n"]
+    // Another server still asks, and a new chat asks again.
+    p.to_pi = []
+    p.hear(asked_line("d3", "mcp__docs__search"))
+    assert p.chat.question is .Some && p.to_pi.is_empty()
+    let _ = p.on(.Back)
+    assert p.to_pi == ["{\"type\":\"extension_ui_response\",\"id\":\"d3\",\"value\":\"Decline\"}\n"] && p.mode == .Chat
+    assert p.chat.allowed == ["adder"]
+}
+
+test "Always Allow is kept in the settings, and Decline is for that call only" {
+    let p = chat_asking()
+    p.hear(asked_line("d1", "mcp__adder__add"))
+    let _ = p.on(.Chat { ask: .Decline })
+    assert p.to_pi[0].contains("\"value\":\"Decline\"") && p.settings.ai_tools_allowed.is_empty()
+    p.to_pi = []
+    p.hear(asked_line("d2", "mcp__adder__add"))
+    assert p.chat.question is .Some
+    let before = p.settings_changes
+    let _ = p.on(.Chat { ask: .AllowAlways })
+    assert p.settings.ai_tools_allowed == ["adder"] && p.settings_changes == before + 1
+    // In a later chat its calls run without asking.
+    let q = chat_asking()
+    q.settings.ai_tools_allowed = ["adder"]
+    q.hear(asked_line("d9", "mcp__adder__add"))
+    assert q.to_pi == ["{\"type\":\"extension_ui_response\",\"id\":\"d9\",\"value\":\"Allow\"}\n"]
+}
+
+test "what is not Orlok's question, or comes while nothing is asked, is turned down" {
+    let p = chat_asking()
+    p.hear("{\"type\":\"extension_ui_request\",\"id\":\"x1\",\"method\":\"confirm\",\"title\":\"Sure?\"}")
+    p.hear("{\"type\":\"extension_ui_request\",\"id\":\"x2\",\"method\":\"select\",\"title\":\"Pick one\",\"options\":[\"Allow\"]}")
+    assert p.to_pi == ["{\"type\":\"extension_ui_response\",\"id\":\"x1\",\"cancelled\":true}\n", "{\"type\":\"extension_ui_response\",\"id\":\"x2\",\"cancelled\":true}\n"]
+    // A notification needs no answer.
+    p.to_pi = []
+    p.hear("{\"type\":\"extension_ui_request\",\"id\":\"x3\",\"method\":\"notify\",\"message\":\"hi\"}")
+    assert p.to_pi.is_empty()
+    // With no question on its way, a tool call is declined.
+    let idle = tools_on()
+    idle.open_chat()
+    idle.hear(asked_line("x4", "mcp__adder__add"))
+    assert idle.to_pi == ["{\"type\":\"extension_ui_response\",\"id\":\"x4\",\"value\":\"Decline\"}\n"] && idle.chat.question == .None
+}
+
+test "stopping the answer declines the call that waits" {
+    let p = chat_asking()
+    p.hear(asked_line("d1", "mcp__adder__add"))
+    let _ = p.on(.Chat { ask: .Stop })
+    assert p.to_pi.any({ l => l.contains("\"id\":\"d1\",\"value\":\"Decline\"") }) && p.chat.question == .None
+}
+
+test "each call is a line in the chat that opens to what it was given and answered" {
+    let p = chat_asking()
+    p.hear("{\"type\":\"tool_execution_start\",\"toolCallId\":\"call_1\",\"toolName\":\"mcp__adder__add\",\"args\":{\"a\":2,\"b\":3}}")
+    let t = p.chat.turns[0].tools[0].clone()
+    assert t.title() == "adder: add" && t.status() == "Running…" && t.input == "{\"a\":2,\"b\":3}"
+    p.hear("{\"type\":\"tool_execution_end\",\"toolCallId\":\"call_1\",\"toolName\":\"mcp__adder__add\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"5\"}],\"details\":{\"server\":\"adder\"}},\"isError\":false}")
+    assert p.chat.turns[0].tools[0].result == "5" && p.chat.turns[0].tools[0].status() == "Done"
+    p.hear("{\"type\":\"tool_execution_end\",\"toolCallId\":\"call_2\",\"toolName\":\"x\",\"result\":{},\"isError\":true}")
+    let _ = p.on(.FlipTool { turn: 0, tool: 0 })
+    assert p.chat.turns[0].tools[0].open
+    // A refused call ends failed, and the model reads why.
+    p.hear("{\"type\":\"tool_execution_start\",\"toolCallId\":\"call_3\",\"toolName\":\"mcp__docs__search\",\"args\":{}}")
+    p.hear("{\"type\":\"tool_execution_end\",\"toolCallId\":\"call_3\",\"toolName\":\"mcp__docs__search\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"The person did not allow this tool call.\"}]},\"isError\":true}")
+    assert p.chat.turns[0].tools[1].status() == "Failed" && p.chat.turns[0].tools[1].result == "The person did not allow this tool call."
+}
+
+test "the tools switch and the servers allowed always are in the settings file" {
+    let s = core.Settings { ai_tools: true, ai_tools_allowed: ["adder", "docs"] }
+    let back = core.Settings {}.read(s.written())
+    assert back.settings.ai_tools && back.settings.ai_tools_allowed == ["adder", "docs"]
+    assert core.Settings {}.read("{\"ai\":{\"toolsAllowed\":[\"ok\",\"not ok\"]}}").settings.ai_tools_allowed == ["ok"]
+    assert !core.Settings {}.ai_tools
+}

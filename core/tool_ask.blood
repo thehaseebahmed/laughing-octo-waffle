@@ -1,0 +1,118 @@
+// #62: Pi connects to MCP servers itself, and `ai/pi/orlok-ask.js`, loaded into the chat's Pi, asks before every tool
+// call with Pi's `select` dialog whose title is {"orlok_tool": {"name": …, "input": …}}. Tinycast asks the same three
+// ways before a server is first used (docs/features/mcp.md): Always Allow, Allow This Chat and Decline.
+/// The person's allowances for tools, and the calls a chat shows. Pure: the app sends what this decides.
+namespace core
+
+/// Whether `name` can be a server's name in Pi: letters, digits, `_` and `-`, as Pi's docs/mcp.md says.
+pub fn is_server_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    for b in std.bytes.of_str(name) { if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-') { return false } }
+    true
+}
+
+/// What a tool call asked: the dialog's id, the tool's full name, its server, its own name and what it is given.
+@derive(Eq, Show)
+pub struct ToolQuestion {
+    pub id: str
+    pub name: str
+    pub server: str
+    pub tool: str
+    pub input: str
+}
+
+/// What the person chose.
+@derive(Copy, Eq, Show)
+pub enum ToolChoice { Always, ThisChat, Decline }
+
+/// An MCP tool's server and its own name, from `mcp__<server>__<tool>`. None for any other name.
+pub fn tool_parts(name: str) -> Option<(str, str)> {
+    if !name.starts_with("mcp__") { return .None }
+    let rest = name[5..name.len()].clone()
+    let at = rest.find("__") ?? return .None
+    let server = rest[0..at].clone()
+    let tool = rest[at + 2..rest.len()].clone()
+    if server.is_empty() || tool.is_empty() { return .None }
+    .Some((server, tool))
+}
+
+/// The question in a dialog that Orlok's extension asked, or None when the dialog is not one.
+pub fn tool_question(id: str, title: str) -> Option<core.ToolQuestion> {
+    let v = std.json.Value.parse(title.trim()) ?? return .None
+    let o = tool_field(v, "orlok_tool") ?? return .None
+    let name = tool_word(o, "name")
+    let (server, tool) = core.tool_parts(name) ?? (name.clone(), name.clone())
+    if name.is_empty() { return .None }
+    let input = if tool_field(o, "input") is .Some(i) { i.encode() } else { "{}" }
+    .Some(core.ToolQuestion { id: id.clone(), name, server, tool, input })
+}
+
+/// The line that answers a tool's dialog. Only "Allow" lets the call run.
+pub fn tool_answer(id: str, allow: bool) -> str {
+    "{\"type\":\"extension_ui_response\",\"id\":${std.json.encode(id)},\"value\":${std.json.encode(if allow { "Allow" } else { "Decline" })}}\n"
+}
+
+/// The line that turns down a dialog that Orlok did not expect, which blocks whatever asked.
+pub fn dialog_refusal(id: str) -> str { "{\"type\":\"extension_ui_response\",\"id\":${std.json.encode(id)},\"cancelled\":true}\n" }
+
+/// Whether a call may run without asking: its server is allowed always, or in this chat. Nothing else allows it.
+pub fn tool_allowed(q: core.ToolQuestion, always: [str], this_chat: [str]) -> bool {
+    always.any({ s => s == q.server }) || this_chat.any({ s => s == q.server })
+}
+
+/// The chat's Pi with tools on: Pi's MCP support, codemode and tool search, and Orlok's extension that asks before each
+/// call. Pi's own file and shell tools stay off (`--no-builtin-tools`), and no other extension loads. None without the
+/// extension, since a Pi with tools must never run without it.
+pub fn with_tools(start: core.PiStart, ask: str) -> Option<core.PiStart> {
+    if ask.is_empty() { return .None }
+    let args: Vec<str> = []
+    for a in start.args {
+        match a {
+            "--no-tools" => args.push("--no-builtin-tools")
+            "--no-mcp" => {}
+            "--no-extensions" => for x in ["--no-extensions", "--extension", "builtin:mcp", "--extension", "builtin:codemode", "--extension", "builtin:tool-search", "--extension", ask.clone()] { args.push(x.clone()) }
+            _ => args.push(a.clone())
+        }
+    }
+    .Some(core.PiStart { program: start.program.clone(), args, folder: start.folder.clone(), env: start.env.clone() })
+}
+
+/// One tool call in a chat, from Pi's `tool_execution_start` and `tool_execution_end`.
+@derive(Eq, Show)
+pub struct ToolUse {
+    pub call: str
+    pub name: str
+    pub input: str = ""
+    /// What the tool answered, as text. Empty while it runs.
+    pub result: str = ""
+    pub done: bool = false
+    pub failed: bool = false
+    /// Whether the person opened it to see what it was given and answered.
+    pub open: bool = false
+}
+
+/// How a call reads in the chat: "adder: add", and for any other tool its name.
+pub fn ToolUse.title(t: core.ToolUse) -> str {
+    let (server, tool) = core.tool_parts(t.name) ?? return t.name.clone()
+    "$server: $tool"
+}
+
+/// Where a call stands, beside its title.
+pub fn ToolUse.status(t: core.ToolUse) -> str {
+    if !t.done { "Running…" } else if t.failed { "Failed" } else { "Done" }
+}
+
+/// A tool's answer as text: the text blocks of its content, or the whole answer as JSON when it has none.
+pub fn tool_result_text(result: std.json.Value) -> str {
+    let .List { items } = tool_field(result, "content") ?? return result.encode() else { return result.encode() }
+    let out = ""
+    for i in 0..items.len() { if tool_word(items[i], "type") == "text" { out = core.chat_join(out, tool_word(items[i], "text")) } }
+    out
+}
+
+pub fn tool_field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = v else { return .None }
+    for i in 0..keys.len() { if keys[i] == key { return .Some(values[i].clone()) } }
+    .None
+}
+pub fn tool_word(v: std.json.Value, key: str) -> str { if tool_field(v, key) is .Some(x) { x.as_str() ?? "" } else { "" } }

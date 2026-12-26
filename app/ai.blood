@@ -226,7 +226,9 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>, mut r: ui.app.Runne
         return move pi
     }
     let now = std.time.wall_ns().to_f64() / 1.0e9
-    let how: Option<core.PiStart> = if s.palette.ai_on() { core.pi_start(s.ai.setup.using, s.ai.places, s.ai.keys, s.palette.settings.ai_keeps_chats) } else { .None }
+    let plain: Option<core.PiStart> = if s.palette.ai_on() { core.pi_start(s.ai.setup.using, s.ai.places, s.ai.keys, s.palette.settings.ai_keeps_chats) } else { .None }
+    // With tools on, Pi runs with Orlok's extension that asks before each call, or not at all.
+    let how: Option<core.PiStart> = if s.palette.settings.ai_tools && plain is .Some(p) { core.with_tools(p, s.ai.ask_file()) } else { plain }
     let kept: Option<platform.Pi> = match move pi {
         .Some(p) => {
             let idle = wanted.is_empty() && !s.palette.chat.is_busy() && now - s.ai.pi_used > PI_IDLE
@@ -447,4 +449,11 @@ fn State.tend_history(mut s: State, mut r: ui.app.Runner<Win, Msg>) needs { std.
         if !turns.is_empty() { s.palette.open_past_turns(opening, turns) }
     }
     r.invalidate(.Launcher)
+}
+
+/// Orlok's extension that asks before each tool call, beside Pi's lock files. Empty when it is missing.
+fn Ai.ask_file(a: Ai) -> str needs { std.sys.Fs } {
+    if a.pi_files.is_empty() { return "" }
+    let f = std.path.join_in(std.path.host_flavor(), a.pi_files, "orlok-ask.js")
+    if std.sys.Fs.exists(f) ?? false { f } else { "" }
 }

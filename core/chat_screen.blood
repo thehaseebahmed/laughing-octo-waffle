@@ -19,6 +19,10 @@ pub enum ChatAsk {
     SignIn
     /// Opens the earlier chats.
     History
+    /// The person's answer to the tool call that waits.
+    AllowAlways
+    AllowChat
+    Decline
 }
 
 /// Whether Tab in the launcher asks a model: AI is on, and Orlok has a Pi to ask.
@@ -42,6 +46,7 @@ priv fn Palette.send_chat(mut p: core.Palette, move text: str) {
 
 /// Return: sends what is typed, or stops the answer on its way.
 fn Palette.chat_enter(mut p: core.Palette) -> core.Outcome {
+    if p.chat.question is .Some { return p.chat_do(.AllowChat) }
     if p.chat.is_busy() { return p.chat_do(.Stop) }
     if p.query.trim().is_empty() { return .None }
     let typed = p.query.clone()
@@ -62,7 +67,13 @@ pub fn Palette.chat_do(mut p: core.Palette, ask: core.ChatAsk) -> core.Outcome {
         .Keys => p.open_keys()
         .SignIn => p.open_sign_in()
         .History => p.open_history()
+        .AllowAlways => p.choose_tool(.Always)
+        .AllowChat => p.choose_tool(.ThisChat)
+        .Decline => p.choose_tool(.Decline)
     }
+    // Answers to Pi's dialogs, as when stopping declines a call that waits.
+    let answers: Vec<str> = std.mem.take(mut p.chat.outgoing)
+    for a in answers { p.to_pi.push(a.clone()) }
     .None
 }
 
@@ -80,6 +91,14 @@ pub fn Palette.chat_failed(p: core.Palette) -> bool {
 }
 
 fn Palette.chat_menu(p: core.Palette) -> core.Menu {
+    // While a tool call waits, the actions are its three answers.
+    if p.chat.question is .Some(q) {
+        return core.Menu { header: q.server.clone(), items: [
+            core.MenuItem { title: "Allow This Chat", action: .Chat { ask: .AllowChat }, chord: .Some(Chord.enter()) }
+            core.MenuItem { title: "Always Allow", action: .Chat { ask: .AllowAlways } }
+            core.MenuItem { title: "Decline", action: .Chat { ask: .Decline }, starts_section: true, danger: true }
+        ] }
+    }
     let items: Vec<core.MenuItem> = []
     let busy = p.chat.is_busy()
     if busy { items.push(core.MenuItem { title: "Stop Response", action: .Chat { ask: .Stop }, chord: .Some(Chord.main(".")) }) }
@@ -133,3 +152,21 @@ pub const CHAT_LINE_H: f32 = 19.0
 pub const CHAT_TURN_GAP: f32 = 18.0
 /// A narrow guess at a letter's width in the chat's type.
 const CHAT_CHAR_W: f32 = 6.0
+
+/// The person's answer to the tool call that waits. "Always Allow" is kept in the settings, and only a person's answer
+/// changes it.
+fn Palette.choose_tool(mut p: core.Palette, choice: core.ToolChoice) {
+    let (line, always) = p.chat.choose(choice) ?? return
+    p.to_pi.push(line)
+    if !always.is_empty() && !p.settings.ai_tools_allowed.contains(always) {
+        p.settings.ai_tools_allowed.push(always)
+        p.settings_changes += 1
+    }
+}
+
+/// Escape while a tool call waits declines it. True when one waited.
+fn Palette.decline_tool(mut p: core.Palette) -> bool {
+    if p.mode != .Chat || p.chat.question is .None { return false }
+    p.choose_tool(.Decline)
+    true
+}

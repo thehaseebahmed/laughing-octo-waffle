@@ -218,6 +218,8 @@ pub enum Event {
     OpenFavorite { slot: u64 }
     /// Something done with the chat, from its keys and buttons.
     Chat { ask: core.ChatAsk }
+    /// Opens or closes a tool call's line in the chat.
+    FlipTool { turn: u64, tool: u64 }
     /// The answer becomes the query, so that the next step goes on from it.
     UseAnswer
     /// Control, Shift and Q, with Option to force it: the selected app is asked to end.
@@ -382,7 +384,7 @@ pub fn Palette.chosen_colour(p: core.Palette) -> Option<core.Colour> { if p.sele
 
 /// What Return says it will do.
 pub fn Palette.verb(p: core.Palette) -> Option<str> {
-    if p.mode == .Chat { return .Some(if p.chat.is_busy() { "Stop" } else { "Send" }) }
+    if p.mode == .Chat { return .Some(if p.chat.question is .Some { "Allow" } else if p.chat.is_busy() { "Stop" } else { "Send" }) }
     if p.mode == .Models { return if p.chosen_model() is .Some { .Some("Use Model") } else { .None } }
     if p.mode == .SignIn { return p.sign_in_verb() }
     if p.mode == .ChatHistory { return if p.chosen_past_chat() is .Some { .Some("Open Chat") } else { .None } }
@@ -957,7 +959,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
                 .CloseMenu => p.menu = .None
                 // One press goes back to the compact bar, whether typing or the down arrow opened it.
                 .ClearQuery => { p.expanded = false; p.set_query("") }
-                .Back => { if !p.leave_key() && !p.leave_sign_in() { let _ = p.pop() } }
+                .Back => { if !p.leave_key() && !p.leave_sign_in() && !p.decline_tool() { let _ = p.pop() } }
                 .Hide => {
                     if p.settings.compact && p.expanded && p.mode == .Launcher { p.expanded = false; return .None }
                     if p.settings.escape_forgets { p.reset() }
@@ -976,7 +978,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
             return p.run()
         }
         .HideEntry => return p.do_action(.HideEntry)
-        .Back => if p.menu is .None && p.query.is_empty() && !p.leave_key() && !p.leave_sign_in() && !p.pop() && p.mode != .Launcher { p.summon(.Launcher) }
+        .Back => if p.menu is .None && p.query.is_empty() && !p.leave_key() && !p.leave_sign_in() && !p.decline_tool() && !p.pop() && p.mode != .Launcher { p.summon(.Launcher) }
         .Home => p.reset()
         .DropRow => return p.do_action(.DropRow)
         .TogglePin => return p.do_action(.TogglePin)
@@ -1019,6 +1021,7 @@ pub fn Palette.on(mut p: core.Palette, move event: core.Event) -> core.Outcome {
         }
         .Pointer { x, y } => p.point(x, y)
         .Chat { ask } => return p.chat_do(ask)
+        .FlipTool { turn, tool } => p.chat.flip_tool(turn, tool)
         .Scroll { by } => {
             if p.menu is .Some { return .None }
             if p.mode == .Chat { p.lift_chat(by); return .None }

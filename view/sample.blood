@@ -3,9 +3,9 @@
 namespace view
 
 @derive(Copy, Eq, Show)
-pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode, ChatHistory }
+pub enum Sample { Home, Scrolled, End, Search, Nothing, Copies, Long, LongActions, Actions, ActionsSearch, AppMenu, Sum, SumActions, LongSum, Units, Problem, Date, World, Money, Fetching, Loan, Degrees, Commas, Alias, RowShortcut, BadSettings, History, HistoryActions, HistoryEmpty, Question, Clips, ClipsSearch, ClipsActions, ClipsFilter, ClipsEmpty, ClipsColour, ClipsPicture, ClipsFile, ColourCard, ColourActions, Files, FilesRecent, FilesActions, FilesOff, FilesTrash, FilesPicture, LauncherFiles, Words, Fallbacks, Arguments, Links, LinkActions, LinkForm, LinkFormWrong, SystemRows, Restart, Windows, WindowsSearch, WindowsPermission, WindowCommands, AppActionsRunning, Compact, CompactSearch, Emoji, EmojiSearch, EmojiEmpty, EmojiTones, AskAi, ChatEmpty, Chat, ChatAnswering, ChatFailed, ChatActions, Models, Keys, KeyTyped, SignIn, SignInCode, ChatHistory, ToolQuestion, ChatTool }
 
-pub const SAMPLES: [view.Sample; 79] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode, .ChatHistory]
+pub const SAMPLES: [view.Sample; 81] = [.Home, .Scrolled, .End, .Search, .Nothing, .Copies, .Long, .LongActions, .Actions, .ActionsSearch, .AppMenu, .Sum, .SumActions, .LongSum, .Units, .Problem, .Date, .World, .Money, .Fetching, .Loan, .Degrees, .Commas, .Alias, .RowShortcut, .BadSettings, .History, .HistoryActions, .HistoryEmpty, .Question, .Clips, .ClipsSearch, .ClipsActions, .ClipsFilter, .ClipsEmpty, .ClipsColour, .ClipsPicture, .ClipsFile, .ColourCard, .ColourActions, .Files, .FilesRecent, .FilesActions, .FilesOff, .FilesTrash, .FilesPicture, .LauncherFiles, .Words, .Fallbacks, .Arguments, .Links, .LinkActions, .LinkForm, .LinkFormWrong, .SystemRows, .Restart, .Windows, .WindowsSearch, .WindowsPermission, .WindowCommands, .AppActionsRunning, .Compact, .CompactSearch, .Emoji, .EmojiSearch, .EmojiEmpty, .EmojiTones, .AskAi, .ChatEmpty, .Chat, .ChatAnswering, .ChatFailed, .ChatActions, .Models, .Keys, .KeyTyped, .SignIn, .SignInCode, .ChatHistory, .ToolQuestion, .ChatTool]
 
 /// The picture's file name, without the theme.
 pub fn Sample.name(s: view.Sample) -> str {
@@ -89,6 +89,8 @@ pub fn Sample.name(s: view.Sample) -> str {
         .SignIn => "ai-sign-in"
         .SignInCode => "ai-sign-in-code"
         .ChatHistory => "chat-history"
+        .ToolQuestion => "mcp-question"
+        .ChatTool => "chat-tool"
     }
 }
 
@@ -361,6 +363,24 @@ pub fn Sample.palette(s: view.Sample) -> core.Palette {
             if s == .Keys { p.key_done(.Kept { provider: "openai" }); return p }
             let _ = p.on(.Activate)
             let _ = p.on(.Query { text: "sk-ant-api03-made-up-for-the-picture" })
+        }
+        .ToolQuestion | .ChatTool => {
+            p.settings.ai = true
+            p.ai_ready = true
+            p.settings.ai_tools = true
+            let _ = p.on(.Query { text: "What is 1234 plus 5678?" })
+            let _ = p.on(.SwitchScreen)
+            p.to_pi = []
+            p.hear("{\"type\":\"tool_execution_start\",\"toolCallId\":\"c1\",\"toolName\":\"mcp__adder__add\",\"args\":{\"a\":1234,\"b\":5678}}")
+            p.hear("{\"type\":\"extension_ui_request\",\"id\":\"d1\",\"method\":\"select\",\"title\":${std.json.encode("{\"orlok_tool\":{\"name\":\"mcp__adder__add\",\"input\":{\"a\":1234,\"b\":5678}}}")},\"options\":[\"Allow\",\"Decline\"]}")
+            if s == .ToolQuestion { p.to_pi = []; return p }
+            let _ = p.on(.Chat { ask: .AllowChat })
+            p.to_pi = []
+            p.hear("{\"type\":\"tool_execution_end\",\"toolCallId\":\"c1\",\"toolName\":\"mcp__adder__add\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"6912\"}]},\"isError\":false}")
+            p.hear("{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")
+            p.hear("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"1234 plus 5678 is 6912.\"}],\"stopReason\":\"stop\"}}")
+            p.hear("{\"type\":\"agent_settled\",\"aborted\":false}")
+            let _ = p.on(.FlipTool { turn: 0, tool: 0 })
         }
         .ChatHistory => {
             p.settings.ai = true
