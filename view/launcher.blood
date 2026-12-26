@@ -110,7 +110,7 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
         v.on_key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { shift: true, ..main }, .Chat { ask: .CopyAnswer })
     }
     if p.mode != .Launcher && p.mode != .LinkForm {
-        if p.mode != .Chat {
+        if p.mode != .Chat && p.mode != .Models {
             v.on_key(ui.KeyIn.Char { ch: 'x' }, control, .DropRow)
             v.on_key(ui.KeyIn.Char { ch: 'x' }, ui.Mods { shift: true, ..control }, .DropAll)
         }
@@ -141,7 +141,7 @@ fn keys(mut v: ui.View<core.Event>, p: core.Palette, look: view.Look) {
     v.on_key(ui.KeyIn.Enter, main, .UseAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { opt: true }, .PasteAnswer)
     v.on_key(ui.KeyIn.Enter, ui.Mods { shift: true, ..main }, .CopyCalculation)
-    if p.mode == .Emoji || p.mode == .Chat { return }
+    if p.mode == .Emoji || p.mode == .Chat || p.mode == .Models { return }
     // 1 to 9, then 0 for the tenth, as they are on the keyboard.
     let slot: u64 = 0
     for ch in "1234567890".chars() { v.on_key(ui.KeyIn.Char { ch }, main, .OpenFavorite { slot }); slot += 1 }
@@ -245,6 +245,7 @@ priv fn rows(mut v: ui.View<core.Event>, p: core.Palette, icons: [ui.ImageId], p
                 .File { row, at } => view.found_row(mut v, i, p.found[at], row, p, c)
                 .Row { row, entry } if p.mode == .Files => view.file_row(mut v, i, p.found[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Windows => view.window_row(mut v, i, p.windows[entry], row, p, icons, c)
+                .Row { row, entry } if p.mode == .Models => view.model_row(mut v, i, p.chat.models[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Quicklinks => view.link_row(mut v, i, p.quicklinks.all[entry], row, p, c)
                 .Row { row, entry } if p.mode == .Clipboard => view.clip_row(mut v, i, p.clips.all[entry], row, p, pictures, c)
                 .Row { row, entry } if p.mode == .CalculatorHistory => past_row(mut v, i, p.history[entry], row, p, c)

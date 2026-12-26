@@ -119,6 +119,8 @@ fn State.ai_ask(mut s: State, ask: core.AiAsk) needs { std.sys.Fs, std.sys.Env, 
         .Remove => s.ai.removing = true
         .DeleteChats => { let _ = (try std.sys.Fs.remove_tree(s.ai.places.join(["sessions"]))).is_ok() }
         .OpenSite => s.opening = .Some(.Address { to: "https://pi.dev/" })
+        // The list is in the launcher, where it can be searched.
+        .ChooseModel => { s.palette.open_models(); s.turn = .Show }
     }
 }
 
@@ -186,7 +188,7 @@ fn State.remove_ai(mut s: State) needs { std.sys.Fs } {
 /// answers, and ended when AI goes off, when how it has to run changes, or after ten minutes with nothing asked.
 fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>) -> Option<platform.Pi> needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
     s.palette.ai_ready = s.ai.setup.is_usable()
-    let wanted = std.mem.take(mut s.palette.to_pi)
+    let wanted: Vec<str> = std.mem.take(mut s.palette.to_pi)
     let now = std.time.wall_ns().to_f64() / 1.0e9
     let how: Option<core.PiStart> = if s.palette.ai_on() { core.pi_start(s.ai.setup.using, s.ai.places, [], s.palette.settings.ai_keeps_chats) } else { .None }
     let kept: Option<platform.Pi> = match move pi {
@@ -208,6 +210,12 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>) -> Option<platform.
                 let started = if how.clone() is .Some(h) { platform.start_pi(h) } else { .None }
                 // The chat says that Pi could not start, and nothing waits for it.
                 if started is .None { s.palette.chat.pi_ended(false) }
+                // A new Pi uses the model chosen in Orlok before it does anything else.
+                if started is .Some && s.palette.chat.use_model(s.palette.settings.ai_model) is .Some(line) {
+                    let first: Vec<str> = [line]
+                    for w in wanted { first.push(w.clone()) }
+                    wanted = first
+                }
                 started
             }
         }
@@ -225,7 +233,7 @@ fn State.tend_pi(mut s: State, move pi: Option<platform.Pi>) -> Option<platform.
 fn State.talk_to_pi(mut s: State, move p: platform.Pi, wanted: [str], now: f64) -> Option<platform.Pi> needs { std.sys.Process } {
     for line in wanted { let _ = p.send(line) }
     let heard = p.take()
-    for line in heard { s.palette.chat.heard(line) }
+    for line in heard { s.palette.hear(line) }
     if !wanted.is_empty() || !heard.is_empty() { s.ai.pi_used = now }
     if p.has_ended() {
         let spoke = p.spoke()

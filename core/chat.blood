@@ -54,6 +54,33 @@ pub struct Chat {
     priv error: str = ""
     /// Pi ended after earlier questions, so the next Pi does not know them. The next question brings them along.
     priv lost: bool = false
+    /// The models Pi offers, as it last said, and whether it said yet.
+    pub models: Vec<core.PiModel> = []
+    pub models_state: core.ModelsState = .Unknown
+    /// What Pi said when it would not use the chosen model.
+    pub model_problem: str = ""
+}
+
+/// Where the list of models stands.
+@derive(Eq, Show)
+pub enum ModelsState {
+    Unknown
+    Asking
+    Known
+    Failed { said: str }
+}
+
+/// The line that asks Pi for its models.
+pub fn Chat.ask_models(mut c: core.Chat) -> str {
+    c.models_state = .Asking
+    c.calls.send(.Models)
+}
+
+/// The line that has Pi use a model, given as `provider/id`. None when it is not one.
+pub fn Chat.use_model(mut c: core.Chat, key: str) -> Option<str> {
+    let (provider, model) = core.model_parts(key)?
+    c.model_problem = ""
+    .Some(c.calls.send(.UseModel { provider, model }))
 }
 
 pub fn Chat.new() -> core.Chat { core.Chat {} }
@@ -122,6 +149,7 @@ pub fn Chat.pi_ended(mut c: core.Chat, started: bool) {
     c.calls.forget()
     let n = c.turns.len()
     c.lost = n > 0
+    if c.models_state == .Asking { c.models_state = .Failed { said: if started { core.ChatProblem.PiEnded.said() } else { core.ChatProblem.PiMissing.said() } } }
     if n == 0 || !c.turns[n - 1].asked.is_busy() { return }
     c.turns[n - 1].asked = .Failed { why: if started { .PiEnded } else { .PiMissing } }
 }
@@ -137,6 +165,15 @@ pub fn Chat.heard(mut c: core.Chat, line: str) {
                 return
             }
             let .Some(ask) = c.calls.answered(id.clone()) else { return }
+            match ask {
+                .Models => {
+                    if !ok { c.models_state = .Failed { said: error }; return }
+                    if said is .Models { all } { c.models = all.clone(); c.models_state = .Known }
+                    return
+                }
+                .UseModel { .. } => { if !ok { c.model_problem = error.clone() }; return }
+                _ => {}
+            }
             let .Prompt { .. } = ask else { return }
             if id != c.prompt || n == 0 { return }
             if !ok { c.fail(.Refused { said: error }); return }

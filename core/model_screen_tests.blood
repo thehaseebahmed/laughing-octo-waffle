@@ -1,0 +1,71 @@
+namespace core
+
+priv const MODELS_ANSWER: str = r#"{"id":"orlok-2","type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"claude-sonnet-5","name":"Claude Sonnet 5","provider":"anthropic"},{"id":"gpt-6","name":"GPT-6","provider":"openai"},{"id":"claude-haiku-5","name":"Claude Haiku 5","provider":"anthropic"},{"id":"meta/llama-4","provider":"openrouter"}]}}"#
+
+priv fn with_models() -> core.Palette {
+    let p = core.Palette.new(core.own_commands(), [])
+    p.settings.ai = true
+    p.ai_ready = true
+    p
+}
+
+priv fn models_shown(p: core.Palette) -> Vec<str> { [(p.chat.models[p.index_at(row) ?? 99].name.clone()) for row in 0..p.row_count()] }
+
+test "a model is its provider and id, and an id may have slashes" {
+    assert core.model_named(" anthropic/claude-sonnet-5 ") == .Some("anthropic/claude-sonnet-5")
+    assert core.model_parts("openrouter/meta/llama-4") == .Some(("openrouter", "meta/llama-4"))
+    assert core.model_named("claude") == .None && core.model_named("/x") == .None && core.model_named("a/") == .None && core.model_named("my provider/x") == .None
+    assert core.provider_name("openai") == "OpenAI" && core.provider_name("somewhere-new") == "somewhere-new"
+}
+
+test "the chosen model is kept in the settings file, and nothing else is" {
+    let s = core.Settings { ai_model: "anthropic/claude-sonnet-5" }
+    let back = core.Settings {}.read(s.written())
+    assert back.problems.is_empty() && back.settings.ai_model == "anthropic/claude-sonnet-5"
+    let none = core.Settings { ai_model: "x/y" }.read(core.Settings {}.written())
+    assert none.settings.ai_model.is_empty() && core.Settings {}.written().contains("\"model\": null")
+    assert core.Settings {}.read("{ \"ai\": { \"model\": \"no slash\" } }").problems == ["“ai.model” has a value Orlok can't use"]
+}
+
+test "the models open from the chat's actions, ask Pi, and list each provider's models" {
+    let p = with_models()
+    let _ = p.on(.SwitchScreen)
+    let _ = p.on(.ToggleActions)
+    let items = (p.menu_content() ?? core.Menu { header: "", items: [] }).items
+    assert items[items.len() - 1].title == "Change Model…"
+    let _ = p.on(.Chat { ask: .Models })
+    assert p.mode == .Models && p.to_pi.len() == 1 && p.to_pi[0].contains("\"type\":\"get_available_models\"")
+    assert p.row_count() == 0 && p.nothing() == "Asking Pi for its models…"
+    // The list shows as soon as it arrives.
+    p.hear(MODELS_ANSWER.replace("orlok-2", "orlok-1"))
+    assert p.chat.models_state == .Known && models_shown(p) == ["Claude Sonnet 5", "Claude Haiku 5", "GPT-6", "meta/llama-4"]
+    assert [s.title.clone() for s in p.sections] == ["Anthropic", "OpenAI", "OpenRouter"]
+    let _ = p.on(.Query { text: "haiku" })
+    assert models_shown(p) == ["Claude Haiku 5"] && p.verb() == .Some("Use Model")
+}
+
+test "return uses the selected model, in the file and in Pi, and goes back to the chat" {
+    let p = with_models()
+    let _ = p.on(.SwitchScreen)
+    p.open_models()
+    p.to_pi = []
+    p.chat.heard(MODELS_ANSWER.replace("orlok-2", "orlok-1"))
+    p.arrange()
+    let _ = p.on(.Query { text: "gpt" })
+    let before = p.settings_changes
+    let _ = p.on(.Activate)
+    assert p.mode == .Chat && p.settings.ai_model == "openai/gpt-6" && p.settings_changes == before + 1
+    assert p.to_pi.len() == 1 && p.to_pi[0].contains("\"type\":\"set_model\"") && p.to_pi[0].contains("\"provider\":\"openai\",\"modelId\":\"gpt-6\"")
+    assert p.model_in_use() == "GPT-6"
+}
+
+test "a list Pi could not give says why, and an empty one says where models come from" {
+    let p = with_models()
+    p.open_models()
+    p.chat.pi_ended(false)
+    assert p.nothing() == "Pi could not be started."
+    p.open_models()
+    p.chat.heard(r#"{"id":"orlok-2","type":"response","command":"get_available_models","success":true,"data":{"models":[]}}"#)
+    p.arrange()
+    assert p.chat.models_state == .Known && p.nothing().starts_with("Pi has no models yet.")
+}

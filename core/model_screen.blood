@@ -1,0 +1,119 @@
+// Tinycast picks a model in its own settings; here the launcher lists what Pi offers, as `get_available_models` says.
+/// The screen of models inside the launcher, and how a model is written down: Pi's provider and id with a slash.
+namespace core
+
+/// `text` as a model, `provider/id`, or None when it is not one.
+pub fn model_named(text: str) -> Option<str> {
+    let (provider, id) = core.model_parts(text)?
+    .Some("$provider/$id")
+}
+
+/// A model's provider and id. The id may have slashes of its own, as OpenRouter's do.
+pub fn model_parts(text: str) -> Option<(str, str)> {
+    let t = text.trim()
+    let at = t.find("/") ?? return .None
+    let provider = t[0..at].trim().clone()
+    let id = t[at + 1..t.len()].trim().clone()
+    if provider.is_empty() || id.is_empty() || provider.contains(" ") { return .None }
+    .Some((provider, id))
+}
+
+pub fn PiModel.key(m: core.PiModel) -> str { "${m.provider}/${m.id}" }
+
+/// What people call a provider. Pi's own id for one Orlok does not know.
+pub fn provider_name(id: str) -> str {
+    for (key, name) in PROVIDER_NAMES { if key == id { return name.clone() } }
+    id.clone()
+}
+
+const PROVIDER_NAMES: [(str, str); 17] = [
+    ("anthropic", "Anthropic"), ("openai", "OpenAI"), ("google", "Google Gemini"), ("mistral", "Mistral"), ("groq", "Groq")
+    ("xai", "xAI"), ("openrouter", "OpenRouter"), ("deepseek", "DeepSeek"), ("cerebras", "Cerebras"), ("amazon-bedrock", "Amazon Bedrock")
+    ("google-vertex", "Google Vertex AI"), ("github-copilot", "GitHub Copilot"), ("huggingface", "Hugging Face"), ("fireworks", "Fireworks")
+    ("together", "Together AI"), ("ollama", "Ollama"), ("lmstudio", "LM Studio")
+]
+
+/// Opens the models over what is open, and asks Pi for them afresh.
+pub fn Palette.open_models(mut p: core.Palette) {
+    p.push(.Models)
+    let line = p.chat.ask_models()
+    p.to_pi.push(move line)
+    p.arrange()
+}
+
+/// What Pi said, for the screen to show. The models stay in Pi's order within each provider.
+fn Palette.model_sections(p: core.Palette) -> Vec<core.Section> {
+    let all = p.chat.models.clone()
+    let needle = core.fold_letters(p.query.trim())
+    if !needle.is_empty() {
+        let found: Vec<(u64, i64)> = []
+        for i in 0..all.len() {
+            let words = core.fold_letters("${all[i].name} ${core.provider_name(all[i].provider)} ${all[i].id}")
+            if core.Fuzzy.find(needle, words) is .Some(f) { found.push((i, f.score())) }
+        }
+        if found.is_empty() { return [] }
+        let order = core.best_first(found)
+        return [core.Section { title: "Results", entries: order }]
+    }
+    let out: Vec<core.Section> = []
+    let providers: Vec<str> = []
+    for m in all { if !providers.contains(m.provider) { providers.push(m.provider.clone()) } }
+    for provider in providers {
+        out.push(core.Section { title: core.provider_name(provider), entries: [i for i in 0..all.len() if all[i].provider == provider] })
+    }
+    out
+}
+
+/// Indices by score, the best first; equal ones keep their order.
+fn best_first(move found: Vec<(u64, i64)>) -> Vec<u64> {
+    let left = found
+    let out: Vec<u64> = []
+    while !left.is_empty() {
+        let best: u64 = 0
+        for i in 1..left.len() { if left[i].1 > left[best].1 { best = i } }
+        out.push(left[best].0)
+        let rest: Vec<(u64, i64)> = []
+        for i in 0..left.len() { if i != best { rest.push(left[i]) } }
+        left = rest
+    }
+    out
+}
+
+/// The model that is selected on its screen.
+pub fn Palette.chosen_model(p: core.Palette) -> Option<core.PiModel> {
+    if p.mode != .Models { return .None }
+    .Some(p.chat.models[p.index_at(p.selected)?].clone())
+}
+
+/// Return: the selected model becomes the one Orlok uses, in the settings file and in Pi, and the screen closes.
+fn Palette.use_chosen_model(mut p: core.Palette) -> core.Outcome {
+    let m = p.chosen_model() ?? return .None
+    p.settings.ai_model = m.key()
+    p.settings_changes += 1
+    if p.chat.use_model(m.key()) is .Some(line) { p.to_pi.push(line) }
+    if !p.pop() { p.summon(.Launcher) }
+    .None
+}
+
+/// What the screen says while there is no row.
+fn Palette.no_models(p: core.Palette) -> str {
+    match p.chat.models_state.clone() {
+        .Unknown | .Asking => "Asking Pi for its models…"
+        .Failed { said } => if said.is_empty() { "Pi did not say which models it has." } else { said }
+        .Known => if !p.query.trim().is_empty() { "No matching models" } else { "Pi has no models yet. Add a key in Settings ▸ AI, or start Ollama or LM Studio." }
+    }
+}
+
+/// The name of the model in use, as a row or a setting shows it.
+pub fn Palette.model_in_use(p: core.Palette) -> str {
+    if p.settings.ai_model.is_empty() { return "" }
+    for m in p.chat.models { if m.key() == p.settings.ai_model { return m.name.clone() } }
+    p.settings.ai_model.clone()
+}
+
+/// One line that Pi wrote. The models' screen follows a list that arrives while it is open.
+pub fn Palette.hear(mut p: core.Palette, line: str) {
+    let before = p.chat.models_state.clone()
+    p.chat.heard(line)
+    if p.mode == .Models && p.chat.models_state != before { p.arrange(); p.land() }
+}

@@ -47,7 +47,7 @@ Then press **Option+Space** on a Mac, or **Alt+Space** on Windows and Linux.
 | **Dates and places** | `days until christmas`, `9:15 to 17:45`, `time in tokyo`, `5pm london in sf` |
 | **Money** | `$20 in euros`, `monthly payment on $200,000 over 30 years at 4%` |
 | **Clipboard history** | Tab, or Tab twice with AI on. Return pastes what you pick into the app you came from, pictures and files included |
-| **Ask AI** | Turn it on under Settings ▸ AI, then type a question and press Tab. Return asks a follow-up, or stops the answer while it arrives. Answers come from a model through [Pi](https://pi.dev/): for now the one your own Pi is set up with, since choosing one inside Orlok is on its way |
+| **Ask AI** | Turn it on under Settings ▸ AI, then type a question and press Tab. Return asks a follow-up, or stops the answer while it arrives. Answers come from a model through [Pi](https://pi.dev/). Change Model… in the actions lists what Pi offers. Keeping API keys in Orlok is on its way, so for now those are the models your own Pi is set up with |
 | **Colours** | `#FF5733` or `rgb(255 87 51)`. The actions copy it as hex, `rgba()`, `hsl()` or `oklch()` |
 | **Emoji and symbols** | `Search Emoji & Symbols`, then `rocket` or `:+1:`. Return pastes it, and the main key with a period pins it |
 | **Find files** | `Search Files`. By name, and off until you switch it on. In the launcher too, if you like |

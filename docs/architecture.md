@@ -369,7 +369,7 @@ to rely on it yet. The question itself never leaves the machine.
 Orlok does not talk to AI providers. It runs [Pi](https://pi.dev/) as a child process and speaks Pi's RPC protocol: one
 JSON object per line on Pi's standard input and output. Issue #60 builds it in parts. So far the decisions, the system's
 part, the set-up in Settings ▸ AI and the chat in the launcher are there, and `orlok ai-setup` runs the set-up from a
-terminal. Choosing a model and its key inside Orlok is not yet:
+terminal, and the model is chosen in the launcher. Keeping API keys and finding local models are not yet:
 
 - `core/pi.blood` writes the commands, reads Pi's records and matches each answer to its command by id, not by order.
   Only a line feed ends a line, since U+2028 is text inside a JSON string.
@@ -381,6 +381,9 @@ terminal. Choosing a model and its key inside Orlok is not yet:
   say after ten minutes with nothing asked, the next question brings the earlier ones along, so the new Pi knows them.
   `view/chat.blood` wraps each line to the panel itself, so that it knows how tall the chat is and keeps the newest
   line at the bottom.
+- `core/model_screen.blood` lists the models Pi offers (`get_available_models`), by provider and searchable, and
+  Return keeps the one picked as `ai.model` (`provider/id`) and tells Pi with `set_model`. Each new Pi is told it before
+  anything else. With none chosen, Pi uses its own default.
 - `core/ai_setup.blood` is turning AI on, as a state machine that does nothing itself: look for a Pi, link it, or fetch,
   check, unpack, install and verify Orlok's own copy of Node.js and Pi, each a step that the platform reports back on.
   Node.js's archive is checked against a SHA-256 written in that file, and Pi's packages against `ai/pi/package-lock.json`.
