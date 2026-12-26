@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "$@" > "/home/runner/work/orlok/orlok/out/driven/settings-page.txt"
