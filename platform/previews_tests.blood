@@ -14,7 +14,8 @@ test "a picture file is drawn small for its preview, and the file itself is left
     provide { std.sys.MemFs } {
         let png = picture_file("/home/sam/Pictures/beach.png", 1600, 900)
         let to = platform.preview_of("/cache/previews", "/home/sam/Pictures/beach.png", 1700)
-        assert to.starts_with("/cache/previews/preview-") && to.ends_with(".png")
+        // Windows joins with its own slash.
+        assert to.starts_with(std.path.join_in(std.path.host_flavor(), "/cache/previews", "preview-")) && to.ends_with(".png")
         assert platform.make_preview("/home/sam/Pictures/beach.png", to)
         let small = platform.load_preview(to) ?? image.Image { w: 0, h: 0, pixels: [] }
         assert small.w.to_u64() == platform.SMALL_SIDE && small.h == 293
