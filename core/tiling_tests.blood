@@ -1,0 +1,86 @@
+// The rounds #65 asks for: windows come, go, are moved by the person, and a tiling window manager is left alone.
+namespace core
+
+priv fn tl_screen() -> core.TileScreen { core.TileScreen { id: 1, frame: wr(0.0, 0.0, 1440.0, 900.0), visible: wr(0.0, 0.0, 1440.0, 900.0) } }
+priv fn tl_window(window: u64, frame: core.Rect) -> core.ReportedWindow { core.ReportedWindow { window, pid: 1, kind: .Normal, hidden: false, frame, app: "Editor" } }
+priv fn tl_report(windows: Vec<core.ReportedWindow>, active: u64) -> core.TilingReport { core.TilingReport { manager: "Openbox", active, windows: windows.clone(), screens: [tl_screen()] } }
+priv fn tl_places(steps: [core.Step]) -> Vec<(u64, core.Rect)> {
+    let out: Vec<(u64, core.Rect)> = []
+    for s in steps { if s is .Place { window, frame } { out.push((window, frame)) } }
+    out
+}
+/// Moves every window to where it was sent, as an obliging window manager would.
+priv fn tl_obey(r: core.TilingReport, steps: [core.Step]) -> core.TilingReport {
+    let places = tl_places(steps)
+    let windows = [core.ReportedWindow { frame: (places.find({ p => p.0 == w.window }) ?? (w.window, w.frame)).1, ..w } for w in r.windows]
+    core.TilingReport { windows, ..r.clone() }
+}
+
+test "two windows are sent side by side, and once there nothing more is asked" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 2)
+    let (t, steps) = core.Tiling {}.round(r)
+    assert tl_places(steps) == [(1u64, wr(0.0, 0.0, 720.0, 900.0)), (2u64, wr(720.0, 0.0, 720.0, 900.0))]
+    let (_, again) = t.round(tl_obey(r, steps))
+    assert again.is_empty()
+}
+
+test "a window that closes gives its room back, and a minimised one counts as closed" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 1)
+    let (t, steps) = core.Tiling {}.round(r)
+    let placed = tl_obey(r, steps)
+    let (t2, s2) = t.round(tl_obey(r, steps))
+    assert s2.is_empty()
+    let hidden = core.TilingReport { windows: [placed.windows[0].clone(), core.ReportedWindow { hidden: true, ..placed.windows[1].clone() }], ..placed.clone() }
+    let (t3, s3) = t2.round(hidden)
+    assert tl_places(s3) == [(1u64, wr(0.0, 0.0, 1440.0, 900.0))]
+    assert t3.desk.space_of(2) == 0
+    let (_, closed) = t2.round(core.TilingReport { windows: [placed.windows[0].clone()], ..placed })
+    assert tl_places(closed) == [(1u64, wr(0.0, 0.0, 1440.0, 900.0))]
+}
+
+test "the person drags a window over the other: they trade places, and nothing is undone" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 1)
+    let (t, steps) = core.Tiling {}.round(r)
+    let placed = tl_obey(r, steps)
+    let (t2, _) = t.round(placed)
+    let dragged = core.TilingReport { windows: [core.ReportedWindow { frame: wr(800.0, 100.0, 720.0, 900.0), ..placed.windows[0].clone() }, placed.windows[1].clone()], ..placed }
+    let (t3, s3) = t2.round(dragged)
+    let moved = tl_places(s3)
+    assert moved.len() == 2 && moved.contains((1u64, wr(720.0, 0.0, 720.0, 900.0))) && moved.contains((2u64, wr(0.0, 0.0, 720.0, 900.0)))
+    assert t3.desk.space(1).floating.is_empty()
+}
+
+test "dropped where no window is, a window floats there" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 1)
+    let (t, steps) = core.Tiling {}.round(r)
+    let placed = tl_obey(r, steps)
+    let (t2, _) = t.round(placed)
+    let small = core.TilingReport { windows: [core.ReportedWindow { frame: wr(100.0, 100.0, 300.0, 200.0), ..placed.windows[0].clone() }, placed.windows[1].clone()], ..placed }
+    let (t3, s3) = t2.round(small)
+    assert t3.desk.space(1).floating == [(1u64, wr(100.0, 100.0, 300.0, 200.0))]
+    assert tl_places(s3) == [(2u64, wr(0.0, 0.0, 1440.0, 900.0))]
+}
+
+test "a window manager that tiles already is left alone" {
+    let r = core.TilingReport { manager: "i3", ..tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0))], 1) }
+    let (t, steps) = core.Tiling {}.round(r)
+    assert t.stood_down && steps.is_empty()
+}
+
+test "a dialog floats where it opened" {
+    let dialog = core.ReportedWindow { kind: .Dialog, ..tl_window(2, wr(500.0, 300.0, 400.0, 200.0)) }
+    let (t, steps) = core.Tiling {}.round(tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), dialog], 2))
+    assert tl_places(steps) == [(1u64, wr(0.0, 0.0, 1440.0, 900.0))]
+    assert t.desk.space(1).floating.len() == 1
+}
+
+test "switched off, every window goes back where it was, and one that closed is forgotten" {
+    let r = tl_report([tl_window(1, wr(10.0, 10.0, 300.0, 200.0)), tl_window(2, wr(40.0, 40.0, 300.0, 200.0))], 1)
+    let (t, steps) = core.Tiling {}.round(r)
+    let placed = tl_obey(r, steps)
+    let (t2, _) = t.round(placed)
+    assert tl_places(t2.put_back(placed)) == [(1u64, wr(10.0, 10.0, 300.0, 200.0)), (2u64, wr(40.0, 40.0, 300.0, 200.0))]
+    let (t3, _) = t2.round(core.TilingReport { windows: [placed.windows[1].clone()], ..placed.clone() })
+    assert t3.before == [(2u64, wr(40.0, 40.0, 300.0, 200.0))]
+    assert tl_places(t3.put_back(placed)) == [(2u64, wr(40.0, 40.0, 300.0, 200.0))]
+}

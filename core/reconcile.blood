@@ -102,3 +102,74 @@ priv fn Desk.floated_at(d: core.Desk, number: u64, window: u64, frame: core.Rect
     out.spaces[number - 1] = core.Space { floating, ..s }
     out
 }
+
+// ---- What the platform reports ----
+
+@derive(Eq, Show)
+pub struct ReportedWindow {
+    pub window: u64
+    pub pid: u64
+    pub kind: core.WindowKind
+    pub hidden: bool
+    pub frame: core.Rect
+    pub app: str
+}
+
+@derive(Eq, Show)
+pub struct TilingReport {
+    /// The window manager's own name.
+    pub manager: str
+    pub active: u64
+    pub windows: Vec<core.ReportedWindow>
+    pub screens: Vec<core.TileScreen>
+}
+
+pub fn TilingReport.seen(r: core.TilingReport) -> Vec<core.Seen> { [core.Seen { window: w.window, frame: w.frame, hidden: w.hidden } for w in r.windows] }
+
+/// Window managers that tile already. Orlok says so and stays off there, rather than fight them.
+pub const TILING_MANAGERS: [str; 12] = ["i3", "bspwm", "awesome", "dwm", "xmonad", "qtile", "herbstluftwm", "leftwm", "spectrwm", "Hyprland", "sway", "LG3D"]
+
+pub fn tiles_already(manager: str) -> bool { core.TILING_MANAGERS.any({ m => m.lower() == manager.trim().lower() }) }
+
+priv fn kind_numbered(n: u64) -> core.WindowKind { match n { 1 => .Dialog, 2 => .Tool, 3 => .Popup, 4 => .Fixed, _ => .Normal } }
+
+priv fn rec_number(word: str) -> Option<f64> {
+    if word.starts_with("-") { let n = std.num.parse_u64(word[1..word.len()]) ?? return .None; return .Some(-n.to_f64()) }
+    let n = std.num.parse_u64(word) ?? return .None
+    .Some(n.to_f64())
+}
+
+/// Reads `M` (the manager), `A` (the window with the focus), `W` (a window) and `S` (a display) lines. A line that is
+/// wrong is left out. None without a display, since then nothing can be placed.
+pub fn tiling_report_in(text: str) -> Option<core.TilingReport> {
+    let out = core.TilingReport { manager: "", active: 0, windows: [], screens: [] }
+    for line in text.split("\n") {
+        let p = line.split("\t")
+        if p.len() < 2 { continue }
+        match p[0] {
+            "M" => out.manager = p[1].clone()
+            "A" => out.active = std.num.parse_u64(p[1]) ?? 0
+            "W" => {
+                if p.len() < 10 { continue }
+                let window = std.num.parse_u64(p[1]) ?? continue
+                let pid = std.num.parse_u64(p[2]) ?? 0
+                let kind = std.num.parse_u64(p[3]) ?? continue
+                let n: Vec<f64> = []
+                for i in 5..9 { n.push(rec_number(p[i]) ?? break) }
+                if n.len() != 4 { continue }
+                out.windows.push(core.ReportedWindow { window, pid, kind: kind_numbered(kind), hidden: p[4] == "1", frame: core.Rect { x: n[0], y: n[1], w: n[2], h: n[3] }, app: std.text.join(p[9..p.len()].to_vec(), "\t") })
+            }
+            "S" => {
+                if p.len() != 10 { continue }
+                let id = std.num.parse_u64(p[1]) ?? continue
+                let v: Vec<f64> = []
+                for i in 2..10 { v.push(rec_number(p[i]) ?? break) }
+                if v.len() != 8 { continue }
+                let s = core.TileScreen { id, frame: core.Rect { x: v[0], y: v[1], w: v[2], h: v[3] }, visible: core.Rect { x: v[4], y: v[5], w: v[6], h: v[7] } }
+                if !s.frame.is_empty() { out.screens.push(if s.visible.is_empty() { core.TileScreen { visible: s.frame, ..s } } else { s }) }
+            }
+            _ => {}
+        }
+    }
+    if out.screens.is_empty() { .None } else { .Some(out) }
+}
