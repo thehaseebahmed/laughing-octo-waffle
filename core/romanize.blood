@@ -1,0 +1,111 @@
+// Follows Tinycast's launcher.md, "Non-Latin names": Cyrillic by the BGN table, and of Japanese the kana only.
+/// Names in other scripts as they are spelled in Latin letters, so that a person can type them on any keyboard.
+namespace core
+
+/// Russian, Ukrainian, Belarusian and Serbian letters from а (U+0430) to я (U+044F), by BGN/PCGN.
+priv const CYRILLIC: [str; 32] = [
+    "a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p"
+    "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"
+]
+
+/// The letters from ѐ (U+0450) to џ (U+045F).
+priv const CYRILLIC_MORE: [str; 16] = ["e", "e", "dj", "g", "ye", "dz", "i", "yi", "j", "lj", "nj", "c", "k", "i", "u", "dz"]
+
+/// Hiragana from ぁ (U+3041) to ゖ (U+3096). Katakana is the same 96 letters on. A small kana starts with `_`, and
+/// the one that doubles the next sound is `*`.
+priv const KANA: [str; 86] = [
+    "_a", "a", "_i", "i", "_u", "u", "_e", "e", "_o", "o", "ka", "ga", "ki", "gi", "ku", "gu"
+    "ke", "ge", "ko", "go", "sa", "za", "shi", "ji", "su", "zu", "se", "ze", "so", "zo", "ta", "da"
+    "chi", "ji", "*", "tsu", "zu", "te", "de", "to", "do", "na", "ni", "nu", "ne", "no", "ha", "ba"
+    "pa", "hi", "bi", "pi", "fu", "bu", "pu", "he", "be", "pe", "ho", "bo", "po", "ma", "mi", "mu"
+    "me", "mo", "_ya", "ya", "_yu", "yu", "_yo", "yo", "ra", "ri", "ru", "re", "ro", "_wa", "wa", "i"
+    "e", "o", "n", "vu", "_ka", "_ke"
+]
+
+priv fn is_vowel(b: u8) -> bool { b == 'a' || b == 'i' || b == 'u' || b == 'e' || b == 'o' }
+
+/// The Latin spelling of a kana, or None for any other letter.
+priv fn kana_of(c: u32) -> Option<str> {
+    if c >= 0x3041 && c <= 0x3096 { return .Some(KANA[(c - 0x3041).to_u64()].clone()) }
+    if c >= 0x30A1 && c <= 0x30F6 { return .Some(KANA[(c - 0x30A1).to_u64()].clone()) }
+    match c { 0x30F7 => .Some("va"), 0x30F8 => .Some("vi"), 0x30F9 => .Some("ve"), 0x30FA => .Some("vo"), _ => .None }
+}
+
+priv fn cyrillic_of(c: u32) -> Option<str> {
+    let low: u32 = if c >= 0x0410 && c <= 0x042F { c + 0x20 } else if c >= 0x0400 && c <= 0x040F { c + 0x50 } else { c }
+    if low >= 0x0430 && low <= 0x044F { return .Some(CYRILLIC[(low - 0x0430).to_u64()].clone()) }
+    if low >= 0x0450 && low <= 0x045F { return .Some(CYRILLIC_MORE[(low - 0x0450).to_u64()].clone()) }
+    // Ґ and ґ, Ukrainian.
+    if c == 0x0490 || c == 0x0491 { return .Some("g") }
+    .None
+}
+
+/// Han, which a Japanese name mixes with kana. Read in Mandarin it would be wrong, so it is left out.
+priv fn is_han(c: u32) -> bool { c >= 0x4E00 && c <= 0x9FFF || c >= 0x3400 && c <= 0x4DBF }
+
+/// Adds a small kana to the word: ゃ after き makes kya, ァ after フ makes fa.
+priv fn add_small(mut word: Vec<u8>, sound: str) {
+    let n = word.len()
+    let s = std.bytes.of_str(sound)
+    if sound.starts_with("y") && n >= 2 && word[n - 1] == 'i' {
+        let _ = word.pop() ?? 0u8
+        // shi, chi and ji drop their y: sha, cha, ja.
+        let soft = word[word.len() - 1] == 'h' || word[word.len() - 1] == 'j'
+        let from: u64 = if soft { 1 } else { 0 }
+        for i in from..s.len() { word.push(s[i]) }
+        return
+    }
+    if s.len() == 1 && n >= 1 && is_vowel(word[n - 1]) {
+        let _ = word.pop() ?? 0u8
+        // A vowel alone, as in ウィ, becomes w and the small vowel.
+        if word.is_empty() || is_vowel(word[word.len() - 1]) { word.push('w') }
+        word.push(s[0])
+        return
+    }
+    for b in s { word.push(b) }
+}
+
+/// The name in Latin letters, with one space between words, when it has Cyrillic or kana in it. None when it has none,
+/// or when it is Han without kana, which needs a reading this does not have.
+pub fn latin(text: str) -> Option<str> {
+    let words: Vec<str> = []
+    let word: Vec<u8> = []
+    let changed = false
+    let kana = false
+    for ch in text.chars() { let c: u32 = ch; if kana_of(c) is .Some { kana = true } }
+    let doubles = false
+    for ch in text.chars() {
+        let c: u32 = ch
+        if kana_of(c) is .Some(sound) {
+            changed = true
+            if sound == "*" { doubles = true; continue }
+            if sound.starts_with("_") { add_small(mut word, sound[1..sound.len()]); continue }
+            let s = std.bytes.of_str(sound)
+            // っ doubles what comes after it: っち is tchi.
+            if doubles && !is_vowel(s[0]) && s[0] != 'n' { word.push(if s[0] == 'c' { 't' } else { s[0] }) }
+            doubles = false
+            for b in s { word.push(b) }
+            continue
+        }
+        doubles = false
+        // The long mark ー, and the dot ・ between words.
+        if c == 0x30FC { changed = true; continue }
+        if c == 0x30FB || c == 0x3000 { changed = true; if !word.is_empty() { words.push(std.text.from_utf8_lossy(word)); word = [] }; continue }
+        if cyrillic_of(c) is .Some(sound) { changed = true; for b in std.bytes.of_str(sound) { word.push(b) }; continue }
+        if is_han(c) {
+            if !kana { return .None }
+            changed = true
+            continue
+        }
+        if c == ' ' || c == '\t' || c == '-' {
+            if !word.is_empty() { words.push(std.text.from_utf8_lossy(word)); word = [] }
+            continue
+        }
+        for b in std.bytes.of_str(core.fold(std.text.from_scalar(c))) { word.push(b) }
+    }
+    if !word.is_empty() { words.push(std.text.from_utf8_lossy(word)) }
+    if !changed || words.is_empty() { return .None }
+    let out = ""
+    for w in words { if !out.is_empty() { out.push(" ") }; out.push(w) }
+    .Some(out)
+}

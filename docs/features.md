@@ -18,6 +18,7 @@ Linux is split because X11 and Wayland differ more from each other than macOS do
 | App search and launch | Native | Native | Native | Native | Each system lists apps its own way |
 | System settings panes | Native | Native | Partly | Partly | Linux differs per desktop |
 | Favorites, aliases, learning | Yes | Yes | Yes | Yes | |
+| Names in other scripts found by their Latin spelling | Yes | Yes | Yes | Yes | Cyrillic by the BGN table, Japanese by its kana. Chinese and other Han names not yet: they need a reading table |
 | Compact bar: only the search field until something is typed | Yes | Yes | Yes | Yes | On GNOME's Wayland the compositor may place it again when it grows |
 | Quit, Force Quit, Restart and Show in Folder for apps | Native | Native | Native | Partly | Windows: not for Store apps. Linux: not for apps started through `env`, a shell, Python or Flatpak. Linux: Quit and Force Quit have no keys, since Blood's window keeps Control and Q. Wayland: no window to close, so Quit sends `SIGTERM` |
 | Global shortcut | Yes | Yes | Native | Partly | Wayland: portal where present. In GNOME it writes the shortcut into GNOME's settings, once keys are picked. Else a desktop shortcut runs `orlok toggle` |

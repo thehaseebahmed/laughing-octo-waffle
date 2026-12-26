@@ -492,6 +492,17 @@ until_true 50 front QuitMe || fail "the app to force to quit did not open"
 again; xdotool type --delay 30 'quitting proof'; sleep 0.4; xdotool key ctrl+k; sleep 0.2; xdotool type --delay 30 'force'; sleep 0.2; xdotool key Return
 until_true 60 ended_pid $first || fail "Force Quit did not end the app"
 rm "$XDG_DATA_HOME/applications/quitme.desktop"
+# A name in another script is found by its Latin spelling.
+cat > "$XDG_DATA_HOME/applications/cyrillic.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=Телеграм
+Exec=sh -c "echo opened > '$out/cyrillic.txt'"
+END
+again; sleep 1; xdotool key Escape Escape; until_true 30 gone
+again; xdotool type --delay 30 'telegram'; sleep 0.4; shot 61-latin-spelling; xdotool key Return
+until_true 50 [ -e "$out/cyrillic.txt" ] || fail "typing its Latin spelling did not open the app with a Cyrillic name"
+rm "$XDG_DATA_HOME/applications/cyrillic.desktop"
 # The compact bar: the search field alone, 56 high, which grows downwards once something is typed.
 edit 's["appearance"]["compactMode"] = True'; sleep 1
 panel() { xdotool search --onlyvisible --name '^Orlok$' | head -1; }
