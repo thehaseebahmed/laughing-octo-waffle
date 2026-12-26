@@ -1,0 +1,31 @@
+namespace core
+
+test "only visible .md files are notes" {
+    assert core.is_note_file("Plan.md") && core.is_note_file("Plan.MD")
+    assert !core.is_note_file(".Plan.md") && !core.is_note_file("Plan.txt") && !core.is_note_file(".md") && !core.is_note_file("md")
+}
+
+test "the newest note comes first, then titles in any case" {
+    let all = [core.NoteSummary { file: "b.md", modified: 1.0 }, core.NoteSummary { file: "C.md", modified: 3.0 }, core.NoteSummary { file: "A.md", modified: 1.0 }]
+    let order = core.sorted_notes(all)
+    assert [s.file.clone() for s in order] == ["C.md", "A.md", "b.md"]
+}
+
+test "after a note goes, the one below shows, or the one above when it was last" {
+    let all = [core.NoteSummary { file: "a.md" }, core.NoteSummary { file: "b.md" }, core.NoteSummary { file: "c.md" }]
+    assert core.after_removing(all, 0) == .Some("b.md")
+    assert core.after_removing(all, 2) == .Some("b.md")
+    assert core.after_removing([core.NoteSummary { file: "a.md" }], 0) is .None
+}
+
+test "an empty query finds nothing, and every word must be found somewhere" {
+    let s = core.NoteSummary { file: "Plan.md" }
+    assert core.note_match("", s, .Some("text")) is .None
+    assert core.note_match("plan zebra", s, .Some("no such word")) is .None
+    assert core.note_match("plan words", s, .Some("some words")) is .Some(_)
+}
+
+test "a rule is three marks of one kind" {
+    assert core.is_rule("---") && core.is_rule("* * *") && core.is_rule("___")
+    assert !core.is_rule("--") && !core.is_rule("-*-") && !core.is_rule("--- a")
+}
