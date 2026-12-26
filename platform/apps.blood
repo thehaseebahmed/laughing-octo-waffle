@@ -16,6 +16,14 @@ pub extern service Apps {
     /// The person's own programs that run: one line each, the process id, the path of its program and its
     /// short name, with tabs between. On a Mac, apps only, by their bundle. Answers as `facts` does.
     fn running(mut out: [u8]) -> u64 = "orlok_running_list"
+    /// Linux: whether Evolution Data Server keeps calendars here. Elsewhere 0.
+    fn calendar_able() -> u32 = "orlok_calendar_able"
+    /// Linux: starts to read the events of every calendar that is switched on, between two UTC times written as
+    /// iCalendar writes them, beside the window. Answers 0 when there is nothing to read.
+    fn calendar_begin(from: [u8], to: [u8]) -> u32 = "orlok_calendar_begin"
+    /// The events last read, as `core.system_calendars` reads them. Answers as `facts` does, and 1 << 63 while they
+    /// are still being read.
+    fn calendar_read(mut out: [u8]) -> u64 = "orlok_calendar_read"
     /// Asks a program to end as its own Quit or close button would, or with `force` ends it at once.
     fn end(pid: u64, force: u32) -> u32 = "orlok_running_end"
     fn alive(pid: u64) -> u32 = "orlok_running_alive"

@@ -279,6 +279,65 @@ pub fn ics_duration(value: str) -> Option<f64> {
 
 /// Every time an event happens between `from` and `to`, from calendar data. `me` holds the person's own addresses: an
 /// event one of them declined says so. Cancelled ones are left out, and so is a time a series skips or moves.
+/// The zone a TZID names. Evolution writes some as `/freeassociation.sourceforge.net/Europe/Berlin`, so the name is
+/// also tried without each part before a slash.
+pub fn ics_zone(name: str) -> Option<calc.Zone> {
+    let rest = name.clone()
+    loop {
+        if rest.is_empty() { return .None }
+        if calc.zone(rest) is .Some(z) { return .Some(z) }
+        let at = rest.find("/") ?? return .None
+        rest = rest[at + 1..].clone()
+    }
+}
+
+/// A moment as iCalendar writes a time in UTC: `20261226T090000Z`.
+pub fn ics_utc(at: f64) -> str {
+    let whole = std.f64.floor(at).to_i64()
+    let day = std.i64.div_floor(whole, 86400)
+    let rest = whole - day * 86400
+    let d = calc.civil(day)
+    "${ics_digits(d.year.to_i64(), 4)}${ics_digits(d.month.to_i64(), 2)}${ics_digits(d.day.to_i64(), 2)}T${ics_digits(rest / 3600, 2)}${ics_digits(rest % 3600 / 60, 2)}${ics_digits(rest % 60, 2)}Z"
+}
+
+priv fn ics_digits(n: i64, width: u64) -> str { let s = "$n"; while s.len() < width { s = "0$s" }; s }
+
+/// One calendar of the system's, as the reader of Evolution's calendars hands it over.
+@derive(Eq, Show)
+pub struct SystemCalendar {
+    pub name: str
+    /// The owner's address, which says which guest is the person. Empty when the calendar does not say.
+    pub me: str
+    pub text: str
+}
+
+/// The calendars in the text that the system's reader gives: each starts with a line `X-ORLOK-CALENDAR:` and its
+/// name, then `X-ORLOK-ME:` and the owner's address, then its events as iCalendar text.
+pub fn system_calendars(text: str) -> Vec<core.SystemCalendar> {
+    let out: Vec<core.SystemCalendar> = []
+    for raw in text.split("\n") {
+        let line = if raw.ends_with("\r") { raw[0..raw.len() - 1].clone() } else { raw.clone() }
+        if line.starts_with("X-ORLOK-CALENDAR:") { out.push(core.SystemCalendar { name: line["X-ORLOK-CALENDAR:".len()..].clone(), me: "", text: "" }); continue }
+        let last = out.len()
+        if last == 0 { continue }
+        if line.starts_with("X-ORLOK-ME:") && out[last - 1].text.is_empty() { out[last - 1].me = line["X-ORLOK-ME:".len()..].clone(); continue }
+        out[last - 1].text.push(line)
+        out[last - 1].text.push("\r\n")
+    }
+    out
+}
+
+/// The meetings of every calendar the system's reader gave, in the order they start.
+pub fn system_meetings(text: str, from: f64, to: f64, place: calc.Place) -> Vec<core.Meeting> {
+    let all: Vec<core.Meeting> = []
+    for c in core.system_calendars(text) {
+        let me: Vec<str> = if c.me.is_empty() { [] } else { [c.me.clone()] }
+        for m in core.ics_meetings(c.text, from, to, place, me, c.name.clone()) { all.push(m.clone()) }
+    }
+    all.sort_by({ a, b => if a.start < b.start { Ordering.Less } else if a.start > b.start { Ordering.Greater } else { a.id.cmp(b.id) } })
+    all
+}
+
 pub fn ics_meetings(text: str, from: f64, to: f64, place: calc.Place, me: [str], calendar: str) -> Vec<core.Meeting> {
     let events: Vec<IcsEvent> = []
     let open: Option<IcsEvent> = .None
@@ -288,9 +347,9 @@ pub fn ics_meetings(text: str, from: f64, to: f64, place: calc.Place, me: [str],
         if l.name == "end" && core.lower_ascii(l.value) == "vevent" { if open.take() is .Some(e) { events.push(e) }; continue }
         let e = open.take() ?? continue
         let n = l.name.clone()
-        if n == "uid" { e.uid = l.value.clone() } else if n == "summary" { e.title = core.ics_text(l.value) } else if n == "dtstart" { e.start = core.ics_time(l.value); e.zone = calc.zone(l.param("tzid")) } else if n == "dtend" { e.end = core.ics_time(l.value) } else if n == "duration" { e.length = core.ics_duration(l.value) } else if n == "url" || n == "location" || n == "description" { e.fields.push(core.ics_text(l.value)) } else if n == "rrule" { e.rule = .Some(core.repeat_of(l.value)) } else if n == "exdate" {
-            for v in l.value.split(",") { if core.ics_time(v) is .Some(t) { e.skipped.push(t.moment(calc.zone(l.param("tzid")), place)) } }
-        } else if n == "recurrence-id" { if core.ics_time(l.value) is .Some(t) { e.replaces = .Some(t.moment(calc.zone(l.param("tzid")), place)) } } else if n == "status" { e.cancelled = core.lower_ascii(l.value) == "cancelled" } else if n == "attendee" {
+        if n == "uid" { e.uid = l.value.clone() } else if n == "summary" { e.title = core.ics_text(l.value) } else if n == "dtstart" { e.start = core.ics_time(l.value); e.zone = core.ics_zone(l.param("tzid")) } else if n == "dtend" { e.end = core.ics_time(l.value) } else if n == "duration" { e.length = core.ics_duration(l.value) } else if n == "url" || n == "location" || n == "description" { e.fields.push(core.ics_text(l.value)) } else if n == "rrule" { e.rule = .Some(core.repeat_of(l.value)) } else if n == "exdate" {
+            for v in l.value.split(",") { if core.ics_time(v) is .Some(t) { e.skipped.push(t.moment(core.ics_zone(l.param("tzid")), place)) } }
+        } else if n == "recurrence-id" { if core.ics_time(l.value) is .Some(t) { e.replaces = .Some(t.moment(core.ics_zone(l.param("tzid")), place)) } } else if n == "status" { e.cancelled = core.lower_ascii(l.value) == "cancelled" } else if n == "attendee" {
             let address = core.participant_address(l.value) ?? ""
             let mine = false
             for m in me { if core.lower_ascii(m) == core.lower_ascii(address) { mine = true } }

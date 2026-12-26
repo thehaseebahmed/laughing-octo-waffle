@@ -70,3 +70,27 @@ test "an event on whole days lasts those days, and one outside the range is left
     let all = core.ics_meetings(text, day_of(2026, 12, 28), day_of(2027, 1, 5), utc_place(), [], "Home")
     assert all.len() == 1 && all[0].all_day && all[0].end - all[0].start == 2.0 * 86400.0
 }
+
+test "Evolution's long zone names are known by their end" {
+    assert core.ics_zone("/freeassociation.sourceforge.net/Europe/Berlin") is .Some(z) && z.name == "Europe/Berlin"
+    assert core.ics_zone("Europe/Berlin") is .Some(_)
+    assert core.ics_zone("Nowhere/Atall") is .None
+    assert core.ics_zone("") is .None
+}
+
+test "the system's reader hands over each calendar with its name and owner" {
+    let text = "X-ORLOK-CALENDAR:Birthdays\r\nX-ORLOK-ME:\r\nX-ORLOK-CALENDAR:Work\r\nX-ORLOK-ME:sam@example.com\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Design review\r\nDTSTART:20270115T100000Z\r\nDTEND:20270115T103000Z\r\nURL:https://meet.example.com/design\r\nEND:VEVENT\r\n\r\nX-ORLOK-CALENDAR:Home\r\nX-ORLOK-ME:\r\nBEGIN:VEVENT\r\nUID:b\r\nSUMMARY:Dentist\r\nDTSTART:20270115T080000Z\r\nDTEND:20270115T090000Z\r\nEND:VEVENT\r\n"
+    let cals = core.system_calendars(text)
+    assert [c.name.clone() for c in cals] == ["Birthdays", "Work", "Home"]
+    assert cals[1].me == "sam@example.com" && cals[0].text.is_empty()
+    let from = 1800000000.0
+    let ms = core.system_meetings(text, from, from + 30.0 * 86400.0, calc.Place {})
+    assert [m.title.clone() for m in ms] == ["Dentist", "Design review"]
+    assert ms[0].calendar_name == "Home" && ms[1].calendar_name == "Work" && ms[1].link is .Some(_)
+}
+
+test "a moment is written as a UTC time for the system's reader" {
+    assert core.ics_utc(1800000000.0) == "20270115T080000Z"
+    assert core.ics_utc(0.0) == "19700101T000000Z"
+    assert core.ics_time(core.ics_utc(1798281234.0)) is .Some(t) && t.moment(.None, calc.Place {}) == 1798281234.0
+}

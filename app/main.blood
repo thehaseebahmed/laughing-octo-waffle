@@ -56,6 +56,8 @@ struct State {
     calendar_read_at: f64 = 0.0
     card_change_at: f64 = 0.0
     ics_busy: bool = false
+    /// The system's calendars are being read beside the window, between these two moments.
+    calendar_reading: Option<(f64, f64)> = .None
     ics_fetched_at: f64 = 0.0
     /// The row whose shortcut stepped through the windows, until its modifiers are looked at.
     arm_due: Option<str> = .None
@@ -1137,13 +1139,26 @@ priv fn State.tend_calendar(mut s: State, move fetch: Option<platform.Download>,
             platform.download(s.palette.settings.ics_address, "$cache.new")
         } else { .None }
     }
-    s.ics_busy = still is .Some
+    if s.calendar_reading is .Some((from, to)) {
+        if platform.calendar_read() is .Some(text) {
+            s.calendar_reading = .None
+            s.palette.now = at
+            s.palette.set_meetings(core.system_meetings(text, from, to, s.palette.place))
+            s.card_change_at = core.next_card_change(s.palette.meetings, at, s.palette.settings.join_minutes) ?? 0.0
+            r.invalidate(.Launcher)
+        }
+    }
+    s.ics_busy = still is .Some || s.calendar_reading is .Some
     let stale = s.calendar_read_at == 0.0 || s.panel.shown && (s.palette.meetings_due || at - s.calendar_read_at >= 60.0)
     if stale {
         s.calendar_read_at = at
         s.palette.now = at
         let (from, to) = core.calendar_span(at, s.palette.place)
         s.palette.calendar_problem = ""
+        if platform.system_calendar() {
+            if s.calendar_reading is .None && platform.begin_calendar(from, to) { s.calendar_reading = .Some((from, to)) }
+            return still
+        }
         match platform.calendar_text(s.cache) {
             .Some(text) => s.palette.set_meetings(core.ics_meetings(text, from, to, s.palette.place, [], "Calendar"))
             .None => {
