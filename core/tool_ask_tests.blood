@@ -1,5 +1,6 @@
 // Ports the permission cases of Tinycast's MCPTests.swift: a call waits for the person unless a server is allowed
-// always or in this chat, and declining is per call. Transport and sign-in cases do not apply, since Pi does both.
+// always or in this chat, and declining is per call, and the tool-name and tool-answer cases. Transport, settings and
+// sign-in cases do not apply, since Pi does them; Orlok has no "never" setting, so that verdict is not ported.
 namespace core
 
 priv fn tools_on() -> core.Palette {
@@ -121,4 +122,34 @@ test "the tools switch and the servers allowed always are in the settings file" 
     assert back.settings.ai_tools && back.settings.ai_tools_allowed == ["adder", "docs"]
     assert core.Settings {}.read("{\"ai\":{\"toolsAllowed\":[\"ok\",\"not ok\"]}}").settings.ai_tools_allowed == ["ok"]
     assert !core.Settings {}.ai_tools
+}
+
+test "a tool's name is the server, the separator and the tool, and a name without it is not a server's" {
+    let (server, tool) = core.tool_parts("mcp__github__search_issues") ?? ("", "")
+    assert server == "github"
+    assert tool == "search_issues"
+    assert core.tool_parts("plain_name") is .None
+    assert core.tool_parts("mcp__github") is .None
+    assert core.tool_parts("mcp____tool") is .None
+}
+
+test "a tool's answer joins its text in order, names a picture, reads structured output and never comes back empty" {
+    let text = std.json.Value.parse("{\"content\":[{\"type\":\"text\",\"text\":\"one\"},{\"type\":\"text\",\"text\":\"two\"}]}") ?? std.json.Value.Null
+    assert core.tool_result_text(text) == "one\ntwo"
+    let picture = std.json.Value.parse("{\"content\":[{\"type\":\"image\",\"data\":\"AAAA\"}]}") ?? std.json.Value.Null
+    assert core.tool_result_text(picture).contains("omitted")
+    assert !core.tool_result_text(picture).contains("AAAA")
+    let structured = std.json.Value.parse("{\"structuredContent\":{\"count\":2}}") ?? std.json.Value.Null
+    assert core.tool_result_text(structured).contains("count")
+    let empty = std.json.Value.parse("{}") ?? std.json.Value.Null
+    assert !core.tool_result_text(empty).is_empty()
+}
+
+test "a tool's own failure stays marked on its line" {
+    let p = chat_asking()
+    p.hear("{\"type\":\"tool_execution_start\",\"toolCallId\":\"c9\",\"toolName\":\"mcp__fs__read\",\"args\":{}}")
+    p.hear("{\"type\":\"tool_execution_end\",\"toolCallId\":\"c9\",\"toolName\":\"mcp__fs__read\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"denied\"}]},\"isError\":true}")
+    let use = p.chat.turns[0].tools[0].clone()
+    assert use.failed
+    assert use.result == "denied"
 }

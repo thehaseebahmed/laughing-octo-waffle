@@ -104,10 +104,20 @@ pub fn ToolUse.status(t: core.ToolUse) -> str {
 
 /// A tool's answer as text: the text blocks of its content, or the whole answer as JSON when it has none.
 pub fn tool_result_text(result: std.json.Value) -> str {
-    let .List { items } = tool_field(result, "content") ?? return result.encode() else { return result.encode() }
-    let out = ""
-    for i in 0..items.len() { if tool_word(items[i], "type") == "text" { out = core.chat_join(out, tool_word(items[i], "text")) } }
-    out
+    let parts: Vec<str> = []
+    if tool_field(result, "content") is .Some(.List { items }) {
+        for i in 0..items.len() {
+            let kind = tool_word(items[i], "type")
+            if kind == "text" { parts.push(tool_word(items[i], "text")) }
+            else if !kind.is_empty() { parts.push("($kind omitted)") }
+        }
+    }
+    let out = std.text.join(parts, "\n")
+    if out.is_empty() { if tool_field(result, "structuredContent") is .Some(v) { out = v.encode() } }
+    if out.is_empty() && tool_field(result, "content") is .None && tool_field(result, "structuredContent") is .None {
+        if result is .Object { keys, values: _ } { if keys.len() > 0 { out = result.encode() } }
+    }
+    if out.is_empty() { "(no answer)" } else { out }
 }
 
 pub fn tool_field(v: std.json.Value, key: str) -> Option<std.json.Value> {
